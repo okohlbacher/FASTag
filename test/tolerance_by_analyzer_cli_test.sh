@@ -12,7 +12,7 @@
 #   - #182: -dump_spectrum gives every MS2 of the mixed copy and of its flip (run default ion trap, every second
 #     scan Orbitrap by its reference) the tolerance the run tags it at.
 #   - change A: 0.5 Da without complement options measures the window (log), 0.5 Da with
-#     -complement_tolerance_unit Da does not.
+#     -complement_window 0.02Da does not.
 set -uo pipefail
 export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"; IN="$2"
@@ -51,7 +51,7 @@ grep -q 'Tolerance by analyzer: 139 ion-trap MS2 tagged at 0.5 Da, 0 other MS2' 
 
 # Ion trap only: on == manual 0.5 Da + complement auto.
 run it_on "$TMP/itms.mzML"
-run it_manual "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_tolerance_unit auto -tolerance_by_analyzer off
+run it_manual "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_window auto -tolerance_by_analyzer off
 cmp -s "$TMP/it_on.tsv" "$TMP/it_manual.tsv" || fail "ion-trap run: on differs from the manual 0.5 Da + auto run"
 grep -q 'Tolerance by analyzer: 139 ion-trap MS2 tagged at 0.5 Da, 0 other MS2' "$TMP/it_on.err" || fail "ion-trap counts"
 run it_off "$TMP/itms.mzML" -tolerance_by_analyzer off
@@ -112,6 +112,6 @@ done <<< "$all_ids"
 # Change A.
 run a_auto "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -tolerance_by_analyzer off
 grep -q '^Complement tolerance (auto)' "$TMP/a_auto.err" || fail "A: no complement probe under Da"
-run a_da "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off
-grep -q '^Complement tolerance (auto)' "$TMP/a_da.err" && fail "A: complement probe although -complement_tolerance_unit Da was given"
+run a_da "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off
+grep -q '^Complement tolerance (auto)' "$TMP/a_da.err" && fail "A: complement probe although -complement_window 0.02Da was given"
 echo "tolerance_by_analyzer_cli_test: all checks passed"

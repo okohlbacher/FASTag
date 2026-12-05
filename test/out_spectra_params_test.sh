@@ -59,13 +59,18 @@ tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: shortlist_force' | grep -q '"true
 tr -d '\r' < "$TMP/s.mzML" | grep 'parameter: mzpeak_read_memory' | grep -q 'value="0"' \
   || fail "the frozen -mzpeak_read_memory is not written as 0"
 # 1.21: frozen names of merged options keep the value the 1.20 spelling of the run wrote (-columns proforma was
-# -proforma, -subsample 5 was -subsample_spectra 5); the new options themselves are listed as non-default.
+# -proforma, -subsample 50 was -subsample_spectra 50), and the merged option is not listed apart: the list is the
+# 1.11 list, as the 1.20 spelling's. -columns with terminus (not frozen) is listed as -columns.
 "$BIN" -in "$IN" -out "$TMP/t5.tsv" -out_spectra "$TMP/s5.mzML" -columns proforma -subsample 50 -threads 2 \
   > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra -columns proforma -subsample 50"; }
 names "$TMP/s5.mzML" > "$TMP/written5.txt"
-printf 'columns\nsubsample\n' | cat - "$TMP/legacy.txt" | LC_ALL=C sort > "$TMP/want5.txt"
-cmp -s "$TMP/want5.txt" "$TMP/written5.txt" || { diff "$TMP/want5.txt" "$TMP/written5.txt" >&2; fail "merged options: the list is not the 1.11 list plus the new names"; }
+cmp -s "$TMP/legacy.txt" "$TMP/written5.txt" || { diff "$TMP/legacy.txt" "$TMP/written5.txt" >&2; fail "merged options: the list is not the 1.11 list"; }
 tr -d '\r' < "$TMP/s5.mzML" | grep 'parameter: proforma"' | grep -q '"true"' || fail "-columns proforma: the frozen proforma is not true"
 tr -d '\r' < "$TMP/s5.mzML" | grep 'parameter: res_conf"' | grep -q '"false"' || fail "the frozen res_conf is not false"
 tr -d '\r' < "$TMP/s5.mzML" | grep 'parameter: subsample_spectra"' | grep -q '"50"' || fail "-subsample 50: the frozen subsample_spectra is not 50"
+"$BIN" -in "$IN" -out "$TMP/t6.tsv" -out_spectra "$TMP/s6.mzML" -columns terminus -threads 2 > "$TMP/log" 2>&1 \
+  || { cat "$TMP/log" >&2; fail "FASTag -out_spectra -columns terminus"; }
+names "$TMP/s6.mzML" > "$TMP/written6.txt"
+printf 'columns\n' | cat - "$TMP/legacy.txt" | LC_ALL=C sort > "$TMP/want6.txt"
+cmp -s "$TMP/want6.txt" "$TMP/written6.txt" || { diff "$TMP/want6.txt" "$TMP/written6.txt" >&2; fail "-columns terminus is not listed"; }
 echo "out_spectra_params_test: passed"

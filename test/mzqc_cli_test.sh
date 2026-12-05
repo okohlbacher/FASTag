@@ -122,8 +122,8 @@ rm "$R/run.mzQC"
 
 # ---- (f) subsampled ----
 S="$TMP/sub"; mkdir -p "$S"
-( cd "$S" && "$BIN" -in "$ECOLI" -out t.tsv "${TOL[@]}" -subsample_fraction 0.5 -subsample_seed 7 -qc_out run.mzQC > log 2>&1 \
-  && "$BIN" -in "$ECOLI" -out t2.tsv "${TOL[@]}" -subsample_fraction 0.5 -subsample_seed 7 -qc_out run.qc.tsv > log2 2>&1 ) \
+( cd "$S" && "$BIN" -in "$ECOLI" -out t.tsv "${TOL[@]}" -subsample 50% -subsample_seed 7 -qc_out run.mzQC > log 2>&1 \
+  && "$BIN" -in "$ECOLI" -out t2.tsv "${TOL[@]}" -subsample 50% -subsample_seed 7 -qc_out run.qc.tsv > log2 2>&1 ) \
   || fail "(f) subsampled run"
 grep -Eq '"MS:40000(59|60)"' "$S/run.mzQC" && fail "(f) spectrum counts written for a subsampled run"
 grep -q 'was subsampled' "$S/run.mzQC" || fail "(f) the description does not say the run was subsampled"

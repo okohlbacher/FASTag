@@ -7,7 +7,7 @@
 # tag's raw E with a gap penalty above 1, precursor-hypothesis multiplicity
 # (-isotope_error, -unknown_charge enumerate on an uncharged MGF,
 # -check_header_charge both), several seed lengths, c/z reading, no
-# deisotoping and no window quota, extension with -res_conf, the alkylation
+# deisotoping and no window quota, extension with -columns res_conf, the alkylation
 # shadow pass, census and QC, mzPeak input, and (through
 # tools/baseline_identity.sh's default cases) the recon, digest, label,
 # mass-gap, glyco, mzIdentML/idXML/mzTab, ProForma and spectra outputs.
@@ -75,18 +75,18 @@ run() { # label input "cases" "common"
 }
 ITMS=$MZ                                   # E. coli: ITMS MS2, tagged at 0.5 Da by analyzer at any run tolerance
 HIRES="$FIX/compltol_hires.mgf"            # high-resolution MS2 without analyzer information: a genuine ppm run
-run da-census      "$ITMS"  plain "$DA -census -qc_out qc.tsv"
-run itms-census    "$ITMS"  plain "-census -qc_out qc.tsv"
-run ppm-census     "$HIRES" plain "-census -qc_out qc.tsv"
+run da-census      "$ITMS"  plain "$DA -census_out auto -qc_out qc.tsv"
+run itms-census    "$ITMS"  plain "-census_out auto -qc_out qc.tsv"
+run ppm-census     "$HIRES" plain "-census_out auto -qc_out qc.tsv"
 run da-nocut       "$ITMS"  plain "$DA -max_evalue 0 -max_tags 0 -gap_penalty 7"
 run itms-nocut     "$ITMS"  plain "-max_evalue 0 -max_tags 0"
 run ppm-nocut      "$HIRES" plain "-max_evalue 0 -max_tags 0 -gap_penalty 7"
 # 1.20.1 (G3): -isotope_error other than 0 is refused on ion-trap MS2 tagged at 0.5 Da, so this case tags them at 0.04 Da.
-run itms-hyp       "$ITMS"  plain "-fragment_tolerance_itms 0.04 -tag_lengths 3 4 -isotope_error 0 1 -check_header_charge both -census -qc_out qc.tsv"
-run ppm-hyp        "$HIRES" plain "-tag_lengths 3 4 -isotope_error 0 1 -census -qc_out qc.tsv"
-run noz-enumerate  "$FIX/prm_noz_like.mgf" plain "-unknown_charge enumerate -isotope_error 0 1 -tag_lengths 3 4"
+run itms-hyp       "$ITMS"  plain "-fragment_tolerance_itms 0.04 -tag_length 3 4 -isotope_error 0 1 -check_header_charge both -census_out auto -qc_out qc.tsv"
+run ppm-hyp        "$HIRES" plain "-tag_length 3 4 -isotope_error 0 1 -census_out auto -qc_out qc.tsv"
+run noz-enumerate  "$FIX/prm_noz_like.mgf" plain "-unknown_charge enumerate -isotope_error 0 1 -tag_length 3 4"
 run da-cz          "$ITMS"  plain "$DA -ion_series cz"
-run da-peaks       "$ITMS"  plain "$DA -no_deisotope -peaks_per_window 0 -max_peaks 200 -extension 3 -res_conf"
+run da-peaks       "$ITMS"  plain "$DA -no_deisotope -peaks_per_window 0 -max_peaks 200 -extension 3 -columns res_conf"
 # (1.21: -tmt_pseudo_filter and -tmt_reporter_filter were removed; their cases are gone.)
 run da-alk         "$ITMS"  plain "$DA -alkylation_out alk.tsv"
 run da-nocut-alk   "$ITMS"  plain "$DA -max_evalue 0 -alkylation_out alk.tsv"
@@ -114,10 +114,10 @@ if [ "$SCOPE" = scoring ] && [ -n "${FASTAG_SCORE_HYBRID_IN:-}${FASTAG_SCORE_ORB
   unset FASTAG_SCORE_HYBRID_IN FASTAG_SCORE_ORBITRAP_IN
 fi
 if [ -n "${FASTAG_SCORE_HYBRID_IN:-}" ]; then
-  run hybrid-auto  "$FASTAG_SCORE_HYBRID_IN" plain "-ion_series auto -ion_series_hybrid both -census -qc_out qc.tsv"
+  run hybrid-auto  "$FASTAG_SCORE_HYBRID_IN" plain "-ion_series auto -ion_series_hybrid both -census_out auto -qc_out qc.tsv"
 fi
 if [ -n "${FASTAG_SCORE_ORBITRAP_IN:-}" ]; then
-  run orbitrap-ppm "$FASTAG_SCORE_ORBITRAP_IN" plain "-census -qc_out qc.tsv"
+  run orbitrap-ppm "$FASTAG_SCORE_ORBITRAP_IN" plain "-census_out auto -qc_out qc.tsv"
   run orbitrap-nocut "$FASTAG_SCORE_ORBITRAP_IN" plain "-max_evalue 0"
 fi
 # The raw cutoff at, one ulp below and one ulp above the raw E of a gapped row (at ppm: Da has no gaps).
@@ -149,7 +149,7 @@ if "$BIN" -in "$MZ" -out "$TMP/mzp.tsv" -out_spectra "$TMP/fixture-cand.mzpeak" 
    && [ -s "$TMP/fixture-cand.mzpeak" ]; then
   if "$BASE" -in "$MZ" -out "$TMP/mzpb.tsv" -out_spectra "$TMP/fixture.mzpeak" -max_evalue 0 -no_progress > "$TMP/mzpb.log" 2>&1 \
      && [ -s "$TMP/fixture.mzpeak" ]; then
-    run mzpeak-in "$TMP/fixture.mzpeak" plain "$DA -census -qc_out qc.tsv"
+    run mzpeak-in "$TMP/fixture.mzpeak" plain "$DA -census_out auto -qc_out qc.tsv"
   else
     cat "$TMP/mzpb.log" >&2; fail_now "the baseline's mzPeak export failed"
   fi

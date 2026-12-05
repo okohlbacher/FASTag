@@ -77,7 +77,7 @@ if ($RequireTaxonomyIndex) {
   # A packed install carries the .ftz alone: FASTag uses it and ignores a
   # .taxdb beside it, which this check must never be the one to validate.
   if ((Test-Path $taxdb) -and (Test-Path $taxftz)) { Fail "the installed app carries both tax_k7.ftz and tax_k7.taxdb (FASTag uses the .ftz and ignores the .taxdb)" }
-  if (-not $packed -and (-not (Test-Path $taxdb) -or (Get-Item $taxdb).Length -eq 0)) { Fail "the installed app has no resources\fastag\share\FASTag\taxonomy\tax_k7.taxdb or tax_k7.ftz (-species would fail)" }
+  if (-not $packed -and (-not (Test-Path $taxdb) -or (Get-Item $taxdb).Length -eq 0)) { Fail "the installed app has no resources\fastag\share\FASTag\taxonomy\tax_k7.taxdb or tax_k7.ftz (-species_out would fail)" }
   if (-not $TaxonomyManifest) {
     $mans = Join-Path $PSScriptRoot '..\data\taxonomy\manifests'
     $TaxonomyManifest = Get-ChildItem -Path $mans -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
@@ -204,7 +204,7 @@ if ($RequireTaxonomyIndex -and $packed) {
   Remove-Item -Recurse -Force $script:TaxCache -ErrorAction SilentlyContinue
   $sp = Join-Path $Out 'installed.species.tsv'
   $log = Invoke-Cli 'FASTag.exe species run (packed index, empty cache)' @('-in', $mz, '-out', (Join-Path $Out 'installed.sp.tsv'),
-    '-species', '-species_out', $sp, '-tag_length', '7', '-extension', '2', '-fragment_tolerance', '0.3', '-fragment_tolerance_unit', 'Da', '-threads', '2')
+    '-species_out', $sp, '-tag_length', '7', '-extension', '2', '-fragment_tolerance', '0.3', '-fragment_tolerance_unit', 'Da', '-threads', '2')
   if ($log -notmatch 'into the cache') { Write-Host $log; Fail 'the species run did not unpack the packed index into the fresh cache' }
   $lines = if (Test-Path $sp) { (Get-Content $sp | Measure-Object -Line).Lines } else { 0 }
   if ($lines -lt 2) { Fail "the species run wrote $lines lines to $sp" }

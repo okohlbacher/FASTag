@@ -3,7 +3,7 @@
 # fixture mzML by tools/mzml_to_mgf.py (exact peaks, RT by unit), so:
 #   a. every TSV equals the mzML run's once column 1 is cut, and column 1 is
 #      index=<k> for the k-th MS2 (default, -fasta/-recon_out/-glyco/
-#      -proforma/-res_conf/-delta_out, -tag_lengths)
+#      -columns proforma res_conf, -delta_out, -tag_length 3 4)
 #   b. 1, 3 and 8 threads write byte-identical outputs
 #   c. -out_spectra .mzML / .mzpeak from the MGF re-tag to the same TSV, id
 #      column included; the mzML names the MGF as its source (MS:1000774,
@@ -21,7 +21,7 @@
 #      and RTINSECONDS=nan give a well-formed, re-readable -out_spectra; a
 #      malformed first peak line is an error; -out_spectra carries the MGF's
 #      SHA-1; a header CHARGE= is warned about only when a block lacks one
-#   k. -proforma declares fixed residue modifications only: a terminal fixed
+#   k. -columns proforma declares fixed residue modifications only: a terminal fixed
 #      modification is in the flanking masses, not in the prefix
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
@@ -40,7 +40,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-mgf-cli.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
-ARGS=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -threads 2)
+ARGS=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off -threads 2)
 run() {  # run <log> <args...>: must exit 0
   local log="$1"; shift
   "$BIN" "$@" >"$log" 2>&1 || { cat "$log" >&2; fail "run failed: $*"; }
@@ -62,8 +62,8 @@ for variant in plain full lengths; do
     case $variant in
       plain)   run "$d/log" -in "$in" -out "$d/tags.tsv" "${ARGS[@]}" ;;
       full)    run "$d/log" -in "$in" -out "$d/tags.tsv" "${ARGS[@]}" -fasta "$DB" -recon_out "$d/recon.tsv" \
-                   -glyco -glyco_out "$d/glyco.tsv" -proforma -res_conf -delta_out "$d/delta.tsv" ;;
-      lengths) run "$d/log" -in "$in" -out "$d/tags.tsv" "${ARGS[@]}" -tag_lengths 3 4 ;;
+                   -glyco_out "$d/glyco.tsv" -columns proforma res_conf -delta_out "$d/delta.tsv" ;;
+      lengths) run "$d/log" -in "$in" -out "$d/tags.tsv" "${ARGS[@]}" -tag_length 3 4 ;;
     esac
   done
   m="$TMP/a_${variant}_mzML"; g="$TMP/a_${variant}_mgf"
@@ -91,7 +91,7 @@ for t in 1 3 8; do
     -tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da \
     -fasta "$DB" -recon_out "$d/recon.tsv" -delta_out "$d/delta.tsv" \
     -digest_out "$d/digest.tsv" -label_out "$d/label.tsv" -massgap_out "$d/massgap.tsv" \
-    -glyco -glyco_out "$d/glyco.tsv"
+    -glyco_out "$d/glyco.tsv"
 done
 for f in "${OUTS[@]}"; do
   [ "$(wc -l < "$TMP/b1/$f.tsv")" -gt 1 ] || fail "$f.tsv has no rows at -threads 1"
@@ -245,7 +245,7 @@ j="$TMP/j"; mkdir -p "$j"
 # and -glyco_out are open. None of them may stay behind.
 awk '/^BEGIN IONS/ {k++} k==64 && /^[0-9]/ && !done {print $1 " 12x4"; done=1; next} {print}' "$MGF" > "$j/bad63.mgf"
 expect 3 "MGF block 63 (byte " -in "$j/bad63.mgf" -out "$j/t.tsv" -fasta "$DB" -recon_out "$j/r.tsv" \
-  -glyco -glyco_out "$j/g.tsv" -tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 8
+  -glyco_out "$j/g.tsv" -tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 8
 grep -q "is not a number" "$h/log" || fail "bad intensity in block 63 not explained"
 for f in t r g; do [ -e "$j/$f.tsv" ] && fail "a bad block 63 left $f.tsv behind"; done
 # A lost BEGIN IONS line: the block's spectrum is ignored, as in OpenMS, but
@@ -291,20 +291,20 @@ grep -q "file-level CHARGE=.*1 block(s) without" "$j/hdr1.log" || { cat "$j/hdr1
 
 # ---- i. subsampling
 s="$TMP/s"; mkdir -p "$s"
-for r in 1 2; do run "$s/log$r" -in "$MGF" -out "$s/sub$r.tsv" -subsample_fraction 0.5 -subsample_seed 7 "${ARGS[@]}"; done
+for r in 1 2; do run "$s/log$r" -in "$MGF" -out "$s/sub$r.tsv" -subsample 50% -subsample_seed 7 "${ARGS[@]}"; done
 cmp -s "$s/sub1.tsv" "$s/sub2.tsv" || fail "subsampling on MGF is not deterministic"
 [ "$(wc -l < "$s/sub1.tsv")" -gt 1 ] && [ "$(wc -l < "$s/sub1.tsv")" -lt "$(wc -l < "$TMP/a_plain_mgf/tags.tsv")" ] \
   || fail "subsampling kept no rows, or all of them"
 [ -z "$(comm -23 <(sort "$s/sub1.tsv") <(sort "$TMP/a_plain_mgf/tags.tsv"))" ] || fail "subsampled rows are not a subset of the full run"
 
-# ---- k. -proforma prefix: residue fixed mods only
+# ---- k. -columns proforma prefix: residue fixed mods only
 k="$TMP/k"; mkdir -p "$k"
-run "$k/log" -in "$MGF" -out "$k/tags.tsv" "${ARGS[@]}" -proforma \
+run "$k/log" -in "$MGF" -out "$k/tags.tsv" "${ARGS[@]}" -columns proforma \
     -fixed_modifications "Carbamidomethyl (C)" "TMT6plex (N-term)"
 col=$(head -1 "$k/tags.tsv" | tr '\t' '\n' | grep -nx proforma | cut -d: -f1)
-[ -n "$col" ] || fail "-proforma: no proforma column"
-[ "$(wc -l < "$k/tags.tsv")" -gt 1 ] || fail "-proforma: no rows; the check would prove nothing"
+[ -n "$col" ] || fail "-columns proforma: no proforma column"
+[ "$(wc -l < "$k/tags.tsv")" -gt 1 ] || fail "-columns proforma: no rows; the check would prove nothing"
 awk -F'\t' -v c="$col" 'NR > 1 && (index($c, "<[Carbamidomethyl]@C>") != 1 || index($c, "<[TMT6plex]")) {print; exit 1}' "$k/tags.tsv" \
-  || fail "-proforma prefix is not <[Carbamidomethyl]@C> alone (a terminal fixed mod leaked in)"
+  || fail "-columns proforma: prefix is not <[Carbamidomethyl]@C> alone (a terminal fixed mod leaked in)"
 
 echo "mgf_cli_test: all checks passed"

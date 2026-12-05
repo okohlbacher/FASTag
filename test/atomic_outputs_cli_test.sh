@@ -67,10 +67,13 @@ printf 'not an index\n' > "$TMP/corrupt.taxdb"
 TOL=(-fragment_tolerance 0.5 -fragment_tolerance_unit Da -threads 2)
 # Every output a tagging run writes, relative to the run's folder.
 OUTS=(-out t.tsv -recon_fasta "$DB" -recon_out r.tsv -delta_out d.tsv -massgap_out m.tsv -digest_out dg.tsv
-      -label_out l.tsv -glyco -recon_id_out ids.idXML -out_spectra s.mzML -census -qc_out qc.tsv
-      -check_header_charge warn -check_header_out ch.tsv -species -species_out sp.tsv
+      -label_out l.tsv -glyco_out auto -recon_id_out ids.idXML -out_spectra s.mzML -census_out auto -qc_out qc.tsv
+      -check_header_charge warn -check_header_out ch.tsv -species_out sp.tsv
       -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp"
       -shortlist_out sl.tsv -fasta_out red.fasta -search_config_out sage.json -tag_length 4)
+# (1.21: -preset db_reduction is the shortlist recipe these runs had by default until 1.20; its -extension 6 lets
+# the 4-mers reach the index k of 7)
+OUTS+=(-preset db_reduction)
 # run DIR TAXDB [ENV...]: one run in DIR; its exit code in $rc.
 run() {
   local d=$1 taxdb=$2; shift 2
@@ -215,12 +218,12 @@ fi
 # FASTAG_SPECIES_DUMP naming -out_spectra: the second writer is refused, the
 # earlier file untouched.
 mkdir -p "$TMP/dc"; printf 'old\n' > "$TMP/dc/s.mzML"
-( cd "$TMP/dc" && FASTAG_SPECIES_DUMP="$TMP/dc/s.mzML" "$BIN" -in "$IN" -out t.tsv -out_spectra "$TMP/dc/s.mzML" -species \
+( cd "$TMP/dc" && FASTAG_SPECIES_DUMP="$TMP/dc/s.mzML" "$BIN" -in "$IN" -out t.tsv -out_spectra "$TMP/dc/s.mzML" -species_out auto \
     -taxdb "$TMP/fixture.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp" -tag_length 7 \
     "${TOL[@]}" > run.log 2>&1 ); rc=$?
 [ "$rc" = 5 ] && grep -q "is written twice" "$TMP/dc/run.log" && [ "$(cat "$TMP/dc/s.mzML")" = old ] || { cat "$TMP/dc/run.log" >&2; fail "(j2) a dump on -out_spectra: rc $rc or the file was touched"; }
 # ...also by another spelling of the same file
-( cd "$TMP/dc" && FASTAG_SPECIES_DUMP=./s.mzML "$BIN" -in "$IN" -out t.tsv -out_spectra "$TMP/dc/s.mzML" -species \
+( cd "$TMP/dc" && FASTAG_SPECIES_DUMP=./s.mzML "$BIN" -in "$IN" -out t.tsv -out_spectra "$TMP/dc/s.mzML" -species_out auto \
     -taxdb "$TMP/fixture.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp" -tag_length 7 \
     "${TOL[@]}" > run2.log 2>&1 ); rc=$?
 [ "$rc" = 5 ] && [ "$(cat "$TMP/dc/s.mzML")" = old ] || { cat "$TMP/dc/run2.log" >&2; fail "(j2) a dump on -out_spectra by another spelling: rc $rc or the file was touched"; }

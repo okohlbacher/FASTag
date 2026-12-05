@@ -27,9 +27,9 @@ ARGS=(-fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 2)
 MZ=$(basename "$IN")
 
 "$HELPER" --write-ids "$IN" "$TMP/good.idXML" good "$TMP/good.want" || fail "helper failed"
-"$BIN" -in "$IN" -out "$TMP/tags.tsv" -census -census_ids "$TMP/good.idXML" ${ARGS[@]+"${ARGS[@]}"} >"$TMP/log" 2>&1 \
-  || { cat "$TMP/log" >&2; fail "FASTag -census -census_ids failed"; }
-"$BIN" -in "$IN" -out "$TMP/plain.tsv" -census ${ARGS[@]+"${ARGS[@]}"} >"$TMP/log2" 2>&1 || fail "FASTag -census failed"
+"$BIN" -in "$IN" -out "$TMP/tags.tsv" -census_out auto -census_ids "$TMP/good.idXML" ${ARGS[@]+"${ARGS[@]}"} >"$TMP/log" 2>&1 \
+  || { cat "$TMP/log" >&2; fail "FASTag -census_out -census_ids failed"; }
+"$BIN" -in "$IN" -out "$TMP/plain.tsv" -census_out auto ${ARGS[@]+"${ARGS[@]}"} >"$TMP/log2" 2>&1 || fail "FASTag -census_out failed"
 C="$TMP/tags.census.tsv"
 
 # second search: row k (0-based) of the census a target at q 0.001 when k is even, else a decoy; row 1 a target at

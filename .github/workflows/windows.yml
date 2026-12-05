@@ -1362,7 +1362,7 @@ jobs:
           test -s "$MZ" || { echo "smoke fixture missing from bundle"; exit 1; }
           CLEAN_PATH=$(echo "$PATH" | tr ':' '\n' | grep -viE "openms-install|conda|micromamba" | tr '\n' ':')
           PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" -in "$MZ" -out /tmp/smoke.tsv \
-            -species -species_out /tmp/smoke.species.tsv \
+            -species_out /tmp/smoke.species.tsv \
             -tag_length 7 -extension 2 \
             -fragment_tolerance 0.3 -fragment_tolerance_unit Da
           [ "$(wc -l < /tmp/smoke.species.tsv)" -ge 2 ] || { echo "species smoke wrote an empty report"; exit 1; }
@@ -1370,7 +1370,7 @@ jobs:
           # -species_call_params) and write the 15-column report. Da
           # tolerance makes every row a low_resolution no_call by design.
           PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" -in "$MZ" -out /tmp/smoke_call.tsv \
-            -species -species_call decoy -species_out /tmp/smoke_call.species.tsv \
+            -species_call decoy -species_out /tmp/smoke_call.species.tsv \
             -tag_length 7 -extension 2 \
             -fragment_tolerance 0.3 -fragment_tolerance_unit Da
           nf=$(head -1 /tmp/smoke_call.species.tsv | tr -d '\r' | awk -F'\t' '{print NF}')

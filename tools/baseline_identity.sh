@@ -27,9 +27,9 @@
 #                        Default "auto" (tools/baseline_compat.sh, #178): per case, the
 #                        legacy value of every option whose default changed since 1.11.0
 #                        and that the baseline lacks (-subsume_tags off,
-#                        -tolerance_by_analyzer off and the fixed complement window,
-#                        -shortlist_defaults plain), and the baseline's arguments lose
-#                        those options; against the pinned release (1.18.1) that is none.
+#                        -tolerance_by_analyzer off and the fixed complement window),
+#                        and the baseline's arguments lose those options (and are written
+#                        in its spelling: bc_translate); against the pinned release (1.18.1) that is none.
 #                        An empty value gives the candidate no extra options.
 #                        The interface case is not compared (INFO) against a baseline
 #                        older than 1.16.0: 1.15.x changed option descriptions by design.
@@ -220,13 +220,13 @@ case_args() {
   case $c in
     all_mzid) CASE_ARGS=(${C[@]+"${C[@]}"} -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -delta_out delta.tsv
                          -digest_out digest.tsv -label_out label.tsv -massgap_out massgap.tsv
-                         -glyco -glyco_out glyco.tsv -recon_id_out ids.mzid) ;;
+                         -glyco_out glyco.tsv -recon_id_out ids.mzid) ;;
     idxml)    CASE_ARGS=(${C[@]+"${C[@]}"} -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -recon_id_out ids.idXML) ;;
     mztab)    CASE_ARGS=(${C[@]+"${C[@]}"} -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -recon_id_out ids.mzTab) ;;
     plain)    CASE_ARGS=(${C[@]+"${C[@]}"} -out tags.tsv) ;;
-    format)   CASE_ARGS=(${C[@]+"${C[@]}"} -proforma -res_conf -out tags.tsv) ;;
+    format)   CASE_ARGS=(${C[@]+"${C[@]}"} -columns proforma res_conf -out tags.tsv) ;;
     spectra_mzml) CASE_ARGS=(${C[@]+"${C[@]}"} -out tags.tsv -out_spectra spectra.mzML) ;;
-    species)  CASE_ARGS=(${S[@]+"${S[@]}"} -species -taxdb "$TAXDB" -taxonomy_nodes "$NODES" -taxonomy_names "$NAMES"
+    species)  CASE_ARGS=(${S[@]+"${S[@]}"} -taxdb "$TAXDB" -taxonomy_nodes "$NODES" -taxonomy_names "$NAMES"
                          -out tags.tsv -species_out species.tsv) ;;
     *) return 1 ;;
   esac

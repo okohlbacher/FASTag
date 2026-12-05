@@ -78,7 +78,7 @@ const DIGEST: Record<string, Omit<FaqEntry, 'id' | 'group'>> = {
     question: 'No protease call: "too few terminal tags"',
     symptoms: <>The Digest tab shows <em>No call</em> with this reason.</>,
     causes: [
-      <>Fewer than 100 tag ends (the minimum, <C>digest_tag_min</C>) fit a residue. Only tags without a gap and with an <L to="gloss-e-value">E-value</L> of at most 1 are counted.</>,
+      <>Fewer than 100 tag ends (the minimum) fit a residue. Only tags without a gap and with an <L to="gloss-e-value">E-value</L> of at most 1 are counted.</>,
       <>A sequence database was set: then only the tags written to the Tags tab are counted.</>,
       <>Only a small part of the run was tagged (subsampling).</>
     ],

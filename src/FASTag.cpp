@@ -794,7 +794,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"species_orientation", nullptr},
         {"alkylation_out", nullptr},
         // ---- 1.12 F: -stream refusals ----
-        {"census", nullptr},
         {"census_out", nullptr},
         {"census_summary_out", nullptr},
         {"census_ids", nullptr},

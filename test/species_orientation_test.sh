@@ -103,8 +103,8 @@ obs() {  # report genus -> observed (0 when absent)
 }
 
 # ---- forward: byte-identical -------------------------------------------------
-run absent "${COMMON[@]}" -species "${TAX[@]}" -threads 2 || { cat "$TMP/absent.log" >&2; fail "run without the option"; }
-run fwd "${COMMON[@]}" -species "${TAX[@]}" -species_orientation forward -threads 2 \
+run absent "${COMMON[@]}" -species_out auto "${TAX[@]}" -threads 2 || { cat "$TMP/absent.log" >&2; fail "run without the option"; }
+run fwd "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_orientation forward -threads 2 \
   || { cat "$TMP/fwd.log" >&2; fail "-species_orientation forward"; }
 [ "$(wc -l < "$TMP/absent.species.tsv")" -ge 3 ] || fail "the toy run reports fewer than 2 genera (test is vacuous)"
 cmp -s "$TMP/absent.species.tsv" "$TMP/fwd.species.tsv" || fail "forward changed the species report"
@@ -114,7 +114,7 @@ grep -v "^FASTAG_\|took\|time" "$TMP/fwd.log" > "$TMP/fwd.logx"
 ! grep -q "Species orientation" "$TMP/fwd.log" || fail "forward logs the orientation line"
 if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
   bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
-  bc_base_into BCOMMON "${COMMON[@]}" -species "${TAX[@]}" -threads 2 || fail "the baseline cannot take COMMON"
+  bc_base_into BCOMMON "${COMMON[@]}" -species_out auto "${TAX[@]}" -threads 2 || fail "the baseline cannot take COMMON"
   "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${BCOMMON[@]}" > "$TMP/base.log" 2>&1 \
     || { cat "$TMP/base.log" >&2; fail "baseline run"; }
   # forward equals the option absent (above); against an older baseline it runs at the legacy values.
@@ -122,7 +122,7 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
   bc_extra_into BC_EXTRA "${COMMON[@]}"
   if [ ${#BC_EXTRA[@]} -gt 0 ]; then
     echo "species_orientation_test: $BC_NOTE; forward runs with ${BC_EXTRA[*]}"
-    run fwd_bc "${COMMON[@]}" -species "${TAX[@]}" -species_orientation forward -threads 2 "${BC_EXTRA[@]}" \
+    run fwd_bc "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_orientation forward -threads 2 "${BC_EXTRA[@]}" \
       || { cat "$TMP/fwd_bc.log" >&2; fail "-species_orientation forward at the legacy values"; }
     cmpto=fwd_bc
   fi
@@ -135,7 +135,7 @@ fi
 
 # ---- both without decoy: log_pvalue/qvalue NA, warning, threads ---------------------------
 for t in 1 3 8; do
-  run both_t$t "${COMMON[@]}" -species "${TAX[@]}" -species_orientation both -threads $t \
+  run both_t$t "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_orientation both -threads $t \
     || { cat "$TMP/both_t$t.log" >&2; fail "both, -threads $t"; }
 done
 B="$TMP/both_t1.species.tsv"
@@ -206,8 +206,8 @@ done
 # The bound of 2 holds at the given 600 ppm (-tolerance_by_analyzer off, as COMMON); at the analyzer's 0.5 Da,
 # where 1.21 tags no gaps, more ungapped tags pass the cutoff and genus 1279 gains 3.
 LIGHT=(-in "$IN" -tag_length 7 -extension 1 -extension_da_stop off -fragment_tolerance 600 -fragment_tolerance_unit ppm -subsume_tags off -tolerance_by_analyzer off)
-run light "${LIGHT[@]}" -species "${TAX[@]}" -threads 2 || { cat "$TMP/light.log" >&2; fail "default-cutoff run"; }
-run light_both "${LIGHT[@]}" -species "${TAX[@]}" -species_orientation both -threads 2 \
+run light "${LIGHT[@]}" -species_out auto "${TAX[@]}" -threads 2 || { cat "$TMP/light.log" >&2; fail "default-cutoff run"; }
+run light_both "${LIGHT[@]}" -species_out auto "${TAX[@]}" -species_orientation both -threads 2 \
   || { cat "$TMP/light_both.log" >&2; fail "default-cutoff both run"; }
 check_counts light "$TMP/light.tsv" "$TMP/light.species.tsv" "$TMP/light_both.species.tsv"
 for g in 1279 4930; do
@@ -225,13 +225,13 @@ ng=$(awk -F'\t' 'NR > 1 && substr($8, 1, 1) == "1"' "$TMP/absent.tsv" | wc -l | 
 [ "$ng" -gt 0 ] || fail "no gapped rows in the tags (gapped exclusion untested)"
 
 # ---- -orientation forward does not matter --------------------------------------
-run orf "${COMMON[@]}" -species "${TAX[@]}" -species_orientation both -orientation forward -threads 2 \
+run orf "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_orientation both -orientation forward -threads 2 \
   || { cat "$TMP/orf.log" >&2; fail "both with -orientation forward"; }
 cmp -s "$B" "$TMP/orf.species.tsv" || fail "-orientation forward changed the both report"
 
 # ---- with -species_call decoy ----------------------------------------------------
 printf 'version\ttest\nalpha\t0.05\ntau\t0\nn_min\t5\n' > "$TMP/params.tsv"
-run dec "${COMMON[@]}" -species "${TAX[@]}" -species_orientation both -species_call decoy \
+run dec "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_orientation both -species_call decoy \
     -species_call_params "$TMP/params.tsv" -threads 2 \
   || { cat "$TMP/dec.log" >&2; fail "both with decoy"; }
 [ "$(fields "$TMP/dec.species.tsv")" = 15 ] || fail "both with decoy: not 15 fields"
@@ -250,7 +250,7 @@ done
 # The decoy null follows the orientation rule: decoy_spectra (column 11) of
 # forward and both runs equal the recount of SpeciesLookup::decoyTag under
 # each rule (D = 5 decoys, fixed since 1.21).
-run decf "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy \
+run decf "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_call decoy \
     -species_call_params "$TMP/params.tsv" -threads 2 \
   || { cat "$TMP/decf.log" >&2; fail "forward with decoy"; }
 awk -F'\t' 'NR > 1 && ($7 == "NA" || $8 == "NA") { exit 1 }' "$TMP/decf.species.tsv" \
@@ -280,21 +280,21 @@ done < <(grep '^decoy' "$TMP/decoy.recount")
 # The ITMS fixture at the default tolerance (0.5 Da by analyzer) with the app's Species settings (-extension 2):
 # the default (off) is 1.19.0's extension; an explicit on acts (it ends most extensions before the index's k = 7,
 # which emptied the full index's report in the 1.20.0 candidate while on was the default).
-SP=(-in "$IN" -species "${TAX[@]}" -extension 2 -threads 2)
-run spdef "${SP[@]}" || { cat "$TMP/spdef.log" >&2; fail "-species -extension 2"; }
-run spoff "${SP[@]}" -extension_da_stop off || { cat "$TMP/spoff.log" >&2; fail "-species -extension_da_stop off"; }
-run spon "${SP[@]}" -extension_da_stop on || { cat "$TMP/spon.log" >&2; fail "-species -extension_da_stop on"; }
+SP=(-in "$IN" -species_out auto "${TAX[@]}" -extension 2 -threads 2)
+run spdef "${SP[@]}" || { cat "$TMP/spdef.log" >&2; fail "-species_out -extension 2"; }
+run spoff "${SP[@]}" -extension_da_stop off || { cat "$TMP/spoff.log" >&2; fail "-species_out -extension_da_stop off"; }
+run spon "${SP[@]}" -extension_da_stop on || { cat "$TMP/spon.log" >&2; fail "-species_out -extension_da_stop on"; }
 for f in spdef.tsv spdef.species.tsv; do cmp -s "$TMP/$f" "$TMP/${f/spdef/spoff}" || fail "-species: $f differs from an explicit -extension_da_stop off"; done
 cmp -s "$TMP/spdef.tsv" "$TMP/spon.tsv" && fail "-species: an explicit -extension_da_stop on changed nothing"
 # No row count here: this toy index finds no species at these settings with either value (CI, #246). The full
 # index's species report is the GUI release gate's case cli.w4.species (test/spec/matrix.yaml), which caught #151.
 
 # ---- warnings and refusals --------------------------------------------------------
-run warn "${COMMON[@]}" -species_orientation both -threads 2 || { cat "$TMP/warn.log" >&2; fail "without -species"; }
-grep -q -- "-species_orientation is only read for -species" "$TMP/warn.log" || { cat "$TMP/warn.log" >&2; fail "no ignored-option warning"; }
+run warn "${COMMON[@]}" -species_orientation both -threads 2 || { cat "$TMP/warn.log" >&2; fail "without -species_out"; }
+grep -q -- "-species_orientation is only read for -species_out" "$TMP/warn.log" || { cat "$TMP/warn.log" >&2; fail "no ignored-option warning"; }
 if run stream -stream -species_orientation both; then fail "-stream not refused"; fi
 grep -q -- "-stream cannot be combined with -species_orientation" "$TMP/stream.log" || { cat "$TMP/stream.log" >&2; fail "-stream refusal text"; }
-if run badmode "${COMMON[@]}" -species "${TAX[@]}" -species_orientation reverse -threads 2; then fail "bad mode accepted"; fi
+if run badmode "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_orientation reverse -threads 2; then fail "bad mode accepted"; fi
 [ ! -e "$TMP/badmode.species.tsv" ] || fail "bad mode wrote a report"
 
 echo "species_orientation_test: passed ($n_rows report rows equal the recount)"

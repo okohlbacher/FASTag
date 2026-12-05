@@ -8,6 +8,8 @@ import { ALWAYS_SENT, PARAM_BY_NAME, RECIPE_FIELDS, cliDefault, fillRecipe, forc
 import { TASKS, baseValues, runValues, startValues, taskById } from './tasks'
 import { applyPreset, presetDiff } from './presetDiff'
 import type { ParamValue } from '../ParamField'
+import { REMOVED } from './removedOptions'
+import { perJobOutputs } from '../app/paths'
 
 describe('the parameters a run sends', () => {
   for (const t of TASKS) {
@@ -34,19 +36,19 @@ describe('the parameters a run sends', () => {
   it('keeps the MSFragger conditional defaults: no search option at its default is named', () => {
     const v = { ...startValues('builtin:db-reduction', '/d/a.tags.tsv'), recon_fasta: '/d/h.fasta', search_engine: 'msfragger' }
     const sent = sentValues(v)
-    for (const n of ['search_precursor_tolerance', 'search_precursor_unit', 'search_missed_cleavages', 'search_isotope_errors', 'shortlist_specificity', 'charge_min', 'complement_rule', 'ion_series_hybrid', 'pick_profile'])
+    for (const n of ['search_precursor_tolerance', 'search_precursor_unit', 'search_missed_cleavages', 'search_isotope_errors', 'shortlist_specificity', 'charge_min', 'ion_series_hybrid', 'pick_profile'])
       expect(n in sent, n).toBe(false)
   })
 
   it('sends a value and its unit as one', () => {
-    const v = startValues('builtin:mass-shift', '/d/a.tags.tsv')
-    expect('recon_sub_tolerance_unit' in sentValues(v)).toBe(false)
-    // 5 Da is not 5 ppm: a changed unit sends its value too.
-    const da = sentValues({ ...v, recon_sub_tolerance_unit: 'Da' })
-    expect([da['recon_sub_tolerance'], da['recon_sub_tolerance_unit']]).toEqual(['5.0', 'Da'])
-    const s = sentValues({ ...v, recon_sub_tolerance: '0.05', recon_sub_tolerance_unit: 'Da' })
-    expect(s['recon_sub_tolerance']).toBe('0.05')
-    expect(s['recon_sub_tolerance_unit']).toBe('Da')
+    const v = { ...startValues('builtin:db-reduction', '/d/a.tags.tsv'), recon_fasta: '/d/h.fasta' }
+    expect('search_precursor_unit' in sentValues(v)).toBe(false)
+    // A value goes with its unit: 10 Da is not 10 ppm.
+    const ppm = sentValues({ ...v, search_precursor_tolerance: '10' })
+    expect([ppm['search_precursor_tolerance'], ppm['search_precursor_unit']]).toEqual(['10', 'ppm'])
+    const s = sentValues({ ...v, search_precursor_tolerance: '0.05', search_precursor_unit: 'Da' })
+    expect(s['search_precursor_tolerance']).toBe('0.05')
+    expect(s['search_precursor_unit']).toBe('Da')
     // The fragment tolerance (ALWAYS_SENT) goes with its unit.
     expect(s['fragment_tolerance_unit']).toBeDefined()
   })
@@ -57,8 +59,8 @@ describe('the parameters a run sends', () => {
       const sent = sentValues({ ...v, fragment_tolerance: '', fragment_tolerance_unit: unit })
       expect('fragment_tolerance' in sent, unit).toBe(false)
       expect('fragment_tolerance_unit' in sent, unit).toBe(false)
-      const sub = sentValues({ ...startValues('builtin:mass-shift', '/d/a.tags.tsv'), recon_fasta: '/d/h.fasta', recon_sub_tolerance: ' ', recon_sub_tolerance_unit: unit })
-      expect('recon_sub_tolerance_unit' in sub, unit).toBe(false)
+      const sub = sentValues({ ...startValues('builtin:db-reduction', '/d/a.tags.tsv'), recon_fasta: '/d/h.fasta', search_precursor_tolerance: ' ', search_precursor_unit: unit })
+      expect('search_precursor_unit' in sub, unit).toBe(false)
     }
     // A value with its unit still goes as a pair.
     const da = sentValues({ ...v, fragment_tolerance: '0.02', fragment_tolerance_unit: 'Da' })
@@ -234,12 +236,33 @@ describe('the parameters a run sends', () => {
     "db-reduction(UI)+msfragger+trypsin": {"fragment_tolerance": "20.0", "fixed_modifications": ["Carbamidomethyl (C)"], "tag_length": "4", "extension": "6", "max_evalue": "20.0", "max_tags": "50", "res_conf": false, "proforma": false, "usi_collection": "", "out_spectra": "", "tag_lengths": [], "gaps": "1", "gap_penalty": "100.0", "diversity": false, "orientation": "both", "isobaric_tolerance": "0.04", "fasta": "", "entrapment_fasta": "", "subsample_fraction": "0.0", "acquisition_check": "refuse", "subsample_spectra": "0", "recon_fasta": "/d/h.fasta", "recon_out": "", "recon_id_out": "", "delta_out": "", "massgap_out": "", "species": false, "species_out": "", "taxdb": "", "taxonomy_nodes": "", "taxonomy_names": "", "shortlist_out": "shortlist.tsv", "fasta_out": "reduced.fasta", "search_config_out": "search.json", "search_engine": "msfragger", "shortlist_min_spectra": "1", "digest_out": "", "label_out": "", "digest_models": "", "glyco": false, "glyco_out": "", "threads": "0", "no_deisotope": false, "max_peaks": "400", "peaks_per_window": "10", "variable_modifications": [], "fragment_tolerance_unit": "ppm"},
     "db-reduction(UI)+msfragger+auto": {"fragment_tolerance": "20.0", "fixed_modifications": ["Carbamidomethyl (C)"], "tag_length": "4", "extension": "6", "max_evalue": "20.0", "max_tags": "50", "res_conf": false, "proforma": false, "usi_collection": "", "out_spectra": "", "tag_lengths": [], "gaps": "1", "gap_penalty": "100.0", "diversity": false, "orientation": "both", "isobaric_tolerance": "0.04", "fasta": "", "entrapment_fasta": "", "subsample_fraction": "0.0", "acquisition_check": "refuse", "subsample_spectra": "0", "recon_fasta": "/d/h.fasta", "recon_missed_cleavages": "2", "recon_out": "", "recon_id_out": "", "recon_min_length": "6", "delta_out": "", "massgap_out": "", "species": false, "species_out": "", "taxdb": "", "taxonomy_nodes": "", "taxonomy_names": "", "shortlist_out": "shortlist.tsv", "fasta_out": "reduced.fasta", "search_config_out": "search.json", "shortlist_protease": "auto", "search_engine": "msfragger", "shortlist_min_spectra": "1", "shortlist_max_evalue": "100", "digest_out": "", "label_out": "", "digest_models": "", "glyco": false, "glyco_out": "", "threads": "0", "no_deisotope": false, "max_peaks": "400", "peaks_per_window": "10", "variable_modifications": [], "fragment_tolerance_unit": "ppm"}
   }
-  it('sends what 1.20.0 sent for every workflow at its defaults (G5 changes no default run)', () => {
+  // 1.21: the options of removed-options.tsv are constants at the old
+  // defaults, so a run sends the argv of 1.20.0 less their names, and the
+  // same output.
+  const REMOVED_NAMES = new Set(REMOVED.filter((r) => !r.value).map((r) => r.name))
+  const of121 = (pin: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(pin).filter(([k]) => !REMOVED_NAMES.has(k)))
+  // The CLI stops with exit 6 on a removed name or value: no workflow, at
+  // its defaults or in Batch mode, sends one.
+  it('no workflow sends a name or value of removed-options.tsv', () => {
+    for (const t of TASKS) {
+      for (const v of [baseValues(`builtin:${t.id}`), startValues(`builtin:${t.id}`, '/d/a.tags.tsv')]) {
+        const run = runValues(taskById(t.id), v)
+        for (const sent of [sentValuesFrom(run, v), sentValuesFrom(perJobOutputs(run, '/d/b.tags.tsv'), v)])
+          for (const r of REMOVED) {
+            if (!r.value) expect(sent, `${t.id}: -${r.name}`).not.toHaveProperty(r.name)
+            else expect(String(sent[r.name] ?? ''), `${t.id}: -${r.name} ${r.value}`).not.toBe(r.value)
+          }
+      }
+    }
+  })
+
+  it('sends what 1.20.0 sent for every workflow at its defaults (G5 changes no default run), less the names 1.21 removed', () => {
+    expect(REMOVED_NAMES.has('massgap_window') && REMOVED_NAMES.has('diversity')).toBe(true)
     for (const t of TASKS) {
       const base = baseValues(`builtin:${t.id}`)
-      expect(sentValuesFrom(runValues(taskById(t.id), base), base), t.id).toEqual(PINNED_1_20_0[t.id])
+      expect(sentValuesFrom(runValues(taskById(t.id), base), base), t.id).toEqual(of121(PINNED_1_20_0[t.id]))
       const sv = startValues(`builtin:${t.id}`, '/d/a.tags.tsv')
-      expect(sentValuesFrom(runValues(taskById(t.id), sv), base), `${t.id}@start`).toEqual(PINNED_1_20_0[`${t.id}@start`])
+      expect(sentValuesFrom(runValues(taskById(t.id), sv), base), `${t.id}@start`).toEqual(of121(PINNED_1_20_0[`${t.id}@start`]))
     }
     const base = baseValues('builtin:db-reduction')
     for (const engine of ['sage', 'comet', 'msfragger'])
@@ -248,9 +271,9 @@ describe('the parameters a run sends', () => {
         let v = syncRecipe(prev, { ...prev, search_engine: engine }, new Set(), base)
         v = syncRecipe(v, { ...v, shortlist_protease: protease }, new Set(), base)
         const key = `db-reduction(UI)+${engine}+${protease}`
-        const want = engine === 'msfragger' && protease === 'trypsin'
+        const want = of121(engine === 'msfragger' && protease === 'trypsin'
           ? { ...PINNED_UI_1_20_0[key], recon_min_length: '6', recon_missed_cleavages: '2', shortlist_gapped: true }
-          : PINNED_UI_1_20_0[key]
+          : PINNED_UI_1_20_0[key])
         expect(sentValuesFrom(runValues(taskById('db-reduction'), v), base), key).toEqual(want)
       }
   })

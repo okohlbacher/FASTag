@@ -3,7 +3,7 @@
 
 Subcommands
 -----------
-labels   Exact one-to-one join of a first search (Sage results.sage.tsv) to a census table (-census -census_score).
+labels   Exact one-to-one join of a first search (Sage results.sage.tsv) to a census table (-census_out with -census_score).
          Every rank-1 PSM must name exactly one census spectrum by its native id; the Sage `filename` must be the
          run's mzML; the PSM's precursor m/z must agree with the census row's (a wrong-run file with the same scan
          numbers fails here). Output, one row per census row: spectrum, label (1 = rank-1 target at spectrum_q <= --q),

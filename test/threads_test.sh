@@ -28,7 +28,7 @@ for t in 1 3 8; do
     -tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da \
     -fasta "$DB" -recon_out "$d/recon.tsv" -delta_out "$d/delta.tsv" \
     -digest_out "$d/digest.tsv" -label_out "$d/label.tsv" -massgap_out "$d/massgap.tsv" \
-    -glyco -glyco_out "$d/glyco.tsv" -recon_id_out "$d/ids.idXML" \
+    -glyco_out "$d/glyco.tsv" -recon_id_out "$d/ids.idXML" \
     >"$d/log" 2>&1 || { cat "$d/log" >&2; fail "-threads $t run failed"; }
 done
 for f in ${OUTS[@]+"${OUTS[@]}"}; do
@@ -45,7 +45,7 @@ done
 # 1.12 E2: the fragment-tied complement window is deterministic too.
 for t in 1 3 8; do
   "$BIN" -in "$IN" -out "$TMP/t$t/compl.tsv" -threads "$t" -fragment_tolerance 0.3 -fragment_tolerance_unit Da \
-    -complement_tol_factor 0.2 -complement_tolerance_unit fragment \
+    -complement_window 0.2fragment \
     >"$TMP/t$t/compl.log" 2>&1 || { cat "$TMP/t$t/compl.log" >&2; fail "the fragment-tied window at -threads $t failed"; }
 done
 [ "$(wc -l < "$TMP/t1/compl.tsv")" -gt 1 ] || fail "compl.tsv has no rows at -threads 1"
@@ -53,17 +53,17 @@ for t in 3 8; do
   cmp -s "$TMP/t1/compl.tsv" "$TMP/t$t/compl.tsv" || fail "the fragment-tied window differs between -threads 1 and $t"
 done
 # -census (1.12 #11): the census table and summary, with -recon_out so that
-# placed spectra occur, and with -tag_lengths 3 5 so that the best tag is not
+# placed spectra occur, and with -tag_length 3 5 so that the best tag is not
 # always row 1; the tags equal the run without -census at every count.
 for t in 1 3 8; do
   d="$TMP/c$t"; mkdir -p "$d"
-  "$BIN" -in "$IN" -out "$d/tags.tsv" -threads "$t" -tag_lengths 3 5 \
+  "$BIN" -in "$IN" -out "$d/tags.tsv" -threads "$t" -tag_length 3 5 \
     -fragment_tolerance 0.3 -fragment_tolerance_unit Da -recon_fasta "$DB" -recon_out "$d/recon.tsv" \
-    -census -census_out "$d/census.tsv" -census_summary_out "$d/census_summary.tsv" \
-    >"$d/log" 2>&1 || { cat "$d/log" >&2; fail "-census -threads $t run failed"; }
-  "$BIN" -in "$IN" -out "$d/plain.tsv" -threads "$t" -tag_lengths 3 5 \
+    -census_out "$d/census.tsv" -census_summary_out "$d/census_summary.tsv" \
+    >"$d/log" 2>&1 || { cat "$d/log" >&2; fail "-census_out -threads $t run failed"; }
+  "$BIN" -in "$IN" -out "$d/plain.tsv" -threads "$t" -tag_length 3 5 \
     -fragment_tolerance 0.3 -fragment_tolerance_unit Da >"$d/plog" 2>&1 || fail "-threads $t plain run failed"
-  cmp -s "$d/tags.tsv" "$d/plain.tsv" || fail "the tags differ with -census at -threads $t"
+  cmp -s "$d/tags.tsv" "$d/plain.tsv" || fail "the tags differ with -census_out at -threads $t"
 done
 # The phase-A status column is found by its header name, as the other census
 # readers do (CensusIds::layoutOf), not by its position (12 in Census::header).
@@ -81,7 +81,7 @@ done
 # run with a q-value added to every hit (score type q-value), so that
 # identified and triage both take several values.
 if [ -s "$TMP/c1/recon.tsv" ]; then
-  "$BIN" -in "$IN" -out "$TMP/c1/ri.tsv" -threads 1 -tag_lengths 3 5 -fragment_tolerance 0.3 \
+  "$BIN" -in "$IN" -out "$TMP/c1/ri.tsv" -threads 1 -tag_length 3 5 -fragment_tolerance 0.3 \
     -fragment_tolerance_unit Da -recon_fasta "$DB" -recon_out "$TMP/c1/ri_recon.tsv" \
     -recon_id_out "$TMP/c1/ri.idXML" >"$TMP/c1/rilog" 2>&1 || fail "-recon_id_out run failed"
   # Every other identification becomes a q = 0.001 target, the rest q = 0.5.
@@ -92,8 +92,8 @@ if [ -s "$TMP/c1/recon.tsv" ]; then
   grep -q 'score_type="q-value"' "$TMP/ids.idXML" || fail "could not prepare the -census_ids file"
   for t in 1 3 8; do
     d="$TMP/i$t"; mkdir -p "$d"
-    "$BIN" -in "$IN" -out "$d/tags.tsv" -threads "$t" -tag_lengths 3 5 -fragment_tolerance 0.3 \
-      -fragment_tolerance_unit Da -census -census_ids "$TMP/ids.idXML" -census_triage_evalue 1 \
+    "$BIN" -in "$IN" -out "$d/tags.tsv" -threads "$t" -tag_length 3 5 -fragment_tolerance 0.3 \
+      -fragment_tolerance_unit Da -census_ids "$TMP/ids.idXML" -census_triage_evalue 1 \
       -census_out "$d/census.tsv" -census_summary_out "$d/census_summary.tsv" >"$d/log" 2>&1 \
       || { cat "$d/log" >&2; fail "-census_ids -threads $t run failed"; }
   done
@@ -123,7 +123,7 @@ for t in 1 3 8; do
   "$BIN" -in "$TMP/etd.mzML" -out "$d/tags.tsv" -threads "$t" -ion_series auto \
     -tag_length 4 -extension 1 -fragment_tolerance 0.02 -fragment_tolerance_unit Da -recon_fasta "$DB" -recon_out "$d/recon.tsv" \
     -digest_out "$d/digest.tsv" -label_out "$d/label.tsv" -massgap_out "$d/massgap.tsv" \
-    -census -census_out "$d/census.tsv" >"$d/log" 2>&1 || { cat "$d/log" >&2; fail "-ion_series auto -threads $t run failed"; }
+    -census_out "$d/census.tsv" >"$d/log" 2>&1 || { cat "$d/log" >&2; fail "-ion_series auto -threads $t run failed"; }
 done
 [ "$(awk -F'\t' 'NR > 1 { print $NF }' "$TMP/z1/tags.tsv" | sort -u)" = cz ] || fail "-ion_series auto: the ETD copy was not read as c/z"
 for f in ${ZOUTS[@]+"${ZOUTS[@]}"}; do

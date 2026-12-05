@@ -80,8 +80,8 @@ ms2=$(grep -c 'name="ms level" value="2"' "$IN")
 [ "$(qcv "$TMP/on/qc.tsv" count_ms2)" = "$ms2" ] || fail "(e) count_ms2 $(qcv "$TMP/on/qc.tsv" count_ms2) != $ms2"
 
 # ---- (d) tag yield is the census's ------------------------------------------------
-run "$TMP/on/clog" -in "$IN" -out "$TMP/on/c.tsv" "${LOOSE[@]}" -threads 2 -census -qc_out "$TMP/on/qc2.tsv"
-cmp -s "$TMP/on/qc.tsv" "$TMP/on/qc2.tsv" || fail "(d) -census changes the QC file"
+run "$TMP/on/clog" -in "$IN" -out "$TMP/on/c.tsv" "${LOOSE[@]}" -threads 2 -census_out auto -qc_out "$TMP/on/qc2.tsv"
+cmp -s "$TMP/on/qc.tsv" "$TMP/on/qc2.tsv" || fail "(d) -census_out changes the QC file"
 read -r cen_n cen_t < <(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) if ($i == "best_evalue") c = i; next }
   { ++n; if ($c != "" && $c + 0 <= 0.01) ++t } END { print n, t + 0 }' "$TMP/on/c.census.tsv")
 [ "$(qcv "$TMP/on/qc.tsv" ms2_tagged_e001)" = "$cen_t" ] || fail "(d) ms2_tagged_e001 $(qcv "$TMP/on/qc.tsv" ms2_tagged_e001) != census $cen_t"

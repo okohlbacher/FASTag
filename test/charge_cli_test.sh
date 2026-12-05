@@ -75,7 +75,7 @@ grep -q '^CHARGE=' "$TMP/noz.mgf" && fail "CHARGE lines survived the strip"
 # All outputs at once: every report that reads the tags.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
 # -extension_da_stop off: and with the greedy extension at a Da tolerance (the default until #151).
-COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -fasta "$DB" -extension_da_stop off)
+COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off -fasta "$DB" -extension_da_stop off)
 OUTS=(tsv recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv)
 # -subsume_tags off: the pinned 1.11.0 -out keeps the rows -extension 1 makes
 # subsumed (the other reports count every row either way, checked below).
@@ -179,7 +179,7 @@ if part calls; then
 # (1.21: -unknown_charge infer was removed, and with it the charge-call accuracy
 # check on uncharged spectra; header_charge_cli_test reads the call under
 # -check_header_charge.)
-"$BIN" -in "$TMP/noz.mgf" -out "$TMP/enu.tsv" -unknown_charge enumerate -complement_tolerance 0.3 -census -threads 2 \
+"$BIN" -in "$TMP/noz.mgf" -out "$TMP/enu.tsv" -unknown_charge enumerate -complement_window 0.3Da -census_out auto -threads 2 \
   > "$TMP/enu.log" 2>&1 || { cat "$TMP/enu.log" >&2; fail "-unknown_charge enumerate failed"; }
 [ "$(head -1 "$TMP/enu.tsv" | cut -f13-)" = "$(printf 'prec_charge\tcharge_src\tiso_offset\tselected')" ] \
   || fail "enumerate: the hypothesis columns are missing: $(head -1 "$TMP/enu.tsv")"
@@ -216,7 +216,7 @@ for m in enumerate; do
     in=${spec%%:*}; rest=${spec#*:}; extra=${rest%%:*}; re=${rest#*:}
     tag="cand_${m}_${in%.mgf}_$(echo "$extra" | tr -dc '0-9')"
     # shellcheck disable=SC2086
-    "$BIN" -in "$TMP/$in" -out "$TMP/$tag.tsv" "${COMMON[@]}" -unknown_charge $m $extra -census -threads 2 \
+    "$BIN" -in "$TMP/$in" -out "$TMP/$tag.tsv" "${COMMON[@]}" -unknown_charge $m $extra -census_out auto -threads 2 \
       > "$TMP/$tag.log" 2>&1 || { cat "$TMP/$tag.log" >&2; fail "$tag failed"; }
     cand_check "$m on $in $extra" "$TMP/$tag.tsv" "$TMP/$tag.census.tsv" "$re"
   done
@@ -334,7 +334,7 @@ export FASTAG_TAXONOMY_DIR="$TAXDIR"
 # Spectra a taxon is reported with (column 4, observed, of the species report), 0 when absent.
 spectra_of() { awk -F'\t' -v t="$2" 'NR > 1 && $2 == t { print $4; f = 1 } END { if (!f) print 0 }' "$1"; }
 ev=best  # (1.21: -species_evidence was removed; best is fixed)
-"$BIN" -in "$TMP/noz.mgf" -out "$TMP/sp_$ev.tsv" "${SPC[@]}" -unknown_charge enumerate -species "${TAX[@]}" \
+"$BIN" -in "$TMP/noz.mgf" -out "$TMP/sp_$ev.tsv" "${SPC[@]}" -unknown_charge enumerate -species_out auto "${TAX[@]}" \
   -threads 2 > "$TMP/sp_$ev.log" 2>&1 || { cat "$TMP/sp_$ev.log" >&2; fail "species ($ev) failed"; }
 cmp -s <(cut -f1-16 "$TMP/sp0.tsv") <(cut -f1-16 "$TMP/sp_$ev.tsv") || fail "-species changed the tags ($ev)"
 R="$TMP/sp_$ev.species.tsv"
@@ -350,7 +350,7 @@ n=0; for t in 1280 1279; do n=$((n + $(spectra_of "$R" $t))); done
 # no -ion_series.
 if grep -q -- '-ion_series' <<< "$HELPHELP"; then
   for is in auto cz; do
-    "$BIN" -in "$TMP/noz.mgf" -out "$TMP/spi_$is.tsv" "${SPC[@]}" -unknown_charge enumerate -ion_series $is -species \
+    "$BIN" -in "$TMP/noz.mgf" -out "$TMP/spi_$is.tsv" "${SPC[@]}" -unknown_charge enumerate -ion_series $is -species_out auto \
       "${TAX[@]}" -threads 2 > "$TMP/spi_$is.log" 2>&1 \
       || { cat "$TMP/spi_$is.log" >&2; fail "species with -ion_series $is failed"; }
     R="$TMP/spi_$is.species.tsv"
@@ -376,9 +376,9 @@ if grep -q -- '-species_orientation' <<< "$HELPHELP" && grep -q -- '-species_cal
       decoy) VA=(-species_call decoy) ;;
       both_decoy) VA=(-species_orientation both -species_call decoy) ;;
     esac
-    "$BIN" -in "$TMP/noz.mgf" -out "$TMP/spo_$v.tsv" "${SPC[@]}" -unknown_charge enumerate -species "${TAX[@]}" \
+    "$BIN" -in "$TMP/noz.mgf" -out "$TMP/spo_$v.tsv" "${SPC[@]}" -unknown_charge enumerate -species_out auto "${TAX[@]}" \
       "${VA[@]}" -threads 2 > "$TMP/spo_$v.log" 2>&1 || { cat "$TMP/spo_$v.log" >&2; fail "species ($v) failed"; }
-    cmp -s <(cut -f1-16 "$TMP/sp0.tsv") <(cut -f1-16 "$TMP/spo_$v.tsv") || fail "-species ($v) changed the tags"
+    cmp -s <(cut -f1-16 "$TMP/sp0.tsv") <(cut -f1-16 "$TMP/spo_$v.tsv") || fail "-species_out ($v) changed the tags"
     R="$TMP/spo_$v.species.tsv"
     [ -s "$R" ] || fail "no species report ($v)"
     for t in 4932 4930; do

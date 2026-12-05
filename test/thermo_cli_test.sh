@@ -12,7 +12,7 @@
 # With FASTAG_THERMO_RAW=<run.raw> (a DDA run with MS2):
 #   - tags it; Thermo native IDs "controllerType=0 controllerNumber=1 scan=N";
 #     1 and 3 threads give byte-identical tags, -qc_out reports and probe
-#     draws (-complement_tolerance_unit auto); the USI run is the file name
+#     draws (-complement_window auto); the USI run is the file name
 #     without .raw; -out_spectra writes an mzML whose re-tagging is identical
 #     up to the reference's 32-bit intensities (counted, not required equal).
 # With FASTAG_THERMO_MZML=<its ThermoRawFileParser 2.0 centroided mzML> also:
@@ -97,7 +97,7 @@ ck "raw: qc start_timestamp is ISO 8601" \
 # 1.16.6: with more than one thread the PROFILE reader of -qc_out opens beside
 # the loop and its samples are measured in parallel; the report is that of one
 # thread. The probes read scan headers first (the ion-trap draw of
-# -tolerance_by_analyzer, the -complement_tolerance_unit auto draw): their
+# -tolerance_by_analyzer, the -complement_window auto draw): their
 # outcome, and so the tags, do not depend on the threads either.
 "$BIN" -in "$RAW" -out "$W/q1.tsv" -qc_out "$W/q1.qc.tsv" -threads 1 "${A[@]}" > /dev/null 2>&1
 ck "raw: -qc_out at 1 thread exit code" "$?" "0"
@@ -105,7 +105,7 @@ ck "raw: -qc_out at 1 and 3 threads gives the same report" "$(cmp -s "$W/q1.qc.t
 # The PROFILE reader opened (a centroid-only run may still measure nothing).
 hasnt "raw: -qc_out opened the scans as acquired" "thermo_profile_unavailable" "$W/q.qc.tsv"
 for t in 1 3; do
-  "$BIN" -in "$RAW" -out "$W/c$t.tsv" -complement_tolerance_unit auto -qc_out "$W/c$t.qc.tsv" -threads $t \
+  "$BIN" -in "$RAW" -out "$W/c$t.tsv" -complement_window auto -qc_out "$W/c$t.qc.tsv" -threads $t \
     > /dev/null 2> "$W/c$t.err"
   ck "raw: probes at $t threads exit code" "$?" "0"
   has "raw: the ion-trap probe draw reported ($t threads)" "The probe draw found" "$W/c$t.err"

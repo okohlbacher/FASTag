@@ -131,8 +131,8 @@ fi
 # A subsampled run: shares, no counts.
 S="$TMP/sub"; mkdir -p "$S"
 ECOLI="$FIX/Ecoli_MS2_small.mzML"
-( cd "$S" && "$BIN" -in "$ECOLI" -out t.tsv "${TOL[@]}" -subsample_fraction 0.5 -subsample_seed 7 -qc_out run.mzQC > log 2>&1 \
-  && "$BIN" -in "$ECOLI" -out t2.tsv "${TOL[@]}" -subsample_fraction 0.5 -subsample_seed 7 -qc_out run.qc.tsv > log2 2>&1 ) \
+( cd "$S" && "$BIN" -in "$ECOLI" -out t.tsv "${TOL[@]}" -subsample 50% -subsample_seed 7 -qc_out run.mzQC > log 2>&1 \
+  && "$BIN" -in "$ECOLI" -out t2.tsv "${TOL[@]}" -subsample 50% -subsample_seed 7 -qc_out run.qc.tsv > log2 2>&1 ) \
   || fail "(a) subsampled run"
 "$BIN" -qc_read "$S/run.mzQC" > "$S/read.tsv" 2> /dev/null || fail "(a) -qc_read of the subsampled run"
 ! grep -qE $'^qc\t(count_ms2|precursor_charge_[0-9]+)\t' "$S/read.tsv" || fail "(a) subsampled: counts given back"
@@ -291,8 +291,8 @@ assert all(isinstance(x["value"], list) and len(x["value"]) == 5 for x in d["set
     echo "  ok   (d) a ragged table (OTHER) and no uri: read and merged, the ragged value copied as read"
   fi
 fi
-# -qc_read's stdout holds the TSV alone, also with options that log before a run (the shortlist recipe).
-"$BIN" -qc_read "$A" -shortlist_out "$R/never.tsv" > "$R/qr.out" 2> "$R/qr.err" || { cat "$R/qr.err" >&2; fail "(d) -qc_read with -shortlist_out"; }
+# -qc_read's stdout holds the TSV alone, also with options that log before a run (-preset; the implicit shortlist recipe until 1.20).
+"$BIN" -qc_read "$A" -shortlist_out "$R/never.tsv" -preset db_reduction > "$R/qr.out" 2> "$R/qr.err" || { cat "$R/qr.err" >&2; fail "(d) -qc_read with -shortlist_out"; }
 [ "$(head -1 "$R/qr.out" | tr -d '\r')" = "$(printf 'section\tkey\tvalue\tn\tdescription')" ] && awk -F'\t' 'NF != 5 { exit 1 }' "$R/qr.out" \
   && [ ! -e "$R/never.tsv" ] || fail "(d) -qc_read printed more than the TSV on stdout: $(head -2 "$R/qr.out")"
 echo "  ok   (d) -qc_read: stdout is the TSV alone"

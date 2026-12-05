@@ -15,7 +15,7 @@ export function parameterLimits(spec: ParamSpec): string {
   if (spec.type === 'int' || spec.itemType === 'int') parts.push(spec.itemType ? 'Whole numbers, one per line' : 'Whole number')
   if (ui.positive && !(spec.min !== undefined && spec.min > 0)) parts.push('greater than 0')
   else if (spec.min !== undefined) parts.push(`minimum ${spec.min}`)
-  if (spec.max !== undefined) parts.push(`${ui.belowMax ? 'below' : 'maximum'} ${spec.max}`)
+  if (spec.max !== undefined) parts.push(`maximum ${spec.max}`)
   if (spec.choices?.length) parts.push(`Choices: ${spec.choices.join(', ')}`)
   if (spec.formats?.length) parts.push(`File formats: ${spec.formats.join(', ')}`)
   return parts.length ? `${parts.join('; ')}.` : ''

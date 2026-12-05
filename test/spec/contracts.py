@@ -75,8 +75,9 @@ def arg_values(args: list[str], name: str) -> list[str]:
     return out
 
 
-def has_flag(args: list[str], name: str) -> bool:
-    return ("-" + name) in args
+def has_column(args: list[str], name: str) -> bool:
+    """-columns lists name (1.21; the flags -terminus, -proforma and -res_conf until 1.20)."""
+    return name in arg_values(args, "columns")
 
 
 class Ctx:
@@ -118,9 +119,9 @@ def tags_header(a: list[str]) -> tuple[list[str], list[str]]:
     (-ion_series auto adds ion_series only when the run has c/z spectra)."""
     h = list(TAGS_BASE)
     maybe: list[str] = []
-    if has_flag(a, "proforma"):
+    if has_column(a, "proforma"):
         h.append("proforma")
-    if has_flag(a, "res_conf"):
+    if has_column(a, "res_conf"):
         h.append("res_conf")
     if arg_value(a, "usi_collection"):
         h.append("usi")
@@ -131,7 +132,7 @@ def tags_header(a: list[str]) -> tuple[list[str], list[str]]:
         h.append("ion_series")
     elif ion in ("auto", "ax") or (arg_value(a, "ion_series_hybrid") or "by") == "both":
         maybe.append("ion_series")
-    if has_flag(a, "terminus"):
+    if has_column(a, "terminus"):
         h += ["series", "terminus"]
     if _fp(a):
         h += ["db_proteins", "db_genes", "db_protein_count"]
@@ -163,7 +164,7 @@ def c_tags(path: str, ctx: Ctx, opt: dict) -> list[str]:
     # E-value includes -gap_penalty (default 100), the cutoff does not.
     max_ev = as_float(arg_value(ctx.args, "max_evalue") or "20") or 0.0
     gap_pen = as_float(arg_value(ctx.args, "gap_penalty") or "100") or 1.0
-    seeds = [int(x) for x in arg_values(ctx.args, "tag_lengths")] or [int(arg_value(ctx.args, "tag_length") or 3)]
+    seeds = [int(x) for x in arg_values(ctx.args, "tag_length")] or [3]
     ext = int(arg_value(ctx.args, "extension") or 0)
     per_spec: dict[str, int] = {}
     bad = 0

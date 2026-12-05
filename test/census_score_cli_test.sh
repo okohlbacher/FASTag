@@ -35,8 +35,8 @@ val() { awk -F'\t' -v s="$2" -v k="$3" '$1 == s && $2 == k { print $3; f = 1 } E
 
 # ---- (a) ---------------------------------------------------------------------------------------------------
 mkdir -p "$TMP/plain" "$TMP/s"
-run "$TMP/plain/log" -in "$IN" -out "$TMP/plain/tags.tsv" -census ${ARGS[@]+"${ARGS[@]}"}
-run "$TMP/s/log" -in "$IN" -out "$TMP/s/tags.tsv" -census -census_score -census_sorted_out "$TMP/s/sorted.tsv" \
+run "$TMP/plain/log" -in "$IN" -out "$TMP/plain/tags.tsv" -census_out auto ${ARGS[@]+"${ARGS[@]}"}
+run "$TMP/s/log" -in "$IN" -out "$TMP/s/tags.tsv" -census_out auto -census_score -census_sorted_out "$TMP/s/sorted.tsv" \
   ${ARGS[@]+"${ARGS[@]}"}
 P="$TMP/plain/tags.census.tsv"; C="$TMP/s/tags.census.tsv"
 NC=$(head -1 "$P" | tr '\t' '\n' | wc -l | tr -d ' ')
@@ -51,7 +51,7 @@ ST=$(col "$C" status)
 # every status: census_edge.mzML (the census_cli_test fixture) has a spectrum of each
 EDGE="$(dirname "$IN")/census_edge.mzML"
 mkdir -p "$TMP/e"
-run "$TMP/e/log" -in "$EDGE" -out "$TMP/e/tags.tsv" -census -census_score ${ARGS[@]+"${ARGS[@]}"}
+run "$TMP/e/log" -in "$EDGE" -out "$TMP/e/tags.tsv" -census_out auto -census_score ${ARGS[@]+"${ARGS[@]}"}
 E="$TMP/e/tags.census.tsv"
 [ "$(tail -n +2 "$E" | cut -f"$ST" | sort -u | wc -l | tr -d ' ')" -ge 6 ] || fail "(a) census_edge has too few statuses"
 awk -F'\t' -v n=$NS 'NF != n || (NR > 1 && $n !~ /^[01]\.[0-9][0-9][0-9][0-9][0-9][0-9]$/) { bad = 1 } END { exit bad }' "$E" \
@@ -65,8 +65,8 @@ awk -F'\t' -v a=$((NC + 1)) 'NR > 1 { e = ($a == ""); for (i = a; i < a + 4; i++
 # ---- (b) ---------------------------------------------------------------------------------------------------
 # (-tag_length 4: the fixture database needs 4-residue tags for -fasta)
 mkdir -p "$TMP/f" "$TMP/nf"
-run "$TMP/nf/log" -in "$IN" -out "$TMP/nf/tags.tsv" -tag_length 4 -census -census_score ${ARGS[@]+"${ARGS[@]}"}
-run "$TMP/f/log" -in "$IN" -out "$TMP/f/tags.tsv" -tag_length 4 -fasta "$DB" -census -census_score ${ARGS[@]+"${ARGS[@]}"}
+run "$TMP/nf/log" -in "$IN" -out "$TMP/nf/tags.tsv" -tag_length 4 -census_out auto -census_score ${ARGS[@]+"${ARGS[@]}"}
+run "$TMP/f/log" -in "$IN" -out "$TMP/f/tags.tsv" -tag_length 4 -fasta "$DB" -census_out auto -census_score ${ARGS[@]+"${ARGS[@]}"}
 NF4="$TMP/nf/tags.census.tsv"; F="$TMP/f/tags.census.tsv"
 [ "$(awk -F'\t' -v s=$ST '$s == "filtered"' "$F" | wc -l | tr -d ' ')" -gt 0 ] || fail "(b) -fasta filtered no spectrum"
 cmp -s <(cut -f$((NC + 1))-"$NS" "$NF4") <(cut -f$((NC + 1))-"$NS" "$F") \
@@ -85,7 +85,7 @@ for v in good wrongrun scan fewforeign notd; do
   "$HELPER" --write-ids "$IN" "$TMP/$v.idXML" "$v" "$TMP/$v.want" || fail "helper $v"
 done
 mkdir -p "$TMP/i" "$TMP/ix"
-run "$TMP/i/log" -in "$IN" -out "$TMP/i/tags.tsv" -census -census_score -census_ids "$TMP/good.idXML" ${ARGS[@]+"${ARGS[@]}"}
+run "$TMP/i/log" -in "$IN" -out "$TMP/i/tags.tsv" -census_out auto -census_score -census_ids "$TMP/good.idXML" ${ARGS[@]+"${ARGS[@]}"}
 I="$TMP/i/tags.census.tsv"
 [ "$(col "$I" ident_score)" = "$NS" ] && [ "$(col "$I" identified)" = $((NS + 1)) ] && [ "$(col "$I" triage)" = $((NS + 2)) ] \
   || fail "(d) column order: $(head -1 "$I" | cut -f$NS-)"
@@ -112,13 +112,13 @@ fi
 # ---- (f) ---------------------------------------------------------------------------------------------------
 mkdir -p "$TMP/o"
 run "$TMP/o/log" -in "$IN" -out "$TMP/o/tags.tsv" -census_score ${ARGS[@]+"${ARGS[@]}"}
-grep -q -- "-census_score is only read for -census" "$TMP/o/log" || fail "(f) no warning for -census_score alone"
-run "$TMP/o/log2" -in "$IN" -out "$TMP/o/t2.tsv" -census -census_sorted_out "$TMP/o/x.tsv" ${ARGS[@]+"${ARGS[@]}"}
+grep -q -- "-census_score is only read for -census_out" "$TMP/o/log" || fail "(f) no warning for -census_score alone"
+run "$TMP/o/log2" -in "$IN" -out "$TMP/o/t2.tsv" -census_out auto -census_sorted_out "$TMP/o/x.tsv" ${ARGS[@]+"${ARGS[@]}"}
 grep -q -- "-census_sorted_out is only read for -census_score" "$TMP/o/log2" || fail "(f) no warning for -census_sorted_out alone"
 [ ! -e "$TMP/o/x.tsv" ] || fail "(f) -census_sorted_out without -census_score wrote a file"
 
 # ---- (g) ---------------------------------------------------------------------------------------------------
-run "$TMP/ix/log" -in "$IN" -out "$TMP/ix/tags.tsv" -census -census_score -census_ids "$TMP/good.idXML" -census_ids_exact \
+run "$TMP/ix/log" -in "$IN" -out "$TMP/ix/tags.tsv" -census_out auto -census_score -census_ids "$TMP/good.idXML" -census_ids_exact \
   ${ARGS[@]+"${ARGS[@]}"}
 cmp -s "$I" "$TMP/ix/tags.census.tsv" || fail "(g) exact join of a clean file differs from the default join"
 XS="$TMP/ix/tags.census_summary.tsv"
@@ -131,7 +131,7 @@ N0=$(val "$XS" census_ids identified_0)
 [ "$(val "$XS" census_ids unidentified_no_psm)" -gt 0 ] || fail "(g) the fixture has no spectrum without a reference"
 refused() {  # name variant pattern before_output
   local d="$TMP/$1"; mkdir -p "$d"
-  "$BIN" -in "$IN" -out "$d/tags.tsv" -census -census_ids "$TMP/$2.idXML" -census_ids_exact ${ARGS[@]+"${ARGS[@]}"} > "$d/log" 2>&1 \
+  "$BIN" -in "$IN" -out "$d/tags.tsv" -census_out auto -census_ids "$TMP/$2.idXML" -census_ids_exact ${ARGS[@]+"${ARGS[@]}"} > "$d/log" 2>&1 \
     && fail "(g) $2 was not refused"
   grep -q -- "$3" "$d/log" || { cat "$d/log" >&2; fail "(g) $2: no message '$3'"; }
   [ ! -e "$d/tags.census.tsv" ] || fail "(g) $2: a census was written"
@@ -144,9 +144,9 @@ refused sc scan "name no MS2 spectrum of -in" after
 refused ff fewforeign "name no MS2 spectrum of -in" after
 # the default join only warns for few foreign references
 mkdir -p "$TMP/ffl"
-run "$TMP/ffl/log" -in "$IN" -out "$TMP/ffl/tags.tsv" -census -census_ids "$TMP/fewforeign.idXML" ${ARGS[@]+"${ARGS[@]}"}
+run "$TMP/ffl/log" -in "$IN" -out "$TMP/ffl/tags.tsv" -census_out auto -census_ids "$TMP/fewforeign.idXML" ${ARGS[@]+"${ARGS[@]}"}
 [ -e "$TMP/ffl/tags.census.tsv" ] || fail "(g) the default join refused few foreign references"
-"$BIN" -in "$IN" -out "$TMP/sub.tsv" -census -census_ids "$TMP/good.idXML" -census_ids_exact -subsample_fraction 0.5 \
+"$BIN" -in "$IN" -out "$TMP/sub.tsv" -census_out auto -census_ids "$TMP/good.idXML" -census_ids_exact -subsample 50% \
   ${ARGS[@]+"${ARGS[@]}"} > "$TMP/sub.log" 2>&1 && fail "(g) exact join under subsampling was not refused"
 grep -q "cannot be combined with subsampling" "$TMP/sub.log" || fail "(g) subsampling message"
 

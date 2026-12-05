@@ -458,14 +458,14 @@ export function installMockBridge(): MockBridge {
     taxonomyStatusCalls: [],
     dataStatusResult: {
       digestDir: '/app/share/FASTag/digest',
-      files: { digestModels: true, digestModelsV2: true, massgapMods: true, calibration: true },
+      files: { digestModels: true, massgapMods: true },
       alkylationDir: '/app/share/FASTag/alkylation',
       proteomes: ['human', 'mouse', 'yeast', 'ecoli'],
       searched: ['/app/share/FASTag/digest', '/app/bin/share-FASTag-digest', '/app/bin/digest'],
       fromEnv: false
     },
     dataStatusCalls: 0,
-    cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_proteome', 'gaps_da'], ok: true, detail: '7 options' },
+    cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_proteome', 'gaps'], ok: true, detail: '7 options' },
     probeOutputs: {},
     probeCalls: [],
     holdProbes: false,

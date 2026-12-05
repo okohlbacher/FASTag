@@ -8,7 +8,7 @@ signal?
 
 Inputs, one row per run (TSV with a header, columns by name):
     run      a run label (unique)
-    census   the run's <out>.census.tsv written with -census -census_ids (columns spectrum, identified, triage, ...)
+    census   the run's <out>.census.tsv written with -census_out (or the 1.20 flag -census) and -census_ids (columns spectrum, identified, triage, ...)
     second   the second search's Sage results.sage.tsv (columns filename, scannr, rank, label, spectrum_q, and
              sage_discriminant_score for --fdr subset)
     mzml     optional: the mzML basename the second search must name in `filename` (default: no check)

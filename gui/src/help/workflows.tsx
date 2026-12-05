@@ -169,9 +169,10 @@ export const WORKFLOWS: HelpPage = {
             rate and the MS1 cycle time), the median ion injection times, the peaks per MS2, and, when the report has
             them, the isobaric kit and redundancy. A tile opens its section of the QC tab (a button in its heading, or a
             click on the tile). A value the report does not give reads n/a, with the reason on the tile and in its
-            tooltip. The row names no good or poor range. When the PSM estimate is switched on, its tile says
-            &quot;estimate, opt-in&quot; and shows the 90 % interval and whether its calibration is a development
-            one.
+            tooltip. The row names no good or poor range. When the report holds a PSM estimate (from a calibration
+            table of your own lab, <L to="param-qc_psm_calibration">{humanName('qc_psm_calibration')}</L>; TSV reports
+            only), its tile says &quot;estimate, opt-in&quot; and shows the 90 % interval and, for a report of FASTag
+            1.20 or older, whether its calibration is a development one.
           </p>
           <p>
             <strong>No verdict.</strong> The QC tab gives no good or poor verdict: no threshold for one has been
@@ -373,7 +374,7 @@ export const WORKFLOWS: HelpPage = {
             a time, with a progress line.
           </p>
           <ul>
-            <li>Rows of different tables are merged by mass, as <L to="param-delta_group">Row width</L> merges the bins of one run: the row with the most spectra takes every row not yet taken within the tolerance of its gap, then the next, without chaining, so a pooled row is at most twice the tolerance wide. The tolerance is the row width the runs used when the app&apos;s History records every run with the same value, else its default, 0.004 Da (a table does not record its own); the caption says which.</li>
+            <li>Rows of different tables are merged by mass, as FASTag merges the bins of one run: the row with the most spectra takes every row not yet taken within the tolerance of its gap, then the next, without chaining, so a pooled row is at most twice the tolerance wide. The tolerance is 0.004 Da, FASTag&apos;s row width; runs of FASTag 1.20 or older could set another, and when the app&apos;s History records every run with the same value, that one is used (a table does not record its own). The caption says which.</li>
             <li>A pooled row has the gap of its row with the most spectra; its spectra, localized, unlocalized and site counts are the sums of its rows. <strong>Tables</strong> counts the runs with the shift.</li>
             <li>The best name is the entry (the name before @) that most of the row&apos;s spectra carry, each run&apos;s row voting with its best name; it is written with the sites the runs named, most localized spectra first, the first three shown (hover for all names, with their spectra and tables).</li>
             <li>The caption names how many tables are pooled; hover it for the files. A file that is not a mass-shift table, or has no residues column, is named and left out.</li>

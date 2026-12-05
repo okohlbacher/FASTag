@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# -subsume_tags and -terminus against the real binary.
+# -subsume_tags and -columns terminus against the real binary.
 #
 # -subsume_tags (on by default) leaves out of -out every row whose path peaks
 # are a contiguous run of another row's on which that row reads exactly its
@@ -24,7 +24,7 @@
 #   - -stream drops the same way (the #end counts are the written rows);
 #   - with -fasta and -entrapment_fasta a row lies only in a row of its hit
 #     class (a target row never gives way to an entrapment-only one).
-# -terminus appends series and terminus as the last two columns and changes
+# -columns terminus appends series and terminus as the last two columns and changes
 # no other column; its values are b/y/'-' and tokens or '-' (a c/z row's series
 # is always '-'); -stream refuses it.
 # Inputs: the Ecoli ion-trap run (0.5 Da) at seed lengths 3 4 5, and the
@@ -50,7 +50,7 @@ trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # lf FILE: FILE with its line endings made LF in place. On Windows FASTag
 # writes its text outputs with CRLF; awk keeps the CR in the last field, so
-# a column cut or compared there (path_mz, -terminus) would differ by it.
+# a column cut or compared there (path_mz, -columns terminus) would differ by it.
 lf() { tr -d '\r' < "$1" > "$1.lf" && mv "$1.lf" "$1" || fail "cannot read $1"; }
 
 run() {  # <name> <input> [args]
@@ -137,7 +137,7 @@ verify() {  # <name> [hit column]: <name>_on and <name>_off; prints "dropped kep
 }
 
 # ---- Ecoli, seed lengths 3 4 5 ----
-L=(-tag_lengths 3 4 5)
+L=(-tag_length 3 4 5)
 run e_on "$SRC" "${L[@]}" -digest_out "$TMP/e_on.digest.tsv" -label_out "$TMP/e_on.label.tsv"
 run e_off "$SRC" "${L[@]}" -subsume_tags off -digest_out "$TMP/e_off.digest.tsv" -label_out "$TMP/e_off.label.tsv"
 [ "$(head -1 "$TMP/e_on.tsv" | awk -F'\t' '{ print $NF }')" = path_mz ] || fail "FASTAG_PATH_PEAKS=1 adds no path_mz column"
@@ -216,19 +216,19 @@ if [ -n "$MGF" ]; then
   [ "$nd" -gt 100 ] || fail "-stream: only $nd rows dropped"
 fi
 
-# ---- -terminus ----
+# ---- -columns terminus ----
 # Ecoli's ion-trap spectra are tagged at 0.5 Da (-tolerance_by_analyzer on):
 # above 25 ppm or 0.02 Da the series column is "-", the tokens are still
 # listed. With -tolerance_by_analyzer off the run is tagged at 20 ppm and the
 # series is called, only through the anchor kinds that were measured to hold
 # (Terminus::anchorUsed: any N side, C, y1 of K/R, a C-terminal set holding
 # K or R).
-run t_on "$SRC" -terminus
-run t_ppm "$SRC" -terminus -tolerance_by_analyzer off
+run t_on "$SRC" -columns terminus
+run t_ppm "$SRC" -columns terminus -tolerance_by_analyzer off
 [ "$(head -1 "$TMP/t_on.tsv" | awk -F'\t' '{ print $(NF - 2) "," $(NF - 1) }')" = series,terminus ] \
-  || fail "-terminus: series and terminus are not the last columns: $(head -1 "$TMP/t_on.tsv")"
+  || fail "-columns terminus: series and terminus are not the last columns: $(head -1 "$TMP/t_on.tsv")"
 awk -F'\t' '{ o = $1; for (i = 2; i <= NF; i++) if (i != NF - 2 && i != NF - 1) o = o "\t" $i; print o }' "$TMP/t_on.tsv" \
-  | cmp -s - "$TMP/d_on.tsv" || fail "-terminus changes other columns or rows"
+  | cmp -s - "$TMP/d_on.tsv" || fail "-columns terminus changes other columns or rows"
 # series and terminus well formed; a called series has a used token in its reading.
 TERM_AWK='
   function used(r, t,   c, a, s) {  # reading r (b/y), its tokens t
@@ -257,39 +257,39 @@ TERM_AWK='
     if (GATED && s != "-") { print "called above 0.02 Da: " $0; exit }
   }'
 bad=$(awk -F'\t' -v GATED=1 "$TERM_AWK" "$TMP/t_on.tsv")
-[ -z "$bad" ] || fail "-terminus at 0.5 Da: $bad"
+[ -z "$bad" ] || fail "-columns terminus at 0.5 Da: $bad"
 tok=$(awk -F'\t' 'NR > 1 && $(NF - 1) != "-"' "$TMP/t_on.tsv" | wc -l | tr -d ' ')
-[ "$tok" -gt 0 ] || fail "-terminus at 0.5 Da lists no tokens"
+[ "$tok" -gt 0 ] || fail "-columns terminus at 0.5 Da lists no tokens"
 bad=$(awk -F'\t' -v GATED=0 "$TERM_AWK" "$TMP/t_ppm.tsv")
-[ -z "$bad" ] || fail "-terminus at 20 ppm: $bad"
+[ -z "$bad" ] || fail "-columns terminus at 20 ppm: $bad"
 called=$(awk -F'\t' 'NR > 1 && $(NF - 2) != "-"' "$TMP/t_ppm.tsv" | wc -l | tr -d ' ')
 ny=$(awk -F'\t' 'NR > 1 && $(NF - 2) == "y" && $(NF - 1) ~ /C\+[KR]$|C\+[KR],/' "$TMP/t_ppm.tsv" | wc -l | tr -d ' ')
 nu=$(awk -F'\t' 'NR > 1 && $(NF - 2) == "-" && $(NF - 1) != "-"' "$TMP/t_ppm.tsv" | wc -l | tr -d ' ')
-echo "-terminus: 0.5 Da $tok rows with tokens, none called; 20 ppm $called of $(($(wc -l < "$TMP/t_ppm.tsv") - 1)) rows called, y with a C-terminal K/R $ny, tokens but no call $nu"
-[ "$called" -gt 0 ] || fail "-terminus calls nothing on the Ecoli run at 20 ppm"
+echo "-columns terminus: 0.5 Da $tok rows with tokens, none called; 20 ppm $called of $(($(wc -l < "$TMP/t_ppm.tsv") - 1)) rows called, y with a C-terminal K/R $ny, tokens but no call $nu"
+[ "$called" -gt 0 ] || fail "-columns terminus calls nothing on the Ecoli run at 20 ppm"
 # The synthetic CID run (exact b/y peaks at 20 ppm, tryptic): y1 of K/R calls y.
 if [ -n "$GEN" ] && [ -n "$DB" ]; then
-  run t_syn "$TMP/syn_cid.mzML" -terminus
+  run t_syn "$TMP/syn_cid.mzML" -columns terminus
   bad=$(awk -F'\t' -v GATED=0 "$TERM_AWK" "$TMP/t_syn.tsv")
-  [ -z "$bad" ] || fail "-terminus on the synthetic run: $bad"
+  [ -z "$bad" ] || fail "-columns terminus on the synthetic run: $bad"
   ny=$(awk -F'\t' 'NR > 1 && $(NF - 2) == "y" && $(NF - 1) ~ /C\+[KR]$|C\+[KR],/' "$TMP/t_syn.tsv" | wc -l | tr -d ' ')
   nb=$(awk -F'\t' 'NR > 1 && $(NF - 2) == "-" && $(NF - 1) ~ /^C\+[KR]$/' "$TMP/t_syn.tsv" | wc -l | tr -d ' ')
-  echo "-terminus, synthetic: $(awk -F'\t' 'NR > 1 && $(NF - 2) != "-"' "$TMP/t_syn.tsv" | wc -l | tr -d ' ') rows called, y with a C-terminal K/R $ny, a lone C+K/R left uncalled $nb"
-  [ "$ny" -gt 0 ] || fail "-terminus: no y1 of K/R called y on the synthetic run"
+  echo "-columns terminus, synthetic: $(awk -F'\t' 'NR > 1 && $(NF - 2) != "-"' "$TMP/t_syn.tsv" | wc -l | tr -d ' ') rows called, y with a C-terminal K/R $ny, a lone C+K/R left uncalled $nb"
+  [ "$ny" -gt 0 ] || fail "-columns terminus: no y1 of K/R called y on the synthetic run"
   # c/z rows (a synthetic ETD run, -ion_series auto) are never called: c/z
   # anchors were not measured; their tokens are still listed.
   "$GEN" --write-mzml "$DB" "$TMP/syn_etd.mzML" etd > /dev/null || fail "writing the synthetic ETD run"
-  run t_etd "$TMP/syn_etd.mzML" -terminus -ion_series auto
+  run t_etd "$TMP/syn_etd.mzML" -columns terminus -ion_series auto
   ic=$(head -1 "$TMP/t_etd.tsv" | awk -F'\t' '{ for (i = 1; i <= NF; i++) if ($i == "ion_series") print i }')
-  [ -n "$ic" ] || fail "-terminus on the ETD run: no ion_series column"
+  [ -n "$ic" ] || fail "-columns terminus on the ETD run: no ion_series column"
   ncz=$(awk -F'\t' -v c="$ic" 'NR > 1 && $c == "cz"' "$TMP/t_etd.tsv" | wc -l | tr -d ' ')
   ncs=$(awk -F'\t' -v c="$ic" 'NR > 1 && $c == "cz" && $(NF - 2) != "-"' "$TMP/t_etd.tsv" | wc -l | tr -d ' ')
   nct=$(awk -F'\t' -v c="$ic" 'NR > 1 && $c == "cz" && $(NF - 1) != "-"' "$TMP/t_etd.tsv" | wc -l | tr -d ' ')
-  echo "-terminus, synthetic ETD: $ncz c/z rows, $nct with tokens, $ncs called"
-  [ "$ncz" -gt 0 ] && [ "$nct" -gt 0 ] || fail "-terminus on the ETD run: no c/z rows with tokens ($ncz, $nct)"
-  [ "$ncs" = 0 ] || fail "-terminus called $ncs c/z rows"
+  echo "-columns terminus, synthetic ETD: $ncz c/z rows, $nct with tokens, $ncs called"
+  [ "$ncz" -gt 0 ] && [ "$nct" -gt 0 ] || fail "-columns terminus on the ETD run: no c/z rows with tokens ($ncz, $nct)"
+  [ "$ncs" = 0 ] || fail "-columns terminus called $ncs c/z rows"
 fi
-printf 'spectrum s 500.25 2\n300.1 10\n400.2 20\n\n' | "$BIN" -stream -terminus > /dev/null 2> "$TMP/st_t.err" \
-  && fail "-stream -terminus accepted"
-grep -q -- '-stream cannot be combined with -terminus' "$TMP/st_t.err" || fail "-stream -terminus: no refusal message"
+printf 'spectrum s 500.25 2\n300.1 10\n400.2 20\n\n' | "$BIN" -stream -columns terminus > /dev/null 2> "$TMP/st_t.err" \
+  && fail "-stream -columns terminus accepted"
+grep -q -- '-stream cannot be combined with -columns terminus' "$TMP/st_t.err" || fail "-stream -columns terminus: no refusal message"
 echo "subsume_cli_test: all checks passed"
