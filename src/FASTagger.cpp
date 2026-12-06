@@ -419,7 +419,6 @@ namespace FASTag
       std::vector<int> rank;           ///< 1 = most intense
       std::vector<uint8_t> has_compl;  ///< bit z-1 set if a complement exists at charge z
       double precursor_mass = 0;
-      int prec_charge = 2;             ///< as tagged (<= 0 already defaulted to 2)
       int n_frag_charges = 1;
       std::vector<int> n_with_compl;   ///< indexed by fragment charge
       /// Nearest-peak index over spec, for complements and buildGraph. Points at
@@ -433,7 +432,6 @@ namespace FASTag
     {
       Prepared s;
       s.precursor_mass = precursor_mz * charge - charge * PROTON;
-      s.prec_charge = charge;
       // +2 fragments are only sought from precursors of charge >= 3, as DirecTag
       // (Tabb et al. 2008) specifies.
       // Capped at 8: has_compl is a uint8_t bitmask, so bit z-1 for z > 8 is

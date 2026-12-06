@@ -456,7 +456,7 @@ namespace FASTag
     std::vector<std::vector<double>> mz_logp_;              ///< [k][rank] -> log of the p-value
     size_t mzRank(size_t ki, double sse) const;             ///< upper_bound position in mz_null_[ki]
     std::shared_ptr<const Alphabet> alpha_;                 ///< residue + pair tables
-    ComplementSpec compl_;                                  ///< complement rule and tolerance
+    ComplementSpec compl_;                                  ///< complement tolerance and ion-pair deltas
   };
 
   /**
