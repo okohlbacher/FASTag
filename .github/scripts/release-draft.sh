@@ -40,15 +40,20 @@ esac
 WAIT=${RELEASE_WAIT:-0}
 # id draft assets, one line per release of TAG (the tag compared as a jq
 # argument, never spliced into the program): a release whose tag_name is TAG,
-# or a DRAFT named TAG. The API may list a draft's tag_name as
+# or a DRAFT named TAG whose tag_name reads untagged-<hash> (a draft of another
+# tag is never taken by its name). The API may list a draft's tag_name as
 # untagged-<hash> (it did for the v1.21.0 drafts within an hour, and for the
 # old v1.18.0 one): matched by tag_name alone, a re-run of ci.yml's tag run
 # found no draft, created a second one, and windows.yml's receipt named the
 # first (v1.21.0 stayed unpublished). Every draft this script creates is named
 # TAG, so a re-run finds it again, and windows.yml's find matches the same one.
+# Not covered: a second create while the API does not list the first draft yet
+# (seconds after its POST); ci.yml's concurrency keeps one tag run at a time,
+# and a re-run comes minutes later. ponytail: no lock across runs; record the
+# id in an artifact of the run if that window ever bites.
 list() {
   gh api "repos/$REPO/releases?per_page=100" --paginate \
-    | jq -r --arg t "$TAG" '.[] | select(.tag_name == $t or (.draft == true and .name == $t))
+    | jq -r --arg t "$TAG" '.[] | select(.tag_name == $t or (.draft == true and .name == $t and (.tag_name | startswith("untagged-"))))
                                  | "\(.id) \(.draft) \(.assets | length)"'
 }
 check() {  # one acceptable release: its id, rc 0; none: rc 1; refused: rc 3

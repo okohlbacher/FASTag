@@ -289,9 +289,9 @@ fixtures; id1=$(rd create v1.2.3) && jq 'map(.tag_name = "untagged-0123456789abc
 id2=$(rd create v1.2.3) && idw=$(rd find v1.2.3) && [ "$id1" = "$id2" ] && [ "$idw" = "$id1" ] && [ "$(jq length "$F/releases.state.json")" = 1 ] \
   && [ "$(grep -c 'POST' "$F/calls")" = 1 ] && ok "release-draft: a re-run of ci.yml alone reuses its draft (one POST); windows.yml finds the same id" \
   || bad "release-draft: re-run of ci.yml alone" "$F/log"
-# The receipt check then accepts windows.yml's receipt for that id (the id both runs agree on).
-mkdir -p "$F/rcpt"; jq -n --argjson rid "$id1" '{release: "v1.2.3", release_id: $rid}' > "$F/rcpt/gates.json"
-[ "$(jq .release_id "$F/rcpt/gates.json")" = "$id2" ] && ok "release-draft: the receipt windows.yml wrote names the draft the re-run uses" || bad "release-draft: receipt id after a re-run"
+# The receipt check (wait-release-gates.sh) of the re-run, with its draft id, accepts windows.yml's receipt for the
+# first draft id: the same release (defined below with the other wait-release-gates cases).
+RERUN_IDS="$id1 $id2"
 # Never a second draft: two drafts named <tag> (one untagged), or a published release plus a draft of that name, stop the run.
 fixtures; st '[{"id": 50, "tag_name": "untagged-aaa", "name": "v1.2.3", "draft": true, "body": "", "assets": []}, {"id": 60, "tag_name": "v1.2.3", "name": "v1.2.3", "draft": true, "body": "", "assets": []}]'
 rd create v1.2.3 > /dev/null && bad "release-draft: two drafts named <tag> fail" || { [ "$(mut)" = 0 ] && grep -q "has 2 releases" "$F/log" \
@@ -299,6 +299,9 @@ rd create v1.2.3 > /dev/null && bad "release-draft: two drafts named <tag> fail"
 fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "name": "v1.2.3", "draft": false, "body": "", "assets": []}, {"id": 60, "tag_name": "untagged-bbb", "name": "v1.2.3", "draft": true, "body": "", "assets": []}]'
 rd create v1.2.3 > /dev/null && bad "release-draft: a published release plus a draft of its name fail" || { [ "$(mut)" = 0 ] \
   && ok "release-draft: a published release plus a draft of its name fail, nothing created" || bad "release-draft: published plus draft" "$F/log"; }
+# A draft of another tag named like this one is not taken by its name (only an untagged-... draft is).
+fixtures; st '[{"id": 50, "tag_name": "v1.2.2", "name": "v1.2.3", "draft": true, "body": "", "assets": []}]'
+id=$(rd create v1.2.3) && [ "$id" != 50 ] && [ "$(grep -c 'POST' "$F/calls")" = 1 ] && ok "release-draft: a draft of another tag named <tag> is not taken" || bad "release-draft: other tag's draft by name" "$F/log"
 # A published release's name is not a match on its own: only drafts are matched by name.
 fixtures; st '[{"id": 50, "tag_name": "v1.2.2", "name": "v1.2.3", "draft": false, "body": "", "assets": []}]'
 id=$(rd create v1.2.3) && [ "$id" != 50 ] && [ "$(grep -c 'POST' "$F/calls")" = 1 ] && ok "release-draft: a published release of another tag named <tag> is not taken" || bad "release-draft: published name" "$F/log"
@@ -368,6 +371,12 @@ fixtures; wruns "$(wrun 951 1 push in_progress null v1.2.3), $(wrun 950 1 push c
 wg v1.2.3 "$F/g" 5 && ok "R4: wait-release-gates: an older failed push run does not stop the newer one's receipt" || bad "R4: older failed run short-circuited" "$F/log"
 fixtures; wruns "$(wrun 951 1 push in_progress null v1.2.3), $(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3; arts 951 x
 wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: an older push run's receipt does not count" || ok "R4: wait-release-gates: only the newest push run of the tag counts (an older one's receipt does not)"
+# The re-run of ci.yml alone (release-draft cases above): its draft id, the one create returned on the re-run, takes
+# windows.yml's receipt naming the id create returned the first time.
+read -r rid1 rid2 <<< "$RERUN_IDS"
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3 1 "$rid1"
+env GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GH_TOKEN=x GATES_POLL=0 FETCH_SLEEP=0 bash "$S/wait-release-gates.sh" windows.yml v1.2.3 "$rid2" "$F/g" 5 > "$F/log" 2>&1 \
+  && ok "wait-release-gates: a re-run of ci.yml alone accepts windows.yml's receipt (one draft id across the re-run)" || bad "wait-release-gates: receipt after a re-run" "$F/log"
 # Round 4, item 3: dispatch pairs.
 fixtures; wruns "$(wrun 960 1 workflow_dispatch in_progress null b), $(wrun 950 1 workflow_dispatch completed '"success"' b)"; gates 950 ci-promotion-test-x 1 42 1 workflow_dispatch p0
 wg ci-promotion-test-x "$F/g" 2 && bad "R4-3: the receipt of another dispatch pair does not count" \
