@@ -7898,6 +7898,7 @@ int main(int argc, const char** argv)
   };
   staged_args.reserve(2 * args.size());
   std::vector<const char*> rewritten{args.front()};
+  bool writes_export = false;  // a -write_ini or description option (TOPPBase writes it)
   for (size_t i = 1; i < args.size(); ++i)
   {
     const std::string opt = args[i];
@@ -7908,6 +7909,7 @@ int main(int argc, const char** argv)
                       : (opt == "-write_json" || opt == "-write_nested_json") ? ".json"
                                                                               : nullptr;
     if (!ext) continue;
+    writes_export = true;
     const bool has_value = i + 1 < args.size() && !is_option(args[i + 1]);
     const std::string v = has_value ? std::string(args[i + 1]) : std::string();
     if (has_value) ++i;
@@ -7941,6 +7943,10 @@ int main(int argc, const char** argv)
 
   TOPPFASTag tool;
   TOPPBase::ExitCodes rc;
+  // A -write_ini or tool description export: TOPPBase checks its path itself (File::writable, not through
+  // TOPPFASTag's getters), so the whole export is one held option read (Windows: a stop request waits for it).
+  std::optional<FASTag::Outputs::OptionRead> export_read;
+  if (writes_export) export_read.emplace("-write_ini");
   // TOPPBase::main catches OpenMS's own exceptions only. Anything else -- a
   // standard library error from a reader, bad_alloc -- would reach
   // std::terminate: an abort, no exit code, the message buried in a runtime
@@ -7955,6 +7961,7 @@ int main(int argc, const char** argv)
               << std::endl;
     rc = TOPPBase::UNKNOWN_ERROR;
   }
+  export_read.reset();
   // The outputs: renamed onto their names when the run succeeded (exit
   // code 0); after any other exit code their temporary files are removed
   // and the files an earlier run left stay as they were.
