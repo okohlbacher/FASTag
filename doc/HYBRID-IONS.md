@@ -64,14 +64,14 @@ that row:
 | `-recon_out`, `-recon_id_out`, `-delta_out`, `-massgap_out`, shortlist | TagRecon with the row's ion pair (b/y or c/z•) |
 | `-digest_out`, `-label_out` | the row's reversed-read offset (+18.0106 b/y, -15.0347 c/z•) |
 | `-alkylation_out` | b/y rows only; c/z• rows are counted as not b/y (`excluded_non_by`) |
-| `-species` | b/y rows only, through a per-row flag (`Block::row_series`); the c/z• rows of hybrid spectra are left out and counted in `Ion series: N tag rows read as c/z-dot ions were left out of -species` |
+| `-species_out` | b/y rows only, through a per-row flag (`Block::row_series`); the c/z• rows of hybrid spectra are left out and counted in `Ion series: N tag rows read as c/z-dot ions were left out of -species` |
 | benchmark scorer (`bench/fastag-bench`, `score.py`) | the row's `ion_series`; rank = file order = merged E-value order |
 
 ## What still reads a hybrid spectrum as b/y
 
 Under `both` these steps read a hybrid spectrum once, as b/y (their 1.12 reading). They are not two-pass:
 
-- the precursor hypotheses of `-unknown_charge` and `-isotope_error` (charge and isotope evidence from b/y
+- the precursor hypotheses of `-unknown_charge` and `-precursor_isotope_errors` (charge and isotope evidence from b/y
   complement pairs only);
 - `-check_header_charge` (b/y complement pairs);
 - the `-complement_tolerance_unit auto` probe (probes the spectrum with the b/y parameters);

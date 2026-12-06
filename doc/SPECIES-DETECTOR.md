@@ -24,7 +24,7 @@ taxon), **adjusted** (observed once sequence shared with other taxa has been
 subtracted -- equal to observed unless `-species_deconvolve` is given), expected
 (from the taxon's index breadth), log_pvalue, qvalue. Rows are ordered by
 adjusted. Only taxa supported by at least 5 spectra are tested and listed, and
-at most 50 rows are written. Tags shorter than the index `k` are ignored (`-species_min_len`).
+at most 50 rows are written. Tags shorter than the index `k` are ignored (`-species_min_length`).
 
 `adjusted` replaced `enrichment`, which was never usable for ranking: a small
 proteome gives a tiny expectation and therefore a huge ratio, and this document
@@ -288,10 +288,10 @@ accepted and ignored. The default (`none`) and the decoy call are unchanged.
 
 Tags are written N->C under a y-ion assumption, so a tag read from b ions is
 written reversed. The species lookup reads only the written orientation;
-`-orientation` (default both) applies to `-fasta` and reconciliation only and
+`-db_orientation` (default both) applies to `-fasta` and reconciliation only and
 is deliberately not coupled to it, because its default would change the
 species report. `-species_orientation both` looks every tag up as written and
-reversed (I/L folded after reversal, as `-orientation both` folds), each
+reversed (I/L folded after reversal, as `-db_orientation both` folds), each
 reading through the same per-tag rule (share cap, whole-tag rule, margin),
 and combines them (`combineOrientations`, SpeciesEvidence.h):
 

@@ -3,6 +3,10 @@
 
 The dataset JSON fixes inputs, truth and chemistry before evaluation. Uses the
 repository's existing FASTag/Sage readers, paper scorer and process timer.
+
+FASTag 1.20 or older only: 1.21 removed -tmt_pseudo_filter and -tmt_reporter_filter
+(experimental since 1.13.2, never held-out tested; no replacement), so every arm but baseline and
+off exits 6 under 1.21 and later. Give --feature a 1.13.2-1.20 binary.
 """
 from __future__ import annotations
 import argparse

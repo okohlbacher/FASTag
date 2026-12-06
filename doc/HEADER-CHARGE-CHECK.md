@@ -54,7 +54,7 @@ Otherwise the complement call decides:
 
 ## Options and limits
 
-The complement window follows `-complement_tolerance`. Precursors without a charge are not checked;
+The complement window follows `-complement_window`. Precursors without a charge are not checked;
 `-unknown_charge` handles them. `-stream` refuses all three options, and `-dump_spectrum` refuses `both`.
 
 ## Results on DEV

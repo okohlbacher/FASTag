@@ -1163,6 +1163,15 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}
                    ${PROJECT_VERSION})
   set_tests_properties(citation_metadata_test PROPERTIES SKIP_RETURN_CODE 77)
+  # README, BUILDING, doc/*.md and bench/ use no option name or value of
+  # data/cli/removed-options.tsv (tools/check_removed_names.py: historical files
+  # and notes allowed), after a self-test that a planted hit is found. Skips (77)
+  # without python3.
+  add_test(NAME removed_names_docs_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; \"\$PY\" \"\$0\" --self-test && exec \"\$PY\" \"\$0\" \"\$1\""
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_removed_names.py
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(removed_names_docs_test PROPERTIES SKIP_RETURN_CODE 77)
 
   add_test(NAME gui_notices_appimage_test
            COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$0\" \"\$1\""

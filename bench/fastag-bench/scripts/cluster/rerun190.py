@@ -29,7 +29,12 @@ os.makedirs(d, exist_ok=True); os.makedirs(o, exist_ok=True)
 env = dict(os.environ, FASTAG_FULL_PRECISION="1", OPENMS_TMPDIR="/dev/shm/kohlbach-tmp", TMPDIR="/dev/shm/kohlbach-tmp")
 env.pop("FASTAG_DIGEST_DIR", None)
 st = {"cmd": {}}
-term = [FASTAG, "-in", r["input"], "-tag_length", "4", "-threads", TH, "-subsample_fraction", "0.25",
+# -subsample_fraction F is -subsample <100F>% from FASTag 1.21 on (the old name exits 6 there)
+if tuple(int(x) for x in VER.split(".")[:2]) >= (1, 21):
+    SUB = ["-subsample", "25%"]
+else:
+    SUB = ["-subsample_fraction", "0.25"]  # removed-name-ok: FASTag 1.20 and older
+term = [FASTAG, "-in", r["input"], "-tag_length", "4", "-threads", TH, *SUB,
         "-fragment_tolerance", "20.0", "-fragment_tolerance_unit", "ppm"]
 if "cterm_tags" in r["termini"]:
     a = term + ["-out", f"{d}/A.tags.tsv", "-digest_out", f"{o}/A.digest.tsv", "-label_out", f"{o}/A.label.tsv", "-digest_models", MODELS]

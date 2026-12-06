@@ -33,8 +33,8 @@ FASTag's default fragment tolerance is **20 ppm**, for high-resolution MS2 (Orbi
 timsTOF, Astral). This run's MS2 spectra were recorded in the ion trap, which resolves far
 less. FASTag reads the analyser of each MS2 spectrum from the file (here the Thermo filter
 string, `ITMS + c NSI d w Full ms2 ...`) and tags ion-trap spectra at 0.5 Da
-(`-tolerance_by_analyzer`, on by default; `-fragment_tolerance_itms`), so no tolerance needs
-to be given:
+(the default since 1.15.5; `-fragment_tolerance_itms` sets the ion-trap tolerance and
+`-uniform_tolerance` turns the rule off), so no tolerance needs to be given:
 
 ```bash
 FASTag -in examples/Ecoli_MS2_small.mzML -out tags.tsv
@@ -51,8 +51,8 @@ The ion-trap tolerance applies to the tags only: the placement and mass-shift re
 (step 3) use `-fragment_tolerance`. A spectrum whose analyser the file does not name is
 tagged at `-fragment_tolerance` too; for ion-trap data without that information, give
 `-fragment_tolerance 0.3 -fragment_tolerance_unit Da` yourself. FASTag then notices a
-mismatch from the peak spacing. With `-tolerance_by_analyzer off`, this run is tagged at
-20 ppm and warns:
+mismatch from the peak spacing. With `-uniform_tolerance`, this run is tagged at 20 ppm and
+warns:
 
 ```
 No two peaks anywhere in this file are closer than 0.600342 Th, yet the fragment tolerance is
@@ -117,7 +117,7 @@ Expected: 105 tag rows from 57 spectra in `hits.tsv` (59 `fwd`, 46 `rev`), and 5
 most useful part of the log: for each length it compares the matches with the number expected
 by chance against these sequences. Length 4 matches no more often than chance (0.8x), so those
 rows say little; length-5 matches are 3.9 times more frequent than chance. To keep only the
-informative lengths, add `-min_filter_length 5` (40 rows from 13 spectra), or extend further
+informative lengths, add `-fasta_min_length 5` (40 rows from 13 spectra), or extend further
 (`-extension 2` reaches length 7, at 641x enrichment).
 
 `fasta_hit` is `fwd` when the tag occurs as written and `rev` when it occurs reversed (read
@@ -132,7 +132,7 @@ match), `db_genes` (the `GN=` of the FASTA header, `-` here because this FASTA h
 ### Step 3: where do the tags lie in the proteins?
 
 `-recon_out` places each reported tag on tryptic peptides of the database and checks both
-flanking masses; `-census` adds one row per spectrum saying what became of it. The flanks are
+flanking masses; `-census_out auto` adds one row per spectrum saying what became of it. The flanks are
 checked at `-fragment_tolerance`, which the per-analyser rule of step 1 does not change, so
 give this ion-trap run its tolerance in Da (at the 20 ppm default, flanks that are off by
 0.01 Da no longer fit, and only 5 spectra are placed with both flanks):
@@ -141,7 +141,7 @@ give this ion-trap run its tolerance in Da (at the 20 ppm default, flanks that a
 FASTag -in examples/Ecoli_MS2_small.mzML -out place.tsv \
        -fragment_tolerance 0.5 -fragment_tolerance_unit Da \
        -fasta examples/Ecoli_MS2_small.fasta -extension 1 \
-       -recon_out place.recon.tsv -census
+       -recon_out place.recon.tsv -census_out auto
 ```
 
 ```
@@ -179,9 +179,9 @@ FASTag could read and how much of it your proteins explain.
   ion-trap and Orbitrap MS2 needs no setting for its tags: each spectrum gets its analyser's
   tolerance.
 - A proteome-sized database needs longer tags: `-extension 3` (README, Usage), as in Part 2.
-- `-species` names the organisms in a run (needs the taxonomy index; README, Species detection).
-- `-shortlist_out` and `-fasta_out` reduce a database for a search engine, with the shortlist
-  recipe of doc/SHORTLIST.md as their defaults (README, Protein shortlist and search hand-off).
+- `-species_out auto` names the organisms in a run (needs the taxonomy index; README, Species detection).
+- `-shortlist_out` and `-fasta_out` reduce a database for a search engine; `-preset db_reduction`
+  gives them the shortlist recipe of doc/SHORTLIST.md (README, Protein shortlist and search hand-off).
 
 ## Part 2: PXD000001
 
@@ -268,12 +268,13 @@ source tree, not in the release downloads.
 FASTag -in PXD000001.mzML -out pxd1.hits.tsv \
        -fixed_modifications "Methylthio (C)" "TMT6plex (K)" "TMT6plex (N-term)" \
        -fasta erwinia_carotovora.fasta -extension 3 \
-       -recon_out pxd1.recon.tsv -shortlist_out pxd1.shortlist.tsv -census
+       -recon_out pxd1.recon.tsv -shortlist_out pxd1.shortlist.tsv -census_out auto \
+       -preset db_reduction -shortlist_max_evalue 10
 ```
 
 ```
-Shortlist recipe defaults (doc/SHORTLIST.md): -tag_length 4, -shortlist_min_spectra 1, -recon_min_length 6, -recon_missed_cleavages 2, -shortlist_gapped on, -shortlist_max_evalue 10; an option given on the command line wins, and one in an INI when its value is not the option's default (an INI value equal to the default counts as not given).
-Recon index: 4499 proteins, 1455924 residues, 11 isobaric rules; min tag length 6 (shortlist recipe default)
+Preset db_reduction: -tag_length 4, -shortlist_min_spectra 1, -shortlist_gapped on, -recon_min_length 6, -recon_missed_cleavages 2; an option given on the command line wins, and one in an INI when its value is not the option's default (an INI value equal to the default counts as not given).
+Recon index: 4499 proteins, 1455924 residues, 11 isobaric rules; min tag length 6 (preset db_reduction)
 Filter: 4499 sequences, 1455924 residues; minimum tag length 7 (derived); 11 isobaric rules
 Census: 6103 MS2 spectra read, 3103 with a reported tag (2397 placed), 973 no_tags -> ...
 Shortlist protease check: Trypsin fits the tag ends best.
@@ -287,9 +288,11 @@ Shortlist: 476 of 476 proteins with evidence kept, not FDR-controlled -> pxd1.sh
    10        13714         2944            0   34736.0x
 ```
 
-`-shortlist_out` switches on the shortlist recipe (doc/SHORTLIST.md): seed tags of 4
+`-preset db_reduction` switches on the shortlist recipe (doc/SHORTLIST.md): seed tags of 4
 residues, placed tags from 6, gapped placements counted, and a protein kept from one
-spectrum; the `-extension 3` given here replaces the recipe's extension 6. Expected: against
+spectrum; the `-extension 3` given here replaces the recipe's extension 6, and
+`-shortlist_max_evalue 10` its E-value of 100 (10 was the recipe's value until 1.20, when
+`-shortlist_out` alone switched the recipe on; the numbers here were made with it). Expected: against
 4,499 proteins only tags of 7 residues or more are matched; 12,739 tag rows from 3,103
 spectra pass, 2,397 spectra are placed on a peptide (`pxd1.recon.tsv`, 43,321 placements),
 and the shortlist keeps all 476 proteins with tag evidence. The run took 1.7 s and 393 MB on
