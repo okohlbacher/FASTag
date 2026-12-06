@@ -824,6 +824,12 @@ namespace FASTag
     // (".<date>_<time>_<pid>_<n>.omswt"); a TerminateProcess between the two
     // left the probe behind (1.21.0 candidate, stop_request_cli_test (d)).
     SRWLOCK g_option_lock = SRWLOCK_INIT;
+    // This thread's OptionRead depth: the lock is taken at the outermost one
+    // only (an SRW lock is not re-entrant).
+    thread_local int t_option_depth = 0;
+    // Set by the watcher right before it waits for the lock (the test hook
+    // waits for it).
+    std::atomic<bool> g_watcher_at_option_lock{false};
 
     // The watcher thread. Outside a commit: as the SIGTERM handler, then the
     // end of the process. A commit in progress (or done) is told to roll
@@ -852,6 +858,7 @@ namespace FASTag
       // writable probe) ends first, and none starts after it: the lock is
       // never released, the process ends holding it. Option reads take
       // milliseconds; the app's kill after its grace stays the backstop.
+      g_watcher_at_option_lock.store(true);
       AcquireSRWLockExclusive(&g_option_lock);
       // Unlike a signal handler this
       // thread may wait for the slot registry: no slot is re-registered (its
@@ -1432,23 +1439,28 @@ namespace FASTag
     }
 
 #ifdef _WIN32
-    OptionRead::OptionRead(const std::string& name)
+    OptionRead::OptionRead(const std::string& name, bool hold) : held_(hold)
     {
-      AcquireSRWLockShared(&g_option_lock);
+      if (!held_) return;
+      if (t_option_depth++ == 0) AcquireSRWLockShared(&g_option_lock);
       // Test hook FASTAG_TEST_STOP_IN_OPTION_READ=<option> (stop_request_cli_test (f)): the stop request made
-      // inside the first read of that option, before TOPPBase's check of it, and seen by the watcher; the read
-      // then goes on. The watcher must wait for it: the line below is written only if the process is still there.
+      // inside the first read of that option, before TOPPBase's check of it, once the watcher is about to take
+      // the lock; the read then goes on. The watcher must wait for it: the line below is written only if the
+      // process is still there 1.5 s later.
       static std::atomic<bool> once{false};
       const char* at = testHook("FASTAG_TEST_STOP_IN_OPTION_READ");
       if (at && name == at && !once.exchange(true) && g_stop_event && SetEvent(g_stop_event))
       {
-        for (int ms = 0; ms < 10000 && !g_stop_requested.load(); ++ms) Sleep(1);
+        for (int ms = 0; ms < 10000 && !g_watcher_at_option_lock.load(); ++ms) Sleep(1);
         Sleep(1500);  // time the watcher would have to end the process inside the read
         std::cerr << "FASTAG_TEST stop_in_option_read held" << std::endl;
       }
     }
 
-    OptionRead::~OptionRead() { ReleaseSRWLockShared(&g_option_lock); }
+    OptionRead::~OptionRead()
+    {
+      if (held_ && --t_option_depth == 0) ReleaseSRWLockShared(&g_option_lock);
+    }
 #endif
   }
 

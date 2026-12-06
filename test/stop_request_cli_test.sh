@@ -23,6 +23,8 @@
 #       removes a writable probe (.<date>_<time>_<pid>_<n>.omswt): the watcher
 #       waits for the read to end (the hook's line is written), exit 143, and
 #       nothing is left, the probe included (it once was: (d), 1.21.0)
+#   (g) a request during a -write_ini export (TOPPBase's own path check):
+#       held the same way, exit 143, nothing left
 # The test hooks are live only with FASTAG_TEST_HOOKS=1.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
@@ -178,6 +180,17 @@ PS
   grep -q "FASTAG_TEST stop_in_option_read held" "$F/run.log" \
     || { cat "$F/run.log" >&2; fail "(f) the watcher ended the run inside an option read"; }
   [ "$(ls -A "$F")" = run.log ] || fail "(f) a stop inside an option read left files: $(ls -A "$F" | tr '\n' ' ')"
+
+  # ---- (g) a request during a -write_ini export (TOPPBase checks that path itself) ----
+  EVENT="Local\\fastag-stop-test-$$-$RANDOM"
+  F="$TMP/export"
+  mkdir -p "$F"
+  ( cd "$F" && env FASTAG_STOP_EVENT="$EVENT" FASTAG_TEST_STOP_IN_OPTION_READ=-write_ini "$BIN" -write_ini x.ini > run.log 2>&1 )
+  rc=$?
+  [ "$rc" = 143 ] || { cat "$F/run.log" >&2; fail "(g) a stop during an export: exit $rc, not 143"; }
+  grep -q "FASTAG_TEST stop_in_option_read held" "$F/run.log" \
+    || { cat "$F/run.log" >&2; fail "(g) the watcher ended the run inside the export"; }
+  [ "$(ls -A "$F")" = run.log ] || fail "(g) a stop during an export left files: $(ls -A "$F" | tr '\n' ' ')"
 fi
 
 echo "stop_request_cli_test: all checks passed"
