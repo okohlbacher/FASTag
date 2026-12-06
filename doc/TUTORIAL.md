@@ -8,10 +8,10 @@ You need the FASTag command line (README, Install). Check the version:
 
 ```bash
 FASTag --help | grep Version
-# Version: 1.16.2 (OpenMS 3.7.0-pre-HEAD-2026-11-02); RawFileReader ...
+# Version: 1.21.1 (OpenMS 3.7.0-pre-HEAD-2026-12-03); RawFileReader ...
 ```
 
-The numbers below were produced with FASTag 1.16.2. Another version can give other counts.
+The numbers below were produced with FASTag 1.21.1. Another version can give other counts.
 
 ## Part 1: a small *E. coli* run
 
@@ -42,9 +42,10 @@ FASTag -in examples/Ecoli_MS2_small.mzML -out tags.tsv
 
 ```
 Tolerance by analyzer: ion-trap MS2 at 0.5 Da, complement window 0.179418 Da (measured; ...); other MS2 at 20 ppm. ...
-139 MS2 spectra, 5913 tags
+139 MS2 spectra, 6028 tags
+Subsumed tags dropped: 0
 Tolerance by analyzer: 139 ion-trap MS2 tagged at 0.5 Da, 0 other MS2 at 20 ppm
-FASTag took 0.13 s (wall), ...
+FASTag took 0.03 s (wall), ...
 ```
 
 The ion-trap tolerance applies to the tags only: the placement and mass-shift reports
@@ -62,16 +63,16 @@ high-resolution tolerance looks like, ... If the MS2 is ion trap, try -fragment_
 139 MS2 spectra, 2028 tags
 ```
 
-Expected: `tags.tsv` has 5,913 rows plus a header, from all 139 spectra (at most 50 tags per
-spectrum, `-max_tags`). Wall time on an Apple M4 Max was 0.13 s (0.17 s including
+Expected: `tags.tsv` has 6,028 rows plus a header, from 138 of the 139 spectra (at most 50
+tags per spectrum, `-max_tags`). Wall time on an Apple M4 Max was 0.03 s (0.07 s including
 start-up). The first rows:
 
 ```
 spectrum                                        tag  length charge nterm_mass cterm_mass extended gapped evalue      min_conf mean_conf fasta_hit
-controllerType=0 controllerNumber=1 scan=11461  VAD  3      1      481.2681   448.2114   0        0      0.00480136  0.636    0.807     -
-controllerType=0 controllerNumber=1 scan=11461  SVA  3      1      394.1951   563.2793   0        0      0.00787212  0.594    0.793     -
-controllerType=0 controllerNumber=1 scan=11461  CVA  3      1      321.2195   563.2563   0        0      0.00901202  0.685    0.823     -
-controllerType=0 controllerNumber=1 scan=11461  VAE  3      1      481.2719   434.1920   0        0      0.0213065   0.686    0.824     -
+controllerType=0 controllerNumber=1 scan=11461  VAD  3      1      481.2681   448.2114   0        0      0.000444267 0.636    0.807     -
+controllerType=0 controllerNumber=1 scan=11461  SVA  3      1      394.1951   563.2793   0        0      0.000728402 0.594    0.793     -
+controllerType=0 controllerNumber=1 scan=11461  CVA  3      1      321.2195   563.2563   0        0      0.000833876 0.685    0.823     -
+controllerType=0 controllerNumber=1 scan=11461  VAE  3      1      481.2719   434.1920   0        0      0.00197148  0.686    0.824     -
 ```
 
 (The file is tab-separated; it is aligned here for reading.)
@@ -104,25 +105,27 @@ FASTag -in examples/Ecoli_MS2_small.mzML -out hits.tsv \
 
 ```
 Filter: 3 sequences, 876 residues; minimum tag length 4 (derived); 13 isobaric rules
-139 MS2 spectra, 6671 tags -> 105 after filtering
+139 MS2 spectra, 6318 tags -> 100 after filtering
+Subsumed tags dropped: 9
+Tolerance by analyzer: 139 ion-trap MS2 tagged at 0.5 Da, 0 other MS2 at 20 ppm
   len         tags      matched    by chance enrichment
-    3          182            0           77          -
-    4         2450           70           90       0.8x  <- at chance
-    5         4039           40           10       3.9x
-Wrote 57 spectra to hits.mzML (two-pass, O(1) memory)
+    3          226            0           96          -
+    4         2283           65           84       0.8x  <- at chance
+    5         3809           44           10       4.5x
+Wrote 48 spectra to hits.mzML (two-pass, O(1) memory)
 ```
 
-Expected: 105 tag rows from 57 spectra in `hits.tsv` (59 `fwd`, 46 `rev`), and 57 spectra in
+Expected: 100 tag rows from 48 spectra in `hits.tsv` (61 `fwd`, 39 `rev`), and 48 spectra in
 `hits.mzML`. Tags shorter than 4 are not matched at all (the derived minimum). The table is the
 most useful part of the log: for each length it compares the matches with the number expected
 by chance against these sequences. Length 4 matches no more often than chance (0.8x), so those
-rows say little; length-5 matches are 3.9 times more frequent than chance. To keep only the
-informative lengths, add `-fasta_min_length 5` (40 rows from 13 spectra), or extend further
-(`-extension 2` reaches length 7, at 641x enrichment).
+rows say little; length-5 matches are 4.5 times more frequent than chance. To keep only the
+informative lengths, add `-fasta_min_length 5` (44 rows from 14 spectra), or extend further
+(`-extension 2` reaches length 7, at 797x enrichment).
 
 `fasta_hit` is `fwd` when the tag occurs as written and `rev` when it occurs reversed (read
 off b ions). The rows with the lowest E-value are length-5 tags of rplF from one spectrum
-(`DGWAQ`, E = 4.29e-11; `ADGWA` and `GWAQA`, E = 1.10928e-10), then metK (`VDTYG`).
+(`DGWAQ`, E = 5.91789e-12; `ADGWA` and `GWAQA`, E = 1.52863e-11), then metK (`VDTYG`).
 
 To see which protein a tag matched and where, add `-fasta_proteins 3`: three more columns,
 `db_proteins` (`VIMSS17368@61-65` for `GWAQA`: the protein and the 1-based positions of the
@@ -145,13 +148,13 @@ FASTag -in examples/Ecoli_MS2_small.mzML -out place.tsv \
 ```
 
 ```
-Census: 139 MS2 spectra read, 57 with a reported tag (7 placed), 0 no_tags -> place.census.tsv, ...
+Census: 139 MS2 spectra read, 48 with a reported tag (7 placed), 1 no_tags -> place.census.tsv, ...
 ```
 
-The tags are the same as in step 2. Expected: `place.recon.tsv` has 129 placement rows from
-7 spectra; `place.census.tsv` has 139 rows: 7 `placed`, 50 `tagged` (a tag passed the filter
-but its flanks fit no peptide) and 82 `filtered` (no tag matched the proteins). The first rows
-of the placement report:
+The tags are the same as in step 2. Expected: `place.recon.tsv` has 153 placement rows from
+7 spectra; `place.census.tsv` has 139 rows: 7 `placed`, 41 `tagged` (a tag passed the filter
+but its flanks fit no peptide), 90 `filtered` (no tag matched the proteins) and 1 `no_tags`
+(no tag at all). The first rows of the placement report:
 
 ```
 spectrum                                       tag    protein     peptide                         pos reversed nterm_match cterm_match delta_mass region delta_interp
@@ -232,7 +235,7 @@ Tolerance by analyzer: ion-trap MS2 at 0.5 Da, ...; other MS2 at 20 ppm. The pro
 
 Expected: 6,103 MS2 spectra (of 7,534 spectra in the file), 215,527 tags from 5,590 spectra.
 No spectrum is ion-trap, so every one is tagged at 20 ppm. On an Apple M4 Max with 8 threads
-(`-threads 8`, the default there) this took 0.29 s and 116 MB.
+(`-threads 8`, the default there) this took 0.24 s and 115 MB.
 
 ### Check the tags against the published search
 
@@ -280,6 +283,8 @@ Census: 6103 MS2 spectra read, 3103 with a reported tag (2397 placed), 973 no_ta
 Shortlist protease check: Trypsin fits the tag ends best.
 Shortlist: 476 of 476 proteins with evidence kept, not FDR-controlled -> pxd1.shortlist.tsv
 6103 MS2 spectra, 211060 tags -> 12739 after filtering
+Subsumed tags dropped: 7170
+Tolerance by analyzer: 0 ion-trap MS2 tagged at 0.5 Da, 6103 other MS2 at 20 ppm
   len         tags      matched    by chance enrichment
     ...
     7        66762         9389         1298       7.2x
@@ -295,7 +300,7 @@ spectrum; the `-extension 3` given here replaces the recipe's extension 6, and
 `-shortlist_out` alone switched the recipe on; the numbers here were made with it). Expected: against
 4,499 proteins only tags of 7 residues or more are matched; 12,739 tag rows from 3,103
 spectra pass, 2,397 spectra are placed on a peptide (`pxd1.recon.tsv`, 43,321 placements),
-and the shortlist keeps all 476 proteins with tag evidence. The run took 1.7 s and 393 MB on
+and the shortlist keeps all 476 proteins with tag evidence. The run took 1.5 s and 394 MB on
 the same machine. The shortlist is a search-space reduction, not protein identification
 (README, Protein shortlist and search hand-off).
 
@@ -303,5 +308,5 @@ the same machine. The shortlist is a search-space reduction, not protein identif
 
 The same Part 1 run in the desktop app, with screenshots: [MANUAL.md](MANUAL.md). In the app,
 **File > Open Example Data** selects `Ecoli_MS2_small.mzML`. The app tags its ion-trap spectra
-at 0.5 Da with any **Instrument** preset; choose **Ion trap CID 0.3 Da**, which also gives the
+at 0.5 Da with any **Instrument** preset; choose **Ion trap CID 0.5 Da**, which also gives the
 placement and mass-shift reports a Da tolerance, and run.
