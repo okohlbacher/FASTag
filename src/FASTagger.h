@@ -54,21 +54,6 @@ namespace FASTag
   };
 
   /**
-    @brief Which fragment pairs count as complements (Param::complement_rule).
-  */
-  enum class ComplementRule
-  {
-    /// Both partners carry the fragment charge z: partner at M/z + 2p - m.
-    /// FASTag 1.11's rule and the default.
-    SAME_CHARGE,
-    /// The partner carries the remaining c - z charges of a charge-c
-    /// precursor (DirecTag's rule): (M + c*p - z*m)/(c - z); none when z >= c.
-    PRECURSOR,
-    /// A peak has a partner when either rule finds one.
-    BOTH,
-  };
-
-  /**
     @brief How the complement tolerance is set (Param::complement_tol_mode).
   */
   enum class ComplementTolMode
@@ -124,18 +109,11 @@ namespace FASTag
     double frag_tol       = 20.0;   ///< fragment tolerance
     bool   tol_ppm        = true;   ///< frag_tol in ppm (true) or Da (false)
     double complement_tol = 0.02;   ///< absolute (Da); used when complement_tol_mode is Da
-    /// Which fragment pairs count as complements. SameCharge is FASTag 1.11.
-    ComplementRule complement_rule = ComplementRule::SAME_CHARGE;
     /// Da: complement_tol. Fragment: complement_tol_factor times the sum of
     /// the fragment tolerance at the peak and at its partner, so the window
     /// follows the run's own -fragment_tolerance.
     ComplementTolMode complement_tol_mode = ComplementTolMode::DA;
     double complement_tol_factor = 0.5;  ///< k of the Fragment mode
-    /// Complement p-value as DirecTag's mid-p P(X > c) + P(X = c)/2 of the
-    /// hypergeometric for tags with c <= COMPLEMENT_MIDP_MAX_COUNT (0 or 1)
-    /// complemented peaks; larger counts keep the plain tail P(X >= c).
-    /// Off reproduces 1.11.
-    bool   complement_midp = false;
     /// The ion series the spectrum is read as (1.12 #15 phase B): b/y, as
     /// FASTag 1.11, or c/z-dot for electron activation. Sets the flanking
     /// masses' terminal offsets, the complement partner (ComplementSpec) and,
@@ -149,14 +127,6 @@ namespace FASTag
     int    peaks_per_window = 0;
     int    max_tag_count  = 50;     ///< 0 = unlimited
     double max_evalue     = 20.0;   ///< 0 = no cutoff
-    /// Diversify which tags occupy the max_tag_count slots on chimeric
-    /// spectra: near-duplicate re-reads of an already-kept tag's peak set
-    /// (same charge, sharing all but at most one peak) are DEFERRED behind
-    /// non-duplicates, then backfilled in rank order. Orders slot occupancy,
-    /// never filters -- output size and rank 1 are unchanged; only which
-    /// tags survive the cap. Off by default (not provably recall-neutral
-    /// under a cap).
-    bool   diversity      = false;
     /// Emit per-residue confidences (Tag::res_conf). Off by default so the
     /// hot path allocates nothing extra and the TSV schema is unchanged.
     bool   per_residue_conf = false;
@@ -265,35 +235,26 @@ namespace FASTag
   };
 
   /**
-    @brief Partner m/z of a fragment under one complement rule.
+    @brief Partner m/z of a fragment: both partners carry the fragment charge.
 
-    Rule SameCharge or Precursor; Both is a pair of these calls, not a
-    formula of its own (any rule other than Precursor is evaluated as
-    SameCharge). The SameCharge branch is the expression FASTag 1.11
-    evaluates, so its doubles are unchanged; at prec_charge 2, z 1 the two
-    rules give the same value bit for bit.
+    Two fragments of the same charge z sum to M/z + 2 protons (the proton
+    term is not divided by z). FASTag 1.11's expression, so its doubles are
+    unchanged. (The precursor-charge rules of -complement_rule were removed
+    in 1.21.)
 
     @param[in] M precursor neutral mass (Da)
-    @param[in] prec_charge precursor charge
     @param[in] z fragment charge
     @param[in] mz fragment m/z
-    @param[in] rule the complement rule
-    @return the partner m/z; NaN when the rule has no partner (Precursor
-            with z >= prec_charge)
+    @return the partner m/z
   */
-  inline double complementMz(double M, int prec_charge, int z, double mz, ComplementRule rule)
+  inline double complementMz(double M, int z, double mz)
   {
     const double PROTON_MASS = OpenMS::Constants::PROTON_MASS_U;
-    if (rule == ComplementRule::PRECURSOR)
-    {
-      if (z >= prec_charge) return std::numeric_limits<double>::quiet_NaN();
-      return (M + prec_charge * PROTON_MASS - z * mz) / (prec_charge - z);
-    }
     return M / z + 2.0 * PROTON_MASS - mz;
   }
 
   /**
-    @brief The complement test of one Param: rule, tolerance and ion-pair mass deltas.
+    @brief The complement test of one Param: tolerance and ion-pair mass deltas.
 
     Built once per Param (Tables holds it). A pair's neutral masses sum to
     M + delta; b/y gives the single delta 0. Later ion series (#15) and
@@ -301,7 +262,6 @@ namespace FASTag
   */
   struct ComplementSpec
   {
-    ComplementRule rule = ComplementRule::SAME_CHARGE;  ///< which pairs count
     ComplementTolMode tol_mode = ComplementTolMode::DA;  ///< how the tolerance is set
     double tol_da = 0.02;          ///< Da mode
     double tol_factor = 0.5;       ///< Fragment mode
@@ -309,10 +269,8 @@ namespace FASTag
     bool   frag_tol_ppm = true;   ///< frag_tol in ppm (true) or Da (false)
     std::vector<double> pair_deltas{0.0};  ///< pair mass deltas: neutral masses sum to M + delta
     /// Charges the pair lost against the precursor (IonPair::charge_loss):
-    /// the Precursor rule looks for a partner at prec_charge - charge_loss
-    /// minus the fragment's charge. b/y 0 (1.11's expression); c/z-dot 1.
+    /// b/y 0; c/z-dot 1 (PrecursorHypotheses' unreacted-precursor filter).
     int    charge_loss = 0;
-    bool   midp = false;          ///< mid-p complement p-value (Param::complement_midp)
 
     /**
       @brief The complement test of @p p.
@@ -324,13 +282,11 @@ namespace FASTag
     static ComplementSpec fromParam(const Param& p)
     {
       ComplementSpec c;
-      c.rule = p.complement_rule;
       c.tol_mode = p.complement_tol_mode;
       c.tol_da = p.complement_tol;
       c.tol_factor = p.complement_tol_factor;
       c.frag_tol = p.frag_tol;
       c.frag_tol_ppm = p.tol_ppm;
-      c.midp = p.complement_midp;
       // b/y keeps the single delta 0 (1.11's doubles); c/z-dot pairs sum to
       // M + H (IonSeries::IonPair::compl_deltas).
       if (p.ion_pair.kind != IonSeries::Series::BY)
@@ -357,41 +313,21 @@ namespace FASTag
     }
   };
 
-  /// @brief Scope of Param::complement_midp (PLAN-data-types E2 item 3: "DirecTag's
-  /// mid-p for 0 or 1 complemented peaks"): counts up to this use mid-p,
-  /// larger ones the plain tail. The p-value stays monotone in the count:
-  /// mid-p at 1 is P(X>1) + P(X=1)/2 >= P(X>=2), the plain value at 2.
-  inline constexpr unsigned COMPLEMENT_MIDP_MAX_COUNT = 1;
-
-  /**
-    @brief Whether a tag with @p obs complemented peaks is scored with mid-p.
-
-    @param[in] midp Param::complement_midp
-    @param[in] obs the number of complemented peaks of the tag
-    @return true when @p midp is set and @p obs <= COMPLEMENT_MIDP_MAX_COUNT
-  */
-  inline bool complementMidpApplies(bool midp, unsigned obs)
-  {
-    return midp && obs <= COMPLEMENT_MIDP_MAX_COUNT;
-  }
-
   /**
     @brief Hypergeometric p-value of a tag's complemented peak count.
 
-    Plain: P(X >= obs); @p midp: P(X > obs) + P(X = obs)/2. Outside the
-    support [max(0, n+K-N), min(K, n)] the plain tail is resolved
-    analytically (1 at or below the lower end, 0 above the upper end), as
-    FASTag 1.11 does; mid-p gives 1 below the lower end and 0 above the
-    upper one.
+    P(X >= obs). Outside the support [max(0, n+K-N), min(K, n)] the tail is
+    resolved analytically (1 at or below the lower end, 0 above the upper
+    end), as FASTag 1.11 does. (The mid-p alternative of -complement_midp
+    was removed in 1.21.)
 
     @param[in] N the number of peaks
     @param[in] K the number of complemented peaks among them
     @param[in] n the number of peaks drawn (the tag's peaks)
     @param[in] obs the number of complemented peaks among the drawn
-    @param[in] midp use mid-p instead of the plain tail
     @return the p-value
   */
-  double complementPValue(unsigned N, unsigned K, unsigned n, unsigned obs, bool midp);
+  double complementPValue(unsigned N, unsigned K, unsigned n, unsigned obs);
 
   /**
     @brief The complement population of one spectrum as tagSpectrum prepares it.
@@ -520,7 +456,7 @@ namespace FASTag
     std::vector<std::vector<double>> mz_logp_;              ///< [k][rank] -> log of the p-value
     size_t mzRank(size_t ki, double sse) const;             ///< upper_bound position in mz_null_[ki]
     std::shared_ptr<const Alphabet> alpha_;                 ///< residue + pair tables
-    ComplementSpec compl_;                                  ///< complement rule and tolerance
+    ComplementSpec compl_;                                  ///< complement tolerance and ion-pair deltas
   };
 
   /**

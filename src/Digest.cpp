@@ -96,9 +96,9 @@ namespace FASTag::Digest
     // The tag's reversed-read offset: 1.11's water for b/y (no offset given,
     // the same double), offC - offN for c/z-dot. Named H2O_MASS on purpose: it
     // shadows Digest::H2O_MASS in this body, so every nterm expression below --
-    // also one written against the b/y constant by a later item (#3d's
-    // two-residue dip, "nterm - H2O_MASS") -- takes the tag's series (PLAN-
-    // INTEGRATION 2.3/2). Do not rename it or use Digest::H2O_MASS here.
+    // also one written against the b/y constant by a later item -- takes the
+    // tag's series (PLAN-INTEGRATION 2.3/2). Do not rename it or use
+    // Digest::H2O_MASS here.
     const double H2O_MASS = reversed_offset ? *reversed_offset : FASTag::Digest::H2O_MASS;
     ++tags;
     // P2..P4 from the residues next to the counted end: the tag's last three

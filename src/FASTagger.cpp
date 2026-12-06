@@ -419,7 +419,6 @@ namespace FASTag
       std::vector<int> rank;           ///< 1 = most intense
       std::vector<uint8_t> has_compl;  ///< bit z-1 set if a complement exists at charge z
       double precursor_mass = 0;
-      int prec_charge = 2;             ///< as tagged (<= 0 already defaulted to 2)
       int n_frag_charges = 1;
       std::vector<int> n_with_compl;   ///< indexed by fragment charge
       /// Nearest-peak index over spec, for complements and buildGraph. Points at
@@ -433,7 +432,6 @@ namespace FASTag
     {
       Prepared s;
       s.precursor_mass = precursor_mz * charge - charge * PROTON;
-      s.prec_charge = charge;
       // +2 fragments are only sought from precursors of charge >= 3, as DirecTag
       // (Tabb et al. 2008) specifies.
       // Capped at 8: has_compl is a uint8_t bitmask, so bit z-1 for z > 8 is
@@ -643,13 +641,9 @@ namespace FASTag
       s.grid = &grid;
 
       // Complements: b + y = M + 2*proton, so a fragment at m/z m has its partner
-      // at M/z + 2*proton - m (same charge), or, carrying the precursor's
-      // remaining charges, at (M + c*proton - z*m)/(c - z). complementMz()
-      // has both; ComplementSpec picks the rule(s), the window and the
-      // ion-pair deltas (b/y: one delta, 0).
+      // at M/z + 2*proton - m (same charge; complementMz()). ComplementSpec
+      // gives the window and the ion-pair deltas (b/y: one delta, 0).
       s.has_compl.assign(n, 0);
-      const bool same_rule = cs.rule != ComplementRule::PRECURSOR;
-      const bool prec_rule = cs.rule != ComplementRule::SAME_CHARGE;
       for (size_t i = 0; i < n; ++i)
         for (int z = 1; z <= s.n_frag_charges; ++z)
         {
@@ -663,23 +657,13 @@ namespace FASTag
           {
             // d == 0 leaves M as it is, so the default's doubles are 1.11's.
             const double M = d == 0.0 ? s.precursor_mass : s.precursor_mass + d;
-            for (int r = 0; r < 2 && !found; ++r)
-            {
-              if (r == 0 ? !same_rule : !prec_rule) continue;
-              // The Precursor rule shares the charges the pair carries: c
-              // for b/y, c - 1 for c/z-dot (ETD/ECD take up one electron);
-              // complementMz() gives NaN when z leaves none for the partner.
-              const int pair_charge = s.prec_charge - cs.charge_loss;
-              const double cmz = complementMz(M, pair_charge, z, mz,
-                                              r == 0 ? ComplementRule::SAME_CHARGE
-                                                     : ComplementRule::PRECURSOR);
-              if (std::isnan(cmz)) continue;
-              // j != i: a peak at the midpoint would otherwise be its own partner,
-              // manufacturing complement evidence from a single ion and inflating
-              // both the population and the observed count.
-              const int j = grid.nearest(cmz, cs.tol(mz, cmz));
-              found = j >= 0 && static_cast<size_t>(j) != i;
-            }
+            const double cmz = complementMz(M, z, mz);
+            if (std::isnan(cmz)) continue;
+            // j != i: a peak at the midpoint would otherwise be its own partner,
+            // manufacturing complement evidence from a single ion and inflating
+            // both the population and the observed count.
+            const int j = grid.nearest(cmz, cs.tol(mz, cmz));
+            found = j >= 0 && static_cast<size_t>(j) != i;
             if (found) break;
           }
           if (found) s.has_compl[i] |= static_cast<uint8_t>(1u << (z - 1));
@@ -926,15 +910,15 @@ namespace FASTag
     /// The cached value is the function's own result, so scores are unchanged.
     struct ComplementCache
     {
-      struct Entry { unsigned N, K, n, obs; bool midp; double v; };
+      struct Entry { unsigned N, K, n, obs; double v; };
       std::vector<Entry> e;
       void clear() { e.clear(); }
-      double get(unsigned N, unsigned K, unsigned n, unsigned obs, bool midp)
+      double get(unsigned N, unsigned K, unsigned n, unsigned obs)
       {
         for (const Entry& x : e)
-          if (x.N == N && x.K == K && x.n == n && x.obs == obs && x.midp == midp) return x.v;
-        const double v = complementPValue(N, K, n, obs, midp);
-        e.push_back({N, K, n, obs, midp, v});
+          if (x.N == N && x.K == K && x.n == n && x.obs == obs) return x.v;
+        const double v = complementPValue(N, K, n, obs);
+        e.push_back({N, K, n, obs, v});
         return v;
       }
     };
@@ -971,14 +955,12 @@ namespace FASTag
       const int compl_pop = zi < s.n_with_compl.size() ? s.n_with_compl[zi] : 0;
       pt.use_compl = compl_pop > 0;
       pt.p_complement = 1;
-      // Mid-p (on) scores counts 0 and 1, 0 included; the plain tail leaves
-      // 0 at 1 and scores 2 or more in either mode.
-      const bool midp = complementMidpApplies(tab.complement().midp, static_cast<unsigned>(n_compl));
-      if (pt.use_compl && (n_compl > 0 || midp))
+      // No complemented peak leaves the p-value at 1.
+      if (pt.use_compl && n_compl > 0)
         pt.p_complement = complementCache().get(static_cast<unsigned>(s.spec.size()),
                                                 static_cast<unsigned>(compl_pop),
                                                 static_cast<unsigned>(k),
-                                                static_cast<unsigned>(n_compl), midp);
+                                                static_cast<unsigned>(n_compl));
 
       pt.log_intensity = safeLog(pt.p_intensity);
       pt.log_complement = safeLog(pt.p_complement);
@@ -1239,9 +1221,8 @@ namespace FASTag
     }
 
     /// A scored tag plus the indices (into Prepared::spec) of the peaks that
-    /// spelled it, ascending -- the exact, integer signature -diversity needs
-    /// to tell a re-read of the same ladder from genuinely different evidence,
-    /// and the path peaks a reported tag carries (Tag::path_mz). The indices
+    /// spelled it, ascending: the path peaks a reported tag carries
+    /// (Tag::path_mz). The indices
     /// live in one flat per-thread buffer (PathPeaks), [off, off + n): a
     /// vector per candidate would be a heap allocation per candidate.
     /// Offsets into the per-spectrum path buffers are 40 bits wide: one
@@ -1604,7 +1585,7 @@ namespace FASTag
     {
       bool on = false;
       int L = 0, ext = 0, N = 0, K = 0;
-      bool use_compl = false, midp = false;
+      bool use_compl = false;
       double p_hi = 0;                ///< prune when the bound's p-value product is >= p_hi
       /// MzSpread::lower()'s slack: each deviation in tolerance units carries
       /// rounding of up to about k ulps of the m/z over its tolerance, k the
@@ -1636,7 +1617,6 @@ namespace FASTag
         const size_t zi = static_cast<size_t>(charge);
         K = zi < s.n_with_compl.size() ? s.n_with_compl[zi] : 0;
         use_compl = K > 0;
-        midp = t.complement().midp;
         const int dof = use_compl ? 3 : 2;
         // Largest x with fisherTail(x) > target: fisherTail falls in x
         // (1 at x <= 0), so bisect on [0, hi].
@@ -1680,10 +1660,9 @@ namespace FASTag
         if (!use_compl) return 1.0;
         double& v = pc[static_cast<size_t>(k - L) * stride + static_cast<size_t>(c)];
         if (v >= 0) return v;
-        const bool mp = complementMidpApplies(midp, static_cast<unsigned>(c));
-        return v = c > 0 || mp ? complementPValue(static_cast<unsigned>(N), static_cast<unsigned>(K),
-                                                  static_cast<unsigned>(k), static_cast<unsigned>(c), mp)
-                               : 1.0;
+        return v = c > 0 ? complementPValue(static_cast<unsigned>(N), static_cast<unsigned>(K),
+                                            static_cast<unsigned>(k), static_cast<unsigned>(c))
+                         : 1.0;
       }
 
       /// Whether no tag of k peaks with a rank sum of at least rs, at most c
@@ -2027,32 +2006,7 @@ namespace FASTag
     // reported values, not rounded ones, keeps the few that genuinely differ.
     std::set<std::tuple<std::string, int, double, double>> seen;
 
-    // -diversity selection state. Near-duplicate = SAME CHARGE, both tags
-    // spelled by >= 4 peaks, sharing all but at most one peak -- adjacent-
-    // offset re-reads and gap respellings of one ladder, deliberately NOT
-    // b-vs-y reads, charge variants, or distal windows. The >=4 floor keeps
-    // the rule out of the degenerate short-tag regime (2-peak tags would
-    // merge on ANY shared peak). Deferral is demotion, never deletion:
-    // deferred tags backfill in rank order, and the kept set is re-sorted by
-    // the rank comparator so the header's ordered-by-E-value contract holds.
-    // Both hold indices into scored.
-    std::vector<uint32_t> div_kept, div_deferred;
     const std::vector<uint32_t>& flat = pathPeaks();
-    auto near_dup = [&flat](const ScoredTag& a, const ScoredTag& b) {
-      if (a.tag.charge != b.tag.charge) return false;
-      if (a.n < 4 || b.n < 4) return false;
-      // peaks ascend: every graph edge, and so every path, runs to higher m/z.
-      const uint32_t* pa = flat.data() + a.off;   // size_t offsets (ScoredTag)
-      const uint32_t* pb = flat.data() + b.off;
-      size_t i = 0, j = 0, shared = 0;
-      while (i < a.n && j < b.n)
-      {
-        if (pa[i] == pb[j]) { ++shared; ++i; ++j; }
-        else if (pa[i] < pb[j]) ++i;
-        else ++j;
-      }
-      return shared >= std::min<size_t>(a.n, b.n) - 1;
-    };
     // A reported tag's path peaks (Tag::path_mz), ascending m/z.
     const auto with_path = [&flat, &s](ScoredTag& c) -> Tag& {
       c.tag.path_mz.resize(c.n);
@@ -2081,31 +2035,8 @@ namespace FASTag
       if (p.max_evalue > 0 && raw > p.max_evalue) continue;
       build(cand);
       if (!seen.emplace(t.seq, t.charge, t.nterm_mass, t.cterm_mass).second) continue;
-      if (!p.diversity || p.max_tag_count <= 0)
-      {
-        out.push_back(std::move(with_path(cand)));
-        if (p.max_tag_count > 0 && static_cast<int>(out.size()) >= p.max_tag_count) break;
-        continue;
-      }
-      // Diversity path: fill kept with non-near-duplicates first, park the
-      // rest; both bounded at N so the walk still terminates early.
-      const size_t N = static_cast<size_t>(p.max_tag_count);
-      bool dup = false;
-      for (const uint32_t k : div_kept)
-        if (near_dup(scored[k], cand)) { dup = true; break; }
-      if (!dup && div_kept.size() < N) div_kept.push_back(i);
-      else if (div_deferred.size() < N) div_deferred.push_back(i);
-      if (div_kept.size() >= N) break;
-    }
-    if (p.diversity && p.max_tag_count > 0)
-    {
-      for (const uint32_t d : div_deferred)
-      {
-        if (div_kept.size() >= static_cast<size_t>(p.max_tag_count)) break;
-        div_kept.push_back(d);
-      }
-      std::stable_sort(div_kept.begin(), div_kept.end(), by_rank_cmp);
-      for (const uint32_t k : div_kept) out.push_back(std::move(with_path(scored[k])));
+      out.push_back(std::move(with_path(cand)));
+      if (p.max_tag_count > 0 && static_cast<int>(out.size()) >= p.max_tag_count) break;
     }
     return out;
   }
@@ -2139,7 +2070,7 @@ namespace FASTag
 
   // ------------------------------------------------------------------ API
 
-  double complementPValue(unsigned N, unsigned K, unsigned n, unsigned obs, bool midp)
+  double complementPValue(unsigned N, unsigned K, unsigned n, unsigned obs)
   {
     // The support is [max(0, n+K-N), min(K, n)], not [0, n]: when most peaks
     // are complemented, a tag CANNOT have few. Boost throws on an argument
@@ -2147,19 +2078,10 @@ namespace FASTag
     // a distribution that does not cover them.
     const unsigned lo = (n + K > N) ? n + K - N : 0u;
     const unsigned hi = std::min(K, n);
-    if (!midp)
-    {
-      if (obs <= lo) return 1.0;   // cannot do worse; no evidence
-      if (obs > hi)  return 0.0;   // impossible under the null
-      boost::math::hypergeometric_distribution<double> h(K, n, N);
-      return boost::math::cdf(boost::math::complement(h, obs - 1u));
-    }
-    if (obs < lo) return 1.0;
-    if (obs > hi) return 0.0;
+    if (obs <= lo) return 1.0;   // cannot do worse; no evidence
+    if (obs > hi)  return 0.0;   // impossible under the null
     boost::math::hypergeometric_distribution<double> h(K, n, N);
-    // P(X > obs) + P(X = obs)/2; at obs == hi the first term is 0.
-    const double above = obs < hi ? boost::math::cdf(boost::math::complement(h, obs)) : 0.0;
-    return above + 0.5 * boost::math::pdf(h, obs);
+    return boost::math::cdf(boost::math::complement(h, obs - 1u));
   }
 
   std::vector<int> complementPopulation(const MSSpectrum& in, double precursor_mz, int charge,

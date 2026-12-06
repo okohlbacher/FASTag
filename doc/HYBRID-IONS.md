@@ -64,7 +64,7 @@ that row:
 | `-recon_out`, `-recon_id_out`, `-delta_out`, `-massgap_out`, shortlist | TagRecon with the row's ion pair (b/y or c/z•) |
 | `-digest_out`, `-label_out` | the row's reversed-read offset (+18.0106 b/y, -15.0347 c/z•) |
 | `-alkylation_out` | b/y rows only; c/z• rows are counted as not b/y (`excluded_non_by`) |
-| `-species_out` | b/y rows only, through a per-row flag (`Block::row_series`); the c/z• rows of hybrid spectra are left out and counted in `Ion series: N tag rows read as c/z-dot ions were left out of -species` |
+| `-species_out` | b/y rows only, through a per-row flag (`Block::row_series`); the c/z• rows of hybrid spectra are left out and counted in `Ion series: N tag rows read as c/z-dot ions were left out of -species_out` |
 | benchmark scorer (`bench/fastag-bench`, `score.py`) | the row's `ion_series`; rank = file order = merged E-value order |
 
 ## What still reads a hybrid spectrum as b/y
@@ -119,6 +119,6 @@ predicted the held-out runs poorly, so the thresholds were easy to meet; the tes
   `both`: the column, rows of both series sorted by E-value, the INFO line without the warning, the run row,
   `best_ion_series`, b/y rows with E x 2, exact placements from both readings in the merged rows, the digest call
   (Trypsin), the filter-token run; no change on CID, ETD and MGF input; the ignored-option warning; `-stream`
-  refusal; threads 1/3/8; OnDisc reader; `-species` exclusion.
-- Mutants (dev, all killed by the two tests): no c/z• pass, no E-value factor, no sort in the merge, `-species`
+  refusal; threads 1/3/8; OnDisc reader; `-species_out` exclusion.
+- Mutants (dev, all killed by the two tests): no c/z• pass, no E-value factor, no sort in the merge, `-species_out`
   with the per-spectrum flag only, no column rule.

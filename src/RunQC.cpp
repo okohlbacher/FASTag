@@ -1970,15 +1970,11 @@ namespace FASTag::RunQC
       const bool v2 = psm_cal_.model == 2;
       // v2: the held-out test of v1 (output/mzqc/RESULT-qc-validation.md) found the level off by +40 to +160 %
       // on new projects while runs ranked well within a class; v2 says so, and how to anchor it.
+      // (1.21: the table is always the user's -qc_psm_calibration; the shipped development tables were removed.)
       const std::string dev =
           !v2 ? " Development calibration, not validated: a planning figure, not a count of identifications."
-          : !psm_user_table_.empty()
-              ? " From the calibration table given with -qc_psm_calibration (one tools/psm_anchor.py made from searched "
-                "runs of the user's own lab holds for runs like those); not a count of identifications."
-          : e.validated ? " A calibration class that passed a preregistered held-out test; not a count of identifications."
-              : " Development calibration, not validated: the level does not carry over between labs (the held-out "
-                "test of v1 overestimated new projects by 40 to 160 %); compare runs of one lab and instrument, or "
-                "anchor it on a few searched runs of your own (-qc_psm_calibration).";
+              : " From the calibration table given with -qc_psm_calibration (one tools/psm_anchor.py made from searched "
+                "runs of the user's own lab holds for runs like those); not a count of identifications.";
       const bool ok = e.why.empty();
       // v2: a run far outside its class's development range is a QC failure, not a lower ID rate: the
       // numbers are withheld (value qc_failure) and psm_estimate_unflagged keeps the estimate.
@@ -2009,13 +2005,10 @@ namespace FASTag::RunQC
       val("psm_estimate_high", e.high, "The upper end of the estimate's 90 % interval (estimate x the class's factor).");
       val("psm_estimate_fraction", e.fraction, "The estimate over the MS2 read.");
       r.push_back({sec, "psm_estimate_calibration", psm_cal_.version.empty() ? "n/a" : psm_cal_.version, "-",
-                   !psm_user_table_.empty() ? "The calibration table's version (" + psm_user_table_ + ", -qc_psm_calibration)."
-                   : v2 ? "The calibration table's version (data/digest/psm_calibration_v2.tsv)."
-                        : "The calibration table's version (data/digest/psm_calibration.tsv)."});
+                   "The calibration table's version (" + psm_user_table_ + ", -qc_psm_calibration)."});
       r.push_back({sec, "psm_estimate_validated", ok ? (e.validated ? "1" : "0") : "n/a", "-",
-                   ok ? (e.validated ? (!psm_user_table_.empty() && v2
-                                            ? "The -qc_psm_calibration table marks the class validated (not checked by FASTag)."
-                                            : "The class passed the preregistered validation.")
+                   ok ? (e.validated ? (v2 ? "The -qc_psm_calibration table marks the class validated (not checked by FASTag)."
+                                           : "The class passed the preregistered validation.")
                                      : "The class has not passed the preregistered validation (yet).")
                       : "No PSM estimate: " + why + "."});
       if (v2)

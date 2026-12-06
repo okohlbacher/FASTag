@@ -545,27 +545,14 @@ namespace FASTag::Hyp
     const ChargeCall call = inferFromTop(spec, top_mz(), prec_mz, cands, one_plus, hp, cs);
     if (call_out) *call_out = call;
 
-    if (hp.mode == ChargeMode::ENUMERATE)
-    {
-      const ChargeSource src = possible.empty() ? ChargeSource::ENUMERATED : ChargeSource::POSSIBLE;
-      for (const int c : cands) out.push_back(make(c, src));
-      const auto has = [&](int c) { return std::find(cands.begin(), cands.end(), c) != cands.end(); };
-      int sel = cands.front();
-      if (call.src != ChargeSource::ASSUMED && has(call.charge)) sel = call.charge;
-      else if (has(2)) sel = 2;
-      return finish(sel);
-    }
-
-    // infer
-    if (call.src == ChargeSource::AMBIGUOUS)
-    {
-      const int lo = std::min(call.charge, call.runner_up), hi = std::max(call.charge, call.runner_up);
-      out.push_back(make(lo, ChargeSource::AMBIGUOUS));
-      out.push_back(make(hi, ChargeSource::AMBIGUOUS));
-      return finish(call.charge);
-    }
-    out.push_back(make(call.charge, call.src));
-    return finish(call.charge);
+    // enumerate (the one mode left besides assume2: infer was removed in 1.21)
+    const ChargeSource src = possible.empty() ? ChargeSource::ENUMERATED : ChargeSource::POSSIBLE;
+    for (const int c : cands) out.push_back(make(c, src));
+    const auto has = [&](int c) { return std::find(cands.begin(), cands.end(), c) != cands.end(); };
+    int sel = cands.front();
+    if (call.src != ChargeSource::ASSUMED && has(call.charge)) sel = call.charge;
+    else if (has(2)) sel = 2;
+    return finish(sel);
   }
 
   std::vector<std::pair<Tag, std::uint8_t>> mergeHypotheses(std::vector<std::vector<Tag>> per_hyp, std::size_t cap)

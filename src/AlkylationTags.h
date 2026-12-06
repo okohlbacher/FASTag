@@ -9,7 +9,7 @@
 // Alkylation::forms() (Carbamidomethyl, Propionamide, Nethylmaleimide,
 // Methylthio, Carboxymethyl). The tagger spells such an edge C[Name]. The
 // shadow pass has no gap edges (max_gaps 0), reads b/y only, and keeps
-// every tag with E <= 1 (no -max_tags cap, no -diversity, its own E cutoff
+// every tag with E <= 1 (no -max_tags cap, its own E cutoff
 // 1), so the run's output selection does not censor the votes.
 //
 // A shadow tag counts when it is ungapped with E <= 1
@@ -156,7 +156,7 @@ namespace FASTag::AlkylationTags
   /**
     @brief The shadow Param of a run Param.
 
-    shadowMods(), no gap edges, b/y, no tag cap, no diversity, E cutoff 1.
+    shadowMods(), no gap edges, b/y, no tag cap, E cutoff 1.
 
     @param[in] run the run's Param
     @param[in] cands the candidate forms
@@ -439,7 +439,7 @@ namespace FASTag::AlkylationTags
   std::vector<double> aliasIons(const Alias& a, const std::vector<Alkylation::Form>& cands);
 
   bool immoniumConfirms(int k, const Alias& a, const std::vector<Alkylation::Form>& cands, const SpectrumPeaks& sp,
-                        const Param& p, bool resolved_pair = false);
+                        const Param& p);
 
   /**
     @brief Whether no spectrum can tell the C form of alias @p a from the alias reading (an exact alias at the run's tolerance).
@@ -515,11 +515,6 @@ namespace FASTag::AlkylationTags
     /// Per candidate, whether every alias of it that needs a database is a pair with an unmodified C
     /// (C + G for Carbamidomethyl, A + C for Propionamide at 20 ppm): the alias budget can bound it (Budget).
     std::array<bool, NUM_CANDIDATES> budgetable{};
-    /// -alkylation_resolved_alias (opt-in): a pair alias whose internal a-ion is resolved from the form's
-    /// immonium ion (not aliasNeedsDatabase(), e.g. N + N for Nethylmaleimide at 20 ppm) is told apart by the
-    /// form's immonium ion with the pair's internal a-ion absent; the pair's own immonium ions need not be
-    /// seeable (immoniumConfirms()).
-    bool resolved_pair = false;
   };
 
   /**
@@ -806,6 +801,5 @@ namespace FASTag::AlkylationTags
   */
   std::vector<Digest::Row> rows(const Tally& t, const Alkylation::Call& c, const Alkylation::Settings& s,
                                 const std::vector<Alkylation::Form>& cands, const ReportInfo& info,
-                                const Budget* budget = nullptr, const Gate* gate = nullptr,
-                                bool resolved_pair = false);
+                                const Budget* budget = nullptr, const Gate* gate = nullptr);
 }

@@ -38,7 +38,6 @@ ALLOW = {
     "doc/COMPLEMENT-TOLERANCE.md": "1.21",
     "doc/DESIGN-digest.md": "1.21",
     "doc/HEADER-CHARGE-CHECK.md": "1.21",
-    "doc/HYBRID-IONS.md": "1.21",             # quotes the CLI's own "left out of -species" line
     "doc/REAL-CHIMERA-BENCHMARK.md": "1.21",
     "doc/SPECIES-DETECTOR.md": "1.21",
     "doc/TEST-SPEC.md": "1.21",

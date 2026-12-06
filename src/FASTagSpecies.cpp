@@ -154,8 +154,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     std::map<uint32_t, uint64_t> leaf_hits;  // per INDEX TAXON, deduplicated per spectrum
     size_t n_units = 0;
     FASTag::TagLookupCounters lookup_counters;
-    // 1.21: -species_evidence all (the rule up to 1.9.0) was removed; best is fixed.
-    const FASTag::SpeciesEvidence ev_mode = FASTag::SpeciesEvidence::BEST;
+    // 1.21: -species_evidence all (the rule up to 1.9.0) was removed; the best tag counts (spectrumTaxa).
     std::vector<FASTag::TagSupport> support;  // this spectrum's informative tags
     // 1.12 #1 (-species_call decoy): every tag the target lookup evaluates
     // is also looked up as D decoys through the same rule, with the
@@ -295,7 +294,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       if (trial) ++n_trials;
       for (const auto& ds : decoy_support)
       {
-        const std::set<uint32_t> dtaxa = FASTag::spectrumTaxa(ds, ev_mode);
+        const std::set<uint32_t> dtaxa = FASTag::spectrumTaxa(ds);
         std::set<uint32_t> dnodes;
         for (uint32_t tx : dtaxa)
           for (uint32_t a : tax.lineage(tx)) dnodes.insert(a);
@@ -304,7 +303,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       // The taxa this spectrum counts for: by default those of its best
       // informative tag, not the union over all reported tags (see
       // SpeciesEvidence.h).
-      const std::set<uint32_t> taxa = FASTag::spectrumTaxa(support, ev_mode);
+      const std::set<uint32_t> taxa = FASTag::spectrumTaxa(support);
       if (taxa.empty()) continue;
       ++n_units;
       for (uint32_t tx : taxa) ++leaf_hits[tx];

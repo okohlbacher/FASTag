@@ -1,7 +1,10 @@
 // Precursor charge and isotope hypotheses (1.12 #6, src/PrecursorHypotheses.h).
 //
 // Every case runs under cliDefaultParam() (deisotoping on, as the tool runs)
-// and with deisotoping off (PLAN-data-types item #6, Tests):
+// and with deisotoping off (PLAN-data-types item #6, Tests). The infer call is
+// read through enumerate's call (-unknown_charge infer, which tagged at the
+// call alone, was removed in 1.21; the call selects among enumerate's
+// candidates and decides -check_header_charge):
 //   (a) a 3+ synthetic spectrum with the charge removed infers 3; 2+ infers 2;
 //   (a2) range evidence: a 3+ spectrum of b ions only (no complement pair)
 //       with b ions above the 2+ fragment ceiling infers 3;
@@ -19,7 +22,7 @@
 //       and the Bonferroni factor is what keeps it there;
 //   (i) selection follows the charge evidence: a construct whose 4+
 //       hypothesis has the lower E-value while infer calls 3 selects 3;
-//   (j) every hypothesis lies in the candidates: infer and enumerate with
+//   (j) every hypothesis lies in the candidates: enumerate with
 //       -charge_min = -charge_max = 4 (random peaks, a 2+ and a 3+ spectrum),
 //       with possible charges {3,4} and no complement evidence (assumed 3,
 //       the lowest candidate), and with -charge_min 2 on a 1+ spectrum.
@@ -119,7 +122,7 @@ namespace
             "%s: defaults give the 1.11 hypothesis (charge as given, m/z unchanged)", label);
       const auto hh = H::precursorHypotheses(s3.spec, precursor(s3.prec_mz, 3), H::HypParam{}, cs);
       CHECK(hh.size() == 1 && hh[0].charge == 3 && hh[0].src == H::ChargeSource::HEADER, "%s: defaults, header", label);
-      CHECK(H::HypParam{}.isDefault() && !mode(H::ChargeMode::INFER).isDefault()
+      CHECK(H::HypParam{}.isDefault() && !mode(H::ChargeMode::ENUMERATE).isDefault()
                 && !mode(H::ChargeMode::ASSUME2, {0, 1}).isDefault(),
             "%s: isDefault", label);
     }
@@ -131,22 +134,22 @@ namespace
     {
       const auto s = ComplementSynth::make(c.pep, 3, c.y2, c.iso, 0.0, c.noise, c.seed);
       H::ChargeCall call;
-      const auto h = H::precursorHypotheses(s.spec, precursor(s.prec_mz, 0), mode(H::ChargeMode::INFER), cs, &call);
+      const auto h = H::precursorHypotheses(s.spec, precursor(s.prec_mz, 0), mode(H::ChargeMode::ENUMERATE), cs, &call);
       const H::Hypothesis* sel = selected(h);
-      CHECK(h.size() == 1 && sel && sel->charge == 3 && sel->src == H::ChargeSource::INFERRED && sel->iso == 0,
-            "%s (a): %s 3+ infers 3 (got %zu hyps, charge %d, src %s)", label, c.pep, h.size(),
-            sel ? sel->charge : -1, sel ? H::sourceName(sel->src) : "-");
+      CHECK(call.charge == 3 && call.src == H::ChargeSource::INFERRED && sel && sel->charge == 3 && sel->iso == 0,
+            "%s (a): %s 3+ infers 3 (got call %d, src %s, selected %d)", label, c.pep, call.charge,
+            H::sourceName(call.src), sel ? sel->charge : -1);
     }
     const ComplementSynth::Case cases2[] = {{"VGAHAGEYGAEALER", 2, false, 1, 30, 11},
                                             {"GDFQKMVYTNPAWSR", 2, false, 0, 15, 15}};
     for (const auto& c : cases2)
     {
       const auto s = ComplementSynth::make(c.pep, 2, c.y2, c.iso, 0.0, c.noise, c.seed);
-      const auto h = H::precursorHypotheses(s.spec, precursor(s.prec_mz, 0), mode(H::ChargeMode::INFER), cs);
+      H::ChargeCall call;
+      const auto h = H::precursorHypotheses(s.spec, precursor(s.prec_mz, 0), mode(H::ChargeMode::ENUMERATE), cs, &call);
       const H::Hypothesis* sel = selected(h);
-      CHECK(h.size() == 1 && sel && sel->charge == 2 && sel->src == H::ChargeSource::INFERRED,
-            "%s (a): %s 2+ infers 2 (got charge %d, src %s)", label, c.pep, sel ? sel->charge : -1,
-            sel ? H::sourceName(sel->src) : "-");
+      CHECK(call.charge == 2 && call.src == H::ChargeSource::INFERRED && sel && sel->charge == 2,
+            "%s (a): %s 2+ infers 2 (got call %d, src %s)", label, c.pep, call.charge, H::sourceName(call.src));
     }
 
     // ---- (a2) range evidence: a 3+ spectrum of b ions only (no complement
@@ -164,11 +167,11 @@ namespace
       s.sortByPosition();
       const double mz3 = (M + 3 * PROTON) / 3.0;
       H::ChargeCall call;
-      const auto h = H::precursorHypotheses(s, precursor(mz3, 0), mode(H::ChargeMode::INFER), cs, &call);
+      const auto h = H::precursorHypotheses(s, precursor(mz3, 0), mode(H::ChargeMode::ENUMERATE), cs, &call);
       const H::Hypothesis* sel = selected(h);
-      CHECK(h.size() == 1 && sel && sel->charge == 3 && sel->src == H::ChargeSource::INFERRED && call.range_min == 3,
-            "%s (a2): b-only 3+ infers 3 by range (got charge %d, src %s, range_min %d)", label,
-            sel ? sel->charge : -1, sel ? H::sourceName(sel->src) : "-", call.range_min);
+      CHECK(call.charge == 3 && call.src == H::ChargeSource::INFERRED && call.range_min == 3 && sel && sel->charge == 3,
+            "%s (a2): b-only 3+ infers 3 by range (got call %d, src %s, range_min %d)", label, call.charge,
+            H::sourceName(call.src), call.range_min);
       // Its complement evidence alone has nothing: the 2+ call would be assumed.
       CHECK(H::complementExcess(s, M, cs) < 1.0, "%s (a2): the construct has complement pairs", label);
     }
@@ -178,12 +181,12 @@ namespace
       // 1 is a candidate only from -charge_min 1 on (the default range is 2..4).
       const auto s = ComplementSynth::make("GDFQKMVYTNPAWSR", 1, false, 1, 0.0, 20, 21);
       H::ChargeCall call;
-      H::HypParam hp1 = mode(H::ChargeMode::INFER);
+      H::HypParam hp1 = mode(H::ChargeMode::ENUMERATE);
       hp1.charge_min = 1;
       const auto h = H::precursorHypotheses(s.spec, precursor(s.prec_mz, 0), hp1, cs, &call);
       const H::Hypothesis* sel = selected(h);
-      CHECK(h.size() == 1 && sel && sel->charge == 1 && sel->src == H::ChargeSource::INFERRED,
-            "%s (b): 1+ infers 1 (got charge %d, above share %.3f)", label, sel ? sel->charge : -1, call.above_share);
+      CHECK(call.charge == 1 && call.src == H::ChargeSource::INFERRED && sel && sel->charge == 1,
+            "%s (b): 1+ infers 1 (got call %d, above share %.3f)", label, call.charge, call.above_share);
       // The 1+ hypothesis tags at charge 1.
       const auto tags = FASTag::tagSpectrum(s.spec, sel ? sel->mz : 0.0, 1, P, T);
       CHECK(!tags.empty(), "%s (b): the 1+ hypothesis tags", label);
@@ -193,7 +196,7 @@ namespace
     {
       const auto s = ComplementSynth::make("SAMPLERKDLVEGFNTWQR", 3, false, 0, 0.0, 40, 12);
       const double shifted = s.prec_mz + C13_MASS_DIFF / 3.0;
-      const auto h = H::precursorHypotheses(s.spec, precursor(shifted, 0), mode(H::ChargeMode::INFER, {0, 1}), cs);
+      const auto h = H::precursorHypotheses(s.spec, precursor(shifted, 0), mode(H::ChargeMode::ENUMERATE, {0, 1}), cs);
       const H::Hypothesis* sel = selected(h);
       CHECK(sel && sel->charge == 3 && sel->iso == 1, "%s (c): iso 1 at charge 3 (got charge %d iso %d)", label,
             sel ? sel->charge : -1, sel ? sel->iso : -9);
@@ -228,7 +231,7 @@ namespace
     }
 
     // ---- (c2) header-charged 3+ with a +1 isotope shift ----
-    for (const H::ChargeMode m : {H::ChargeMode::ASSUME2, H::ChargeMode::INFER})
+    for (const H::ChargeMode m : {H::ChargeMode::ASSUME2, H::ChargeMode::ENUMERATE})
     {
       const auto s = ComplementSynth::make("LLEQTHGGLNAIPKDEFAR", 3, false, 0, 0.0, 25, 13);
       const auto h = H::precursorHypotheses(s.spec, precursor(s.prec_mz + C13_MASS_DIFF / 3.0, 3), mode(m, {0, 1}), cs);
@@ -254,13 +257,12 @@ namespace
       {
         const MSSpectrum s = randomPeaks(rng, 150, 150.0, 1400.0);
         H::ChargeCall call;
-        const auto h = H::precursorHypotheses(s, precursor(700.0, 0), mode(H::ChargeMode::INFER), cs, &call);
-        const H::Hypothesis* sel = selected(h);
+        H::precursorHypotheses(s, precursor(700.0, 0), mode(H::ChargeMode::ENUMERATE), cs, &call);
         double best = -1e300;
         for (const auto& e : call.excess) best = std::max(best, e.second.first);
-        if (h.size() == 1 && sel && sel->charge == 2 && sel->src == H::ChargeSource::ASSUMED) ++assumed;
+        if (call.charge == 2 && call.src == H::ChargeSource::ASSUMED) ++assumed;
         else if (!(best < H::INFER_MARGIN_DEFAULT)) ++confident;
-        else if (best > 0 && sel && sel->src != H::ChargeSource::ASSUMED) ++weak;
+        else if (best > 0 && call.src != H::ChargeSource::ASSUMED) ++weak;
       }
       CHECK(confident == 0, "%s (d): %d of 20 random spectra reach the margin", label, confident);
       CHECK(assumed >= 10, "%s (d): only %d of 20 random spectra assumed 2", label, assumed);
@@ -283,7 +285,7 @@ namespace
       CHECK(r.size() == 3 && r[0].charge == 2 && r[2].charge == 4 && r[1].src == H::ChargeSource::ENUMERATED,
             "%s (e): enumerate without possible charges gives 2..4", label);
       // One possible charge is that charge, in every non-default mode.
-      for (const H::ChargeMode m : {H::ChargeMode::ENUMERATE, H::ChargeMode::INFER})
+      for (const H::ChargeMode m : {H::ChargeMode::ENUMERATE})
       {
         const auto o = H::precursorHypotheses(s.spec, precursor(s.prec_mz, 0, {4}), mode(m), cs);
         CHECK(o.size() == 1 && o[0].charge == 4 && o[0].src == H::ChargeSource::POSSIBLE && o[0].selected,
@@ -300,7 +302,7 @@ namespace
       MSSpectrum shuffled = s.spec;
       std::mt19937 rng(7);
       std::shuffle(shuffled.begin(), shuffled.end(), rng);
-      for (const H::ChargeMode m : {H::ChargeMode::ENUMERATE, H::ChargeMode::INFER})
+      for (const H::ChargeMode m : {H::ChargeMode::ENUMERATE})
       {
         H::ChargeCall c1, c2;
         const auto a = H::precursorHypotheses(s.spec, precursor(s.prec_mz + C13_MASS_DIFF / 3, 0), mode(m, {-1, 0, 1, 2}), cs, &c1);
@@ -316,7 +318,7 @@ namespace
     // ---- (g) a header charge is never replaced ----
     {
       const auto s = ComplementSynth::make("SAMPLERKDLVEGFNTWQR", 3, false, 0, 0.0, 40, 12);
-      for (const H::ChargeMode m : {H::ChargeMode::ENUMERATE, H::ChargeMode::INFER})
+      for (const H::ChargeMode m : {H::ChargeMode::ENUMERATE})
       {
         const auto h = H::precursorHypotheses(s.spec, precursor(s.prec_mz, 2, {3}), mode(m), cs);
         CHECK(h.size() == 1 && h[0].charge == 2 && h[0].src == H::ChargeSource::HEADER && h[0].selected
@@ -414,9 +416,9 @@ namespace
         specs.push_back(c->spec);
         mzs.push_back(c->prec_mz);
       }
-      for (const H::ChargeMode m : {H::ChargeMode::INFER, H::ChargeMode::ENUMERATE})
+      for (const H::ChargeMode m : {H::ChargeMode::ENUMERATE})
       {
-        const char* mn = m == H::ChargeMode::INFER ? "infer" : "enumerate";
+        const char* mn = "enumerate";
         int n_out = 0;
         for (size_t k = 0; k < specs.size(); ++k)
         {
@@ -439,24 +441,25 @@ namespace
       int assumed = 0, low = 0;
       for (int k = 0; k < 10; ++k)
       {
-        const auto h = H::precursorHypotheses(specs[k], precursor(mzs[k], 0, {3, 4}), mode(H::ChargeMode::INFER), cs);
+        H::ChargeCall call;
+        const auto h = H::precursorHypotheses(specs[k], precursor(mzs[k], 0, {3, 4}), mode(H::ChargeMode::ENUMERATE), cs, &call);
         const H::Hypothesis* sel = selected(h);
-        if (!sel || sel->src != H::ChargeSource::ASSUMED) continue;
+        if (call.src != H::ChargeSource::ASSUMED) continue;
         ++assumed;
-        low += h.size() == 1 && sel->charge == 3;
+        low += call.charge == 3 && sel && sel->charge == 3;
       }
       CHECK(assumed > 0 && low == assumed, "%s (j): %d of %d assumed random spectra with possible {3,4} got 3",
             label, low, assumed);
       // The 1+ spectrum under -charge_min 2: the 1+ test does not run, and with
       // -charge_min 1 it does (the construct is a valid 1+).
       H::ChargeCall c2, c1;
-      const auto h2 = H::precursorHypotheses(s1.spec, precursor(s1.prec_mz, 0), ranged(H::ChargeMode::INFER, 2, 4), cs, &c2);
-      const auto h1 = H::precursorHypotheses(s1.spec, precursor(s1.prec_mz, 0), ranged(H::ChargeMode::INFER, 1, 4), cs, &c1);
+      const auto h2 = H::precursorHypotheses(s1.spec, precursor(s1.prec_mz, 0), ranged(H::ChargeMode::ENUMERATE, 2, 4), cs, &c2);
+      const auto h1 = H::precursorHypotheses(s1.spec, precursor(s1.prec_mz, 0), ranged(H::ChargeMode::ENUMERATE, 1, 4), cs, &c1);
       const H::Hypothesis* sel1 = selected(h1);
       CHECK(c2.charge >= 2 && sel1 && sel1->charge == 1, "%s (j): 1+ spectrum gives %d at -charge_min 2, %d at 1",
             label, c2.charge, sel1 ? sel1->charge : -1);
       // A 2+ spectrum at -charge_min = -charge_max = 4: 4, never the 2 it would infer.
-      const auto h44 = H::precursorHypotheses(s2.spec, precursor(s2.prec_mz, 0), ranged(H::ChargeMode::INFER, 4, 4), cs);
+      const auto h44 = H::precursorHypotheses(s2.spec, precursor(s2.prec_mz, 0), ranged(H::ChargeMode::ENUMERATE, 4, 4), cs);
       CHECK(h44.size() == 1 && h44[0].charge == 4 && h44[0].selected, "%s (j): 2+ spectrum at range 4..4 gives 4", label);
     }
 

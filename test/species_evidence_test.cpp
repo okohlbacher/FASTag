@@ -24,7 +24,6 @@ namespace
     if (!(cond)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, msg); ++g_fail; } \
   } while (0)
 
-  using FASTag::SpeciesEvidence;
   using FASTag::TagSupport;
   using FASTag::spectrumTaxa;
   using Set = std::set<uint32_t>;
@@ -37,11 +36,10 @@ int main()
   //    adding wrong tags raises the count of unrelated taxa; Best does not.
   {
     std::vector<TagSupport> tags = {{0.001, {1, 2}}, {3.5, {7}}, {12.0, {8, 9}}};
-    CHECK(spectrumTaxa(tags, SpeciesEvidence::ALL) == (Set{1, 2, 7, 8, 9}), "All is the union");
-    CHECK(spectrumTaxa(tags, SpeciesEvidence::BEST) == (Set{1, 2}), "Best keeps the best tag's taxa");
+    CHECK(spectrumTaxa(tags) == (Set{1, 2}), "Best keeps the best tag's taxa");
     tags.push_back({15.0, {3}});
     tags.push_back({18.0, {4, 5}});
-    CHECK(spectrumTaxa(tags, SpeciesEvidence::BEST) == (Set{1, 2}),
+    CHECK(spectrumTaxa(tags) == (Set{1, 2}),
           "Best does not change when more low-ranked tags are reported");
   }
 
@@ -49,32 +47,32 @@ int main()
   //    rows are grouped by length, not sorted by E-value).
   {
     std::vector<TagSupport> tags = {{9.0, {7}}, {0.5, {3}}, {0.02, {1}}};
-    CHECK(spectrumTaxa(tags, SpeciesEvidence::BEST) == (Set{1}), "best tag found anywhere in the list");
+    CHECK(spectrumTaxa(tags) == (Set{1}), "best tag found anywhere in the list");
   }
 
   // 3. Ties at the best E-value are united, so the result is order-independent.
   {
     std::vector<TagSupport> a = {{0.1, {1}}, {0.1, {2}}, {4.0, {3}}};
     std::vector<TagSupport> b = {{4.0, {3}}, {0.1, {2}}, {0.1, {1}}};
-    CHECK(spectrumTaxa(a, SpeciesEvidence::BEST) == (Set{1, 2}), "tied best tags are united");
-    CHECK(spectrumTaxa(a, SpeciesEvidence::BEST) == spectrumTaxa(b, SpeciesEvidence::BEST), "order-independent");
+    CHECK(spectrumTaxa(a) == (Set{1, 2}), "tied best tags are united");
+    CHECK(spectrumTaxa(a) == spectrumTaxa(b), "order-independent");
   }
 
   // 4. Tags that do not map (empty taxa) never become the best tag.
   {
     std::vector<TagSupport> tags = {{0.0001, {}}, {2.0, {5}}};
-    CHECK(spectrumTaxa(tags, SpeciesEvidence::BEST) == (Set{5}), "an unmapped tag cannot be best");
-    CHECK(spectrumTaxa({}, SpeciesEvidence::BEST).empty(), "no tags, no taxa");
-    CHECK(spectrumTaxa({{1.0, {}}}, SpeciesEvidence::ALL).empty(), "no informative tag, no taxa");
+    CHECK(spectrumTaxa(tags) == (Set{5}), "an unmapped tag cannot be best");
+    CHECK(spectrumTaxa({}).empty(), "no tags, no taxa");
+    CHECK(spectrumTaxa({{1.0, {}}}).empty(), "no informative tag, no taxa");
   }
 
   // 5. A NaN E-value (unparsable) never wins; with only NaNs every tag counts.
   {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     std::vector<TagSupport> tags = {{nan, {1}}, {3.0, {2}}};
-    CHECK(spectrumTaxa(tags, SpeciesEvidence::BEST) == (Set{2}), "NaN does not beat a finite E-value");
+    CHECK(spectrumTaxa(tags) == (Set{2}), "NaN does not beat a finite E-value");
     std::vector<TagSupport> only_nan = {{nan, {1}}, {nan, {2}}};
-    CHECK(spectrumTaxa(only_nan, SpeciesEvidence::BEST) == (Set{1, 2}), "only NaN: union");
+    CHECK(spectrumTaxa(only_nan) == (Set{1, 2}), "only NaN: union");
   }
 
   // 6. The decoy list of -species_call (1.12 #1): every target tag's decoys
@@ -97,7 +95,7 @@ int main()
       t.evalue = r.second;
       if (FASTag::tagSupport(idx, r.first, 4, 2, 0.0, t.taxa, c)) target.push_back(t);
     }
-    CHECK(spectrumTaxa(target, SpeciesEvidence::BEST) == (Set{1}), "decoy list: the target counts for taxon 1");
+    CHECK(spectrumTaxa(target) == (Set{1}), "decoy list: the target counts for taxon 1");
     for (uint32_t j = 0; j < 5; ++j)
     {
       std::vector<TagSupport> decoy;
@@ -110,7 +108,7 @@ int main()
         CHECK(!d.empty() && d != r.first, "decoy list: each tag has a decoy that is not the tag");
         if (FASTag::tagSupport(idx, d, 4, 2, 0.0, t.taxa, dc)) decoy.push_back(t);
       }
-      CHECK(spectrumTaxa(decoy, SpeciesEvidence::BEST).count(1) == 0, "decoy list: decoys do not reproduce the target taxon");
+      CHECK(spectrumTaxa(decoy).count(1) == 0, "decoy list: decoys do not reproduce the target taxon");
       CHECK(c.kmer_skipped == 0 && c.tag_generic == 0, "decoy list: target counters untouched by the decoy pass");
     }
   }
@@ -186,8 +184,8 @@ int main()
       if (FASTag::orientedTagSupport(idx, r.first, 4, 3, 0.0, SpeciesOrientation::BOTH, u.taxa, c, rc, &oc))
         both_list.push_back(u);
     }
-    CHECK(spectrumTaxa(fwd_list, SpeciesEvidence::BEST) == (Set{1}), "orientation: forward sees only taxon 1");
-    CHECK(spectrumTaxa(both_list, SpeciesEvidence::BEST) == (Set{2}),
+    CHECK(spectrumTaxa(fwd_list) == (Set{1}), "orientation: forward sees only taxon 1");
+    CHECK(spectrumTaxa(both_list) == (Set{2}),
           "orientation: both keeps the reverse-only tag's E-value, which is best");
     CHECK(both_list.size() == 2 && both_list[1].evalue == 0.01, "orientation: E-value preserved");
     CHECK(oc.forward == 1 && oc.reverse == 1 && oc.intersection == 0 && oc.ambiguous == 0,

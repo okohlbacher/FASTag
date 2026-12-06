@@ -12,9 +12,10 @@
 // (FASTag 1.9.0: gap edges, per-peak ppm fidelity, merged 1+/2+ copies) moved
 // the ranking of true genera although the best tags were unchanged.
 //
-// The BEST mode counts a spectrum for the taxa of its best-scoring informative
-// tag only: the lowest E-value among the tags that map; tags tied at that
-// E-value are united, so the result does not depend on row order.
+// So a spectrum counts for the taxa of its best-scoring informative tag only:
+// the lowest E-value among the tags that map; tags tied at that E-value are
+// united, so the result does not depend on row order. (The union, the rule up
+// to 1.9.0, was -species_evidence all, removed in 1.21.)
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -41,29 +42,18 @@ namespace FASTag
   };
 
   /**
-    @brief Which tags of a spectrum count for -species (see the file comment).
-  */
-  enum class SpeciesEvidence { BEST, ALL };
-
-  /**
     @brief The taxa the tags of one spectrum make it count for.
 
-    All: the union over every informative tag. Best: the union over the
-    informative tags with the lowest E-value. A NaN E-value never wins in Best
-    mode; if all informative tags have NaN E-values, all of them count.
+    The union over the informative tags with the lowest E-value. A NaN
+    E-value never wins; if all informative tags have NaN E-values, all of
+    them count.
 
     @param[in] tags The reported tags of the spectrum with their taxon support.
-    @param[in] mode Best or All.
     @return The taxa the spectrum counts for.
   */
-  inline std::set<uint32_t> spectrumTaxa(const std::vector<TagSupport>& tags, SpeciesEvidence mode)
+  inline std::set<uint32_t> spectrumTaxa(const std::vector<TagSupport>& tags)
   {
     std::set<uint32_t> out;
-    if (mode == SpeciesEvidence::ALL)
-    {
-      for (const TagSupport& t : tags) out.insert(t.taxa.begin(), t.taxa.end());
-      return out;
-    }
     const TagSupport* best = nullptr;
     for (const TagSupport& t : tags)
       if (!t.taxa.empty() && t.evalue == t.evalue && (!best || t.evalue < best->evalue)) best = &t;

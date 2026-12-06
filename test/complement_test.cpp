@@ -1,24 +1,19 @@
-// Complement-ion rules and tolerance (1.12 E2): -complement_rule,
-// -complement_tolerance(_unit) and -complement_midp at the library level.
+// Complement ions and their tolerance (1.12 E2) at the library level: the
+// same-charge partner and -complement_window's Da and fragment modes. (The
+// alternatives -complement_rule precursor|both and -complement_midp were
+// removed in 1.21.)
 //
 // Cases that depend on preprocessing run twice: under cliDefaultParam()
 // (deisotoping on, as the tool runs) and with deisotoping off.
-//   (a) complementMz: c=2/z=1 equal under both rules (bit for bit), c=3/z=1
-//       gives (M + 3p - m)/2, z >= c gives no partner.
-//   (b) a 3+ precursor with y at 2+ and b at 1+: with deisotoping off the
-//       precursor rule finds the complements and same_charge does not; at
-//       the CLI default (2+ moved onto the 1+ scale) both finds them; and the
-//       rule reaches the E-values through Tables.
+//   (a) complementMz: M/z + 2p - m, FASTag 1.11's expression.
+//   (b) a 3+ precursor with y at 2+ and b at 1+: at the CLI default (the 2+
+//       y ions moved onto the 1+ scale) the same-charge partners are found.
 //   (c) pair sums off by 0.3 Da: the fragment mode at k = 0.5 with a 0.5 Da
 //       fragment tolerance finds the complements, 0.02 Da about none.
-//   (d) mid-p equals a reference summed from Boost's pdf; the plain tail
-//       equals P(X >= c); the support ends; mid-p reaches scorePath for
-//       tags with 0 or 1 complemented peaks only (DirecTag's scope), and
-//       tags with 2 or more keep the plain value.
+//   (d) the tail equals P(X >= c) summed from Boost's pdf; the support ends.
 //   (e) the default Param reproduces the stored E-value vector that FASTag
 //       1.11.0 (78390cd) wrote for 5 synthetic spectra, under both Params.
-//   negatives: precursor charge 1 under precursor has no complements and
-//       drops p_complement; the fragment-charge cap of 8 holds.
+//   negatives: the fragment-charge cap of 8 holds.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -37,7 +32,6 @@
 #include <vector>
 
 using namespace OpenMS;
-using FASTag::ComplementRule;
 using FASTag::ComplementTolMode;
 
 static int failures = 0;
@@ -58,12 +52,6 @@ namespace
 #include "complement_ref_1_11.inc"
   };
 
-  FASTag::Param withRule(FASTag::Param p, ComplementRule r)
-  {
-    p.complement_rule = r;
-    return p;
-  }
-
   /// Both Params of the plan: the CLI's and the CLI's without deisotoping.
   std::vector<std::pair<const char*, FASTag::Param>> bothParams()
   {
@@ -83,26 +71,13 @@ int main()
   // ---------------------------------------------------------------- (a)
   {
     const double M = 1500.73, m = 612.31;
-    const double s21 = FASTag::complementMz(M, 2, 1, m, ComplementRule::SAME_CHARGE);
-    const double p21 = FASTag::complementMz(M, 2, 1, m, ComplementRule::PRECURSOR);
-    CHECK(s21 == p21, "c=2 z=1: same_charge %.17g != precursor %.17g", s21, p21);
-    CHECK(s21 == M / 1 + 2.0 * P - m, "same_charge is not M/z + 2p - m");
-    const double p31 = FASTag::complementMz(M, 3, 1, m, ComplementRule::PRECURSOR);
-    CHECK(std::fabs(p31 - (M + 3 * P - m) / 2) < 1e-12, "c=3 z=1: %.17g, want (M+3p-m)/2", p31);
-    const double s32 = FASTag::complementMz(M, 3, 2, m, ComplementRule::SAME_CHARGE);
-    CHECK(std::fabs(s32 - (M / 2 + 2 * P - m)) < 1e-12, "c=3 z=2 same_charge");
-    const double p42 = FASTag::complementMz(M, 4, 2, m, ComplementRule::PRECURSOR);
-    CHECK(std::fabs(p42 - (M + 4 * P - 2 * m) / 2) < 1e-12, "c=4 z=2: partner at 2+");
-    CHECK(std::isnan(FASTag::complementMz(M, 2, 2, m, ComplementRule::PRECURSOR)), "z == c has a partner");
-    CHECK(std::isnan(FASTag::complementMz(M, 1, 1, m, ComplementRule::PRECURSOR)), "c=1 has a partner");
-    CHECK(std::isnan(FASTag::complementMz(M, 3, 4, m, ComplementRule::PRECURSOR)), "z > c has a partner");
-    // A real pair: b at 1+ and y at 2+ of a 3+ precursor.
+    CHECK(FASTag::complementMz(M, 1, m) == M / 1 + 2.0 * P - m, "z=1: not M/z + 2p - m");
+    CHECK(std::fabs(FASTag::complementMz(M, 2, m) - (M / 2 + 2 * P - m)) < 1e-12, "z=2: not M/2 + 2p - m");
+    // A real pair: b and y at 1+, and at 2+.
     const double nb = 700.0, ny = M - nb;
-    const double y2 = (ny + 2 * P) / 2, b1 = nb + P;
-    CHECK(std::fabs(FASTag::complementMz(M, 3, 1, b1, ComplementRule::PRECURSOR) - y2) < 1e-9,
-          "precursor rule misses the 2+ partner of a 1+ b ion");
-    CHECK(std::fabs(FASTag::complementMz(M, 3, 2, y2, ComplementRule::PRECURSOR) - b1) < 1e-9,
-          "precursor rule misses the 1+ partner of a 2+ y ion");
+    CHECK(std::fabs(FASTag::complementMz(M, 1, nb + P) - (ny + P)) < 1e-9, "the 1+ partner of a 1+ b ion");
+    CHECK(std::fabs(FASTag::complementMz(M, 2, (nb + 2 * P) / 2) - (ny + 2 * P) / 2) < 1e-9,
+          "the 2+ partner of a 2+ b ion");
     std::printf("a. complementMz identities\n");
   }
 
@@ -115,42 +90,15 @@ int main()
     off.deisotope = false;
     const FASTag::Param cli = FASTag::cliDefaultParam();
 
-    const auto off_same = FASTag::complementPopulation(s.spec, s.prec_mz, 3, withRule(off, ComplementRule::SAME_CHARGE));
-    const auto off_prec = FASTag::complementPopulation(s.spec, s.prec_mz, 3, withRule(off, ComplementRule::PRECURSOR));
-    const auto off_both = FASTag::complementPopulation(s.spec, s.prec_mz, 3, withRule(off, ComplementRule::BOTH));
-    const auto cli_same = FASTag::complementPopulation(s.spec, s.prec_mz, 3, withRule(cli, ComplementRule::SAME_CHARGE));
-    const auto cli_prec = FASTag::complementPopulation(s.spec, s.prec_mz, 3, withRule(cli, ComplementRule::PRECURSOR));
-    const auto cli_both = FASTag::complementPopulation(s.spec, s.prec_mz, 3, withRule(cli, ComplementRule::BOTH));
-    std::printf("b. 3+ precursor, y 2+ / b 1+: kept %d/%d peaks; z=1 complements "
-                "off: same %d prec %d both %d | cli: same %d prec %d both %d\n",
-                pop(off_same, 0), pop(cli_same, 0), pop(off_same, 1), pop(off_prec, 1),
-                pop(off_both, 1), pop(cli_same, 1), pop(cli_prec, 1), pop(cli_both, 1));
-    CHECK(off_same.size() == 3 && off_prec.size() == 3, "a 3+ precursor tries fragment charges 1 and 2");
-    // deisotope off: only the precursor rule pairs b1+ with y2+ (same_charge
-    // still pairs the short y ions, which stay at 1+ below 400 Da, with their
-    // b ions, plus chance hits among the isotope peaks).
-    CHECK(pop(off_prec, 1) >= pop(off_same, 1) + 8, "z=1: precursor rule found %d, same_charge %d",
-          pop(off_prec, 1), pop(off_same, 1));
-    CHECK(pop(off_prec, 2) >= 2 * pop(off_same, 2) + 8, "z=2: precursor rule found %d, same_charge %d",
-          pop(off_prec, 2), pop(off_same, 2));
-    CHECK(pop(off_both, 1) >= pop(off_prec, 1) && pop(off_both, 1) >= pop(off_same, 1), "both < either rule");
+    const auto off_same = FASTag::complementPopulation(s.spec, s.prec_mz, 3, off);
+    const auto cli_same = FASTag::complementPopulation(s.spec, s.prec_mz, 3, cli);
+    std::printf("b. 3+ precursor, y 2+ / b 1+: kept %d/%d peaks; z=1 complements off %d, cli %d\n",
+                pop(off_same, 0), pop(cli_same, 0), pop(off_same, 1), pop(cli_same, 1));
+    CHECK(off_same.size() == 3 && cli_same.size() == 3, "a 3+ precursor tries fragment charges 1 and 2");
     // CLI default: the deisotoper moved the y ions onto the 1+ scale, where
-    // the same-charge rule pairs them; both finds them as well.
-    CHECK(pop(cli_same, 1) >= 10, "deisotoped: same_charge found %d z=1 complements", pop(cli_same, 1));
-    CHECK(pop(cli_both, 1) >= 10 && pop(cli_both, 1) >= pop(cli_same, 1) && pop(cli_both, 1) >= pop(cli_prec, 1),
-          "deisotoped: both found %d", pop(cli_both, 1));
-
-    // Through tagSpectrum: the rule reaches p_complement via Tables.
-    const auto pcompl = [&](const FASTag::Param& p) {
-      const FASTag::Tables tab(p);
-      int below = 0;
-      for (const auto& t : FASTag::tagSpectrum(s.spec, s.prec_mz, 3, p, tab)) below += t.p_complement < 1.0;
-      return below;
-    };
-    const int same_below = pcompl(withRule(off, ComplementRule::SAME_CHARGE));
-    const int prec_below = pcompl(withRule(off, ComplementRule::PRECURSOR));
-    CHECK(prec_below > same_below, "deisotope off: precursor rule gives %d tags with complement "
-          "evidence, same_charge %d", prec_below, same_below);
+    // the same-charge partner pairs them.
+    CHECK(pop(cli_same, 1) >= 10, "deisotoped: found %d z=1 complements", pop(cli_same, 1));
+    // (That the complements reach p_complement and the E-values through Tables, (e) checks against 1.11.)
   }
 
   // ---------------------------------------------------------------- (c)
@@ -202,72 +150,16 @@ int main()
       const unsigned lo = (c.n + c.K > c.N) ? c.n + c.K - c.N : 0u, hi = std::min(c.K, c.n);
       for (unsigned obs = lo; obs <= hi; ++obs)
       {
-        double above = 0, ge = 0;
-        for (unsigned x = obs; x <= hi; ++x)
-        {
-          const double px = boost::math::pdf(h, x);
-          ge += px;
-          if (x > obs) above += px;
-        }
-        const double ref_mid = above + 0.5 * boost::math::pdf(h, obs);
-        const double got_mid = FASTag::complementPValue(c.N, c.K, c.n, obs, true);
-        CHECK(std::fabs(got_mid - ref_mid) < 1e-12, "mid-p N%u K%u n%u obs%u: %.17g vs %.17g",
-              c.N, c.K, c.n, obs, got_mid, ref_mid);
-        const double got = FASTag::complementPValue(c.N, c.K, c.n, obs, false);
+        double ge = 0;
+        for (unsigned x = obs; x <= hi; ++x) ge += boost::math::pdf(h, x);
+        const double got = FASTag::complementPValue(c.N, c.K, c.n, obs);
         const double ref = obs <= lo ? 1.0 : ge;
         CHECK(std::fabs(got - ref) < 1e-12, "plain N%u K%u n%u obs%u: %.17g vs %.17g",
               c.N, c.K, c.n, obs, got, ref);
-        CHECK(obs == lo || got_mid < got, "mid-p not below the plain tail at obs%u", obs);
         ++checked;
       }
-      CHECK(FASTag::complementPValue(c.N, c.K, c.n, hi + 1, false) == 0.0, "plain above the support");
-      CHECK(FASTag::complementPValue(c.N, c.K, c.n, hi + 1, true) == 0.0, "mid-p above the support");
+      CHECK(FASTag::complementPValue(c.N, c.K, c.n, hi + 1) == 0.0, "above the support");
     }
-    // Scope: counts 0 and 1 only.
-    CHECK(FASTag::complementMidpApplies(true, 0) && FASTag::complementMidpApplies(true, 1)
-          && !FASTag::complementMidpApplies(true, 2) && !FASTag::complementMidpApplies(false, 0),
-          "mid-p scope is not counts 0 and 1");
-    // Mid-p reaches scorePath: tags without a complemented peak (plain p 1)
-    // get a mid-p below 1 when the spectrum has complements; a tag either
-    // keeps its plain value (2 or more complemented peaks) or moves below
-    // it (0 or 1), and both kinds occur.
-    int plain_one_total = 0, kept_total = 0, lowered_total = 0;
-    for (const auto& [name, base] : bothParams())
-    {
-      const ComplementSynth::Spec s = ComplementSynth::make("VGAHAGEYGAEALER", 2, false, 1, 0.0, 40, 41);
-      FASTag::Param mid = base;
-      mid.complement_midp = true;
-      const FASTag::Tables tp(base), tm(mid);
-      const auto plain = FASTag::tagSpectrum(s.spec, s.prec_mz, 2, base, tp);
-      const auto midp = FASTag::tagSpectrum(s.spec, s.prec_mz, 2, mid, tm);
-      int plain_one = 0, mid_below = 0, kept = 0, lowered = 0, matched = 0;
-      for (const auto& t : plain) plain_one += t.p_complement == 1.0;
-      for (const auto& t : midp) mid_below += t.p_complement < 1.0;
-      for (const auto& m : midp)
-        for (const auto& t : plain)
-        {
-          if (t.seq != m.seq || t.charge != m.charge || t.low_mz != m.low_mz) continue;
-          ++matched;
-          if (m.p_complement == t.p_complement) ++kept;
-          else if (m.p_complement < t.p_complement) ++lowered;
-          else CHECK(false, "[%s] mid-p raised %s from %g to %g", name, m.seq.c_str(), t.p_complement,
-                     m.p_complement);
-          CHECK(t.p_complement < 1.0 || m.p_complement < 1.0, "[%s] mid-p left %s at p=1", name,
-                m.seq.c_str());
-          break;
-        }
-      std::printf("d. [%s] mid-p: %zu/%zu tags, %d plain at p=1, %d mid-p below 1; of %d matched, "
-                  "%d keep the plain value, %d lowered\n",
-                  name, plain.size(), midp.size(), plain_one, mid_below, matched, kept, lowered);
-      CHECK(!plain.empty(), "[%s] no tags", name);
-      CHECK(matched > 0, "[%s] no tag in both runs", name);
-      plain_one_total += plain_one;
-      kept_total += kept;
-      lowered_total += lowered;
-    }
-    CHECK(plain_one_total > 0, "no tag without complement evidence; the mid-p check proves nothing");
-    CHECK(kept_total > 0, "no tag with 2 or more complemented peaks kept its plain value");
-    CHECK(lowered_total > 0, "no tag moved to mid-p");
     std::printf("d. %d hypergeometric points against Boost\n", checked);
   }
 
@@ -313,41 +205,22 @@ int main()
                 rows, worst, worst_rank);
     CHECK(rows >= 40, "only %d reference rows; the check would prove little", rows);
     // The spelled-out generator Param is the CLI's.
-    CHECK(cli.complement_rule == ComplementRule::SAME_CHARGE && cli.complement_tol_mode == ComplementTolMode::DA
-          && cli.complement_tol == 0.02 && !cli.complement_midp, "CLI complement defaults are not 1.11's");
+    CHECK(cli.complement_tol_mode == ComplementTolMode::DA && cli.complement_tol == 0.02,
+          "CLI complement defaults are not 1.11's");
   }
 
   // ---------------------------------------------------------- negatives
   for (const auto& [name, base] : bothParams())
   {
-    const ComplementSynth::Spec s = ComplementSynth::make("VGAHAGEYGAEALER", 1, false, 1, 0.0, 10, 51);
-    const FASTag::Param prec = withRule(base, ComplementRule::PRECURSOR);
-    const auto v = FASTag::complementPopulation(s.spec, s.prec_mz, 1, prec);
-    CHECK(v.size() == 2 && v[1] == 0, "[%s] charge 1 under precursor: %d complements", name, pop(v, 1));
-    const FASTag::Tables tab(prec);
-    const auto tags = FASTag::tagSpectrum(s.spec, s.prec_mz, 1, prec, tab);
-    int with = 0;
-    for (const auto& t : tags) with += t.p_complement != 1.0;
-    CHECK(with == 0, "[%s] charge 1 under precursor: %d tags carry a complement p-value", name, with);
-    FASTag::Param mid = prec;
-    mid.complement_midp = true;
-    const FASTag::Tables tm(mid);
-    int with_mid = 0;
-    for (const auto& t : FASTag::tagSpectrum(s.spec, s.prec_mz, 1, mid, tm)) with_mid += t.p_complement != 1.0;
-    CHECK(with_mid == 0, "[%s] mid-p scored an empty complement population (%d tags)", name, with_mid);
-
     // The fragment-charge cap: a 12+ precursor tries charges 1..8.
     const ComplementSynth::Spec s12 = ComplementSynth::make("VGAHAGEYGAEALERSAMPLERKDLVEGFNTWQR", 12, false, 0, 0.0, 0, 52);
-    for (ComplementRule r : {ComplementRule::SAME_CHARGE, ComplementRule::PRECURSOR, ComplementRule::BOTH})
-    {
-      const auto v12 = FASTag::complementPopulation(s12.spec, s12.prec_mz, 12, withRule(base, r));
-      CHECK(v12.size() == 9, "[%s] charge 12: %zu fragment-charge slots, want 8 + 1", name, v12.size());
-      const FASTag::Tables t12(withRule(base, r));
-      for (const auto& t : FASTag::tagSpectrum(s12.spec, s12.prec_mz, 12, withRule(base, r), t12))
-        CHECK(t.charge >= 1 && t.charge <= 8 && std::isfinite(t.evalue), "[%s] tag at charge %d", name, t.charge);
-    }
+    const auto v12 = FASTag::complementPopulation(s12.spec, s12.prec_mz, 12, base);
+    CHECK(v12.size() == 9, "[%s] charge 12: %zu fragment-charge slots, want 8 + 1", name, v12.size());
+    const FASTag::Tables t12(base);
+    for (const auto& t : FASTag::tagSpectrum(s12.spec, s12.prec_mz, 12, base, t12))
+      CHECK(t.charge >= 1 && t.charge <= 8 && std::isfinite(t.evalue), "[%s] tag at charge %d", name, t.charge);
   }
-  std::printf("negatives: charge 1 under precursor, charge cap 8\n");
+  std::printf("negatives: charge cap 8\n");
 
   if (failures) { std::printf("%d failure(s)\n", failures); return 1; }
   std::printf("complement_test: all checks passed\n");

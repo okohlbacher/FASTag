@@ -14,8 +14,8 @@
 // (AUTO_PROBE_LENGTH) with the command line's default preprocessing and search
 // settings (probeParam), so one input file gives one window whatever the
 // run's -tag_length, -no_deisotope, -gaps or peak budget; only the settings
-// that describe the measurement (fragment tolerance, ion series, complement
-// rule, modifications) are the run's. For each spectrum
+// that describe the measurement (fragment tolerance, ion series,
+// modifications) are the run's. For each spectrum
 // whose rank-1 tag reaches AUTO_MAX_EVALUE, both ends of that tag (two
 // observed peaks) give one signed error each: the observed partner peak
 // nearest the complement m/z, minus the complement m/z, when it lies within
@@ -112,7 +112,7 @@ namespace FASTag::ComplTol
     @brief The Param the probe tags with.
 
     @p p's measurement settings (fragment tolerance and unit, ion series,
-    complement rule, modifications), the command line's default
+    modifications), the command line's default
     preprocessing and search settings (Cli::cliDefaultParam) at seed length
     AUTO_PROBE_LENGTH, and the complement test made neutral (Da mode, window
     @p window). So the window a file gives does not depend on the run's
@@ -130,7 +130,6 @@ namespace FASTag::ComplTol
     q.frag_tol = p.frag_tol;
     q.tol_ppm = p.tol_ppm;
     q.ion_pair = p.ion_pair;
-    q.complement_rule = p.complement_rule;
     q.mods = p.mods;
     q.complement_tol_mode = ComplementTolMode::DA;
     q.complement_tol = window;
@@ -169,8 +168,8 @@ namespace FASTag::ComplTol
     @brief Append the signed complement errors of one spectrum's rank-1 tag.
 
     For each end of the tag (low_mz, high_mz at the tag's fragment charge),
-    the nearest other peak to each complement m/z the rules give; the one
-    closest over the rules is kept when within @p window. Nothing is
+    the nearest other peak to each complement m/z (one per ion-pair delta);
+    the closest is kept when within @p window. Nothing is
     appended for an empty spectrum or a precursor m/z that is not finite and
     positive.
 
@@ -179,7 +178,7 @@ namespace FASTag::ComplTol
     @param[in] precursor_mz precursor m/z as tagged
     @param[in] charge precursor charge as tagged; <= 0 is 2, as tagSpectrum
     @param[in] tag the rank-1 tag
-    @param[in] cs the rule(s), the ion-pair deltas and the charge loss of the run
+    @param[in] cs the ion-pair deltas of the run
     @param[in] window the measurement window W (Da)
     @param[in,out] out signed errors (Da); new ones are appended
     @return the number of errors appended (0, 1 or 2)
@@ -193,11 +192,9 @@ namespace FASTag::ComplTol
     const double P = OpenMS::Constants::PROTON_MASS_U;
     const double M0 = precursor_mz * charge - charge * P;  // tagSpectrum's precursor_mass
     const int z = tag.charge;
-    const bool same_rule = cs.rule != ComplementRule::PRECURSOR;
-    const bool prec_rule = cs.rule != ComplementRule::SAME_CHARGE;
     // The nearest peak to target, as prepare()'s complement test takes it
     // (PeakGrid::nearest): when that peak is the end itself, the end has no
-    // partner under this rule (infinity), as there.
+    // partner (infinity), as there.
     const auto nearestOther = [&prepared](double target, double self) {
       const auto it = std::lower_bound(prepared.begin(), prepared.end(), target,
                                        [](const OpenMS::Peak1D& a, double v) { return a.getMZ() < v; });
@@ -220,15 +217,10 @@ namespace FASTag::ComplTol
       for (const double d : cs.pair_deltas)
       {
         const double M = d == 0.0 ? M0 : M0 + d;
-        for (int r = 0; r < 2; ++r)
-        {
-          if (r == 0 ? !same_rule : !prec_rule) continue;
-          const double cmz = complementMz(M, charge - cs.charge_loss, z, mz,
-                                          r == 0 ? ComplementRule::SAME_CHARGE : ComplementRule::PRECURSOR);
-          if (std::isnan(cmz)) continue;
-          const double e = nearestOther(cmz, mz);
-          if (std::fabs(e) < std::fabs(best)) best = e;
-        }
+        const double cmz = complementMz(M, z, mz);
+        if (std::isnan(cmz)) continue;
+        const double e = nearestOther(cmz, mz);
+        if (std::fabs(e) < std::fabs(best)) best = e;
       }
       if (std::fabs(best) <= window)
       {
