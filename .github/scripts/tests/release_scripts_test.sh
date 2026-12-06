@@ -487,6 +487,31 @@ grep -q "could not be read (try 5 of 5)" "$F/log" && ! grep -q "promoted release
 fixtures; druns "$(drun 901)"; rcj 901 success; arts 901 other-artifact
 fcand fail "a release candidate without the platform's artifact is an error, not a wait for a release" FETCH_CLI_SLEEP=0
 grep -q "is a release candidate without" "$F/log" && ok "GUI gate: fetch_test_cli: says the candidate lacks the artifact" || bad "GUI gate: candidate without artifact" "$F/log"
+# fetch_test_cli.sh waits for a commit's run at most CLI_RUN_WAIT minutes (once `gh run watch`, unbounded: only the
+# job's 330-minute timeout ended the wait), then fails naming the run; a run that ends red fails at once.
+fwait() {  # expect(run id or "fail") case-name run-status run-conclusion [extra env]
+  local out="$F/fout"; : > "$out"
+  printf '{"id": 901, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}}' "$CS" "$R" \
+    | { read -r j; echo "{\"workflow_runs\": [$j]}"; } > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
+  [ "$3" = missing ] || echo "{\"status\": \"$3\", \"conclusion\": $4}" > "$F/runview_901.json"
+  arts 901 FASTag-linux-x64-portable
+  env CLI_SHA="$CS" CLI_FIND_ONLY=1 OWNER=o FETCH_CLI_POLL=0 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$out" ${5:+$5} \
+    bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
+  local rc=$?
+  if [ "$1" = fail ]; then [ $rc != 0 ] && ok "GUI gate: fetch_test_cli wait: $2" || bad "GUI gate: fetch_test_cli wait: $2" "$F/log"
+  else grep -qx "run=$1" "$out" && ok "GUI gate: fetch_test_cli wait: $2" || bad "GUI gate: fetch_test_cli wait: $2" "$F/log"; fi
+}
+fixtures; fwait 901 "a green run is taken" completed '"success"'
+fixtures; fwait fail "a run still in progress at the limit fails" in_progress null CLI_RUN_WAIT=0
+grep -q "did not finish within 0 minutes (CLI_RUN_WAIT; last status: in_progress null)" "$F/log" && ! grep -q "run watch" "$F/calls" \
+  && ok "GUI gate: fetch_test_cli wait: the error names the run, the limit and its status (no gh run watch)" || bad "GUI gate: wait message" "$F/log"
+fixtures; fwait fail "a run that ended red fails without waiting" completed '"failure"' CLI_RUN_WAIT=600
+grep -q "failed (failure)" "$F/log" && [ "$(grep -c '^run view 901' "$F/calls")" = 1 ] \
+  && ok "GUI gate: fetch_test_cli wait: a red run is reported after one look" || bad "GUI gate: red run" "$F/log"
+fixtures; fwait fail "an unreadable run status ends after 15 failed queries" missing null CLI_RUN_WAIT=600
+grep -q "failed 15 times in a row for the status" "$F/log" && ok "GUI gate: fetch_test_cli wait: 15 failed status queries end the wait" || bad "GUI gate: status failures" "$F/log"
+fixtures; fwait fail "a CLI_RUN_WAIT that is not whole minutes is refused" in_progress null CLI_RUN_WAIT=2h
+grep -q "CLI_RUN_WAIT must be whole minutes" "$F/log" && ok "GUI gate: fetch_test_cli wait: CLI_RUN_WAIT is checked" || bad "GUI gate: CLI_RUN_WAIT check" "$F/log"
 # fetch_test_cli.sh takes a commit's dispatch run only when asked, and nothing but that.
 fixtures; env CLI_SHA="$(printf 'a%.0s' $(seq 40))" CLI_SHA_EVENT=schedule GITHUB_REPOSITORY=$R GH_TOKEN=x \
   bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1

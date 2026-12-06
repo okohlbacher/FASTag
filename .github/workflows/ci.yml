@@ -1501,6 +1501,17 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Before the slow Apple steps on the studio: is Apple reachable through
+      # NSURLSession (codesign's timestamp, notarytool)? On 2026-12-05 every
+      # NSURLSession request there timed out for 2.5 h while curl worked, and
+      # the 1.21.0 candidate failed three times, each after a long timeout.
+      # Seconds; no secrets (notarytool gets made-up credentials, a 401 means
+      # reachable). The Studio preflight runs this step too (doc/CI.md).
+      - name: Apple reachable through NSURLSession (studio)
+        if: steps.mac-signing.outputs.enabled == 'true' && runner.environment == 'self-hosted'
+        shell: bash
+        run: bash .github/scripts/apple-netprobe.sh
+
       # Ephemeral keychain in RUNNER_TEMP with a random password, never the
       # runner's login keychain. On the studio (a persistent machine whose
       # user account also runs other services, doc/CI.md) the user's keychain
@@ -2700,6 +2711,7 @@ jobs:
           bash .github/scripts/tests/dotnet_fetch_test.sh
           bash .github/scripts/tests/studio_preflight_test.sh
           bash .github/scripts/tests/score_baseline_test.sh
+          bash .github/scripts/tests/apple_netprobe_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |

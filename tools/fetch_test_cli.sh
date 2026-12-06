@@ -28,6 +28,8 @@
 # CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
 #             finished green, and a promoted release only if it is already
 #             published; never poll (a job on the single studio runner).
+# CLI_RUN_WAIT  with CLI_SHA: minutes to wait for the run to end (default
+#             280; then an error naming the run, not the job's timeout).
 # CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
 #             artifact takes the platform's artifact as soon as its build job
 #             has uploaded it (a pull request's GUI checks).
@@ -110,6 +112,36 @@ case "$PLAT" in
   *) echo "fetch_test_cli.sh: unknown platform $PLAT" >&2; exit 2 ;;
 esac
 
+# wait_run <run id>: wait, at most CLI_RUN_WAIT minutes, for the run to end; rc 0 when it ended green. Once `gh run
+# watch`, which has no bound of its own: only the job's timeout (330 minutes) ended a wait on a run stuck in a queue
+# (the studio offline, busy), with no message naming the cause. The default (280) leaves room in such a job for the
+# lookup above (up to 30 minutes) and the download; the error says what to do. A failed status query is asked again,
+# up to 15 times in a row.
+wait_run() {
+  local limit=${CLI_RUN_WAIT:-280} poll=${FETCH_CLI_POLL:-60} st errs=0 start now
+  [[ "$limit" =~ ^[0-9]+$ ]] || { echo "::error::CLI_RUN_WAIT must be whole minutes, not '$limit'" >&2; return 1; }
+  start=$(date +%s)
+  echo "waiting for $WF run $1 of ${CLI_SHA:0:10} (at most $limit minutes)" >&2
+  while :; do
+    if st=$(gh run view "$1" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) && [ -n "$st" ]; then
+      errs=0
+      case "$st" in
+        "completed success") return 0 ;;
+        completed\ *) echo "$WF run $1 of ${CLI_SHA:0:10} failed (${st#completed })" >&2; return 1 ;;
+      esac
+    else
+      errs=$((errs + 1))
+      [ "$errs" -lt 15 ] || { echo "::error::the GitHub API failed 15 times in a row for the status of $WF run $1" >&2; return 1; }
+    fi
+    now=$(date +%s)
+    if [ $((now - start)) -ge $((limit * 60)) ]; then
+      echo "::error::$WF run $1 of ${CLI_SHA:0:10} did not finish within $limit minutes (CLI_RUN_WAIT; last status: ${st:-unknown}). Is its runner offline or busy (the studio)? Once that run is green, re-run this job (gh run rerun <this run> --failed)." >&2
+      return 1
+    fi
+    sleep "$poll"
+  done
+}
+
 # The run of WF that has artifact ART: of commit CLI_SHA (waited for), or the
 # newest green one of REF.
 find_run() {
@@ -165,8 +197,7 @@ find_run() {
       check_candidate "$id" || return 1
       echo "$id"; return 0
     fi
-    echo "waiting for $WF run $id of ${CLI_SHA:0:10}" >&2
-    gh run watch "$id" -R "$REPO" --interval 60 --exit-status >/dev/null || { echo "$WF run $id of ${CLI_SHA:0:10} failed" >&2; return 1; }
+    wait_run "$id" || return 1
     check_candidate "$id" || return 1
     echo "$id"
     return 0
