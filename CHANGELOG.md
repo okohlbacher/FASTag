@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.21.2 (2026-12-06)
+
+Maintenance release. **Output is byte-identical to 1.21.1** (every output file and stdout, CLI defaults and the
+app's workflows), apart from the one warning text below.
+
+### Changed
+
+- The warning for c/z-dot tag rows the species report leaves out now names `-species_out` (it said `-species`, an
+  option removed in 1.21): `... were left out of -species_out, which counts b/y tags only.` (#275).
+- Code that the 1.21 option removals had made unreachable is gone: SILAC formats 2-4, the TMT filters, the digest
+  v2 experiments, and the complement, mid-p, diversity, delta, `-unknown_charge infer`, species-evidence and
+  alkylation-alias alternatives (#272, #275). The CLI binary is about 3 % smaller.
+
+### Fixed
+
+- Windows: a stop request no longer ends the CLI inside an option read, which could leave OpenMS's `.omswt`
+  write probe behind in the output folder (#271).
+- Documentation and benchmark scripts use the option names of 1.21 (TUTORIAL, BUILDING, TEST-DATA, README and the
+  design notes); a test now fails when a removed name reappears in them (#269). The tutorial's numbers are those of
+  FASTag 1.21.1 (#277).
+- CI: the GUI release gate waits a bounded time for its candidate build and names the run when it gives up; the
+  macOS signing runner checks that Apple's servers are reachable before signing (#270). Windows ctest and the
+  real-output replay run on pull requests (#273). The Windows stop-request test no longer reports an empty exit
+  code (#271, #276).
+
 ## 1.21.1 (2026-12-06)
 
 **v1.21.0 was tagged but never published**, because of a defect in the release workflow: the re-run of its tag
