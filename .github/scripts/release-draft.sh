@@ -6,7 +6,8 @@
 # never on the tag name, which GitHub resolves to any of several drafts.
 #
 #   create  (ci.yml's job version only: the single creator) the existing
-#           release, or a new DRAFT when there is none;
+#           release, or a new DRAFT (named <tag>) when there is none; never a
+#           second one: a re-run of the tag run reuses its draft;
 #   find    every other writer: waits for it (RELEASE_WAIT seconds, default
 #           0) and never creates one.
 #   is-draft  exit 0 when release <id> is a draft right now (every writer
@@ -14,8 +15,9 @@
 #           publisher's clean-up).
 #
 # Refused, before any mutation:
-#   - more than one release with this tag (GitHub allows several drafts with
-#     one tag name; nothing is deleted -- an ambiguous state stops the run);
+#   - more than one release with this tag or a draft of this name (GitHub
+#     allows several drafts with one tag name; nothing is deleted -- an
+#     ambiguous state stops the run);
 #   - a published release: no run writes to a release the public already
 #     sees (there is no repair switch; a published release is fixed by hand);
 #   - with RELEASE_DRAFT_ONLY=1 (promote_to, release_tag), no draft yet:
@@ -37,10 +39,17 @@ case "$MODE" in
 esac
 WAIT=${RELEASE_WAIT:-0}
 # id draft assets, one line per release of TAG (the tag compared as a jq
-# argument, never spliced into the program).
+# argument, never spliced into the program): a release whose tag_name is TAG,
+# or a DRAFT named TAG. The API may list a draft's tag_name as
+# untagged-<hash> (it did for the v1.21.0 drafts within an hour, and for the
+# old v1.18.0 one): matched by tag_name alone, a re-run of ci.yml's tag run
+# found no draft, created a second one, and windows.yml's receipt named the
+# first (v1.21.0 stayed unpublished). Every draft this script creates is named
+# TAG, so a re-run finds it again, and windows.yml's find matches the same one.
 list() {
   gh api "repos/$REPO/releases?per_page=100" --paginate \
-    | jq -r --arg t "$TAG" '.[] | select(.tag_name == $t) | "\(.id) \(.draft) \(.assets | length)"'
+    | jq -r --arg t "$TAG" '.[] | select(.tag_name == $t or (.draft == true and .name == $t))
+                                 | "\(.id) \(.draft) \(.assets | length)"'
 }
 check() {  # one acceptable release: its id, rc 0; none: rc 1; refused: rc 3
   local rels=$1 n

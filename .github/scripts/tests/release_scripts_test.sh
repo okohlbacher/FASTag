@@ -279,6 +279,30 @@ fixtures; RELEASE_WAIT=0 rd find v1.2.3 > /dev/null && bad "release-draft: find 
 fixtures; st '[{"id": 50, "tag_name": "v1.2.3\" or true", "draft": true, "body": "", "assets": []}, {"id": 51, "tag_name": "v9", "draft": false, "body": "", "assets": []}]'
 id=$(rd find 'v1.2.3" or true') && [ "$id" = 50 ] && ok "release-draft: a tag with a quote is compared as data, not jq code" || bad "release-draft: tag quoting" "$F/log"
 
+# The API lists a draft's tag_name as untagged-<hash> (v1.21.0): the draft is found by its name.
+fixtures; st '[{"id": 50, "tag_name": "untagged-8efcd5ead5d622c38a0a", "name": "v1.2.3", "draft": true, "body": "", "assets": []}]'
+id=$(rd create v1.2.3) && [ "$id" = 50 ] && [ "$(mut)" = 0 ] && ok "release-draft: create reuses a draft named <tag> whose tag_name reads untagged-..., creating nothing" || bad "release-draft: untagged draft (create)" "$F/log"
+id=$(rd find v1.2.3) && [ "$id" = 50 ] && ok "release-draft: find (windows.yml) matches the same untagged draft" || bad "release-draft: untagged draft (find)" "$F/log"
+# A re-run of ci.yml's tag run alone: attempt 1 creates the draft, the API then lists its tag_name as untagged-...;
+# attempt 2 must reuse it (not make a second), so windows.yml's receipt, naming that id, is the one ci.yml waits for.
+fixtures; id1=$(rd create v1.2.3) && jq 'map(.tag_name = "untagged-0123456789abcdef0123")' "$F/releases.state.json" > "$F/s" && mv "$F/s" "$F/releases.state.json"
+id2=$(rd create v1.2.3) && idw=$(rd find v1.2.3) && [ "$id1" = "$id2" ] && [ "$idw" = "$id1" ] && [ "$(jq length "$F/releases.state.json")" = 1 ] \
+  && [ "$(grep -c 'POST' "$F/calls")" = 1 ] && ok "release-draft: a re-run of ci.yml alone reuses its draft (one POST); windows.yml finds the same id" \
+  || bad "release-draft: re-run of ci.yml alone" "$F/log"
+# The receipt check then accepts windows.yml's receipt for that id (the id both runs agree on).
+mkdir -p "$F/rcpt"; jq -n --argjson rid "$id1" '{release: "v1.2.3", release_id: $rid}' > "$F/rcpt/gates.json"
+[ "$(jq .release_id "$F/rcpt/gates.json")" = "$id2" ] && ok "release-draft: the receipt windows.yml wrote names the draft the re-run uses" || bad "release-draft: receipt id after a re-run"
+# Never a second draft: two drafts named <tag> (one untagged), or a published release plus a draft of that name, stop the run.
+fixtures; st '[{"id": 50, "tag_name": "untagged-aaa", "name": "v1.2.3", "draft": true, "body": "", "assets": []}, {"id": 60, "tag_name": "v1.2.3", "name": "v1.2.3", "draft": true, "body": "", "assets": []}]'
+rd create v1.2.3 > /dev/null && bad "release-draft: two drafts named <tag> fail" || { [ "$(mut)" = 0 ] && grep -q "has 2 releases" "$F/log" \
+  && ok "release-draft: two drafts named <tag> (one untagged) fail with a clear message, nothing created or deleted" || bad "release-draft: two named drafts" "$F/log"; }
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "name": "v1.2.3", "draft": false, "body": "", "assets": []}, {"id": 60, "tag_name": "untagged-bbb", "name": "v1.2.3", "draft": true, "body": "", "assets": []}]'
+rd create v1.2.3 > /dev/null && bad "release-draft: a published release plus a draft of its name fail" || { [ "$(mut)" = 0 ] \
+  && ok "release-draft: a published release plus a draft of its name fail, nothing created" || bad "release-draft: published plus draft" "$F/log"; }
+# A published release's name is not a match on its own: only drafts are matched by name.
+fixtures; st '[{"id": 50, "tag_name": "v1.2.2", "name": "v1.2.3", "draft": false, "body": "", "assets": []}]'
+id=$(rd create v1.2.3) && [ "$id" != 50 ] && [ "$(grep -c 'POST' "$F/calls")" = 1 ] && ok "release-draft: a published release of another tag named <tag> is not taken" || bad "release-draft: published name" "$F/log"
+
 # ------------------------------------------------------------------ release-upload.sh
 ru() { env GH_REPO=$R GH_TOKEN=x RELEASE_UPLOAD_SLEEP=0 bash "$S/release-upload.sh" "$@" 2> "$F/log"; }
 fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": [{"id": 7, "name": "f.deb", "size": 3, "digest": "sha256:old"}]}]'
