@@ -243,7 +243,7 @@ datasets:
   - gate
   - digest_label
   sdrf: PXD040407_community_annotated.sdrf.tsv
-  note: Gate case nontryptic_ext (-extension 2 -proforma -res_conf).
+  note: Gate case nontryptic_ext (-extension 2 -proforma -res_conf).  # removed-name-ok: the gate-1.12 case, old CLI
   files:
   - name: Hog1p_WT_Rep3_Chymo_5uL.raw
     role: raw

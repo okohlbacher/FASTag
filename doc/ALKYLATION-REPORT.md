@@ -74,7 +74,7 @@ share stay as they were, and the new row `candidate` (after `reason`, in
 `alkylation_tags_call` and, when the call of the report is that no call, in
 `alkylation_call`) names the form, with its votes as `n`. The vote counting,
 the immonium rule and the abstentions are unchanged. With a database
-(`-fasta`, `-recon_fasta`, `-recon_proteome` or `-alkylation_proteome` with a
+(`-fasta`, `-recon_fasta` or `-alkylation_proteome` with a
 shipped proteome or a FASTA) the combined call names the candidate when the
 placement call calls the same class (`source tags+placement`); a placement
 call of another class is `disagree`, no placement call keeps
@@ -329,7 +329,7 @@ Recorded here so the integrator of D#3g finds them beside the format:
   (this also stops losing hypotheses being placed in alkylation-only mode);
   `Alkylation::addTag` and `Alkylation::addSpectrum` stay as they are. Add a
   digest_cli_test (or charge_cli_test) case under `-unknown_charge enumerate`
-  or `-isotope_error`: `alk_run tags` equals a recount of the selected,
+  or `-precursor_isotope_errors`: `alk_run tags` equals a recount of the selected,
   ungapped, E <= 1 rows, and `-alkylation_out` is identical at defaults with
   and without E#6's options.
 - **A#17 (`-search_shifts`).** Removed in 1.14 (failed its held-out tests);

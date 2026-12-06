@@ -50,10 +50,10 @@ Every item names what decides pass or fail:
 |---|---|---|
 | **byte identity** | Two runs that must agree write the same bytes, after masking timing and thread rows. Examples: the same run twice, `-threads 1` against `-threads 4`, `-write_ini` then `-ini`, the GUI's run against the CLI running the GUI's argv, the release baseline. | `same_as` in the matrix, `contracts.compare`; `baseline_identity_test`, `score_identity_test`, `prune_selftest_test` (the pruned seed walk against the unpruned one in the same build, not against a baseline) |
 | **contract** | An output file on its own. It parses. Its header is the documented one, including the columns that the run's options add, in the CLI's order (`src/FASTagReports.cpp` `tagHeader_`). Its values are in their domains. Examples: confidences in [0,1], `res_conf` with one value per residue, a ProForma string spelling the tag (I/L as J), an E-value at or below `-max_evalue` (with the gap penalty taken off for gapped rows), at most `-max_tags` tags per spectrum, tag lengths within seed + 2 × extension, every `check_*` row `ok`. | `test/spec/contracts.py` `CONTRACTS`, `TABLES` |
-| **invariant** | A relation between outputs, or between an output and stdout. The tag count on stdout, minus the subsumed tags, equals the rows of `-out`. The census has one row per MS/MS spectrum (`ms2_total`), and its status counts equal the summary's `count_*`. The ranking is a permutation of the census with ranks 1..N. Glyco rows match the `Glyco:` line. Every placed spectrum carries a reported tag (and with `-subsume_tags off`, every placed tag). Every kept shortlist protein is in the reduced FASTA, which the engine configuration names. `-out_spectra` holds exactly the spectra with tags. Every `-> file` on stdout exists. | `contracts.INVARIANTS` |
+| **invariant** | A relation between outputs, or between an output and stdout. The tag count on stdout, minus the subsumed tags, equals the rows of `-out`. The census has one row per MS/MS spectrum (`ms2_total`), and its status counts equal the summary's `count_*`. The ranking is a permutation of the census with ranks 1..N. Glyco rows match the `Glyco:` line. Every placed spectrum carries a reported tag (and with `-keep_subsumed_tags`, every placed tag). Every kept shortlist protein is in the reduced FASTA, which the engine configuration names. `-out_spectra` holds exactly the spectra with tags. Every `-> file` on stdout exists. | `contracts.INVARIANTS` |
 | **error contract** | A refusal or failure. It gives the documented exit code (README "Exit codes": 1, 2, 3, 4, 5, 6, 11, 13) and names the reason, and the fix where the CLI gives one, on stderr. A refusal before tagging leaves no output behind (`no_files`). A failed run writes nothing (owner decision 14, from 1.16.6): exit 13 (an empty shortlist) leaves no output at all, and the case asserts exactly that. | `expect.exit`, `stderr`, `no_files`, `absent` |
 | **alternatives** | Builds differ in what they can read: a Thermo `.raw` needs the .NET runtime, a Bruker `.d` needs OpenTIMS. Such a case passes only if it ends in one of its documented branches (read, or the named refusal). The branch taken goes to `_branch.txt` and the results JSON. A refusal branch marked `unless_capability` is not acceptable when the runner is told that the build has that reader (`--capability thermo --capability bruker`). test-matrix.yml passes both for every bundle, because they all ship the readers, so a broken reader fails. | `expect.alternatives` |
-| **CLI = GUI** | Each workflow has a CLI reference case (`gui_ref` in the matrix). The argv the GUI starts for that workflow must give the CLI the same settings as that case. `oracle.normalizeArgv` decides this:<br>• it leaves out `-out`, `-threads`, `-progress`, `-data_paths` and options at their CLI default;<br>• a repeated option counts by its last value;<br>• an option the manifest does not know stays in, marked `?`;<br>• input files, `-in` included, are compared by their content hash on the real app, and by name in the replay, whose paths are virtual.<br>On macOS the argv comes from the shipped Rust `build_args`, built in gui-matrix.yml. Only the workflows' default settings are compared: a changed Settings value relies on `cli-consistency.test.tsx` (open gap). The live replay (macOS) checks this on the request the GUI sends. The real-app specs (Linux, Windows) check it on the argv History recorded. Both also check that the same outputs are asked for, option by option. A GUI run, re-run on the CLI from its History argv, writes byte-identical TSV, JSON and FASTA files. | `replay.spec.ts` (live), `visibility.test.mjs`, `cli-consistency.test.tsx` |
+| **CLI = GUI** | Each workflow has a CLI reference case (`gui_ref` in the matrix). The argv the GUI starts for that workflow must give the CLI the same settings as that case. `oracle.normalizeArgv` decides this:<br>• it leaves out `-out`, `-threads`, `-progress_events`, `-data_paths` and options at their CLI default;<br>• a repeated option counts by its last value;<br>• an option the manifest does not know stays in, marked `?`;<br>• input files, `-in` included, are compared by their content hash on the real app, and by name in the replay, whose paths are virtual.<br>On macOS the argv comes from the shipped Rust `build_args`, built in gui-matrix.yml. Only the workflows' default settings are compared: a changed Settings value relies on `cli-consistency.test.tsx` (open gap). The live replay (macOS) checks this on the request the GUI sends. The real-app specs (Linux, Windows) check it on the argv History recorded. Both also check that the same outputs are asked for, option by option. A GUI run, re-run on the CLI from its History argv, writes byte-identical TSV, JSON and FASTA files. | `replay.spec.ts` (live), `visibility.test.mjs`, `cli-consistency.test.tsx` |
 | **visibility** | Every output of a run can be reached in Results, as a view or as a file row with Reveal and Open. A file row needs both buttons for that very path. A disclosure needs rows once it is open. A segment needs to select. The probe waits until the selected tab's panel has settled. The real-app spec also fails when the run wrote a file that no option of its argv names, so the oracle cannot miss it. | `gui/e2e-real/oracle.mjs` |
 | **number equality** | The totals the GUI shows equal the files:<br>• "Showing X of Y": Y equals the tag rows.<br>• "N rows" of the shortlist, triage, glyco, placement and mass-shift tables equals the file rows. The count is read from the selected segment's own table. The mass-shift tables list shifts of 0.5 Da or more (`results/unshifted.tsx`), and the line under each table must count the rest.<br>• The QC page shows `count_ms2` and the instrument, matched as whole tokens: 139 does not match 1,139.<br>• The species ranking has one row per file row. The top taxon (or "No single leader" on a tie) and its spectra are those of the file.<br>• The Overview shows the log's MS/MS count.<br>A file that cannot be read is a failure, not an empty comparison. | `oracle.numbers`, `compareNumbers` |
 | **metamorphic** | Relations that hold without a known answer. Tag filters commute. Raising the E-value cutoff only adds rows. An export holds what the view shows. | `pw:p3.spec.ts` |
@@ -98,8 +98,8 @@ reference for its GUI run (7.4). The auxiliary modes are `-probe_input`,
 | CLI-M-01 | Tagging (Generate tags, W1): tags table, per-residue confidence |
 | CLI-M-02 | Run QC (W2): -qc_out |
 | CLI-M-03 | Mass-shift survey (W3) on a FASTA: placements, mass-shift table, per-spectrum, accounting, mass gaps, identifications |
-| CLI-M-04 | Mass-shift survey on a shipped proteome (-recon_proteome) |
-| CLI-M-05 | Species (W4): -species ranking from the bundled index |
+| CLI-M-04 | Mass-shift survey on a shipped proteome (-recon_fasta <name>) |
+| CLI-M-05 | Species (W4): -species_out auto ranking from the bundled index |
 | CLI-M-06 | Database reduction (W5): shortlist, reduced FASTA, Sage/Comet/MSFragger configuration |
 | CLI-M-07 | Identifiability triage (W6) without identifications: census, summary, ranking |
 | CLI-M-08 | Triage with identifications (-census_ids idXML/mzid, accept rules) |
@@ -110,10 +110,10 @@ reference for its GUI run (7.4). The auxiliary modes are `-probe_input`,
 | CLI-M-13 | -write_ini and -ini |
 | CLI-M-14 | -write_ctd |
 | CLI-M-15 | --help, --helphelp, -version; README option table |
-| CLI-M-16 | Several seed lengths (-tag_lengths) |
+| CLI-M-16 | Several seed lengths (-tag_length with several lengths) |
 | CLI-M-17 | Precursor charge check (-check_header_charge, -check_header_out) |
 | CLI-M-18 | Spectra with tags (-out_spectra mzML / mzPeak) |
-| CLI-M-19 | Subsampling (-subsample_fraction/-subsample_spectra/-subsample_seed) |
+| CLI-M-19 | Subsampling (-subsample/-subsample_seed) |
 | CLI-M-20 | Ion series c/z, a/x, hybrid (ETD, EThcD) |
 | CLI-M-22 | Species presence call (-species_call decoy/explain) |
 | CLI-M-23 | Resident stream mode (-stream) |
@@ -145,7 +145,7 @@ uncompressed input only.
 | CLI-IN-17 | SCIEX mzML (paramgroup-only metadata, CR index) |
 | CLI-IN-18 | Custom taxonomy (-taxdb, -taxonomy_nodes, -taxonomy_names) |
 | CLI-IN-19 | Search-engine template (-search_config_template) |
-| CLI-IN-20 | Digest models and calibration inputs (-digest_models, -digest_calibration) |
+| CLI-IN-20 | Digest models input (-digest_models; -digest_calibration until 1.20) |
 | CLI-IN-21 | Species call parameters (-species_call_params) |
 
 ### 4.3 Outputs and their contracts
@@ -185,15 +185,15 @@ must have.
 | CLI-OUT-25 | -digest_out [longform] |
 | CLI-OUT-26 | -label_out [longform] |
 | CLI-OUT-27 | -alkylation_out [longform] |
-| CLI-OUT-28 | -alkylation_tags_out [longform] |
-| CLI-OUT-29 | -glyco / -glyco_out [table glyco; count = stdout] |
+| CLI-OUT-28 | Tag-based alkylation rows (alkt_*, alkylation_tags_call) in -alkylation_out [longform] (-alkylation_tags_out until 1.20) |
+| CLI-OUT-29 | -glyco_out [table glyco; count = stdout] |
 | CLI-OUT-30 | -check_header_out [table check_header; rows = MS2] |
 | CLI-OUT-31 | -write_ini [ini; every manifest option] |
 | CLI-OUT-32 | -write_ctd [xml] |
 | CLI-OUT-33 | -probe_input JSON lines |
 | CLI-OUT-34 | -dump_spectrum JSON |
 | CLI-OUT-35 | stdout summary lines; every '-> file' exists |
-| CLI-OUT-36 | stderr progress lines (-progress, FASTAG_PROGRESS) the GUI parses |
+| CLI-OUT-36 | stderr progress lines (-progress_events, FASTAG_PROGRESS) the GUI parses |
 | CLI-OUT-37 | -qc_out <name>.mzQC [mzQC 1.0.0: pymzqc schema v1.0.0 and semantic check; every value = the TSV's] |
 | CLI-OUT-38 | -qc_out <name>.mzQC ID-free metrics (peak density, precursor intensity, S/N, injection time, TIC, RT) [values = an independent reading of every mzML/MGF fixture] |
 | CLI-OUT-39 | -qc_out ion current (qc_version 4: TIC areas, base peak, half-TIC; mzQC MS:4000029/30/155/156/202/203/068) [values = an independent reading; runs without -qc_out unchanged] |

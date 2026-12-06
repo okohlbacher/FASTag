@@ -125,7 +125,7 @@ def fastag_reports(cfg: dict, ds: Dataset, threads: int, log=print) -> list[dict
     sp = cfg["fastag"]["species"]
     if "species" in ds.experiments:
         if all(sp.get(k) for k in ("taxdb", "nodes", "names")):
-            extra = list(sp.get("args") or []) + ["-species", "-taxdb", sp["taxdb"], "-taxonomy_nodes", sp["nodes"],
+            extra = list(sp.get("args") or []) + ["-taxdb", sp["taxdb"], "-taxonomy_nodes", sp["nodes"],
                                                   "-taxonomy_names", sp["names"]]
             r = fastag_once(cfg, ds, fmt, inp, threads, 1, "species", extra=extra, outputs={"-species_out": "species.tsv"})
             log(f"{ds.id} fastag species: {r['wall_s']} s, rc {r['returncode']}")

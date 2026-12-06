@@ -85,7 +85,7 @@ without its log:
   `complement_tolerance (auto) measured` (when measured) and
   `complement_tolerance (auto) probe` (the probe statistics, as logged).
   mzPeak output has no processing-step record and does not carry them.
-- Every run report that writes the versioned run section (`-census` summary,
+- Every run report that writes the versioned run section (`-census_out` summary,
   `-alkylation_out`) adds the rows `complement_tolerance` (in force),
   `complement_tolerance_source`, `complement_tolerance_measured` (when
   measured), `complement_probe_confident`,
@@ -99,7 +99,7 @@ The window is written at full precision: giving it back as
 run's tags exactly (`complement_tol_cli_test` reads it back from
 `-out_spectra` and from the census summary). The rest of the run is the Da
 mode at that window: the tags, the `-unknown_charge infer` and
-`-isotope_error` complement counts and every report use it.
+`-precursor_isotope_errors` complement counts and every report use it.
 
 ## Limits
 

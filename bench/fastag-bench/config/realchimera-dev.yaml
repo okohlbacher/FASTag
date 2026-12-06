@@ -13,7 +13,7 @@ realchimera:
   profiles:
     default: []
     cap10: [-max_tags, "10"]
-    cap10_div: [-max_tags, "10", -diversity]
+    cap10_div: [-max_tags, "10", -diversity]  # removed-name-ok: tools.fastag below is a pinned 1.13 build
 tools:
   fastag: /scratch/kohlbach/b113/chimeric/opt/FASTag
   sage: /scratch/kohlbach/jpr-bench/envs/sage/bin/sage

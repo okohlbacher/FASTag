@@ -116,7 +116,7 @@ def ms2_analyzer(mzml: str | Path, max_bytes: int = 64 << 20) -> str:
 def fastag_cmd(fastag: str, mzml: str | Path, out_dir: Path, arm: str, label: str, analyzer: str,
                threads: int) -> list[str]:
     fixed = LABEL_MODS[label][0]
-    cmd = [fastag, "-in", str(mzml), "-out", str(out_dir / "tags.tsv"), "-extension", "2", "-species",
+    cmd = [fastag, "-in", str(mzml), "-out", str(out_dir / "tags.tsv"), "-extension", "2",
            "-species_out", str(out_dir / "species.tsv"), "-threads", str(threads), *ARMS[arm]]
     if fixed:
         cmd += ["-fixed_modifications", *fixed]

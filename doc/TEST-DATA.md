@@ -58,7 +58,7 @@ Outside ctest (data node, 2026-11-04, FASTag on this branch at 32 threads):
 
 | public input | MGF from | compared | result |
 |---|---|---|---|
-| PXD003531 `20130611_QE3_UPLC10_CFR_SA_OC_T_NO_03_01_01` (27,345 MS2) | `tools/mzml_to_mgf.py` | gate `dda_default` and `species` arguments; `-tag_lengths 3 4 -glyco` | tags, glyco and species TSVs identical (column 1 cut) |
+| PXD003531 `20130611_QE3_UPLC10_CFR_SA_OC_T_NO_03_01_01` (27,345 MS2) | `tools/mzml_to_mgf.py` | gate `dda_default` and `species` arguments; `-tag_length 3 4 -glyco_out auto` (1.21 spelling) | tags, glyco and species TSVs identical (column 1 cut) |
 | PXD014764 `20190412_KEH_HF_SA_ANW_R11_100419_CNOT_R1_f008` (30,280 MS2) | `tools/mzml_to_mgf.py` | gate `fasta_recon`; all reports and `-recon_id_out` | tags, recon and glyco identical (column 1 cut), delta identical; label, massgap and digest identical except the `run input` row (the file name) and, in digest, the metadata rows (instrument, native-ID format, ion mobility; timsTOF and scan-window rules `unknown`), with the same Trypsin call and margin; the mzid RTs of all 4,815 results identical |
 | PXD040407 `Hog1p_WT_Rep3_Chymo_5uL` (11,351 MS2) | `tools/mzml_to_mgf.py` | gate `nontryptic_ext` | tags identical (column 1 cut) |
 | PXD004541 `HF1_..._TMT10_hpHRP_DMSO1_2p5ug_4uL_fr02` (40,111 MS2) | `tools/mzml_to_mgf.py` | gate `tmt_fixed` | tags identical (column 1 cut) |
