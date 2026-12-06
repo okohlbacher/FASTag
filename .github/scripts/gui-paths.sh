@@ -36,6 +36,9 @@ pats=(
   'src/*Options*'
   'src/CliParam.h'
   'src/FASTagTool.h'
+  # The option table: removed and renamed names (1.21), what the app's argv
+  # and History's replay must agree with.
+  'data/cli/*'
   # The OpenMS pin and the libraries it is built with.
   '.github/env/*'
   # The checks themselves.
