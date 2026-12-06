@@ -31,10 +31,7 @@ import sys
 # Which shipped folder each data file the CLI reads lives in.
 FOLDER_OF = {
     "digest_models.tsv": "digest",
-    "digest_models_v2.tsv": "digest",
     "massgap_mods.tsv": "digest",
-    "digest_calibration.tsv": "digest",
-    "psm_calibration.tsv": "digest",
     "psm_calibration_v2.tsv": "digest",
     "proteomes.tsv": "alkylation",
     "nodes.dmp": "taxonomy",

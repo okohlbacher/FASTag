@@ -80,7 +80,6 @@
 #include "TagFDR.h"
 #include "TagRecon.h"
 #include "Terminus.h"
-#include "TmtPseudoFilter.h"
 #include "TaxDeconv.h"
 #include "TaxIndex.h"
 #include "TaxStats.h"

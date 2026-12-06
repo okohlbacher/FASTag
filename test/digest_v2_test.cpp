@@ -1,7 +1,11 @@
-// FASTag 1.12 #3c-#3f: the v2 model table, detection weights, the timsTOF
-// call, the two-residue flank model and the calibrated no-call. All of it is
-// opt-in: the first block checks that at the defaults classify() and
-// digestRows() are the 1.11 ones bit for bit.
+// FASTag 1.12 #3c-#3f: the v2 model table (a -digest_models table with the
+// v2 marker: detection, reference and specificity rows) and the instrument
+// class. The first block checks that at the defaults classify() and
+// digestRows() are the 1.11 ones bit for bit. The detection weights, the
+// timsTOF call, the two-residue flank model and the calibrated no-call were
+// removed in 1.21 with their options (-digest_detection, -digest_flank2,
+// -digest_calibration, -digest_min_confidence): a v2 table's report states
+// them off.
 //
 // Synthetic tables only (no MEROPS or Atlas data). No value here is fitted:
 // the fits come at the DEV regeneration on the release candidate.
@@ -18,6 +22,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace D = FASTag::Digest;
@@ -99,6 +104,13 @@ static std::array<std::uint64_t, D::NUM_AA> generate(const D::ModelTable& t, con
   for (int a = 0; a < D::NUM_AA; ++a) c[a] = static_cast<std::uint64_t>(std::llround(n * q[a] / z));
   return c;
 }
+/// A table's detection weights of instrument class @p cls (as read; no longer applied), or null.
+static const D::Detection* detectionOf(const D::ModelTable& t, std::string_view cls)
+{
+  for (const D::Detection& d : t.detection)
+    if (d.cls == cls) return &d;
+  return nullptr;
+}
 static std::string top(const D::Classification& c)
 {
   return c.scored && c.top >= 0 ? c.scores[static_cast<std::size_t>(c.top)].name : "<unscored>";
@@ -137,10 +149,9 @@ static bool sameClassification(const D::Classification& a, const D::Classificati
   return true;
 }
 /// A counter whose C-terminal P1 counts are @p c (each count one y-tag end).
-static D::TerminusCounter counterOf(const std::array<std::uint64_t, D::NUM_AA>& c, bool flank2 = false)
+static D::TerminusCounter counterOf(const std::array<std::uint64_t, D::NUM_AA>& c)
 {
   D::TerminusCounter tc;
-  if (flank2) tc.enableFlank2();
   const auto& keys = D::residueKeys();
   for (int a = 0; a < D::NUM_AA; ++a)
     for (std::uint64_t i = 0; i < c[a]; ++i) tc.add(500.0, keys[static_cast<std::size_t>(a)].mass, "PEPT");
@@ -162,7 +173,6 @@ int main()
               "classify with default options is the 1.11 classify bit for bit");
     const D::TerminusCounter tc = counterOf(counts({{'K', 150}, {'R', 60}}));
     D::DigestSettings s;
-    check(!s.chemV2(), "default settings: v2 off");
     const auto rows = D::digestRows(tc, v1, D::RunMeta(), s);
     for (const char* k : {"models_version", "detection", "flank2", "min_confidence", "calibration", "specificity"})
       check(!has(rows, "run", k), std::string("default settings: no run.") + k + " row");
@@ -175,18 +185,15 @@ int main()
                                       "detection\tdetection\tC\tK\t1\nTrypsin\tTrypsin\tC\tK\t0.5\nTrypsin\tTrypsin\tC\tR\t0.5\n");
     check(plain.version == 1 && plain.models.size() == 2 && plain.models[0].name == "detection",
           "without the v2 marker 'detection' is an ordinary model, as in 1.11");
-    // a flank2-enabled counter keeps every 1.11 count
-    const D::TerminusCounter tf = counterOf(counts({{'K', 150}, {'R', 60}}), true);
-    check(tf.cterm() == tc.cterm() && tf.tot() == tc.tot() && tf.tags == tc.tags, "flank2 counting leaves the 1.11 counts as they are");
   }
 
   // ---- the v2 table
   const D::ModelTable v2 = parse(v2Text());
   {
     check(v2.version == 2, "v2 marker read");
-    check(v2.detection.size() == 3 && v2.detectionFor("orbitrap_hcd") && v2.detectionFor("timstof") && v2.detectionFor("other"),
+    check(v2.detection.size() == 3 && detectionOf(v2, "orbitrap_hcd") && detectionOf(v2, "timstof") && detectionOf(v2, "other"),
           "v2: three detection classes");
-    const D::Detection* o = v2.detectionFor("orbitrap_hcd");
+    const D::Detection* o = detectionOf(v2, "orbitrap_hcd");
     check(o->c[static_cast<std::size_t>(D::aaIndex('R'))] == 0.4 && o->c[static_cast<std::size_t>(D::aaIndex('K'))] == 1.0 &&
               o->n[0] == 1.0,
           "v2: detection weight R 0.4, other residues 1");
@@ -209,50 +216,18 @@ int main()
     parse("# fastag_digest_models v2\nmodel\tclass\tend\tresidue\tfreq\n" + background() + MODELS +
               "reference\t-\tC\tK\t0.5\n", false, &err);
     check(err.find("reference") != std::string::npos, "v2: a reference needs K and R");
-    // the shipped v2 table parses and has every class
+    // the shipped table stays a v1 table (the shipped v2 table was removed in 1.21 with -digest_models_version)
 #ifdef FASTAG_DIGEST_DATA
-    D::ModelTable shipped;
-    check(D::loadModelTable(std::string(FASTAG_DIGEST_DATA) + "/digest_models_v2.tsv", shipped, &err),
-          "shipped digest_models_v2.tsv parses: " + err);
-    check(shipped.version == 2 && shipped.has_bg && shipped.has_specificity, "shipped v2: version 2, background, specificity");
-    for (std::string_view c : D::INSTRUMENT_CLASSES) check(shipped.detectionFor(c) != nullptr, "shipped v2: detection " + std::string(c));
-    bool lysarg = false, ambic = false;
-    for (const D::Model& m : shipped.models)
-    {
-      lysarg = lysarg || (m.name == "LysargiNase" && m.c_bg && !m.n_bg);
-      ambic = ambic || (m.name == "Asp-N_ambic" && m.cls == "Asp-N" && m.c_bg && !m.n_bg);
-    }
-    check(lysarg && ambic, "shipped v2: rule-only LysargiNase and Asp-N_ambic rows");
     D::ModelTable shipped_v1;
     check(D::loadModelTable(std::string(FASTAG_DIGEST_DATA) + "/digest_models.tsv", shipped_v1, &err) && shipped_v1.version == 1,
           "shipped digest_models.tsv stays a v1 table");
-    D::Calibration cal;
-    check(D::loadCalibration(std::string(FASTAG_DIGEST_DATA) + "/digest_calibration.tsv", cal, &err) && cal.loaded,
-          "shipped digest_calibration.tsv parses: " + err);
 #endif
   }
 
-  // ---- #3c detection: Arg-C with e(R) = 0.4 is Arg-C, an observed R:K 1:1 run stays trypsin
+  // ---- #3e specificity: s per class replaces the global share
   {
-    const D::Detection* o = v2.detectionFor("orbitrap_hcd");
-    D::ClassifyOptions opt;
-    opt.detection = o;
-    const auto argc = generate(v2, "Arg-C", &o->c, 0.05, 2000);
-    check(top(D::classify(argc, {}, v2, 0.05, 100, opt)) == "Arg-C", "detection: an Arg-C run with e(R) 0.4 is called Arg-C");
-    const auto kr = counts({{'K', 500}, {'R', 500}, {'L', 20}, {'A', 20}});
-    check(top(D::classify(kr, {}, v2, 0.05, 100, opt)) == "Trypsin", "detection: an observed R:K 1:1 run stays trypsin");
-    const auto tryp = generate(v2, "Trypsin", &o->c, 0.05, 2000);
-    check(top(D::classify(tryp, {}, v2, 0.05, 100, opt)) == "Trypsin", "detection: a trypsin run with e(R) 0.4 stays trypsin");
-    // the weights change the scores (they are applied), unlike the default options
-    const D::Classification a = D::classify(argc, {}, v2, 0.05, 100, opt), b = D::classify(argc, {}, v2, 0.05, 100);
-    check(a.scores[0].loglik != b.scores[0].loglik, "detection: the weights change the log-likelihoods");
-    // e = 1 everywhere is the 1.11 classifier's result
-    const D::Detection* other = v2.detectionFor("other");
-    D::ClassifyOptions neutral;
-    neutral.detection = other;
-    const D::Classification n1 = D::classify(tryp, {}, v2, 0.05, 100, neutral), n0 = D::classify(tryp, {}, v2, 0.05, 100);
-    check(sameClassification(n1, n0), "detection: unit weights give the 1.11 classification bit for bit");
-    // specificity: s per class replaces the global share
+    // counts of an Arg-C run seen through e(R) = 0.4 (the table's orbitrap_hcd row; data only)
+    const auto argc = generate(v2, "Arg-C", &detectionOf(v2, "orbitrap_hcd")->c, 0.05, 2000);
     D::ClassifyOptions sp;
     sp.specificity = true;
     sp.s_trypsin = 0.05;
@@ -274,96 +249,23 @@ int main()
     check(top(c) == "Lys-N", "with R = 0 at the N end, Lys-N and not LysargiNase is called");
   }
 
-  // ---- #3d flank2
+  // ---- a v2 table's report: the timsTOF rule withholds the call (no timsTOF call since 1.21), and the rows of
+  // the removed detection, flank2 and calibration state them off
   {
-    const D::Flank2Bins bins = D::flank2Bins(0.008);
-    std::size_t pairs = 0;
-    for (const auto& b : bins.pairs) pairs += b.size();
-    check(pairs == 361, "flank2: every ordered pair in exactly one bin");
-    const auto& keys = D::residueKeys();
-    const double G = keys[0].mass, A = keys[1].mass, N = keys[8].mass, Q = keys[10].mass;
-    const int gg = bins.find(G + G), ag = bins.find(A + G);
-    check(gg >= 0 && bins.find(N) == gg, "flank2: GG and N share a bin");
-    check(ag >= 0 && bins.find(Q) == ag, "flank2: AG and Q share a bin");
-    int n_ag = 0, n_gg = 0;
-    for (const auto& [x, y] : bins.pairs[static_cast<std::size_t>(ag)])
-      n_ag += (x == 1 && y == 0) + (x == 0 && y == 1);
-    for (const auto& [x, y] : bins.pairs[static_cast<std::size_t>(gg)]) n_gg += (x == 0 && y == 0);
-    check(n_ag == 2 && n_gg == 1, "flank2: AG and GA both in the AG bin, GG once");
-    check(bins.find(1000.0) == -1 && bins.find(0.0) == -1, "flank2: a mass far from every pair sum has no bin");
-    // a flank at the GG/N mass is counted once in the histogram
-    D::TerminusCounter tc;
-    tc.enableFlank2();
-    tc.add(500.0, G + G, "PEPT");
-    std::uint64_t total = 0;
-    for (std::uint64_t v : tc.dip) total += v;
-    check(total == 1 && tc.dip[static_cast<std::size_t>(gg)] == 1, "flank2: a GG/N flank counts once");
-    // reversed b tag: N-terminal flank less H2O
-    tc.add(A + G + D::H2O_MASS, 900.0, "PEPT");
-    check(tc.dip[static_cast<std::size_t>(ag)] == 1, "flank2: a reversed b tag counts its N-terminal flank less H2O");
-    // merge
-    D::TerminusCounter m;
-    m.merge(tc);
-    m.merge(tc);
-    check(m.flank2() && m.dip[static_cast<std::size_t>(gg)] == 2, "flank2: merge adds the histograms");
-
-    // classify2 recovers trypsin with zero P1 counts: a sample from trypsin's dipeptide prediction
-    std::vector<std::uint64_t> dip(bins.pairs.size(), 0);
-    {
-      const D::Model* t = &v2.models[0];
-      std::vector<double> pred(bins.pairs.size(), 0.0);
-      double z = 0;
-      double zp = 0, zb = 0;
-      for (int a = 0; a < D::NUM_AA; ++a) { zp += t->c[a]; zb += v2.bg_c[a]; }
-      for (std::size_t k = 0; k < bins.pairs.size(); ++k)
-      {
-        for (const auto& [x, y] : bins.pairs[k])
-          pred[k] += v2.bg_c[static_cast<std::size_t>(x)] * (0.95 * t->c[static_cast<std::size_t>(y)] / zp + 0.05 * v2.bg_c[static_cast<std::size_t>(y)] / zb);
-        z += pred[k];
-      }
-      for (std::size_t k = 0; k < pred.size(); ++k) dip[k] = static_cast<std::uint64_t>(std::llround(3000 * pred[k] / z));
-    }
-    const std::array<std::uint64_t, D::NUM_AA> zero{};
-    check(!D::classify(zero, zero, v2, 0.05, 100).scored, "flank2: zero P1 counts are not scored by classify");
-    const D::Classification c2 = D::classify2(dip, bins, v2, 0.05, 100);
-    check(c2.scored && top(c2) == "Trypsin", "flank2: classify2 recovers trypsin with zero P1 counts (" + top(c2) + ")");
-    check(!D::classify2(std::vector<std::uint64_t>(bins.pairs.size(), 0), bins, v2, 0.05, 100).scored,
-          "flank2: an empty histogram is not scored");
-
-    // digestRows: y1 cut off (first peak above 147.21) is called through flank2 when enabled
-    D::TerminusCounter run;
-    run.enableFlank2();
-    for (std::size_t k = 0; k < dip.size(); ++k)
-      for (std::uint64_t i = 0; i < dip[k]; ++i) run.add(500.0, bins.lo[k], "PEPT");
-    D::RunMeta meta;
-    meta.first_peak = {300.0, 310.0};
-    D::DigestSettings s;
-    const auto off = D::digestRows(run, v2, meta, s);
-    check(value(off, "call", "reason") == "ms2_first_peak", "flank2 off: ms2_first_peak withholds the call");
-    s.flank2 = true;
-    const auto on = D::digestRows(run, v2, meta, s);
-    check(value(on, "call", "status") == "call" && value(on, "call", "model") == "Trypsin" &&
-              value(on, "call", "flank2_used") == "yes",
-          "flank2 auto: the first-peak run is called Trypsin from the flank sums");
-    check(value(on, "run", "flank2") == "auto" && has(on, "count", "flank2_n") && has(on, "model", "Trypsin.flank2_loglik"),
-          "flank2 auto: run, count and model rows");
-  }
-
-  // ---- the timsTOF call (#3c): withheld without detection, called with it
-  {
-    const D::TerminusCounter tc = counterOf(generate(v2, "Trypsin", &v2.detectionFor("timstof")->c, 0.05, 1500));
+    const D::TerminusCounter tc = counterOf(generate(v2, "Trypsin", &detectionOf(v2, "timstof")->c, 0.05, 1500));
     D::RunMeta meta;
     meta.instrument_name = "timsTOF Pro";
     check(D::instrumentClass(meta) == "timstof", "instrument class: timsTOF");
     D::DigestSettings s;
-    check(value(D::digestRows(tc, v2, meta, s), "call", "reason") == "timstof", "timsTOF: withheld at the defaults");
-    s.detection = true;
     const auto rows = D::digestRows(tc, v2, meta, s);
-    check(value(rows, "call", "status") == "call" && value(rows, "call", "model") == "Trypsin" &&
-              value(rows, "call", "timstof_call") == "yes" && value(rows, "nocall", "timstof") == "yes",
-          "timsTOF: called with -digest_detection shipped, the nocall fact still yes");
-    check(value(rows, "meta", "instrument_class") == "timstof" && value(rows, "run", "detection") == "shipped",
-          "timsTOF: meta.instrument_class and run.detection rows");
+    check(value(rows, "call", "reason") == "timstof" && value(rows, "nocall", "timstof") == "yes", "timsTOF: withheld");
+    check(value(rows, "meta", "instrument_class") == "timstof" && value(rows, "run", "models_version") == "v2" &&
+              value(rows, "run", "detection") == "none" && value(rows, "run", "flank2") == "off" &&
+              value(rows, "run", "min_confidence") == "0" && value(rows, "run", "calibration") == "-" &&
+              value(rows, "call", "flank2_used") == "no" && value(rows, "call", "timstof_call") == "no",
+          "v2 table: meta.instrument_class, the v2 run rows and the call rows (detection, flank2, calibration off)");
+    check(!has(rows, "count", "flank2_n") && !has(rows, "call", "p_correct") && !has(rows, "nocall", "low_confidence"),
+          "v2 table: no flank2_n, p_correct or low_confidence row");
     D::RunMeta orbi;
     orbi.instrument_model = "Orbitrap Exploris 480";
     check(D::instrumentClass(orbi) == "orbitrap_hcd", "instrument class: Orbitrap");
@@ -407,49 +309,6 @@ int main()
               D::fragmentationFromFilter("ITMS + c ESI d w Full ms2 600.0@pqd35.00 [..]") == D::Fragmentation::RESONANCE &&
               D::fragmentationFromFilter("FTMS + p NSI Full ms [350.0-1800.0]") == D::Fragmentation::UNKNOWN,
           "fragmentation from filter strings");
-  }
-
-  // ---- #3f calibration and the low_confidence no-call
-  {
-    std::string err;
-    D::Calibration cal;
-    std::istringstream in("# synthetic\nfeature\tcoef\nintercept\t-2\nmargin\t3\nlog_n\t0.5\nfirst_peak\t-1\n");
-    check(D::parseCalibration(in, cal, &err) && cal.loaded, "calibration parses: " + err);
-    std::istringstream bad("feature\tcoef\nintercept\t-2\nmargin\t3\n");
-    D::Calibration c2;
-    check(!D::parseCalibration(bad, c2, &err) && err.find("four") != std::string::npos, "calibration: all four features needed");
-    std::istringstream dup("feature\tcoef\nintercept\t1\nintercept\t1\nmargin\t3\nlog_n\t0\nfirst_peak\t0\n");
-    check(!D::parseCalibration(dup, c2, &err), "calibration: a repeated feature is refused");
-    std::istringstream unk("feature\tcoef\nslope\t1\n");
-    check(!D::parseCalibration(unk, c2, &err), "calibration: an unknown feature is refused");
-    double prev = -1;
-    bool mono = true;
-    for (double m = 0; m <= 1.0; m += 0.05)
-    {
-      const double p = D::pCorrect(cal, m, 200, false);
-      mono = mono && p > prev && p > 0 && p < 1;
-      prev = p;
-    }
-    check(mono, "pCorrect is monotone in the margin");
-    check(D::pCorrect(cal, 0.3, 1000, false) > D::pCorrect(cal, 0.3, 100, false), "pCorrect grows with n");
-    check(D::pCorrect(cal, 0.3, 100, true) < D::pCorrect(cal, 0.3, 100, false), "pCorrect: the first-peak flag lowers it");
-    check(std::fabs(D::pCorrect(cal, 0.0, 1, false) - 1.0 / (1.0 + std::exp(2.0))) < 1e-15, "pCorrect formula");
-
-    const D::TerminusCounter tc = counterOf(counts({{'K', 150}, {'R', 60}, {'L', 10}}));
-    D::DigestSettings s;
-    s.calibration = cal;
-    s.calibration_source = "synthetic.tsv";
-    const auto rows = D::digestRows(tc, v1, D::RunMeta(), s);
-    const double p = std::stod(value(rows, "call", "p_correct"));
-    check(value(rows, "call", "status") == "call" && p > 0 && p < 1, "calibration: p_correct written with the call");
-    check(value(rows, "nocall", "low_confidence") == "no", "calibration: low_confidence no at threshold 0");
-    s.min_confidence = std::nextafter(p, 2.0);
-    const auto low = D::digestRows(tc, v1, D::RunMeta(), s);
-    check(value(low, "call", "status") == "no_call" && value(low, "call", "reason") == "low_confidence" &&
-              value(low, "nocall", "low_confidence") == "yes" && has(low, "call", "p_correct"),
-          "calibration: below -digest_min_confidence the call is no_call low_confidence");
-    s.min_confidence = p;
-    check(value(D::digestRows(tc, v1, D::RunMeta(), s), "call", "status") == "call", "calibration: at the threshold it is a call");
   }
 
   if (failures) std::cerr << failures << " failure(s)\n";

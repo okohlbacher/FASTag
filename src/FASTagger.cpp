@@ -4,7 +4,6 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "FASTagger.h"
-#include "TmtPseudoFilter.h"
 #include "AveragineDeisotoper.h"
 #include "PeakGrid.h"
 
@@ -2061,7 +2060,6 @@ namespace FASTag
       return c.tag;
     };
 
-    const TmtPseudo::Filter tmt_filter(p);
     for (const uint32_t i : by_rank)
     {
       ScoredTag& cand = scored[i];
@@ -2082,9 +2080,6 @@ namespace FASTag
       const double raw = t.gapped ? t.evalue / gap_penalty : t.evalue;
       if (p.max_evalue > 0 && raw > p.max_evalue) continue;
       build(cand);
-      // After multiplicity/scoring, before deduplication and the output cap:
-      // a removed artifact frees a slot without altering surviving E-values.
-      if (tmt_filter.rejects(t)) continue;
       if (!seen.emplace(t.seq, t.charge, t.nterm_mass, t.cterm_mass).second) continue;
       if (!p.diversity || p.max_tag_count <= 0)
       {

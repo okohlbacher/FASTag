@@ -80,40 +80,6 @@ namespace FASTag::Digest
     return keys;
   }
 
-  // ---- 1.17 silac2 ----
-  const std::array<Silac2Key, NUM_SILAC2_KEYS>& silac2Keys()
-  {
-    // The same doubles as residueKeys() for K, K+8, R, R+10 and W; the Lys4
-    // and Arg6 deltas are the Unimod Label:2H(4) and Label:13C(6) masses of
-    // the -massgap_out modification table.
-    static const std::array<Silac2Key, NUM_SILAC2_KEYS> keys = [] {
-      constexpr double K = 128.09496, R = 156.10111;
-      return std::array<Silac2Key, NUM_SILAC2_KEYS>{{{"K", K},
-                                                     {"K+4", K + 4.025107},
-                                                     {"K+8", K + 8.014199},
-                                                     {"R", R},
-                                                     {"R+6", R + 6.020129},
-                                                     {"R+10", R + 10.008269},
-                                                     {"W", 186.07931}}};
-    }();
-    return keys;
-  }
-
-  std::vector<DipeptideAlias> dipeptideAliases(double mass, double window)
-  {
-    std::vector<DipeptideAlias> out;
-    const auto& keys = residueKeys();  // the 19 residues first, in AAS order
-    for (int a = 0; a < NUM_AA; ++a)
-      for (int b = a; b < NUM_AA; ++b)
-      {
-        const double d = keys[static_cast<std::size_t>(a)].mass + keys[static_cast<std::size_t>(b)].mass;
-        const std::string name{AAS[static_cast<std::size_t>(a)], AAS[static_cast<std::size_t>(b)]};
-        if (std::fabs(d - mass) <= window) out.push_back({name, d, false});
-        if (std::fabs(d - H2O_MASS - mass) <= window) out.push_back({name, d - H2O_MASS, true});
-      }
-    return out;
-  }
-  // ---- end 1.17 silac2 ----
 
   void TerminusCounter::add(double nterm, double cterm, std::string_view seq)
   {
@@ -186,43 +152,6 @@ namespace FASTag::Digest
       lab_bg_n[l] += near_(nterm, mb);
       lab_bg_c[l] += near_(cterm, mb);
     }
-    // 1.17 silac2: the two routes per key, and the ends a dipeptide explains.
-    // Read only by silac2Call(); no other count depends on them.
-    {
-      if (!s2_alias_)
-      {
-        auto t = std::make_shared<std::array<std::vector<double>, NUM_SILAC2_KEYS>>();
-        for (std::size_t k = 0; k < NUM_SILAC2_KEYS; ++k)
-          for (const DipeptideAlias& d : dipeptideAliases(silac2Keys()[k].mass, w_)) (*t)[k].push_back(d.end_mass);
-        s2_alias_ = std::move(t);
-      }
-      const auto& s2 = silac2Keys();
-      for (std::size_t k = 0; k < NUM_SILAC2_KEYS; ++k)
-      {
-        const double m = s2[k].mass;
-        auto aliased = [&](double end) {
-          for (const double d : (*s2_alias_)[k])
-            if (near_(end, d)) return true;
-          return false;
-        };
-        if (near_(cterm, m))
-        {
-          ++s2_y[k];
-          if (aliased(cterm)) ++s2_y_alias[k];
-        }
-        if (near_(nterm, m + H2O_MASS))
-        {
-          ++s2_b[k];
-          if (aliased(nterm - H2O_MASS)) ++s2_b_alias[k];
-        }
-      }
-    }
-    // 1.12 D #3d: one count per flank that is a two-residue sum.
-    if (bins_)
-    {
-      if (const int b = bins_->find(cterm); b >= 0) ++dip[static_cast<std::size_t>(b)];
-      if (const int b = bins_->find(nterm - H2O_MASS); b >= 0) ++dip[static_cast<std::size_t>(b)];
-    }
   }
 
   void TerminusCounter::merge(const TerminusCounter& o)
@@ -239,15 +168,6 @@ namespace FASTag::Digest
     add(lab_bg_c, o.lab_bg_c);
     for (std::size_t p = 0; p < 4; ++p) { add(cpos[p], o.cpos[p]); add(npos[p], o.npos[p]); }
     for (std::size_t a = 0; a < cq.size(); ++a) { add(cq[a], o.cq[a]); add(nq[a], o.nq[a]); }  // 1.13 digqual
-    add(s2_y, o.s2_y);  // 1.17 silac2
-    add(s2_b, o.s2_b);
-    add(s2_y_alias, o.s2_y_alias);
-    add(s2_b_alias, o.s2_b_alias);
-    if (o.bins_)
-    {
-      if (!bins_) { bins_ = o.bins_; dip.assign(o.dip.size(), 0); }
-      if (dip.size() == o.dip.size()) add(dip, o.dip);
-    }
   }
 
   bool mostlyDaTagged(const TerminusCounter& tc) { return tc.tags_da > tc.tags - tc.tags_da; }
@@ -612,39 +532,10 @@ namespace FASTag::Digest
                  static_cast<double>(r.n_c + (r.uses_nterm ? r.n_n : 0));
   }
 
-  // ---- 1.12 D: detection, specificity, flank2, calibration (#3c-#3f) ----
-
-  const Detection* ModelTable::detectionFor(std::string_view cls) const
-  {
-    for (const Detection& d : detection)
-      if (d.cls == cls) return &d;
-    return nullptr;
-  }
+  // ---- 1.12 D: specificity (#3e) ----
 
   namespace
   {
-    /// e * p rescaled to the sum of p (p as is when e is null or the product
-    /// is 0). Keeping p's scale makes unit weights the 1.11 ends bit for bit:
-    /// the factor is then exactly 1 (mix() does not normalise, so a table
-    /// whose background does not sum to 1 keeps its 1.11 scores too).
-    Dist weigh(const Dist& p, const Dist* e)
-    {
-      if (!e) return p;
-      Dist out{};
-      PySum z, zp;
-      for (int a = 0; a < NUM_AA; ++a)
-      {
-        out[a] = (*e)[a] * p[a];
-        z.add(out[a]);
-        zp.add(p[a]);
-      }
-      const double zz = z.value();
-      if (!(zz > 0)) return p;
-      const double k = zp.value() / zz;
-      for (double& x : out) x *= k;
-      return out;
-    }
-
     double shareOf(const Model& m, double share, const ClassifyOptions& opt)
     {
       if (!opt.specificity) return share;
@@ -654,22 +545,9 @@ namespace FASTag::Digest
     /// The model's C (or N) end as classify() scores it under @p opt.
     Dist endOf(const Model& m, bool cend, const ModelTable& t, double share, const ClassifyOptions& opt)
     {
-      const Dist* e = opt.detection ? (cend ? &opt.detection->c : &opt.detection->n) : nullptr;
       const Dist& bg = cend ? t.bg_c : t.bg_n;
       const Dist& p = cend ? (m.c_bg ? t.bg_c : m.c) : (m.n_bg ? t.bg_n : m.n);
-      return mix(weigh(p, e), weigh(bg, e), shareOf(m, share, opt));
-    }
-
-    /// loglik() over any number of bins.
-    double loglikV(const std::vector<std::uint64_t>& cnt, const std::vector<double>& p)
-    {
-      PySum z;
-      for (double x : p) z.add(x);
-      const double zz = z.value();
-      PySum s;
-      for (std::size_t b = 0; b < cnt.size(); ++b)
-        if (cnt[b]) s.add(static_cast<double>(cnt[b]) * std::log(p[b] / zz));
-      return s.value();
+      return mix(p, bg, shareOf(m, share, opt));
     }
   }
 
@@ -696,112 +574,6 @@ namespace FASTag::Digest
     return r;
   }
 
-  Flank2Bins flank2Bins(double window)
-  {
-    Flank2Bins b;
-    b.window = window;
-    const auto& keys = residueKeys();
-    struct P { double m; int x, y; };
-    std::vector<P> all;
-    for (int x = 0; x < NUM_AA; ++x)
-      for (int y = 0; y < NUM_AA; ++y)
-        all.push_back({keys[static_cast<std::size_t>(x)].mass + keys[static_cast<std::size_t>(y)].mass, x, y});
-    std::stable_sort(all.begin(), all.end(), [](const P& a, const P& c) { return a.m < c.m; });
-    for (std::size_t i = 0; i < all.size(); ++i)
-    {
-      if (i == 0 || all[i].m - all[i - 1].m > window)
-      {
-        b.lo.push_back(all[i].m);
-        b.hi.push_back(all[i].m);
-        b.pairs.emplace_back();
-      }
-      b.hi.back() = all[i].m;
-      b.pairs.back().emplace_back(all[i].x, all[i].y);
-      b.sums.push_back(all[i].m);
-      b.bin_of.push_back(static_cast<int>(b.pairs.size()) - 1);
-    }
-    return b;
-  }
-
-  int Flank2Bins::find(double mass) const
-  {
-    if (sums.empty() || !std::isfinite(mass)) return -1;
-    const auto it = std::lower_bound(sums.begin(), sums.end(), mass);
-    std::size_t k = static_cast<std::size_t>(it - sums.begin());
-    if (k == sums.size() || (k > 0 && mass - sums[k - 1] <= sums[k] - mass)) --k;
-    return std::fabs(sums[k] - mass) <= window ? bin_of[k] : -1;
-  }
-
-  void TerminusCounter::enableFlank2()
-  {
-    bins_ = std::make_shared<const Flank2Bins>(flank2Bins(w_));
-    dip.assign(bins_->pairs.size(), 0);
-  }
-
-  Classification classify2(const std::vector<std::uint64_t>& dip, const Flank2Bins& bins,
-                           const ModelTable& table, double share, int tag_min, const ClassifyOptions& opt)
-  {
-    Classification r;
-    for (std::uint64_t v : dip) r.n_c += v;
-    const std::uint64_t min = static_cast<std::uint64_t>(std::max(0, tag_min));
-    if (r.n_c < min || dip.size() != bins.pairs.size()) return r;
-    r.scored = true;
-    for (const Model& m : table.models)
-    {
-      const Dist p1 = endOf(m, true, table, share, opt);
-      std::vector<double> pred(bins.pairs.size(), 0.0);
-      for (std::size_t k = 0; k < bins.pairs.size(); ++k)
-      {
-        PySum s;
-        for (const auto& [x, y] : bins.pairs[k]) s.add(table.bg_c[static_cast<std::size_t>(x)] * p1[static_cast<std::size_t>(y)]);
-        pred[k] = s.value();
-      }
-      r.scores.push_back({m.name, m.cls, loglikV(dip, pred)});
-    }
-    rankScores(r);
-    return r;
-  }
-
-  bool parseCalibration(std::istream& in, Calibration& out, std::string* err)
-  {
-    out = Calibration();
-    bool seen[4] = {false, false, false, false};
-    const bool ok = readTable(in, {"feature", "coef"}, &out.header, err,
-                              [&](const std::vector<std::string>& f, std::size_t ln) {
-                                const std::string at = "line " + std::to_string(ln) + ": ";
-                                static const char* const names[4] = {"intercept", "margin", "log_n", "first_peak"};
-                                int k = -1;
-                                for (int i = 0; i < 4; ++i)
-                                  if (f[0] == names[i]) k = i;
-                                if (k < 0) return fail(err, at + "feature '" + f[0] + "' is none of intercept, margin, log_n, first_peak");
-                                if (seen[k]) return fail(err, at + "feature '" + f[0] + "' given twice");
-                                double v = 0;
-                                if (!parseDouble(f[1], v) || !std::isfinite(v)) return fail(err, at + "coef '" + f[1] + "' is not a number");
-                                seen[k] = true;
-                                (k == 0 ? out.intercept : k == 1 ? out.margin : k == 2 ? out.log_n : out.first_peak) = v;
-                                return true;
-                              });
-    if (!ok) return false;
-    for (int i = 0; i < 4; ++i)
-      if (!seen[i]) return fail(err, "the calibration needs all four features intercept, margin, log_n and first_peak");
-    out.loaded = true;
-    return true;
-  }
-
-  bool loadCalibration(const std::string& path, Calibration& out, std::string* err)
-  {
-    std::ifstream in(path);
-    if (!in) return fail(err, "cannot read " + path);
-    return parseCalibration(in, out, err);
-  }
-
-  double pCorrect(const Calibration& cal, double margin, std::uint64_t n, bool first_peak)
-  {
-    const double z = cal.intercept + cal.margin * margin +
-                     cal.log_n * std::log(static_cast<double>(std::max<std::uint64_t>(n, 1))) +
-                     cal.first_peak * (first_peak ? 1.0 : 0.0);
-    return 1.0 / (1.0 + std::exp(-z));
-  }
   // ---- end 1.12 D ----
 
   // ---- mass gaps --------------------------------------------------------

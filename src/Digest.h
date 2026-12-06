@@ -105,52 +105,6 @@ namespace FASTag::Digest
   */
   const std::array<LabelKey, NUM_LABELS>& labelKeys();
 
-  struct Flank2Bins;  // 1.12 D #3d, below
-
-  // ---- 1.17 silac2 (-label_format 2): route-split SILAC ends -------------
-  /// The residue keys of the route-split counts: light and heavy K and R,
-  /// and W (whose end mass G+F shares, as R+10's A+L does).
-  inline constexpr int NUM_SILAC2_KEYS = 7;
-  /**
-    @brief One key of the route-split counts, with its residue mass.
-  */
-  struct Silac2Key
-  {
-    const char* name;  ///< key name (K, K+4, K+8, R, R+6, R+10, W)
-    double mass;       ///< residue mass (Da)
-  };
-  /**
-    @brief The keys of the route-split counts.
-
-    @return K, K+4 (Label:2H(4)), K+8 (Label:13C(6)15N(2)), R, R+6
-            (Label:13C(6)), R+10 (Label:13C(6)15N(4)), W.
-  */
-  const std::array<Silac2Key, NUM_SILAC2_KEYS>& silac2Keys();
-  /**
-    @brief A dipeptide whose mass makes a tag end look like a residue key.
-  */
-  struct DipeptideAlias
-  {
-    std::string name;  ///< the two residues in AAS order (I counted as L), e.g. "AL"
-    double end_mass;   ///< the tag-end mass it gives: the dipeptide mass, or that less H2O
-    bool less_h2o;     ///< end_mass is the dipeptide mass less H2O (a b2 ion read as y1)
-  };
-  /**
-    @brief The dipeptides whose end mass lies within @p window of @p mass.
-
-    A tag end of residue mass m is also two residues a+b when
-    |m(a) + m(b) - m| <= window (a y2-anchored end, or a reversed read of
-    two residues), or |m(a) + m(b) - H2O - m| <= window (a b2 ion read as y1
-    on the C-terminal route; a peptide N-terminus a+b on the N-terminal
-    route). Unordered pairs over AAS, in AAS order, the plain dipeptide before
-    the one less H2O.
-
-    @param[in] mass Residue mass of the key (Da).
-    @param[in] window Mass window (Da).
-    @return The aliases; empty when none is within the window.
-  */
-  std::vector<DipeptideAlias> dipeptideAliases(double mass, double window);
-  // ---- end 1.17 silac2 ----
 
   /**
     @brief Terminus counts over the filtered tags.
@@ -167,24 +121,6 @@ namespace FASTag::Digest
       @param[in] window Half-width w of the mass window (Da).
     */
     explicit TerminusCounter(double window = 0.008) : w_(window) {}
-
-    // ---- 1.12 D: flank2 (#3d), off unless enabled ----
-    /**
-      @brief Enables the dipeptide histogram dip.
-
-      Also count the dipeptide histogram dip: per Flank2Bins bin at this
-      window, the tags whose C-terminal flank (or N-terminal flank less
-      H2O, a reversed b tag) is a two-residue sum of that bin.
-    */
-    void enableFlank2();
-    /// @brief Whether enableFlank2() was called (or merged in).
-    /// @return True when the dipeptide histogram is counted.
-    bool flank2() const { return bins_ != nullptr; }
-    /// @brief The flank2 bins in use.
-    /// @return The bins, or null when flank2 is off.
-    const Flank2Bins* flank2Table() const { return bins_.get(); }
-    std::vector<std::uint64_t> dip;  ///< empty unless enableFlank2()
-    // ---- end 1.12 D ----
 
     /**
       @brief Counts one filtered b/y tag.
@@ -214,8 +150,6 @@ namespace FASTag::Digest
     void add(double nterm, double cterm, std::string_view seq, double reversed_offset);
     /**
       @brief Adds the counts of another counter to this one.
-
-      The dip histogram (and its bins) is taken over when @p o has one.
 
       @param[in] o Counter whose counts are added.
     */
@@ -249,16 +183,6 @@ namespace FASTag::Digest
     /// nq the same for P2'..P4' by the P1' residue.
     std::array<std::array<std::uint64_t, NUM_AA>, NUM_AA> cq{}, nq{};
     // ---- end 1.13 digqual ----
-    // ---- 1.17 silac2: read by silac2Call() only (-label_format 2) ----
-    /// Per silac2Keys() entry: tags whose C-terminal flank mass is near the
-    /// key mass (s2_y, the y1-anchored route; c_near for the keys both
-    /// tables hold) and whose N-terminal flank mass is near the key mass +
-    /// the reversed-read offset (s2_b, a reversed b-ion read; n_h2o).
-    std::array<std::uint64_t, NUM_SILAC2_KEYS> s2_y{}, s2_b{};
-    /// Of those, the ends whose end mass (cterm, or nterm less the offset)
-    /// is also within the window of a dipeptideAliases() end mass of the key.
-    std::array<std::uint64_t, NUM_SILAC2_KEYS> s2_y_alias{}, s2_b_alias{};
-    // ---- end 1.17 silac2 ----
 
     /**
       @brief Tag ends that match key k.
@@ -284,10 +208,6 @@ namespace FASTag::Digest
     void add_(double nterm, double cterm, std::string_view seq, const double* reversed_offset);
     bool near_(double v, double m) const { return v >= m - w_ && v <= m + w_; }
     double w_;
-    std::shared_ptr<const Flank2Bins> bins_;  ///< 1.12 D #3d; shared by copies
-    /// 1.17 silac2: per silac2Keys() entry the dipeptideAliases() end masses
-    /// at w_; built on first use, shared by copies.
-    std::shared_ptr<const std::array<std::vector<double>, NUM_SILAC2_KEYS>> s2_alias_;
   };
 
   // ---- model table ------------------------------------------------------
@@ -347,13 +267,6 @@ namespace FASTag::Digest
     /// into the Trypsin-class models and into every other model.
     bool has_specificity = false;
     double s_trypsin = 0.05, s_nontryptic = 0.05;
-    /**
-      @brief The detection weights of an instrument class.
-
-      @param[in] cls Instrument class.
-      @return The detection weights of instrument class @p cls, or null.
-    */
-    const Detection* detectionFor(std::string_view cls) const;
   };
 
   /**
@@ -491,26 +404,22 @@ namespace FASTag::Digest
   */
   void softenNterm(ModelTable& table, std::string_view name, double site_share);
 
-  // ---- 1.12 D: detection, specificity, flank2 (#3c-#3e), all opt-in ----
+  // ---- 1.12 D: specificity (#3e), from a v2 table ----
 
   /**
-    @brief What classify() and classify2() add to the 1.11 model.
+    @brief What classify() adds to the 1.11 model.
 
     Default: nothing, and classify() is the 1.11 classifier bit for bit.
   */
   struct ClassifyOptions
   {
-    /// #3c: weights applied to each model end and to the background before
-    /// they are mixed: (1 - s) * w(p) + s * w(bg), w(x) = e * x rescaled to
-    /// the sum of x (so unit weights give the 1.11 scores bit for bit).
-    const Detection* detection = nullptr;
     /// #3e: s per model from the table's specificity rows (Trypsin class:
     /// s_trypsin, every other class: s_nontryptic) instead of @p share.
     bool specificity = false;
     double s_trypsin = 0.05, s_nontryptic = 0.05;  ///< background shares used with specificity
     /// @brief Whether any option differs from the 1.11 model.
-    /// @return True with detection weights or specificity set.
-    bool active() const { return detection != nullptr || specificity; }
+    /// @return True with specificity set.
+    bool active() const { return specificity; }
   };
 
   /**
@@ -521,110 +430,13 @@ namespace FASTag::Digest
     @param[in] table Model table with background.
     @param[in] share Background share mixed into each model (unless @p opt sets specificity).
     @param[in] tag_min Minimum number of counts at an end to score it.
-    @param[in] opt Detection weights and specificity options.
+    @param[in] opt Specificity options.
     @return The classification.
   */
   Classification classify(const std::array<std::uint64_t, NUM_AA>& cterm,
                           const std::array<std::uint64_t, NUM_AA>& nterm,
                           const ModelTable& table, double share, int tag_min,
                           const ClassifyOptions& opt);
-
-  /**
-    @brief #3d: the two-residue flank masses, binned.
-
-    When y1 is cut off, a tag's C-terminal flank is m(P2) + m(P1). Every
-    ordered residue pair (X, Y) = (P2, P1) is put into one bin: pairs whose
-    sums lie within the window of each other (single linkage) share it, so a
-    collision (AG, GA; GG at the mass of N) is one bin whose pairs are summed
-    once.
-  */
-  struct Flank2Bins
-  {
-    double window = 0.0;                                  ///< the window the bins were built at (Da)
-    std::vector<double> lo, hi;                           ///< per bin: lowest and highest pair sum
-    std::vector<std::vector<std::pair<int, int>>> pairs;  ///< per bin: (P2, P1) in AAS indices
-    std::vector<double> sums;                             ///< every pair sum, ascending
-    std::vector<int> bin_of;                              ///< the bin of sums[i]
-    /**
-      @brief The bin of a flank mass.
-
-      @param[in] mass Flank mass (Da).
-      @return The bin of the pair sum nearest @p mass when it is within the
-        window, else -1.
-    */
-    int find(double mass) const;
-  };
-  /**
-    @brief Builds the two-residue flank bins.
-
-    @param[in] window Mass window (Da).
-    @return The bins at @p window over the residueKeys() masses (C carbamidomethylated).
-  */
-  Flank2Bins flank2Bins(double window);
-
-  /**
-    @brief #3d: the flank2 call over the dipeptide histogram.
-
-    Each model predicts bin b as the sum over its pairs of
-    bg_C(P2) * model_C(P1), mixed as classify() mixes, and is scored by the
-    multinomial log-likelihood of the counts. Scored with >= tag_min counts;
-    n_c is the histogram total, uses_nterm is false.
-
-    @param[in] dip Dipeptide histogram, one count per bin of @p bins.
-    @param[in] bins The flank2 bins.
-    @param[in] table Model table with background.
-    @param[in] share Background share mixed into each model.
-    @param[in] tag_min Minimum histogram total to score.
-    @param[in] opt Detection weights and specificity options.
-    @return The classification.
-  */
-  Classification classify2(const std::vector<std::uint64_t>& dip, const Flank2Bins& bins,
-                           const ModelTable& table, double share, int tag_min,
-                           const ClassifyOptions& opt = ClassifyOptions());
-
-  /**
-    @brief #3f: the calibrated probability that a call is correct.
-
-    A logistic model over at most three features: p = 1 / (1 + exp(-(intercept
-    + margin_coef * margin + log_n_coef * ln(n) + first_peak_coef * first_peak))).
-  */
-  struct Calibration
-  {
-    bool loaded = false;              ///< a calibration was read
-    std::vector<std::string> header;  ///< the '#' lines, without '#'
-    double intercept = 0.0, margin = 0.0, log_n = 0.0, first_peak = 0.0;  ///< coefficients
-  };
-  /**
-    @brief Reads a calibration table from a stream.
-
-    Columns feature, coef; the features intercept, margin, log_n and
-    first_peak, each exactly once. False with @p err on a malformed table.
-
-    @param[in,out] in Stream the table is read from.
-    @param[out] out The calibration read (reset first; loaded set on success).
-    @param[out] err Error message on failure; may be null.
-    @return True on success.
-  */
-  bool parseCalibration(std::istream& in, Calibration& out, std::string* err);
-  /**
-    @brief Reads a calibration table from a file (see parseCalibration()).
-
-    @param[in] path Path of the table file.
-    @param[out] out The calibration read.
-    @param[out] err Error message on failure; may be null.
-    @return True on success; false when the file cannot be read or the table is malformed.
-  */
-  bool loadCalibration(const std::string& path, Calibration& out, std::string* err);
-  /**
-    @brief p_correct of a call.
-
-    @param[in] cal The calibration.
-    @param[in] margin Margin of the call (per tag end).
-    @param[in] n Number of tag ends (at least 1 is used).
-    @param[in] first_peak The first-peak flag.
-    @return The calibrated probability that the call is correct.
-  */
-  double pCorrect(const Calibration& cal, double margin, std::uint64_t n, bool first_peak);
   // ---- end 1.12 D ----
 
   // ---- mass gaps --------------------------------------------------------
@@ -842,31 +654,6 @@ namespace FASTag::Digest
     bool da_tagged = false;
     std::string models = "shipped", background = "shipped_human";  ///< model table and background sources
     bool background_pseudocount = false;       ///< one count added per residue of the FASTA
-    /// -label_format (1.17): 1 writes the 1.16 -label_out; 2 appends the
-    /// silac2 rows (route, silac2) after label_call. Experimental.
-    int label_format = 1;
-    // ---- 1.12 D: chemistry v2 (#3c-#3f), all off by default ----
-    // At these defaults digestRows() writes the 1.11 rows byte for byte. Not
-    // validated on held-out data; the fits come at the DEV regeneration on
-    // the release candidate.
-    std::string models_version = "shipped";  ///< -digest_models_version: shipped | v2
-    bool detection = false;                   ///< -digest_detection shipped (#3c; the timsTOF call)
-    bool flank2 = false;                      ///< -digest_flank2 auto (#3d)
-    double min_confidence = 0.0;              ///< -digest_min_confidence (#3f); 0 = off
-    Calibration calibration;                  ///< loaded when p_correct is written (#3f)
-    std::string calibration_source;           ///< "shipped" or the -digest_calibration path
-    /**
-      @brief Whether any chemistry v2 option is on.
-
-      Any of the above is on: digestRows() writes the v2 rows.
-
-      @return True when a v2 option is set.
-    */
-    bool chemV2() const
-    {
-      return models_version != "shipped" || detection || flank2 || min_confidence > 0.0 || calibration.loaded;
-    }
-    // ---- end 1.12 D ----
   };
 
   // ---- 1.16.3: Da-tagged spectra on a ppm run ----
@@ -1148,103 +935,6 @@ namespace FASTag::Digest
   */
   std::vector<Row> labelCallRows(const LabelCall& c, const TerminusCounter& tc, const DigestSettings& s);
 
-  // ---- 1.17 silac2: -label_format 2 (experimental, off by default) --------
-  //
-  // From the PXD067551 investigation (timsTOF, no y1 ends; Arg10 aliased by
-  // the dipeptide A+L): the two routes by which a tag end counts as a
-  // residue, kept apart, and one call per SILAC label. Appended after the
-  // label_call rows, which stay a byte prefix; label_call itself is
-  // unchanged. Not validated on held-out data (output/silac-067551/
-  // PREREG-silac-v2.md in the project folder holds the preregistered test).
-  //   - routes: y = cterm_mass near the residue mass (the tag reaches y1),
-  //     b = nterm_mass near the residue mass + H2O (a reversed b-ion read);
-  //   - alias: a key whose end mass is also a dipeptide's (dipeptideAliases();
-  //     R+10 = A+L less H2O, W = G+F less H2O at 0.008 Da) is assessed on the
-  //     y route alone, light and heavy alike;
-  //   - y gate: the y-route K ends (K, K+4, K+8) and R ends (R, R+6, R+10)
-  //     are each >= DigestSettings::silac_min;
-  //   - per label (Lys4/K+4, Arg6/R+6, Lys8/K+8, Arg10/R+10 against light K or
-  //     R): ends n = heavy + light on its routes (y+b, or y for an aliased
-  //     label), share = heavy / n with a Wilson 95% interval;
-  //     not_assessable when n < silac_min (reason alias_<XY> for an aliased
-  //     label, few_ends otherwise), present when share >= HEAVY_MIN (0.2),
-  //     else not_detected; every label on its own, no two-label rule;
-  //   - run: no_call low_resolution on a Da tolerance; otherwise a call
-  //     naming the present labels when any is present; none present and the
-  //     y gate closed: no_call no_y1_ends (not label-free); all four
-  //     not_detected: call none; else no_call with the first not-assessable
-  //     label's reason.
-
-  /// The SILAC labels of the silac2 call.
-  inline constexpr int NUM_SILAC2_LABELS = 4;
-  /// Two-sided 95% normal quantile of the Wilson interval.
-  inline constexpr double WILSON_Z95 = 1.959963984540054;
-
-  /**
-    @brief The Wilson score interval of a binomial share.
-
-    @param[in] k Successes.
-    @param[in] n Trials (> 0).
-    @param[in] z Normal quantile (WILSON_Z95 for 95%).
-    @return {low, high}, clamped to [0, 1]; {0, 1} for n = 0.
-  */
-  std::array<double, 2> wilson(std::uint64_t k, std::uint64_t n, double z = WILSON_Z95);
-
-  /**
-    @brief One label of the silac2 call.
-  */
-  struct Silac2Label
-  {
-    std::string name;          ///< Lys4, Arg6, Lys8 or Arg10
-    int heavy = 0, light = 0;  ///< silac2Keys() indices
-    std::string route;         ///< "y+b", or "y" for an aliased label
-    std::string alias;         ///< the alias dipeptides joined by "+" ("" when none)
-    std::uint64_t heavy_ends = 0, light_ends = 0;  ///< on the route(s)
-    double share = 0.0;        ///< heavy / (heavy + light); 0 when there is no end
-    std::array<double, 2> ci{0.0, 1.0};            ///< Wilson 95% interval of share
-    std::string call;          ///< present, not_detected or not_assessable
-    std::string reason;        ///< not_assessable: low_resolution, few_ends or alias_<XY>; else ""
-  };
-
-  /**
-    @brief The silac2 call: the y-route gate and one call per label.
-  */
-  struct Silac2Call
-  {
-    bool called = false;       ///< a run-level call was made
-    std::string reason;        ///< no call: low_resolution, no_y1_ends, few_ends or alias_<XY>
-    std::string silac;         ///< the present labels joined by "+", or "none"; "" on a no call
-    std::uint64_t y_k = 0, y_r = 0;  ///< y-route K (K, K+4, K+8) and R (R, R+6, R+10) ends
-    bool y_gate = false;       ///< y_k and y_r are each >= silac_min
-    std::uint64_t y_tot = 0;   ///< y-route ends of every residue key (residueKeys() and K+4, R+6)
-    double y_kr = 0.0;         ///< y-route K/R share of y_tot; 0 when y_tot is 0
-    std::array<Silac2Label, NUM_SILAC2_LABELS> labels;  ///< Lys4, Arg6, Lys8, Arg10
-  };
-
-  /**
-    @brief The silac2 call over the tag-end counts (see the rules above).
-
-    @param[in] tc Terminus counts.
-    @param[in] s Digest settings (window, silac_min, low_resolution).
-    @return The call.
-  */
-  Silac2Call silac2Call(const TerminusCounter& tc, const DigestSettings& s);
-  /**
-    @brief The rows -label_format 2 appends after labelCallRows().
-
-    Section route (format, then per silac2Keys() entry: <k>.y, <k>.b,
-    <k>.alias, <k>.y_alias, <k>.b_alias; then y.K.tags, y.R.tags, y.gate,
-    y.tot, y.kr), then section silac2 (per label: <L>.route, <L>.count,
-    <L>.share, <L>.ci_low, <L>.ci_high, <L>.call, <L>.reason; then status,
-    silac, reason).
-
-    @param[in] c The call.
-    @param[in] tc Terminus counts.
-    @param[in] s Digest settings.
-    @return The report rows.
-  */
-  std::vector<Row> silac2Rows(const Silac2Call& c, const TerminusCounter& tc, const DigestSettings& s);
-  // ---- end 1.17 silac2 ----
 
   /**
     @brief Settings of the mass-gap report.

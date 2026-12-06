@@ -8,8 +8,7 @@ install) or `<bin>/share-FASTag-digest` (the flat release tarball), or wherever
 |---|---|---|
 | `digest_models.tsv` | `-digest_out` | protease models: cleavage rules over a proteome background |
 | `massgap_mods.tsv` | `-massgap_out` | the modifications combined to explain mass gaps |
-| `psm_calibration.tsv` | `-qc_psm_estimate` | identification rates of tagged and untagged MS2 per analyser class (FTMS, ITMS, timsTOF) and the 90 % interval factor, for the PSM estimate; development calibration, `validated` 0 until a class passes the preregistered test |
-| `psm_calibration_v2.tsv` | `-qc_psm_estimate_v2` | the v2 estimate: rates of near-empty (< 15 peaks), tagged and untagged MS2 per class, the 90 % interval factor and the QC-failure limits (median MS2 peak count, MS2 time span, MS2 count, MS1/MS2 ratio); development calibration, not validated |
+| `psm_calibration_v2.tsv` | `tools/psm_anchor.py --base` | the v2 PSM estimate's development calibration: rates of near-empty (< 15 peaks), tagged and untagged MS2 per class, the 90 % interval factor and the QC-failure limits; not validated, and not read by the CLI since 1.21 (`-qc_psm_estimate_v2` was removed): `tools/psm_anchor.py` anchors it on a lab's searched runs into a `-qc_psm_calibration` table |
 
 `digest_models.tsv` has the format of `-digest_models` (columns `model`,
 `class`, `end`, `residue`, `freq`; `#` lines are its header). Each model is
