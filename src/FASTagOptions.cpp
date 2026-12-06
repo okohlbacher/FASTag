@@ -361,9 +361,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "Protease model table for -digest_out (columns model, class, end, residue, "
                      "freq). Default: the shipped cleavage-rule models", false, true);
   setValidFormats_("digest_models", ListUtils::create<std::string>("tsv"));
-  // 1.17 silac2: format 2 appends the route-split SILAC rows after
-  // label_call (src/Digest.h). Off by default; format 1 is the 1.16 report
-  // byte for byte. Not validated on held-out data.
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.
 
   registerInputFile_("taxdb", "<file>", "", "Tag->taxon index (built by buildtaxdb). Default: the bundled tax_k7.taxdb", false, true);

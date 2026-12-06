@@ -56,7 +56,6 @@ namespace FASTag::RunReport
   inline constexpr int FORMAT_VERSION = 6;
   /// The version a Versioned report without the format-6 rows writes.
   inline constexpr int FORMAT_VERSION_NO_AUTO = 5;
-  inline constexpr int TMT_FORMAT_VERSION = 7;  ///< adds opt-in TMT filtering decision
 
   /**
     @brief Run-level facts shared by every long-form report.
@@ -141,8 +140,6 @@ namespace FASTag::RunReport
     double complement_probe_median = 0;          ///< floor-corrected median error, Da (measured only)
     double complement_probe_mad = 0;             ///< floor-corrected MAD, Da (measured only)
     std::string complement_tol_why;              ///< why not measured (fallback only)
-    std::string tmt_filter_mode = "off";         ///< requested TMT filter mode; rows unless "off"
-    std::string tmt_filter_resolved;             ///< run-level TMT filter decision and probe counts
     // ---- 1.12 A ----
     // ---- 1.12 D ----
     // ---- 1.12 F ----
@@ -174,8 +171,8 @@ namespace FASTag::RunReport
     @brief The run rows every long-form report starts with.
 
     Legacy: the 7 FASTag 1.11 `run` rows. Versioned: those, then
-    `run_report_version` (FORMAT_VERSION, FORMAT_VERSION_NO_AUTO or
-    TMT_FORMAT_VERSION), then the cluster rows.
+    `run_report_version` (FORMAT_VERSION or FORMAT_VERSION_NO_AUTO), then
+    the cluster rows.
 
     @param[in] m the run's facts
     @param[in] emit which rows to write
@@ -199,8 +196,7 @@ namespace FASTag::RunReport
                  std::to_string(m.subsample_spectra) + " spectra were drawn for tagging (0 = all)."});
     if (emit == Emit::LEGACY) return r;
 
-    const std::string v = std::to_string(m.tmt_filter_mode != "off" ? TMT_FORMAT_VERSION :
-                                       m.complement_tol_auto ? FORMAT_VERSION : FORMAT_VERSION_NO_AUTO);
+    const std::string v = std::to_string(m.complement_tol_auto ? FORMAT_VERSION : FORMAT_VERSION_NO_AUTO);
     r.push_back({"run", "run_report_version", v, "-", "The run section follows FASTag run report format " + v + "."});
     // ---- 1.12 E ----
     {
@@ -322,11 +318,6 @@ namespace FASTag::RunReport
         r.push_back({"run", "complement_probe_mad", mad, "-",
                      "The floor-corrected median absolute deviation of the complement error was " + mad + " Da."});
       }
-    }
-    if (m.tmt_filter_mode != "off")
-    {
-      r.push_back({"run", "tmt_pseudo_filter", m.tmt_filter_mode, "-", "Requested experimental TMT6/10 tag filtering mode."});
-      r.push_back({"run", "tmt_pseudo_filter_resolved", m.tmt_filter_resolved, "-", "Run-level decision and deterministic probe counts; windows N=0.020, C=0.006 Da."});
     }
     // ---- 1.12 A ----
     // ---- 1.12 D ----
