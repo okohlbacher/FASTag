@@ -18,7 +18,9 @@
 # prebuilt install downloadable from the deps release; (4) the GUI oracle covers
 # every output option (gui/e2e-real/oracle.test.mjs); (5) the last Studio
 # preflight of REF passed (tools/studio-preflight.sh; a warning if there is
-# none). After: both workflows have a dispatch run of REF's tree whose
+# none); (6) the Studio reaches Apple through NSURLSession now (studio-preflight.sh
+# netprobe: the candidates' codesign timestamp and notarytool; down on
+# 2026-12-05 while curl worked; a warning if ssh fails). After: both workflows have a dispatch run of REF's tree whose
 # "release candidate" job passed (windows.yml too: dispatched with
 # gui_full_payload, or the tag rebuilds Windows, 1.16.x-1.18.1), and
 # gui-matrix.yml a candidate run (candidate=true) of that tree whose "gui
@@ -145,6 +147,11 @@ if r=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "${STUDIO:-oliver@100.94.67.26}
 else
   warn "no Studio preflight result for ${SHA:0:8} (tools/studio-preflight.sh start --ref $REF)"
 fi
+
+# (6) Apple through NSURLSession on the Studio (seconds, no secrets)
+if np=$(bash "$HERE/studio-preflight.sh" netprobe 2>&1); then ok "the Studio reaches Apple through NSURLSession (nscurl, notarytool)"
+elif echo "$np" | grep -q 'apple-netprobe:'; then bad "the Studio cannot reach Apple through NSURLSession: $(echo "$np" | grep -m1 -E 'apple-netprobe: .*(fail|not|did)')"
+else warn "the Studio network probe did not run (ssh?): $(echo "$np" | tail -1)"; fi
 
 if [ "$fails" != 0 ]; then echo "RESULT: $fails failure(s): fix before dispatching"; exit 1; fi
 echo "RESULT: ready to dispatch the candidates of ${SHA:0:12} (tree ${TREE:0:12})"

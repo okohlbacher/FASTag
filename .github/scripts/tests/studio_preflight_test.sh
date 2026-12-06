@@ -44,7 +44,8 @@ for job, idx, g in p["sequence"]:
 for b in bad:
     print("FAIL: unsupported expression in", b)
 need = ["Build and install OpenMS", "Configure", "Build", "Test", "Bundle runtime dependencies for portability (macOS)",
-        "Assert the macOS deployment target (macOS)", "Import Apple Developer ID cert into CI keychain (macOS)",
+        "Assert the macOS deployment target (macOS)", "Apple reachable through NSURLSession (studio)",
+        "Import Apple Developer ID cert into CI keychain (macOS)",
         "Codesign FASTag with Developer ID + hardened runtime (macOS)", "Build, sign and notarize the desktop app (macOS)",
         "Delete signing keychain (macOS)", "Save OpenMS"]
 for n in need:
