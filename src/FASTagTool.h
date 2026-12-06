@@ -296,6 +296,21 @@ class TOPPFASTag : public OpenMS::TOPPBase
   /// getIntOption_(@p name), or the preset's value when it applies.
   int intOption_(const std::string& name) const;
 
+  /// TOPPBase's getStringOption_ and getStringList_, each read under FASTag::Outputs::OptionRead: the Windows stop
+  /// watcher never ends the process inside TOPPBase's check of an output path, whose OpenMS File::writable() probe
+  /// (a hidden .omswt file created and removed at once) it once left behind. Hides TOPPBase's members, so every
+  /// read in this class goes through them; the value is TOPPBase's, unchanged.
+  std::string getStringOption_(const std::string& name) const
+  {
+    FASTag::Outputs::OptionRead hold(name);
+    return OpenMS::TOPPBase::getStringOption_(name);
+  }
+  OpenMS::StringList getStringList_(const std::string& name) const
+  {
+    FASTag::Outputs::OptionRead hold(name);
+    return OpenMS::TOPPBase::getStringList_(name);
+  }
+
 public:
   // toolhandler_test = false: FASTag lives outside the OpenMS tree and so is
   // not in ToolHandler's list. Passing true makes the TOPPBase constructor

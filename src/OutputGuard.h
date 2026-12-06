@@ -259,6 +259,29 @@ namespace FASTag
     /// @brief Whether a stop request was seen (Windows; always false elsewhere).
     /// @return True once the watcher has seen the event set.
     bool stopRequested();
+
+    /**
+      @brief Held for one TOPPBase option read (TOPPFASTag::getStringOption_, getStringList_).
+
+      On Windows the stop watcher waits until no read is in progress before it
+      ends the process, and none starts after that: TOPPBase's check of an
+      output path that does not exist yet creates and removes a hidden probe
+      file in its folder (OpenMS File::writable, ".<date>_<time>_<pid>_<n>.omswt"),
+      which a stop between the two left behind. Nothing elsewhere (a SIGTERM
+      handler cannot wait for a lock).
+    */
+    class OptionRead
+    {
+    public:
+#ifdef _WIN32
+      explicit OptionRead(const std::string& name);
+      ~OptionRead();
+#else
+      explicit OptionRead(const std::string&) {}
+#endif
+      OptionRead(const OptionRead&) = delete;
+      OptionRead& operator=(const OptionRead&) = delete;
+    };
   }
 
   /**
