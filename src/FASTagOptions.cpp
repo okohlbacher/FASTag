@@ -397,7 +397,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "Correct taxon counts for sequence shared between taxa, so a near neighbour "
                 "cannot rank on a relative's evidence. Helps most when the true taxon's "
                 "relatives are in the reference; can suppress genuine low-abundance taxa", true);
-  // BEST by default, on measured evidence (48 public runs, FASTag 1.9.0): the
+  // The best tag counts (1.21: -species_evidence removed; measured on 48 public runs, FASTag 1.9.0): the
   // union over every reported tag let each wrong tag add the taxa its 7-mer
   // hits by chance, so taxon counts tracked how many low-ranked tags were
   // reported. See SpeciesEvidence.h.

@@ -9,9 +9,7 @@
 //       at 2+ and 3+: under cz every tag whose sequence the peptide holds has
 //       flanks within 0.01 Da of the truth and p_complement < 1; under by the
 //       same reads carry the documented offset and p_complement is 1.
-//       (b2) under -complement_rule precursor a c/z-dot pair shares c - 1
-//       charges (the precursor takes up one electron): 1+ partners on 3+,
-//       none on 2+.
+//       (b2) the charge loss of a c/z-dot pair is 1, of b/y 0.
 //   (c) the ETD precursor filter drops the unreacted precursor and the
 //       charge-reduced species (with isotopes and hydrogen transfer) but no
 //       fragment, and keeps peaks 5 Da away from them.
@@ -662,52 +660,16 @@ int main(int argc, char** argv)
     check(ok >= 5, "b/y ladder under b/y: flanks in the water convention (" + std::to_string(ok) + " tags)");
   }
 
-  // ---- (b2) the precursor complement rule on c/z-dot ladders ----
+  // ---- (b2) the charge loss of an ion pair ----
   // ETD/ECD: [M+cH]^c+ takes up one electron, so a c and a z-dot fragment
-  // share c - 1 charges. With 1+ fragments only, the partner of a 1+ ion of
-  // a 3+ precursor is a 1+ ion; a 2+ precursor's fragment pairs cannot both
-  // be charged. The b/y reading (charge loss 0) is the 1.11 expression.
+  // share c - 1 charges (PrecursorHypotheses' unreacted-precursor filter reads
+  // it). (The precursor complement rule that also read it was removed in 1.21.)
   {
     const auto cs_by = FASTag::ComplementSpec::fromParam(FASTag::cliDefaultParam());
     const auto cs_cz = FASTag::ComplementSpec::fromParam(withPair(FASTag::cliDefaultParam(), IS::Series::CZ));
     check(cs_by.charge_loss == 0 && cs_cz.charge_loss == 1 && IS::ionPair(IS::Series::BY).charge_loss == 0 &&
             IS::ionPair(IS::Series::CZ).charge_loss == 1,
           "charge loss: b/y 0, c/z-dot 1");
-    for (const auto& [pname, base0] : bothParams())
-    {
-      FASTag::Param base = base0;
-      base.complement_rule = FASTag::ComplementRule::PRECURSOR;
-      const FASTag::Param pcz = withPair(base, IS::Series::CZ);
-      const FASTag::Tables tcz(pcz);
-      size_t peaks3 = 0, compl3 = 0, compl2 = 0, compl3_both = 0;
-      for (const char* pep : PEPTIDES)
-        for (int z : {2, 3})
-        {
-          const CzSynth::Spec s = CzSynth::make(pep, z, CzSynth::Ions::CZ, 1, 0, 300u + static_cast<unsigned>(z));
-          FASTag::SpectrumDiag d;
-          FASTag::tagSpectrum(s.spec, s.prec_mz, z, pcz, tcz, &d);
-          check(d.prepared, std::string(pname) + " " + pep + ": prepared");
-          if (z == 3) { peaks3 += d.n_kept; compl3 += d.n_compl; }
-          else compl2 += d.n_compl;
-          if (z == 3)
-          {
-            FASTag::Param pb = pcz;
-            pb.complement_rule = FASTag::ComplementRule::BOTH;
-            const FASTag::Tables tb(pb);
-            FASTag::SpectrumDiag db;
-            FASTag::tagSpectrum(s.spec, s.prec_mz, z, pb, tb, &db);
-            compl3_both += db.n_compl;
-          }
-        }
-      std::cout << "b2. " << pname << ": precursor rule on c/z, 3+: " << compl3 << " of " << peaks3
-                << " kept peaks complemented at 1+; 2+: " << compl2 << "\n";
-      // The c ion's partner is the z-dot ion at the same 1+: nearly every
-      // ladder peak has it (the first and last rungs may not).
-      check(peaks3 > 0 && 10 * compl3 >= 8 * peaks3,
-            std::string(pname) + ": 3+ c/z under the precursor rule finds the 1+ partners (c - 1 charges)");
-      check(compl2 == 0, std::string(pname) + ": 2+ c/z under the precursor rule has no partner (z >= c - 1)");
-      check(compl3_both >= compl3, std::string(pname) + ": both is at least the precursor rule");
-    }
   }
   // ---- (b3) #6's charge evidence counts c/z-dot pairs for c/z spectra ----
   // The infer and isotope calls count 1+ pairs at M + 2p; a spectrum read as
@@ -732,7 +694,6 @@ int main(int argc, char** argv)
     // (the 1+ one at M + c*p lies above every fragment, so the b/y range
     // evidence would rule the true charge out).
     FASTag::Hyp::HypParam hp;
-    hp.mode = FASTag::Hyp::ChargeMode::INFER;
     int right = 0, total = 0;
     const double P = OpenMS::Constants::PROTON_MASS_U;
     for (const char* pep : PEPTIDES)

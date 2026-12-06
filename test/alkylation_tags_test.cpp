@@ -199,10 +199,8 @@ int main(int argc, char** argv)
     check(sp.tag_length == p.tag_length && sp.frag_tol == p.frag_tol, "shadow pass keeps length and tolerance");
     p.max_tag_count = 1;
     p.max_evalue = 0.1;
-    p.diversity = true;
     const FASTag::Param sq = AT::shadowParam(p, cands);
-    check(sq.max_tag_count == 0 && sq.max_evalue == 1.0 && !sq.diversity,
-          "shadow pass ignores the run's -max_tags, -max_evalue and -diversity");
+    check(sq.max_tag_count == 0 && sq.max_evalue == 1.0, "shadow pass ignores the run's -max_tags and -max_evalue");
     check(AT::alphabetSize({}) == 19, "19 base residues");
     check(AT::alphabetSize(sq.mods) == 19 + 1 + 5, "M oxidation and five C alternatives");
   }
@@ -1227,52 +1225,6 @@ int main(int argc, char** argv)
     }
   }
 
-  // ---- wave 2026-12-02 phase 2: -alkylation_resolved_alias. NEM's pair aliases
-  //      (N + N 0.029 Da, M + P 0.036 Da) have internal a-ions (201.098, 201.106)
-  //      that 20 ppm resolves from the NEM immonium (201.069), but their own
-  //      immonium ions (N 87.055, P 70.065) lie below a 100 m/z scan: without the
-  //      rule such a vote always abstains (PXD019491: 1,259 of 2,407 NEM readings).
-  {
-    FASTag::Param p;
-    p.tol_ppm = true;
-    p.frag_tol = 20.0;
-    const auto al = AT::aliasList(cands, 0.05, nullptr);
-    const AT::Alias* nn = nullptr;
-    const AT::Alias* cg = nullptr;
-    for (const auto& a : al[2])
-      if (a.name == "N+N") nn = &a;
-    for (const auto& a : al[0])
-      if (a.name == "C+G") cg = &a;
-    check(nn && cg, "aliases N+N of NEM and C+G of CAM listed");
-    if (nn && cg)
-    {
-      check(!AT::aliasNeedsDatabase(*nn, cands, p) && AT::aliasNeedsDatabase(*cg, cands, p),
-            "20 ppm: N+N is resolved, C+G is not");
-      OpenMS::MSSpectrum nem, nem_int, none;
-      nem.emplace_back(AT::immoniumMz(cands[2]), 10.0f);
-      nem.emplace_back(500.0, 100.0f);
-      acquiredFrom(nem, 100.0);
-      nem_int = nem;
-      nem_int.emplace_back(201.0979, 5.0f);  // N + N internal a-ion
-      nem_int.sortByPosition();
-      none.emplace_back(150.0, 10.0f);
-      none.emplace_back(500.0, 100.0f);
-      acquiredFrom(none, 100.0);
-      const AT::SpectrumPeaks pn{&nem, 1000.0}, pi{&nem_int, 1000.0}, p0{&none, 1000.0};
-      check(!AT::immoniumConfirms(2, *nn, cands, pn, p), "off: NEM immonium from 100 m/z, N immonium unseeable: abstains");
-      check(AT::immoniumConfirms(2, *nn, cands, pn, p, true), "resolved rule: NEM immonium, no N+N internal ion: confirmed");
-      check(!AT::immoniumConfirms(2, *nn, cands, pi, p, true), "resolved rule: the N+N internal a-ion present: not confirmed");
-      check(!AT::immoniumConfirms(2, *nn, cands, p0, p, true), "resolved rule: no NEM immonium: not confirmed");
-      // an exact alias keeps the format-4 rule: CAM from 100 m/z still abstains
-      OpenMS::MSSpectrum cam;
-      cam.emplace_back(AT::immoniumMz(cands[0]), 10.0f);
-      cam.emplace_back(500.0, 100.0f);
-      acquiredFrom(cam, 100.0);
-      const AT::SpectrumPeaks pcam{&cam, 1000.0};
-      check(!AT::immoniumConfirms(0, *cg, cands, pcam, p, true), "resolved rule: C+G (exact) still not confirmed from 100 m/z");
-    }
-  }
-
   // ---- wave 2026-12-02 phase 2: -alkylation_immonium_gate on tallies
   {
     A::Call c;
@@ -1338,16 +1290,17 @@ int main(int argc, char** argv)
     t.imm_hit[0] = 10;
     const A::Call v2 = AT::immoniumGate(c, t, cands, 0.3, &g);
     A::Settings st;
-    std::string verdict, reason, resolved;
-    for (const auto& r : AT::rows(t, v2, st, cands, info, nullptr, &g, true))
+    std::string verdict, reason;
+    bool resolved = false;
+    for (const auto& r : AT::rows(t, v2, st, cands, info, nullptr, &g))
     {
       if (r.section == "alkt_form" && r.key == "immonium_gate.verdict") verdict = r.value;
-      if (r.section == "alkt_form" && r.key == "resolved_alias") resolved = r.value;
+      if (r.section == "alkt_form" && r.key == "resolved_alias") resolved = true;
       if (r.section == "alkylation_tags_call" && r.key == "reason") reason = r.value;
     }
-    check(verdict == "veto" && reason == "immonium_absent" && resolved == "on", "gate rows: " + verdict + " " + reason);
-    check(AT::rows(t, c, st, cands, info).size() < AT::rows(t, c, st, cands, info, nullptr, &g, true).size(),
-          "gate and resolved rows only when on");
+    check(verdict == "veto" && reason == "immonium_absent" && !resolved, "gate rows: " + verdict + " " + reason);
+    check(AT::rows(t, c, st, cands, info).size() < AT::rows(t, c, st, cands, info, nullptr, &g).size(),
+          "gate rows only when on");
   }
 
   // ---- codex7 review n1: which aliases need a database, from the masses.

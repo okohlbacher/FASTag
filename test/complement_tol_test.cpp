@@ -7,8 +7,7 @@
 //   (c) collectErrors on a synthetic spectrum whose fragments all sit +s Da
 //       off: every rank-1 tag end that has its partner reports +2s (the pair
 //       sum moves by 2s); with no partner peak nothing is reported; a partner
-//       beyond the window is not reported; the precursor rule reads 3+ pairs
-//       that same_charge does not.
+//       beyond the window is not reported.
 //   (d) estimate: Gaussian errors (sd sigma) on a flat floor give a window
 //       near the 95% two-sided bound |offset| + 1.96 sigma, wider for a wider error,
 //       and independent of the floor's density; too few pairs, or a floor
@@ -101,7 +100,6 @@ int main()
     p.complement_tol_mode = FASTag::ComplementTolMode::FRAGMENT;
     p.frag_tol = 0.5;
     p.tol_ppm = false;
-    p.complement_rule = FASTag::ComplementRule::BOTH;
     p.ion_pair = FASTag::IonSeries::ionPair(FASTag::IonSeries::Series::CZ);
     p.tag_length = 5;
     p.deisotope = false;
@@ -111,24 +109,22 @@ int main()
     p.max_peak_count = 150;
     p.max_evalue = 1;
     p.gap_penalty = 10;
-    p.diversity = true;
     const FASTag::Param q = CT::probeParam(p, 0.12);
     const FASTag::Param d = FASTag::cliDefaultParam();
     CHECK(q.complement_tol_mode == FASTag::ComplementTolMode::DA && q.complement_tol == 0.12, "probe window");
-    CHECK(q.frag_tol == 0.5 && !q.tol_ppm && q.complement_rule == FASTag::ComplementRule::BOTH
+    CHECK(q.frag_tol == 0.5 && !q.tol_ppm
             && q.ion_pair.kind == FASTag::IonSeries::Series::CZ && q.mods.size() == p.mods.size(),
           "probeParam dropped a measurement setting of the run");
     CHECK(q.tag_length == CT::AUTO_PROBE_LENGTH && CT::AUTO_PROBE_LENGTH == 3, "probe seed length %d", q.tag_length);
     CHECK(q.deisotope == d.deisotope && q.max_gaps == d.max_gaps && q.max_extension == d.max_extension
             && q.peaks_per_window == d.peaks_per_window && q.max_peak_count == d.max_peak_count
-            && q.max_evalue == d.max_evalue && q.gap_penalty == d.gap_penalty && q.diversity == d.diversity
+            && q.max_evalue == d.max_evalue && q.gap_penalty == d.gap_penalty
             && q.max_tag_count == d.max_tag_count,
           "probeParam kept a search or preprocessing setting of the run");
     // A run at the defaults with the same measurement settings probes alike.
     FASTag::Param r = FASTag::cliDefaultParam();
     r.frag_tol = 0.5;
     r.tol_ppm = false;
-    r.complement_rule = FASTag::ComplementRule::BOTH;
     r.ion_pair = p.ion_pair;
     const FASTag::Param qr = CT::probeParam(r, 0.12);
     CHECK(qr.tag_length == q.tag_length && qr.deisotope == q.deisotope && qr.max_gaps == q.max_gaps
@@ -168,17 +164,6 @@ int main()
       sp.spec = y;
       const std::vector<double> e = errorsOf(sp, 2, p, 0.12);
       CHECK(e.empty(), "a spectrum without b ions gave %zu complement errors", e.size());
-    }
-    // 3+ precursor, y at 2+ and b at 1+: same_charge pairs a 1+ end with a
-    // 1+ partner (absent at its exact place), the precursor rule with the 2+.
-    {
-      const ComplementSynth::Spec sp = ComplementSynth::make("SAMPLERKDLVEGFNTWQR", 3, true, 0, 0.0, 0, 12);
-      FASTag::Param pr = p;
-      pr.complement_rule = FASTag::ComplementRule::PRECURSOR;
-      const std::vector<double> e_prec = errorsOf(sp, 3, pr, 0.12);
-      std::size_t exact = 0;
-      for (const double x : e_prec) exact += std::fabs(x) < 1e-6;
-      CHECK(exact >= 1, "precursor rule: %zu exact errors of %zu", exact, e_prec.size());
     }
   }
 

@@ -1744,16 +1744,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const double survey_tol = FASTag::Cli::Fixed::DELTA_NAME_TOLERANCE;
   const bool survey_ppm = true;
   // 1.16b survey rules (README "Mass-shift survey"): the sample's
-  // selection, its localization model and evidence threshold, the null,
-  // the isotope reading's flank, the isobar classes and the count table.
-  const bool delta_consensus = false;
-  const std::string delta_loc_model_s = getStringOption_("delta_loc_model");
-  const FASTag::LocModel delta_loc_model = delta_loc_model_s == "count"  ? FASTag::LocModel::COUNT
-                                         : delta_loc_model_s == "unique" ? FASTag::LocModel::UNIQUE
-                                                                         : FASTag::LocModel::STRICT;
+  // localization model and evidence threshold, the null, the isobar classes
+  // and the count table. (1.21: -delta_select consensus, -delta_loc_model
+  // count and -delta_isotope_flank any were removed: the sample is min_delta,
+  // the isotope reading needs the precursor-derived flank.)
+  const FASTag::LocModel delta_loc_model =
+      getStringOption_("delta_loc_model") == "unique" ? FASTag::LocModel::UNIQUE : FASTag::LocModel::STRICT;
   const int delta_loc_min_evidence = getIntOption_("delta_loc_min_evidence");
   const double delta_loc_null = getDoubleOption_("delta_loc_null");
-  const bool delta_iso_precursor = true;
   const double delta_isobar_tol = FASTag::Cli::Fixed::DELTA_ISOBAR_TOLERANCE;
   const std::string delta_counts_out = getStringOption_("delta_counts_out");
   if (!delta_counts_out.empty() && delta_out.empty())
@@ -3423,7 +3421,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     alkt_alpha = FASTag::AlkylationTags::alphabet(alkt_params.front().mods);
     alkt_ctx = FASTag::AlkylationTags::voteContext(alkt_params.front(), alkt_cands, &alkt_alpha);
-    alkt_ctx.resolved_pair = false;  // -alkylation_resolved_alias (removed in 1.21)
     alkt_tables.reserve(alkt_params.size());
     for (const FASTag::Param& lp : alkt_params) alkt_tables.emplace_back(lp);
   }
@@ -4278,7 +4275,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     DeltaSample delta_sample;
     // 1.16b: the placed tags a sample is chosen from. The tag with the
     // lowest E-value (the first on a tie) and its placements; with
-    // -delta_select consensus or -delta_spectra_out every placed tag's.
+    // -delta_spectra_out every placed tag's (for the sample's support).
     struct DeltaCand
     {
       size_t ti = 0;
@@ -4290,7 +4287,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     };
     DeltaCand delta_best;
     std::vector<DeltaCand> delta_all;
-    const bool delta_keep_all = delta_consensus || delta_per_spectrum;
+    const bool delta_keep_all = delta_per_spectrum;
     FASTag::Alkylation::Vote alk_vote;  // 1.12 D #3g
     const std::string usi = usi_prefix.empty() || tags.empty()
         ? std::string()
@@ -4619,7 +4616,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         if (alk_tag)  // #3g
           FASTag::Alkylation::addTag(pt.acc.d.alk, alk_vote, places, t.evalue, alk_settings, alk_forms);
         // A candidate for the spectrum's -delta_out sample (chosen after
-        // the loop, -delta_select): this tag's placements.
+        // the loop): this tag's placements.
         if (delta_on && sel) delta_tagged = true;
         if (delta_on && sel && !places.empty())
         {
@@ -4655,12 +4652,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (delta_have)
     {
       ++pt.delta_placed;
-      // ---- the spectrum's -delta_out sample (1.16b: -delta_select) ----
+      // ---- the spectrum's -delta_out sample ----
       // min_delta (1.15): the lowest-E-value tag (the first on a tie) and
-      // its smallest-|delta| placement (the first on a tie). consensus: the
-      // placement the most placed tags agree with (the same peptide, I/L
-      // folded, and a gap within DELTA_CONSENSUS_DA), then the lower tag
-      // E-value, the smaller |delta|, the earlier tag and placement.
+      // its smallest-|delta| placement (the first on a tie). Its support
+      // (-delta_spectra_out): the placed tags that agree with it (the same
+      // peptide, I/L folded, and a gap within DELTA_CONSENSUS_DA).
       constexpr double DELTA_CONSENSUS_DA = 0.05;
       auto support = [&](const std::string& pep, double d) {
         int n = 0;
@@ -4672,31 +4668,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       const DeltaCand* selc = &delta_best;
       size_t selk = 0;
       int sel_support = 0;
-      if (delta_consensus)
+      for (size_t k = 1; k < selc->places.size(); ++k)
+        if (std::fabs(selc->places[k].delta_mass) < std::fabs(selc->places[selk].delta_mass)) selk = k;
+      if (delta_per_spectrum)
       {
-        bool any = false;
-        double best_e = 0.0, best_abs = 0.0;
-        for (const DeltaCand& c : delta_all)
-          for (size_t k = 0; k < c.places.size(); ++k)
-          {
-            const int n = support(c.folded[k], c.places[k].delta_mass);
-            const double ad = std::fabs(c.places[k].delta_mass);
-            if (!any || n > sel_support || (n == sel_support && (c.evalue < best_e || (c.evalue == best_e && ad < best_abs))))
-            {
-              any = true; selc = &c; selk = k; sel_support = n; best_e = c.evalue; best_abs = ad;
-            }
-          }
-      }
-      else
-      {
-        for (size_t k = 1; k < selc->places.size(); ++k)
-          if (std::fabs(selc->places[k].delta_mass) < std::fabs(selc->places[selk].delta_mass)) selk = k;
-        if (delta_per_spectrum)
-        {
-          std::string f = selc->places[selk].peptide;
-          for (char& ch : f) if (ch == 'I') ch = 'L';
-          sel_support = support(f, selc->places[selk].delta_mass);
-        }
+        std::string f = selc->places[selk].peptide;
+        for (char& ch : f) if (ch == 'I') ch = 'L';
+        sel_support = support(f, selc->places[selk].delta_mass);
       }
       const FASTag::Tag& t = tags[selc->ti];
       const FASTag::Hyp::Hypothesis& hy = hyp_of(selc->ti);
@@ -6356,10 +6334,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           // Uncapped for the isotope reading (a better-supported name past the cap counts too).
           auto um = SS::match(survey_unimod, row_delta, tol_da, sites, survey_fixed, SIZE_MAX, &support);
           // 1.16b: an isotope error is a precursor's, so the reading needs
-          // at least half of the row's gaps on the precursor-derived flank
-          // (-delta_isotope_flank any: 1.16a, every row).
-          const bool iso_flank = !delta_iso_precursor ||
-                                 (row_sites.nonzero > 0 && 2 * row_sites.prec_flank >= row_sites.nonzero);
+          // at least half of the row's gaps on the precursor-derived flank.
+          const bool iso_flank = row_sites.nonzero > 0 && 2 * row_sites.prec_flank >= row_sites.nonzero;
           const std::string iso =
               iso_flank ? SS::isotopeError(row_delta, tol_da, um, nloc, survey_ppm ? ref : 0.0) : std::string("-");
           const std::string isobars = SS::isobarClass(row_delta, um, sites, survey_fixed, delta_isobar_tol);
@@ -7018,8 +6994,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     else
       for (FD::Row& r : FASTag::Alkylation::tagOnlyRunRows(alk_settings)) rows.push_back(std::move(r));
     for (FD::Row& r : FASTag::AlkylationTags::rows(tt, tag_call, alk_settings, alkt_cands, alkt_info,
-                                                   alk_budget.on ? &alk_budget : nullptr, alk_gate.on ? &alk_gate : nullptr,
-                                                   alkt_ctx.resolved_pair))
+                                                   alk_budget.on ? &alk_budget : nullptr, alk_gate.on ? &alk_gate : nullptr))
       rows.push_back(std::move(r));
     for (FD::Row& r : FASTag::Alkylation::callRows("alkylation_call", call, alk_settings, alk_forms,
                                                    call.source == "placement" ? "binned spectra" : "votes", true))

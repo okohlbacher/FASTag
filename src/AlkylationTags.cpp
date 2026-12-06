@@ -48,11 +48,10 @@ namespace FASTag::AlkylationTags
     p.mods = shadowMods(run.mods, cands, dropped);
     p.max_gaps = 0;
     p.ion_pair = IonSeries::ionPair(IonSeries::Series::BY);
-    // Every tag a vote can use (E <= 1): the run's -max_tags, -max_evalue and
-    // -diversity select output rows, which these tags never are.
+    // Every tag a vote can use (E <= 1): the run's -max_tags and -max_evalue
+    // select output rows, which these tags never are.
     p.max_tag_count = 0;
     p.max_evalue = 1.0;
-    p.diversity = false;
     return p;
   }
 
@@ -356,7 +355,7 @@ namespace FASTag::AlkylationTags
   }
 
   bool immoniumConfirms(int k, const Alias& a, const std::vector<Alkylation::Form>& cands, const SpectrumPeaks& sp,
-                        const Param& p, bool resolved_pair)
+                        const Param& p)
   {
     if (k < 0 || static_cast<std::size_t>(k) >= cands.size()) return false;
     const OpenMS::MSSpectrum* s = sp.raw ? sp.raw : sp.peaks;
@@ -381,18 +380,8 @@ namespace FASTag::AlkylationTags
         if (std::fabs(og + shift - mz) <= tol + tolAt(p, og + shift)) return false;  // that reading's own ion
     }
     if (!inRange(*s, mz, tol) || peakNear(*s, mz, tol) < 0) return false;
-    // -alkylation_resolved_alias (opt-in): when the pair's internal a-ion is
-    // resolved from the form's immonium ion (N + N: 201.098 against the NEM
-    // immonium 201.069 at 20 ppm), the form's immonium ion is itself the ion
-    // the alias reading lacks; the vote counts unless the internal a-ion is
-    // there too. Without this rule a pair whose own immonium ions lie below
-    // the scan window (N 87.055, P 70.065 from a 100 m/z scan) always abstains.
-    if (resolved_pair && a.kind == Alias::Kind::PAIR && !aliasNeedsDatabase(a, cands, p))
-    {
-      const double ion = immoniumOf(a.mass);
-      const double ti = tolAt(p, ion);
-      return !(acquired(*s, ion, ti) && peakNear(*s, ion, ti) >= 0);
-    }
+    // (-alkylation_resolved_alias, which confirmed a resolved pair alias by the form's immonium ion with the
+    // pair's internal a-ion absent, was removed in 1.21: its held-out test was inconclusive.)
     // Codex6 review n1: the form's immonium ion does not tell an exact pair
     // alias apart. The internal a-type ion of the pair (X + Y - CO + H+) has
     // the pair's mass less CO, which is the form's C mass less CO: for
@@ -759,7 +748,7 @@ namespace FASTag::AlkylationTags
           if (aliasExplains(lo, hi, z, a, sp, ctx.tol) != AliasCheck::NOT_EXPLAINED) out.alias = true;
           // Release-gate review n1: no trace of the alias is no evidence for
           // the form; its immonium ion is.
-          else if (!immoniumConfirms(f, a, ctx.cands, sp, ctx.tol, ctx.resolved_pair)) out.unconfirmed = true;
+          else if (!immoniumConfirms(f, a, ctx.cands, sp, ctx.tol)) out.unconfirmed = true;
         }
       }
       return out;
@@ -946,7 +935,7 @@ namespace FASTag::AlkylationTags
 
   std::vector<Digest::Row> rows(const Tally& t_raw, const Alkylation::Call& c, const Alkylation::Settings& s,
                                 const std::vector<Alkylation::Form>& cands, const ReportInfo& info, const Budget* budget,
-                                const Gate* gate, bool resolved_pair)
+                                const Gate* gate)
   {
     // With the alias budget on, every count row (form votes, spectra,
     // alias_unconfirmed) is that of the budgeted tally the call was made on,
@@ -1130,12 +1119,7 @@ namespace FASTag::AlkylationTags
       }
     }
 
-    // -alkylation_resolved_alias, -alkylation_immonium_gate (opt-in, wave 2026-12-02 phase 2)
-    if (resolved_pair)
-      add("alkt_form", "resolved_alias", "on", "-",
-          "Resolved-alias rule on (-alkylation_resolved_alias, experimental, opt-in): a pair alias whose internal "
-          "a-ion is resolved from the form's immonium ion (no needs_database entry) is told apart by the form's "
-          "immonium ion with that internal a-ion absent; the pair's own immonium ions need not be seeable.");
+    // -alkylation_immonium_gate (opt-in, wave 2026-12-02 phase 2)
     if ((budget && budget->on) || (gate && gate->on))
     {
       for (int k = 0; k < NUM_CANDIDATES; ++k)

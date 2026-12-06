@@ -85,7 +85,7 @@ namespace FASTag::RunQC
   /// 5: the run-level rows the mzQC file holds too, at the end: run_duration,
   ///    ms2_rate, empty_ms2, peak_density_median_ms2,
   ///    injection_time_median_ms1/_ms2 and cycle_time_median_ms1 (1.18).
-  ///    -qc_psm_estimate's rows follow them; being optional, they do not count.
+  ///    The PSM estimate's rows (-qc_psm_calibration) follow them; being optional, they do not count.
   inline constexpr int QC_VERSION = 5;
 
   // ---- run metadata ---------------------------------------------------------
@@ -579,9 +579,10 @@ namespace FASTag::RunQC
   /// Profile spectra measured per (analyser class, MS level).
   inline constexpr std::size_t PROFILE_SAMPLES = 32;
 
-  // ---- PSM estimate (opt-in, -qc_psm_estimate) ---------------------------------
+  // ---- PSM estimate (opt-in, -qc_psm_calibration) -------------------------------
 
-  /// One analyser class of the PSM estimate's calibration (data/digest/psm_calibration.tsv).
+  /// One analyser class of the PSM estimate's calibration (a -qc_psm_calibration table; v1 format:
+  /// test/fixtures/psm_calibration_v1.tsv).
   struct PsmCalibrationClass
   {
     std::string name;        ///< FTMS, ITMS or timsTOF
@@ -589,7 +590,7 @@ namespace FASTag::RunQC
     double p_untagged = 0;   ///< P(identified | no such tag)
     double factor = 0;       ///< the 90 % interval is [estimate / factor, estimate * factor]
     bool validated = false;  ///< passed the preregistered validation (output/mzqc/PREREG-qc-validation.md G5)
-    // ---- v2 (a table with the columns p_sparse and sparse_peaks: psm_calibration_v2.tsv) ----
+    // ---- v2 (a table with the columns p_sparse and sparse_peaks: data/digest/psm_calibration_v2.tsv) ----
     double p_sparse = 0;            ///< P(identified | near-empty MS2)
     std::uint32_t sparse_peaks = 0; ///< near-empty: fewer peaks than this (finite m/z, intensity > 0); 0 = two bins
     /// QC-failure limits of the class (NaN = not checked; columns of the same names, "-" in the table):
@@ -786,12 +787,12 @@ namespace FASTag::RunQC
     /// @brief The label-mass evidence for the kit call (labelEvidence()); none = reporters only.
     void setLabelEvidence(const LabelEvidence& ev) { label_ev_ = ev; }
     /**
-      @brief Turns on the PSM estimate rows (-qc_psm_estimate; appended at the end of the report).
+      @brief Turns on the PSM estimate rows (-qc_psm_calibration; appended at the end of the report).
       @param[in] cal The calibration (loadPsmCalibration()); its error, if any, is reported in the rows.
       @param[in] timstof The input is a Bruker timsTOF run.
-      @param[in] user_table The -qc_psm_calibration file the table came from ("" = the shipped table).
+      @param[in] user_table The -qc_psm_calibration file the table came from (named in the rows).
     */
-    void setPsmEstimate(PsmCalibration cal, bool timstof, std::string user_table = {})
+    void setPsmEstimate(PsmCalibration cal, bool timstof, std::string user_table)
     {
       psm_user_table_ = std::move(user_table);
       psm_on_ = true;
@@ -899,7 +900,7 @@ namespace FASTag::RunQC
     LabelEvidence label_ev_;
     bool psm_on_ = false, psm_timstof_ = false;
     PsmCalibration psm_cal_;
-    std::string psm_user_table_;  ///< -qc_psm_calibration: the user's table ("" = the shipped one)
+    std::string psm_user_table_;  ///< the -qc_psm_calibration table
     static constexpr std::uint32_t PSM_NOT_READ = 0xFFFFFFFFu;
     std::vector<std::uint32_t> psm_peaks_;  ///< v2: by input index, the MS2's peaks (Census::signal()'s n_peaks)
     std::vector<std::uint8_t> psm_tagged_;  ///< v2: by input index, 1 = best tag at E <= 0.01

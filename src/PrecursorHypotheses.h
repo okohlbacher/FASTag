@@ -9,10 +9,11 @@
 // is the only candidate. Without one:
 //   assume2    2, as FASTag 1.11 (the default);
 //   enumerate  the precursor's possible charges (MS:1000633, MGF "2+ and 3+")
-//              when it lists any, else -charge_min .. -charge_max;
-//   infer      one listed possible charge, else the call of inferCharge()
-//              over the candidates (the listed possible charges, else
-//              -charge_min .. -charge_max; every call is one of them):
+//              when it lists any, else -charge_min .. -charge_max.
+// (-unknown_charge infer, which tagged at the call alone, was removed in 1.21.)
+// The infer call (inferCharge(); it selects among enumerate's candidates and
+// decides -check_header_charge) runs over the candidates (the listed possible
+// charges, else -charge_min .. -charge_max; every call is one of them):
 //              1 when 1 is a candidate and less than 5% of the intensity lies
 //              above the precursor, else the charge whose 1+ complement pairs
 //              (b + y = M + 2p) are most in excess of chance, when that
@@ -93,7 +94,6 @@ namespace FASTag::Hyp
   {
     ASSUME2,    ///< 2, as FASTag 1.11; the default
     ENUMERATE,  ///< possible charges, else charge_min .. charge_max
-    INFER,      ///< inferCharge()
   };
 
   /**
@@ -107,7 +107,7 @@ namespace FASTag::Hyp
     POSSIBLE = 1,    ///< a listed possible charge
     INFERRED = 2,    ///< inferCharge()'s unambiguous call
     AMBIGUOUS = 3,   ///< one of the two charges of an ambiguous call
-    ASSUMED = 4,     ///< 2 without evidence (assume2, or infer without a call)
+    ASSUMED = 4,     ///< 2 without evidence (assume2, or an infer call without evidence)
     ENUMERATED = 5,  ///< one of charge_min .. charge_max under enumerate
     CHECK_CALL = 6,   ///< 1.13: the check's charge of a disagreeing header (tagged beside the header charge)
   };
@@ -138,7 +138,7 @@ namespace FASTag::Hyp
   /**
     @brief Parse an -unknown_charge value.
 
-    @param[in] s the value: assume2, enumerate or infer
+    @param[in] s the value: assume2 or enumerate (infer was removed in 1.21)
     @param[out] out the mode; set only when the value is known
     @return false for an unknown value
   */
@@ -146,7 +146,6 @@ namespace FASTag::Hyp
   {
     if (s == "assume2") { out = ChargeMode::ASSUME2; return true; }
     if (s == "enumerate") { out = ChargeMode::ENUMERATE; return true; }
-    if (s == "infer") { out = ChargeMode::INFER; return true; }
     return false;
   }
 
@@ -188,9 +187,8 @@ namespace FASTag::Hyp
 
   // Registered defaults and limits of the #6 options.
   inline constexpr const char* MODE_DEFAULT = "assume2";
-  inline constexpr const char* MODE_VALUES = "assume2,enumerate,infer";
   /// The values of -unknown_charge: infer (INCONCLUSIVE, then FAIL as a mode) was removed in 1.21;
-  /// its call stays, -check_header_charge reads it.
+  /// its call stays, enumerate's selection and -check_header_charge read it.
   inline constexpr const char* OPTION_MODE_VALUES = "assume2,enumerate";
   inline constexpr int CHARGE_MIN_DEFAULT = 2;
   inline constexpr int CHARGE_MAX_DEFAULT = 4;

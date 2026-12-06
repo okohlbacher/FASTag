@@ -606,68 +606,6 @@ int main()
     std::printf("14. deisotope at 0.3 Da (ion trap): no exception\n");
   }
 
-  // 15. -diversity: mechanism invariants on a chimeric spectrum. What the
-  //     flag GUARANTEES: output size, rank 1 and determinism unchanged; the
-  //     kept slots contain strictly fewer near-duplicate pairs (same charge,
-  //     sharing all but <=1 peak) whenever the undiversified head had any.
-  //     What it does NOT guarantee (measured): a co-isolated peptide buried
-  //     far below the cap cannot be surfaced -- deferral reorders families
-  //     near the head, it is not a per-peptide clustering.
-  {
-    const std::string dom = "VGAHAGEYGAEALER", coi = "DFTPAVLQSSWK";
-    double pmz_d, pmz_c;
-    MSSpectrum sd = synth(dom, 0, 11, pmz_d);
-    MSSpectrum sc = synth(coi, 0, 12, pmz_c);
-    MSSpectrum chim = sd;
-    for (auto& pk : sc) chim.emplace_back(pk.getMZ(), pk.getIntensity() * 0.45);
-    chim.sortByPosition();
-
-    FASTag::Param p;
-    p.frag_tol = 0.02; p.tol_ppm = false; p.complement_tol = 0.02;
-    p.tag_length = 4; p.max_tag_count = 10;
-    const FASTag::Tables tab(p);
-
-    auto run = [&](bool div) {
-      FASTag::Param q = p;
-      q.diversity = div;
-      return FASTag::tagSpectrum(chim, pmz_d, 2, q, tab);
-    };
-    const auto off1 = run(false), off2 = run(false), on = run(true);
-
-    CHECK(off1.size() == on.size(), "diversity never changes the output size");
-    CHECK(!on.empty() && on.front().seq == off1.front().seq, "rank 1 unchanged");
-    bool same = off1.size() == off2.size();
-    for (size_t i = 0; same && i < off1.size(); ++i)
-      same = off1[i].seq == off2[i].seq && off1[i].evalue == off2[i].evalue;
-    CHECK(same, "repeated runs are identical");
-
-    // Near-duplicate pairs among the kept tags, via the sequence proxy the
-    // peak rule targets: adjacent-offset re-reads overlap by k-1 residues in
-    // sequence space (either orientation).
-    auto fold = [](std::string x) { for (char& c : x) if (c == 'I') c = 'L'; return x; };
-    auto overlap = [&](const std::string& a, const std::string& b) {
-      const std::string fa = fold(a), fb = fold(b), rb(fb.rbegin(), fb.rend());
-      for (const std::string* t : {&fb, &rb})
-        if (fa.substr(1) == t->substr(0, t->size() - 1) ||
-            fa.substr(0, fa.size() - 1) == t->substr(1))
-          return true;
-      return false;
-    };
-    auto ndpairs = [&](const std::vector<FASTag::Tag>& v) {
-      int n = 0;
-      for (size_t i = 0; i < v.size(); ++i)
-        for (size_t j = i + 1; j < v.size(); ++j)
-          if (v[i].charge == v[j].charge &&
-              overlap(FASTag::baseSequence(v[i].seq), FASTag::baseSequence(v[j].seq)))
-            ++n;
-      return n;
-    };
-    const int po = ndpairs(off1), pn = ndpairs(on);
-    CHECK(po > 0, "fixture produces near-duplicate re-reads under the cap");
-    CHECK(pn < po, "diversity strictly reduces near-duplicate pairs in the kept slots");
-    std::printf("15. -diversity: invariants hold; near-dup pairs %d -> %d\n", po, pn);
-  }
-
   // 16. res_conf: one value per residue, N->C ORDER (the reversal trap), gap
   //     duplication, and consistency with min/mean within quantization.
   {
