@@ -29,7 +29,10 @@ name: gui-matrix
 #   macOS, no CLI), and gui-replay-linux (the real-output
 #   replay in Chromium on Linux, on the pull request's linux-x64 CLI). No
 #   macOS replay, no Windows, no coverage (doc/CI.md, "GUI checks on pull
-#   requests").
+#   requests");
+# - mode replay: a pull request that touches only the option table
+#   (data/cli/) or the spec runner (test/spec/) of those paths: gui-replay-linux
+#   alone, no studio job.
 # Not nightly; on other pull requests only job plan runs (seconds). Locally: `npm run test:gui-matrix`
 # in gui/ (gui/e2e-real/gui-matrix.mjs) runs this platform's part.
 
@@ -117,7 +120,9 @@ jobs:
           retention-days: 30
 
   # Whether this event runs the matrix, and on which platforms.
-  # mode: full (the jobs below, per platform) or pr (gui-linux and
+  # mode: full (the jobs below, per platform), replay (gui-replay-linux
+  # only: the option table or the spec runner changed) or pr (gui-linux,
+  # gui-replay-linux and
   # gui-webkit only); none: nothing runs.
   plan:
     runs-on: ubuntu-24.04
@@ -158,7 +163,11 @@ jobs:
             workflow_dispatch) run=true ;;
             pull_request)
               if [ "$LABELLED" = true ]; then run=true
-              elif [ "$(bash .github/scripts/gui-paths.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^gui=//p')" != false ]; then mode='pr'
+              else
+                gp=$(bash .github/scripts/gui-paths.sh "$BASE" "$GITHUB_SHA")
+                if [ "$(printf '%s\n' "$gp" | sed -n 's/^gui=//p')" != false ]; then mode='pr'
+                elif [ "$(printf '%s\n' "$gp" | sed -n 's/^replay=//p')" = true ]; then mode='replay'
+                fi
               fi ;;
           esac
           [ "$run" = false ] || mode='full'
@@ -420,7 +429,7 @@ jobs:
   gui-replay-linux:
     name: gui-replay (Linux, pull request)
     needs: plan
-    if: needs.plan.outputs.mode == 'pr'
+    if: needs.plan.outputs.mode == 'pr' || needs.plan.outputs.mode == 'replay'
     runs-on: ubuntu-24.04
     # Room to wait for the pull request's build job (CLI_WAIT=artifact).
     timeout-minutes: 120
@@ -516,8 +525,8 @@ jobs:
           cargo install tauri-driver --version 2.1.0 --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # A candidate: its commit's windows.yml release candidate (CLI_SHA,
-      # CLI_SHA_EVENT). Otherwise windows.yml builds no installer
-      # (no pull_request trigger): a green gui_dry_run dispatch of windows.yml
+      # CLI_SHA_EVENT). Otherwise windows.yml builds no installer (its
+      # pull_request runs are the ctest only): a green gui_dry_run dispatch of windows.yml
       # on the branch is used when there is one, else the release; the job
       # summary names which ("source"). A pull request's Windows leg without
       # such a dispatch is a released-app check, not a test of its Windows app.

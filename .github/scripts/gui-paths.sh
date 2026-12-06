@@ -2,7 +2,8 @@
 # gui-paths.sh <base sha> <head sha>
 #
 # Does the change from <base> to <head> touch what the release-only GUI
-# checks of gui-matrix.yml test? Prints gui=true when any path it adds,
+# checks of gui-matrix.yml test? Prints replay=true when it touches one of
+# the replay's own paths (below), then gui=true when any path it adds,
 # deletes or modifies (both sides of a rename) matches a glob below, or when
 # it changes the OPENMS_REF line of ci.yml or windows.yml; gui=false
 # otherwise. A missing revision or a git error prints gui=true (run the
@@ -36,9 +37,6 @@ pats=(
   'src/*Options*'
   'src/CliParam.h'
   'src/FASTagTool.h'
-  # The option table: removed and renamed names (1.21), what the app's argv
-  # and History's replay must agree with.
-  'data/cli/*'
   # The OpenMS pin and the libraries it is built with.
   '.github/env/*'
   # The checks themselves.
@@ -46,8 +44,24 @@ pats=(
   '.github/scripts/gui-paths.sh'
   'tools/fetch_test_cli.sh'
 )
+# Paths that run only the Linux real-output replay (gui-matrix.yml mode
+# replay; no studio job): the option table (removed and renamed names, 1.21,
+# which the app's argv and History's replay must agree with) and the spec
+# runner that writes the replay's outputs. Any path above runs it too.
+replay_pats=(
+  'data/cli/*'
+  'test/spec/*'
+)
 d=$(mktemp); trap 'rm -f "$d"' EXIT
 git diff --no-renames --name-only -z "$BASE" "$HEAD" > "$d" || hit "git diff failed"
+replay=false
+while IFS= read -r -d '' f; do
+  for p in "${replay_pats[@]}"; do
+    # shellcheck disable=SC2053  # the patterns are globs
+    if [[ "$f" == $p ]]; then replay=true; echo "gui-paths: $f (replay)" >&2; fi
+  done
+done < "$d"
+echo "replay=$replay"
 while IFS= read -r -d '' f; do
   for p in "${pats[@]}"; do
     # shellcheck disable=SC2053  # the patterns are globs

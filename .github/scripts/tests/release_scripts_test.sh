@@ -513,6 +513,19 @@ line.png"'); dos false "an odd file name (newline) is still one path" "$B5" "$B6
 dos true "no base revision" "" "$B6"
 dos true "an unknown revision" "0123456789012345678901234567890123456789" "$B6"
 
+# ------------------------------------------------------------------ gui-paths.sh (gui-matrix.yml mode pr / replay)
+gps() {  # expected "replay gui" case-name base head
+  local r; r=$(cd "$G" && bash "$S/gui-paths.sh" "$3" "$4" 2> "$W/glog" | tr '\n' ' ')
+  [ "$r" = "replay=${1% *} gui=${1#* } " ] && ok "gui-paths: $2" || bad "gui-paths: $2 (got $r)" "$W/glog"; }
+P1=$(gc sh -c 'mkdir -p data/cli && echo r > data/cli/removed-options.tsv')
+gps "true false" "the option table runs the Linux replay only (no studio job)" "$B6" "$P1"
+P2=$(gc sh -c 'mkdir -p test/spec && echo s > test/spec/specrun.py')
+gps "true false" "the spec runner runs the Linux replay only" "$P1" "$P2"
+P3=$(gc sh -c 'mkdir -p gui/src && echo v > gui/src/view.ts')
+gps "false true" "a GUI view runs mode pr" "$P2" "$P3"
+P4=$(gc sh -c 'echo z >> doc/MANUAL.md')
+gps "false false" "anything else runs nothing" "$P3" "$P4"
+
 # ------------------------------------------------------------------ openms-prebuilt.sh fetch (R2)
 OM="$W/om"; mkdir -p "$OM/src/openms-install/lib"; echo lib > "$OM/src/openms-install/lib/libOpenMS.so"
 "$PY" "$S/det-tar.py" create "$OM/src/openms-install" "$OM/k1.tar.gz" > /dev/null
