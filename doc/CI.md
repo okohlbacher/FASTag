@@ -222,7 +222,9 @@ answered in 0.2 s. The 1.21.0 candidate failed three times, each after a slow
 timeout. `.github/scripts/apple-netprobe.sh` checks that path in seconds:
 `nscurl https://www.apple.com` (whose exit status is 0 even on a failed
 load: the output decides) and `notarytool history` with made-up credentials
-(a 401 from Apple means reachable; no secret anywhere, no keychain profile).
+(a 401 from Apple means reachable; no secret anywhere, no keychain profile),
+both by absolute path (`/usr/bin/nscurl`, `/usr/bin/xcrun`: the preflight's
+replay has an xcrun shim in PATH that answers notarytool without Apple).
 It runs as the step "Apple reachable through NSURLSession (studio)" right
 after "Detect macOS signing readiness" in ci.yml's macOS build on the studio,
 so a candidate fails there at once with the cause named; as
@@ -550,7 +552,8 @@ run passed on the tested tree**. Declined: output identity against the previous 
 - **The wait is bounded.** `tools/fetch_test_cli.sh` waits for the commit's run at most `CLI_RUN_WAIT` minutes
   (default 280; it was `gh run watch`, without a bound, so only the job's 330-minute timeout ended it, with
   no message). Then it fails with "did not finish within N minutes", naming the run and its last status. A run that
-  ends red fails at once; 15 failed status queries in a row end the wait. Recovery: once the candidate build is
+  ends red fails at once; 15 failed status queries in a row end the wait. The same bound holds for a pull request's
+  wait for its build's artifact (`CLI_WAIT=artifact`, gui-linux in mode pr). Recovery: once the candidate build is
   green, `gh run rerun <gate run> --failed` (the gate accepts the latest attempt).
 - **Before tagging.** `tools/release-preflight.sh --candidates VERSION BRANCH` lists the ci.yml and windows.yml
   candidates and the gui-matrix run whose gate passed for the tree. A failed GUI matrix: fix it on the release

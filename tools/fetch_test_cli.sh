@@ -28,8 +28,9 @@
 # CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
 #             finished green, and a promoted release only if it is already
 #             published; never poll (a job on the single studio runner).
-# CLI_RUN_WAIT  with CLI_SHA: minutes to wait for the run to end (default
-#             280; then an error naming the run, not the job's timeout).
+# CLI_RUN_WAIT  with CLI_SHA: minutes to wait for the run to end, or with
+#             CLI_WAIT=artifact for its artifact (default 280; then an error
+#             naming the run, not the job's timeout).
 # CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
 #             artifact takes the platform's artifact as soon as its build job
 #             has uploaded it (a pull request's GUI checks).
@@ -115,11 +116,18 @@ esac
 # wait_run <run id>: wait, at most CLI_RUN_WAIT minutes, for the run to end; rc 0 when it ended green. Once `gh run
 # watch`, which has no bound of its own: only the job's timeout (330 minutes) ended a wait on a run stuck in a queue
 # (the studio offline, busy), with no message naming the cause. The default (280) leaves room in such a job for the
-# lookup above (up to 30 minutes) and the download; the error says what to do. A failed status query is asked again,
+# lookup above (up to 30 minutes); the error says what to do. (A promoted release's own wait, RELEASE_WAIT, comes
+# after it and is bounded separately.) A failed status query is asked again,
 # up to 15 times in a row.
+# run_wait_limit: CLI_RUN_WAIT as a number of minutes (base 10: "08" is 8), or an error.
+run_wait_limit() {
+  local l=${CLI_RUN_WAIT:-280}
+  [[ "$l" =~ ^[0-9]+$ ]] || { echo "::error::CLI_RUN_WAIT must be whole minutes, not '$l'" >&2; return 1; }
+  echo $((10#$l))
+}
 wait_run() {
-  local limit=${CLI_RUN_WAIT:-280} poll=${FETCH_CLI_POLL:-60} st errs=0 start now
-  [[ "$limit" =~ ^[0-9]+$ ]] || { echo "::error::CLI_RUN_WAIT must be whole minutes, not '$limit'" >&2; return 1; }
+  local limit poll=${FETCH_CLI_POLL:-60} st errs=0 start now
+  limit=$(run_wait_limit) || return 1
   start=$(date +%s)
   echo "waiting for $WF run $1 of ${CLI_SHA:0:10} (at most $limit minutes)" >&2
   while :; do
@@ -167,10 +175,13 @@ find_run() {
     if [ "${CLI_WAIT:-run}" = artifact ] && [ -n "$ART" ]; then
       # A pull request's GUI checks (gui-matrix.yml, mode pr): the build job
       # uploads ART long before the whole run (tests, other legs) ends.
-      echo "waiting for $ART of $WF run $id of ${CLI_SHA:0:10}" >&2
+      # Bounded as wait_run is (CLI_RUN_WAIT minutes).
+      local st arts errs=0 done_checks=0 limit start
+      limit=$(run_wait_limit) || return 1
+      start=$(date +%s)
+      echo "waiting for $ART of $WF run $id of ${CLI_SHA:0:10} (at most $limit minutes)" >&2
       # An attempt of "Re-run all jobs" may still list the previous
       # attempt's artifact; the run is the unit here, as in the default path.
-      local st arts errs=0 done_checks=0
       while :; do
         st=$(gh run view "$id" -R "$REPO" --json status -q .status 2>/dev/null) || st=""
         if arts=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" 2>/dev/null) && [ -n "$st" ]; then
@@ -185,7 +196,11 @@ find_run() {
           errs=$((errs + 1))
           [ "$errs" -lt 15 ] || { echo "the GitHub API failed 15 times in a row for $WF run $id" >&2; return 1; }
         fi
-        sleep 60
+        if [ $(($(date +%s) - start)) -ge $((limit * 60)) ]; then
+          echo "::error::$WF run $id of ${CLI_SHA:0:10} has no $ART after $limit minutes (CLI_RUN_WAIT; run status: ${st:-unknown}). Is its build job queued (no runner)? Once it has uploaded $ART, re-run this job." >&2
+          return 1
+        fi
+        sleep "${FETCH_CLI_POLL:-60}"
       done
     fi
     if [ -n "${CLI_NO_WAIT:-}" ]; then

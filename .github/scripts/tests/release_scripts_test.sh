@@ -494,7 +494,7 @@ fwait() {  # expect(run id or "fail") case-name run-status run-conclusion [extra
   printf '{"id": 901, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}}' "$CS" "$R" \
     | { read -r j; echo "{\"workflow_runs\": [$j]}"; } > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
   [ "$3" = missing ] || echo "{\"status\": \"$3\", \"conclusion\": $4}" > "$F/runview_901.json"
-  arts 901 FASTag-linux-x64-portable
+  arts 901 "${FW_ART:-FASTag-linux-x64-portable}"
   env CLI_SHA="$CS" CLI_FIND_ONLY=1 OWNER=o FETCH_CLI_POLL=0 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$out" ${5:+$5} \
     bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
   local rc=$?
@@ -512,6 +512,14 @@ fixtures; fwait fail "an unreadable run status ends after 15 failed queries" mis
 grep -q "failed 15 times in a row for the status" "$F/log" && ok "GUI gate: fetch_test_cli wait: 15 failed status queries end the wait" || bad "GUI gate: status failures" "$F/log"
 fixtures; fwait fail "a CLI_RUN_WAIT that is not whole minutes is refused" in_progress null CLI_RUN_WAIT=2h
 grep -q "CLI_RUN_WAIT must be whole minutes" "$F/log" && ok "GUI gate: fetch_test_cli wait: CLI_RUN_WAIT is checked" || bad "GUI gate: CLI_RUN_WAIT check" "$F/log"
+# Review findings (PR #270, kimi): "08" minutes is 8 (base 10, not an octal error); the CLI_WAIT=artifact wait of a
+# pull request's GUI checks is bounded by CLI_RUN_WAIT too; other conclusions than failure fail at once.
+fixtures; fwait 901 "CLI_RUN_WAIT=08 is 8 minutes" completed '"success"' CLI_RUN_WAIT=08
+fixtures; fwait fail "a skipped run fails without waiting" completed '"skipped"' CLI_RUN_WAIT=600
+fixtures; FW_ART=other-artifact fwait fail "an artifact wait (CLI_WAIT=artifact) ends at the limit" in_progress null "CLI_WAIT=artifact CLI_RUN_WAIT=0"
+grep -q "has no FASTag-linux-x64-portable after 0 minutes (CLI_RUN_WAIT; run status: in_progress)" "$F/log" \
+  && ok "GUI gate: fetch_test_cli wait: the artifact wait names the run, the artifact and the limit" || bad "GUI gate: artifact wait message" "$F/log"
+fixtures; fwait 901 "an artifact wait takes the artifact at once" in_progress null "CLI_WAIT=artifact CLI_RUN_WAIT=0"
 # fetch_test_cli.sh takes a commit's dispatch run only when asked, and nothing but that.
 fixtures; env CLI_SHA="$(printf 'a%.0s' $(seq 40))" CLI_SHA_EVENT=schedule GITHUB_REPOSITORY=$R GH_TOKEN=x \
   bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
