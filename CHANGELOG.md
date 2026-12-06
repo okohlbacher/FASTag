@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.21.1 (2026-12-06)
+
+**v1.21.0 was tagged but never published**, because of a defect in the release workflow: the re-run of its tag
+build created a second draft release, which the Windows build's gate receipt did not name, so the release stayed a
+draft. 1.21.1 contains everything listed under 1.21.0 below (the CLI simplification; default output unchanged
+against 1.20.1 except the sanctioned removal of the implicit shortlist recipe; removed and renamed options stop with
+exit code 6 and name the replacement) plus these fixes of the release and CI workflows. Program and app are as in
+v1.21.0 apart from the version.
+
+### Fixed
+
+- Release workflow: the draft release of a tag is found by its tag or, as a draft, by its name, and never created
+  twice (`.github/scripts/release-draft.sh`; #264): a re-run of the tag build reuses its draft, and the Windows
+  build's receipt names that same draft. GitHub's API can list a draft's tag as `untagged-<hash>`.
+- Release workflow: the lookup of a release candidate retries GitHub API calls and prints the API's error (#263).
+- CI: steps of reused tests are skipped by condition, not ended with `exit 0`, which a login shell's `~/.bash_logout`
+  turned into exit code 1 on the runner image (#263).
+- CI: notarytool's credential check prints notarytool's own error and each try's exit code (#261).
+
 ## 1.21.0 (2026-12-05)
 
 The CLI simplification (owner decisions of 2026-12-05, output/cli-review DECISIONS.md). **Default output is
