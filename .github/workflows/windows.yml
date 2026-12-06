@@ -659,9 +659,9 @@ jobs:
 
       - &w16
         name: Configure FASTag
+        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash -el {0}
         run: |
-          if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           set -o pipefail
           CLDIR=$(dirname "$(which cl)"); export PATH="$CLDIR:$PATH"
           cmake -S fastag -B fastag/build -G Ninja \
@@ -678,11 +678,11 @@ jobs:
 
       - &w17
         name: Build FASTag
+        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash -el {0}
         run: |
           # The build job builds the CLI alone (FASTAG_BUILD_TARGET=FASTag; its
           # mimalloc DLLs come with it); the test job builds everything ctest runs.
-          if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           CLDIR=$(dirname "$(which cl)"); export PATH="$CLDIR:$PATH"
           cmake --build fastag/build --parallel ${FASTAG_BUILD_TARGET:+--target "$FASTAG_BUILD_TARGET"}
 
@@ -716,11 +716,11 @@ jobs:
           cache-dependency-path: fastag/test/mzpeak-validator-requirements.txt
       - &w20
         name: Install mzPeakValidator
+        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash
         env:
           PY: ${{ steps.validator-python.outputs.python-path }}
         run: |
-          if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           set -euo pipefail
           PY="${PY//\\//}"
           for attempt in 1 2 3; do

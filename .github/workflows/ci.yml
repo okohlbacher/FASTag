@@ -786,9 +786,9 @@ jobs:
 
       - &s12
         name: Configure
+        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash -el {0}
         run: |
-          if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           # pipefail, because the cmake line below is piped into tee. This
           # shell is `bash -el`, which has errexit but NOT pipefail, so a
           # failed configure would otherwise be swallowed by tee.
@@ -808,9 +808,9 @@ jobs:
 
       - &s13
         name: Verify OpenMP was found
+        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash -el {0}
         run: |
-          if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           # Without this, macOS goes GREEN while shipping a serial binary.
           #
           # Missing OpenMP is not a build error. CMakeLists.txt warns and carries
@@ -833,9 +833,9 @@ jobs:
       # jobs build everything ctest runs.
       - &s14
         name: Build
+        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash -el {0}
         run: |
-          if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           cmake --build build --parallel ${FASTAG_BUILD_TARGET:+--target "$FASTAG_BUILD_TARGET"}
 
       # mzPeakValidator, for every archive this job writes: ctest's
@@ -872,11 +872,11 @@ jobs:
           dirname "$STUDIO_PYTHON" >> "$GITHUB_PATH"
       - &s16
         name: Install mzPeakValidator
+        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash
         env:
           PY: ${{ steps.validator-python.outputs.python-path || steps.validator-python-sh.outputs.python-path }}
         run: |
-          if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           set -euo pipefail
           PY="${PY//\\//}"
           for attempt in 1 2 3; do
