@@ -706,7 +706,15 @@ one green build. Mode pr runs:
   no CLI and no replay (#210's failure). One macOS job of about 15 minutes, on the studio for the owner's own pull
   requests, on GitHub-hosted macos-15 for a fork's.
 
-No Windows job, no replay, no coverage report: the release candidate's full matrix keeps them. As with a labelled pull
+- **gui-replay (Linux, pull request)**: the real-output replay, as gui-replay runs it on macOS, in Chromium on a
+  GitHub-hosted Linux runner: `test/spec/specrun.py --tier fast --replay-out` with the pull request's own linux-x64
+  CLI (`CLI_WAIT=artifact`), the shipped Rust `build_args`, `npx playwright test -c e2e-real --project chromium
+  --workers 2`. About 4 minutes once the build job has uploaded the CLI (#273: 33 spec cases, 25 replay tests), no studio time. 1.21.0's macOS candidate replay was the first to see History open
+  a run's `auto` report paths as files named `auto`; this job sees that on the pull request.
+
+No Windows GUI job, no macOS replay (WebKit), no coverage report: the release candidate's full matrix keeps them.
+A pull request that touches, of these checks' paths, only the option table (`data/cli/`) or the spec runner
+(`test/spec/`) runs **mode replay**: gui-replay (Linux) alone, no studio job. As with a labelled pull
 request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
 group per pull request), so label a GUI pull request before its checks start, or expect them to restart. A label `gui-full-test` on the pull
 request runs the full matrix instead.
@@ -715,3 +723,30 @@ macOS capacity: gui-webkit is the pull request's only macOS job in gui-matrix. W
 30 minutes it is not a merge blocker: merge on ci.yml's build and gui-linux, and look at gui-webkit's result when it
 runs (it is never cancelled by the merge). A test failure in it is a real failure, though, as in #210. It runs on the
 studio like the other macOS jobs (doc/CI.md, first section); a fork's pull request runs it on macos-15.
+
+# CI: Windows ctest and the Linux replay on pull requests
+
+Owner, 2026-12-06 (BACKLOG "Release gates", 1.21.0): three kinds of defect surfaced only in 1.21.0's release
+candidates, because nothing ran them earlier: windows.yml's ctest (CRLF in captured stderr and in Python's stdout
+broke `removed_options_cli_test` and `presets_cli_test`; the `stop_request_cli_test` flake), and gui-matrix's
+real-output replay (History's `auto` report paths). Both now run on the pull requests that can break them, at a
+cost the one studio runner does not feel:
+
+| What | Runs on a pull request that touches | Where, how long |
+|---|---|---|
+| windows.yml job **windows-x64** (the Windows ctest) | what the ctest builds and reads: `src/`, `include/`, `test/`, `data/` (the option table `data/cli/` included), `tools/`, `CMakeLists.txt`, `cmake/`, `.gitattributes`; what builds the Windows OpenMS and .NET: `.github/env/`, `.github/scripts/build-openms-windows.sh`, `dotnet-fetch.sh`, `openms-*.sh`; and `.github/workflows/windows.yml` (the trigger's `paths:`) | GitHub-hosted `windows-2022`, about 20 minutes with main's OpenMS cache |
+| gui-matrix.yml job **gui-replay (Linux, pull request)** (the real-output replay, Chromium) | mode pr's paths (`.github/scripts/gui-paths.sh`): `gui/src/`, `gui/e2e-real/`, `gui/e2e-web/`, `gui/src-tauri/src/`, the GUI's package files, `src/*Options*`, `src/CliParam.h`, `src/FASTagTool.h`, `.github/env/`, the OpenMS pin, the checks themselves; and mode replay's: `data/cli/` (the option table), `test/spec/` | GitHub-hosted `ubuntu-24.04`, about 4 minutes after the CLI build |
+
+- **Windows on a pull request runs the ctest job only.** The release build (`windows-x64 build`: the bundle, the
+  installer, signing) is skipped by `github.event_name != 'pull_request'`; the installer checks, the release, cache
+  and promotion jobs were already limited to tags, dispatches or main. The documentation-only rule applies as on main
+  (job `release version`, `docs-only.sh`). A file outside the paths (ci.yml, README.md, the GUI's tauri.conf.json,
+  which some tests read) is caught by main's push run of windows.yml, still before the candidates. The
+  run is not needed for the merge gate (one green build, owner 2026-12-01), but a red Windows ctest is a real
+  failure: fix it before merging, or the release candidate finds it.
+- **Fast enough for every such pull request.** The suite takes about 16 minutes; with main's OpenMS cache (a pull
+  request reads its base branch's caches) the job takes about 20. Nightly on main was the fallback had it been
+  slower; it is not needed.
+- **The replay on macOS (WebKit) stays release-only**: gui-replay in the candidate's full matrix, on the studio.
+  The option table alone (mode replay) starts no studio job; mode pr's gui-webkit was there before.
+- Pull requests that touch neither list run neither job.
