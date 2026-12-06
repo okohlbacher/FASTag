@@ -717,10 +717,11 @@ namespace
   void testPsmEstimate()
   {
     namespace Q = FASTag::RunQC;
-    // The shipped table (FASTAG_DIGEST_DIR-independent: read from the source tree's data/digest).
-    const std::string dir = std::string(FASTAG_SOURCE_DIR) + "/data/digest/";
-    const Q::PsmCalibration cal = Q::loadPsmCalibration(dir + "psm_calibration.tsv");
-    CHECK(cal.error.empty() && cal.version == "qcval-g3-00c7eeaf" && cal.classes.size() == 3, "shipped table: %s",
+    // A v1 table: the 1.18 development calibration (shipped until -qc_psm_estimate was removed in 1.21; a
+    // -qc_psm_calibration table may still be v1), kept as a test fixture.
+    const std::string v1_table = std::string(FASTAG_SOURCE_DIR) + "/test/fixtures/psm_calibration_v1.tsv";
+    const Q::PsmCalibration cal = Q::loadPsmCalibration(v1_table);
+    CHECK(cal.error.empty() && cal.version == "qcval-g3-00c7eeaf" && cal.classes.size() == 3, "v1 table: %s",
           cal.error.c_str());
     for (const auto& k : cal.classes) CHECK(!k.validated, "%s not validated yet", k.name.c_str());
     std::array<std::uint64_t, Q::ANALYZER_COUNT> by{};
@@ -796,7 +797,8 @@ namespace
                 std::isnan(k.min_median_peaks) && std::isnan(k.min_ms2_time_span) && std::isnan(k.min_ms2) &&
                 std::isnan(k.max_ms1_ms2),
             "%s: v2 row (only the tag-yield limit, owner decision 2026-12-02)", k.name.c_str());
-    CHECK(Q::loadPsmCalibration(dir + "psm_calibration.tsv").model == 1, "the v1 table stays model 1");
+    const std::string v1_table = std::string(FASTAG_SOURCE_DIR) + "/test/fixtures/psm_calibration_v1.tsv";
+    CHECK(Q::loadPsmCalibration(v1_table).model == 1, "the v1 table stays model 1");
     // A table of round numbers.
     const std::string tmp = (std::filesystem::temp_directory_path() / "fastag-psm-cal-v2-test.tsv").string();
     const auto table = [&](const std::string& text) {
@@ -821,7 +823,7 @@ namespace
               std::abs(e.low - e.estimate / 4) < 1e-9 && e.qc_failure.empty(),
           "v2 estimate %g", e.estimate);
     // The same facts under the v1 table: the facts are ignored.
-    const Q::PsmCalibration v1 = Q::loadPsmCalibration(dir + "psm_calibration.tsv");
+    const Q::PsmCalibration v1 = Q::loadPsmCalibration(v1_table);
     CHECK(std::abs(Q::psmEstimate(by, 1000, 400, "", false, v1, f).estimate - (400 * 0.515478 + 600 * 0.207943)) < 1e-9,
           "v1 ignores the v2 facts");
     // Each limit, alone and at its boundary (strictly beyond fails).

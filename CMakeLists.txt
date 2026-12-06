@@ -98,16 +98,13 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # ---- 1.16: core sources ----
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
-# ---- 1.17 silac3: core sources ----
-# SILAC from MS1 precursor pairs (-label_format 3, removed in 1.21; the library stays until a cleanup).
-set(FASTAG_CORE_SOURCES_SILAC3 src/SilacPairs.cpp)
 # ---- 1.16 QC: core sources ----
 set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
 set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
             ${FASTAG_CORE_SOURCES_E} ${FASTAG_CORE_SOURCES_A} ${FASTAG_CORE_SOURCES_D} ${FASTAG_CORE_SOURCES_F}
-            ${FASTAG_CORE_SOURCES_113} ${FASTAG_CORE_SOURCES_116} ${FASTAG_CORE_SOURCES_SILAC3} ${FASTAG_CORE_SOURCES_QC}
+            ${FASTAG_CORE_SOURCES_113} ${FASTAG_CORE_SOURCES_116} ${FASTAG_CORE_SOURCES_QC}
             ${FASTAG_CORE_SOURCES_TERM})
 target_include_directories(fastag_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -414,12 +411,8 @@ target_link_libraries(buildtaxdb PRIVATE fastag_core)
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_models.tsv"
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/massgap_mods.tsv"
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/README.md"
-              # ---- 1.12 D: chemistry v2 (#3c-#3f; opt-in, unfitted until the DEV regeneration) ----
-              "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_models_v2.tsv"
-              "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_calibration.tsv"
-              # 1.18: the -qc_psm_estimate calibration (development; validated per class by G5).
-              "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/psm_calibration.tsv"
-              # wave 2026-12-02: the -qc_psm_estimate_v2 calibration (development, not validated).
+              # wave 2026-12-02: the v2 PSM calibration (development, not validated); since 1.21 the base table
+              # of tools/psm_anchor.py, which makes a lab's -qc_psm_calibration table from it.
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/psm_calibration_v2.tsv"
         DESTINATION share/FASTag/digest)
 # ---- 1.12 D: the -alkylation_proteome proteomes (#3g), beside the digest
@@ -470,13 +463,11 @@ if(FASTAG_BUILD_TESTS)
   # ---- 1.13 #18: unit tests ----
   set(FASTAG_UNIT_TESTS_B113_MSFRAGGER msfragger_config_test)
   # ---- 1.13: unit tests ----
-  set(FASTAG_UNIT_TESTS_113 complement_tol_test cleavage_test tmt_pseudo_test)
+  set(FASTAG_UNIT_TESTS_113 complement_tol_test cleavage_test)
   # ---- subsumed tags and terminal anchors: unit tests ----
   set(FASTAG_UNIT_TESTS_TERM subsume_test terminus_test)
-  # ---- 1.17 silac2 (-label_format 2, removed in 1.21): unit tests of the library ----
-  set(FASTAG_UNIT_TESTS_SILAC2 silac2_test silac3_test)  # 1.17 silac3 (-label_format 3) too
   foreach(t ${FASTAG_UNIT_TESTS} ${FASTAG_UNIT_TESTS_E} ${FASTAG_UNIT_TESTS_A} ${FASTAG_UNIT_TESTS_D} ${FASTAG_UNIT_TESTS_F} ${FASTAG_UNIT_TESTS_113}
-            ${FASTAG_UNIT_TESTS_B113_MSFRAGGER} ${FASTAG_UNIT_TESTS_DIGQUAL} ${FASTAG_UNIT_TESTS_TERM} ${FASTAG_UNIT_TESTS_SILAC2})
+            ${FASTAG_UNIT_TESTS_B113_MSFRAGGER} ${FASTAG_UNIT_TESTS_DIGQUAL} ${FASTAG_UNIT_TESTS_TERM})
     add_executable(${t} test/${t}.cpp)
     target_link_libraries(${t} PRIVATE fastag_core)
     add_test(NAME ${t} COMMAND ${t})
