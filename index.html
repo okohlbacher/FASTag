@@ -303,7 +303,7 @@ and press Run. Only Mass-shift survey (which also offers a shipped proteome) and
 reduction ask for a protein database.
 <strong>Command line:</strong> the default fragment tolerance is 20 ppm, right for Orbitrap,
 timsTOF and Astral MS2. MS2 spectra the file marks as ion trap are tagged at 0.5 Da on their own
-(<code>-tolerance_by_analyzer</code>, from 1.15.5). When the file does not say, set ion-trap MS2
+(from 1.15.5; <code>-uniform_tolerance</code> turns this off). When the file does not say, set ion-trap MS2
 to 0.3 Da yourself: a tolerance that is too tight gives almost no tags rather than an error.</p>
 
 <p>Try it on the example run shipped with every release (<code>FASTag/examples/</code>; 139 MS2
@@ -342,7 +342,7 @@ FASTag -in run.mzpeak -out tags.tsv -out_spectra hits.mzpeak</code></pre>
 per tag are on by default; for the fastest possible run, or to match a tool with no equivalent of
 either, add <code>-no_deisotope -gaps 0</code>. From 1.16 a tag that lies inside a longer tag of
 the same spectrum with an E-value at least as good is left out of the table
-(<code>-subsume_tags off</code> writes every tag).</p>
+(<code>-keep_subsumed_tags</code> writes every tag).</p>
 
 <h2>mzPeak</h2>
 
