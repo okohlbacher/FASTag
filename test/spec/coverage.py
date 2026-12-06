@@ -374,3 +374,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+# probe: gui-matrix mode replay (PR #273), not for merging
