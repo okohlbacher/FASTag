@@ -45,13 +45,26 @@ done
 command -v gh >/dev/null 2>&1 || no "gh is not installed"
 REPO="$GITHUB_REPOSITORY"
 api() { gh api -H "Accept: application/vnd.github+json" "$@"; }
+# api with up to three tries, gh's own error printed on each failed one (the v1.21.0 tag's lookup failed once on
+# the runners query of its candidate, its reason lost: gh's stderr was dropped, and no try was repeated).
+api_retry() {
+  local i out err
+  err=$(mktemp)
+  for i in 1 2 3; do
+    if out=$(api "$@" 2> "$err"); then rm -f "$err"; printf '%s' "$out"; [ -z "$out" ] || echo; return 0; fi
+    echo "Promotion: gh api $1 failed (try $i of 3): $(tr '\n' ' ' < "$err")" >&2
+    [ "$i" = 3 ] || sleep $((i * 10))
+  done
+  rm -f "$err"
+  return 1
+}
 
-TREE=$(api "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha) && [ -n "$TREE" ] \
+TREE=$(api_retry "repos/$REPO/git/commits/$GITHUB_SHA" --jq .tree.sha) && [ -n "$TREE" ] \
   || no "could not read the tree of $GITHUB_SHA"
-WID=$(api "repos/$REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id) && [ -n "$WID" ] \
+WID=$(api_retry "repos/$REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id) && [ -n "$WID" ] \
   || no "could not read this run's workflow id"
 echo "Promotion: $GITHUB_SHA, tree $TREE, version $VERSION, workflow $WID"
-CANDIDATES=$(api "repos/$REPO/actions/workflows/$WID/runs?event=workflow_dispatch&status=completed&per_page=50" --jq "
+CANDIDATES=$(api_retry "repos/$REPO/actions/workflows/$WID/runs?event=workflow_dispatch&status=completed&per_page=50" --jq "
   .workflow_runs[]
   | select(.id != $GITHUB_RUN_ID)
   | select(.head_commit.tree_id == \"$TREE\")
@@ -64,7 +77,7 @@ while IFS= read -r kv; do [ -n "$kv" ] && META+=(--meta "$kv"); done <<< "${RC_M
 while read -r id attempt branch sha; do
   [ -n "$id" ] || continue
   # The jobs of the run's latest attempt: its "release candidate" job passed.
-  ok=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --jq '
+  ok=$(api_retry "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --jq '
     [.jobs[] | select(.name == "release candidate" and .conclusion == "success")] | length') \
     || { echo "Promotion: could not read the jobs of run $id attempt $attempt; skipping it"; continue; }
   if [ "${ok:-0}" -lt 1 ]; then
@@ -76,7 +89,7 @@ while read -r id attempt branch sha; do
   # other self-hosted job anywhere in the run disqualifies it. The manifest
   # says the same per file (rc-manifest.py); this asks the API, not the
   # run's own record. An API error skips the run.
-  hosted=$(api --paginate "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --jq '
+  hosted=$(api_retry "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --paginate --jq '
     .jobs[] | select((.labels // []) | any(. == "self-hosted"))
             | select(((.labels // []) | any(. == "studio")) and .runner_name == "mac-studio" | not) | .name') \
     || { echo "Promotion: could not read the runners of run $id; skipping it"; continue; }
@@ -94,7 +107,7 @@ while read -r id attempt branch sha; do
     echo "Promotion: run $id: its manifest does not match; skipping it"; continue
   fi
   # Every artifact the manifest names is still there and unexpired.
-  live=$(api "repos/$REPO/actions/runs/$id/artifacts?per_page=100" --paginate --jq '.artifacts[] | select(.expired == false) | .name') \
+  live=$(api_retry "repos/$REPO/actions/runs/$id/artifacts?per_page=100" --paginate --jq '.artifacts[] | select(.expired == false) | .name') \
     || { echo "Promotion: could not list the artifacts of run $id; skipping it"; continue; }
   gone=""
   for a in $("$PY" "$HERE/rc-manifest.py" list "$DIR/manifest.json" | cut -f1 | sort -u); do
