@@ -153,12 +153,21 @@ $stop = New-Object System.Threading.EventWaitHandle($true, [System.Threading.Eve
 $listening = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, "$($env:FT_EVENT)-listening")
 $stopping = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, "$($env:FT_EVENT)-stopping")
 $env:FASTAG_STOP_EVENT = $env:FT_EVENT
-# Without -Wait, the handle cached at once and then waited on: with -Wait -PassThru, ExitCode can be $null when no
-# handle was cached before the process ended (an empty "exit=" once, windows.yml run 47291047830).
-$p = Start-Process -FilePath $env:FT_BIN -ArgumentList @('-in', "`"$env:FT_IN`"", '-out', 't.tsv', '-qc_out', 'qc.tsv') `
-  -WorkingDirectory $env:FT_DIR -NoNewWindow -PassThru -RedirectStandardError (Join-Path $env:FT_DIR 'run.log')
-$null = $p.Handle
+# Process.Start, not Start-Process: Windows PowerShell's Start-Process (with a redirect) closes the handle
+# CreateProcess returned and hands back Process.GetProcessById(pid), so a CLI that ends before the handle is
+# reopened ($p.Handle) loses its exit code, and ExitCode reads $null: an empty "exit=" (windows.yml runs
+# 47291047830 and, with the handle cached at once, 47682111844). This CLI ends within milliseconds (TerminateProcess
+# from its watcher, the request already set). Process.Start keeps CreateProcess's own handle, so ExitCode is there.
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = $env:FT_BIN
+$psi.Arguments = "-in `"$env:FT_IN`" -out t.tsv -qc_out qc.tsv"
+$psi.WorkingDirectory = $env:FT_DIR
+$psi.UseShellExecute = $false
+$psi.RedirectStandardError = $true
+$p = [System.Diagnostics.Process]::Start($psi)
+$err = $p.StandardError.ReadToEnd()
 $p.WaitForExit()
+[System.IO.File]::WriteAllText((Join-Path $env:FT_DIR 'run.log'), $err)
 "exit=$($p.ExitCode) listening=$($listening.WaitOne(0)) stopping=$($stopping.WaitOne(0))"
 $stop.Dispose(); $listening.Dispose(); $stopping.Dispose()
 PS
