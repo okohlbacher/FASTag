@@ -48,7 +48,9 @@ MANIFEST_COLS = ("run_id", "split", "pxd", "raw_file", "raw_sha1", "mzml", "mzml
                  "conversion", "enzyme", "fixed_mods", "variable_mods", "max_variable_mods", "precursor_ppm", "fragment_tol",
                  "missed_cleavages")
 CATEGORIES = ("chimeric", "nested", "single")
-DEFAULT_PROFILES = {"default": [], "cap10": ["-max_tags", "10"], "cap10_div": ["-max_tags", "10", "-diversity"]}
+# cap10_div ran with -diversity until FASTag 1.20; 1.21 removed the option (no benefit shown) and fixed its
+# default (off), so cap10_div now runs as cap10. Pin a 1.20 binary to repeat the H4 arm.
+DEFAULT_PROFILES = {"default": [], "cap10": ["-max_tags", "10"], "cap10_div": ["-max_tags", "10"]}
 KS = (1, 5, 10, 50)
 HEADER_PPM = 20.0
 HEADER_ISOTOPES = (-1, 0, 1, 2, 3)

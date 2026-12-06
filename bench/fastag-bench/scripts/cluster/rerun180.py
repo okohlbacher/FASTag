@@ -25,7 +25,7 @@ os.makedirs(d, exist_ok=True); os.makedirs(o, exist_ok=True)
 env = dict(os.environ, FASTAG_FULL_PRECISION="1", OPENMS_TMPDIR="/dev/shm/kohlbach-tmp", TMPDIR="/dev/shm/kohlbach-tmp")
 env.pop("FASTAG_DIGEST_DIR", None)
 st = {"cmd": {}}
-term = [FASTAG, "-in", r["input"], "-tag_length", "4", "-threads", TH, "-subsample_fraction", "0.25",
+term = [FASTAG, "-in", r["input"], "-tag_length", "4", "-threads", TH, "-subsample_fraction", "0.25",  # removed-name-ok: pinned 1.8.0
         "-fragment_tolerance", "20.0", "-fragment_tolerance_unit", "ppm"]
 if "cterm_tags" in r["termini"]:
     a = term + ["-out", f"{d}/A.tags.tsv", "-digest_out", f"{o}/A.digest.tsv", "-label_out", f"{o}/A.label.tsv", "-digest_models", MODELS]

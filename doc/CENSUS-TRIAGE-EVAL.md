@@ -1,6 +1,6 @@
 # Census triage evaluation
 
-`-census -census_ids <first search>` marks a spectrum as a triage candidate (`triage` = 1) when the first search
+`-census_out auto -census_ids <first search>` marks a spectrum as a triage candidate (`triage` = 1) when the first search
 leaves it unidentified, its status is `tagged` or `placed`, and its best E-value is at most `-census_triage_evalue`
 (see README, Census). This page describes how the claim behind the list was tested: **the candidates are the
 unidentified spectra a second, wider search is more likely to identify** (1.13 backlog item 7, plan #11). No FASTag
@@ -33,7 +33,7 @@ second search's Sage `results.sage.tsv`) and optionally `mzml` (the basename the
   (`--boot` resamples, `--seed`).
 
 Tests: ctest `census_triage_eval_test` (hand-counted tables) and `census_triage_eval_cli_test` (a real
-`-census -census_ids` run of the fixture against an awk recount).
+`-census_out auto -census_ids` run of the fixture against an awk recount).
 
 ## Held-out result
 
@@ -55,7 +55,7 @@ frozen config and scorer sha256 committed in f054006 before any held-out run; sc
   PXD017427, PXD034582, PXD037976, PXD069084), 202,422 spectra the first search left unidentified.
 - First search: Sage 0.14.7 through OpenMS SageAdapter (UP000005640 + reversed decoys, 10/20 ppm, tryptic,
   fixed carbamidomethyl, variable Met oxidation), Sage's q-value as the idXML score (IDScoreSwitcher); FASTag at
-  defaults with `-census -census_ids`.
+  defaults with `-census_out auto -census_ids`.
 - Second searches: Sage with the same settings, semi-enzymatic plus N-terminal acetyl and pyro-Glu (primary), or
   with a [-500, +150] Da precursor window (open, secondary).
 - Criteria: E1 pooled rr >= 2.0 with CI lower bound >= 1.5; E2 rr > 1 in every run; E3 the candidates' hit rate

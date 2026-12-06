@@ -157,7 +157,7 @@ cmake --install build
   synthetic benchmark. On Windows `FASTAG_MIMALLOC` (on by default with MSVC) downloads mimalloc
   2.2.4 at configure time.
 - The install puts `bin/FASTag`, `bin/buildtaxdb` and `share/FASTag/` (digest tables, shipped
-  proteomes, taxonomy dumps) under the prefix. The taxonomy k-mer index for `-species`
+  proteomes, taxonomy dumps) under the prefix. The taxonomy k-mer index for `-species_out`
   (`tax_k7.taxdb`) is not built here; it is a separate release asset (see README, Species
   detection).
 
@@ -178,7 +178,7 @@ edit to `data/` alone, or a deleted `share-FASTag-*` folder, is picked up; a sta
 `FASTAG_DIGEST_DIR` or `FASTAG_ALKYLATION_DIR` you set wins, and one that names no folder
 finds nothing (the error says so).
 
-**Species detection index.** `data/taxonomy` holds the NCBI dumps only; `-species` also needs the
+**Species detection index.** `data/taxonomy` holds the NCBI dumps only; `-species_out` also needs the
 k-mer index `tax_k7.taxdb` (about 1.1 GB, never in git), or its packed form `tax_k7.ftz` (219 MB,
 `buildtaxdb --pack`; [data/taxonomy/README.md](data/taxonomy/README.md), "The packed form"). Releases
 embed it. For a source build,
@@ -262,7 +262,7 @@ FASTAG_BIN="$PWD/../install/bin/FASTag" npm run tauri dev
 cd src-tauri && cargo test --lib                  # backend tests; frontend: npm test
 ```
 
-A build-tree CLI (`FASTAG_BIN=$PWD/../build/FASTag`) runs `-species` in the app once its build
+A build-tree CLI (`FASTAG_BIN=$PWD/../build/FASTag`) runs `-species_out` in the app once its build
 staged the index (above). A debug app also gives any CLI that has no index of its own (an
 installed one, a build without the cache, a dev bundle of the dumps only) the index
 `tools/fetch_taxonomy_index.py` fetched, as `FASTAG_TAXONOMY_DIR`
@@ -297,7 +297,7 @@ npm run tauri build -- --debug        # unsigned; drop --debug for a release bui
 
 Copy with `-L`: Tauri's resource bundler skips symlinked directories without an error. The
 taxonomy index `tax_k7.taxdb` goes into `share/FASTag/taxonomy/` only if the app should run
-`-species` without a separate download; from a build tree with the index staged, `cp -RL` of its
+`-species_out` without a separate download; from a build tree with the index staged, `cp -RL` of its
 `share-FASTag-taxonomy` carries it. On macOS, `gui/scripts/bundle-macos.sh` takes the index from
 `share/FASTag/taxonomy` of the sources, the CLI's own `share-FASTag-taxonomy` or the fetch cache,
 the first that has one. Signing and notarization are described in

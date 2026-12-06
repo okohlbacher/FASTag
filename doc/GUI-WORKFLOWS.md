@@ -529,7 +529,7 @@ every results tab.
    and any other report chosen are written).
 9. Batch mode shows Add files/folder, Output folder and SDRF (optional).
    There is no single-file Output stem or "Or choose one file…".
-10. No screen text names a CLI option as an instruction ("-census", "FASTag
+10. No screen text names a CLI option as an instruction ("-census_out", "FASTag
     1.12") outside the (?) popovers and the command line preview. No screen
     shows "Spectrum view needs a working FASTag program" with the e2e bridge.
 11. Results show only tabs for reports that exist. Mass shifts, QC, Triage

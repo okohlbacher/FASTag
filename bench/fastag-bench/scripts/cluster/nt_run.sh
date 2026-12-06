@@ -26,7 +26,7 @@ if [ ! -s $B/mzML/$acc/$run.mzML ]; then
   cp $w/$run.mzML $B/mzML/$acc/$run.mzML && rm -f $w/$f
 fi
 in=$B/mzML/$acc/$run.mzML
-term="-in $in -tag_length 4 -threads $TH -subsample_fraction 0.25 -fragment_tolerance 20.0 -fragment_tolerance_unit ppm"
+term="-in $in -tag_length 4 -threads $TH -subsample_fraction 0.25 -fragment_tolerance 20.0 -fragment_tolerance_unit ppm"  # removed-name-ok: runs the pinned 1.8.0 bundle
 A="$FASTAG $term -out $w/A.tags.tsv -digest_out $o/A.digest.tsv -label_out $o/A.label.tsv -digest_models $MODELS"
 Bc="$FASTAG $term -out $w/B.tags.tsv -digest_out $o/B.digest.tsv -label_out $o/B.label.tsv"
 C="$FASTAG -in $in -out $w/C.tags.tsv -tag_length 4 -extension 6 -threads $TH -recon_fasta $PANEL/$org.fasta -recon_out $w/C.recon.tsv -delta_out $o/C.delta.tsv -recon_min_length 5 -fixed_modifications -fragment_tolerance 20.0 -fragment_tolerance_unit ppm -massgap_out $o/C.massgap.tsv"

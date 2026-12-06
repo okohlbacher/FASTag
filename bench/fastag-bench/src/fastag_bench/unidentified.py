@@ -144,7 +144,9 @@ def load(path: str | Path) -> dict:
                         "0", "-no_deisotope", "-fragment_tolerance", "0.02", "-fragment_tolerance_unit", "Da"],
     })
     u.setdefault("chimera_profiles", ["matched", "matched_div"])
-    u["profiles"].setdefault("matched_div", u["profiles"]["matched"] + ["-diversity"])
+    # matched_div added -diversity until FASTag 1.20; 1.21 removed the option (no benefit shown) and fixed its
+    # default (off), so matched_div now runs as matched. Pin a 1.20 binary to repeat the diversity arm.
+    u["profiles"].setdefault("matched_div", list(u["profiles"]["matched"]))
     return cfg
 
 
