@@ -7,8 +7,7 @@
 // (deisotoping on, as the tool runs) and with deisotoping off.
 //   (a) complementMz: M/z + 2p - m, FASTag 1.11's expression.
 //   (b) a 3+ precursor with y at 2+ and b at 1+: at the CLI default (the 2+
-//       y ions moved onto the 1+ scale) the same-charge partners are found,
-//       and they reach the E-values through Tables.
+//       y ions moved onto the 1+ scale) the same-charge partners are found.
 //   (c) pair sums off by 0.3 Da: the fragment mode at k = 0.5 with a 0.5 Da
 //       fragment tolerance finds the complements, 0.02 Da about none.
 //   (d) the tail equals P(X >= c) summed from Boost's pdf; the support ends.
@@ -99,12 +98,7 @@ int main()
     // CLI default: the deisotoper moved the y ions onto the 1+ scale, where
     // the same-charge partner pairs them.
     CHECK(pop(cli_same, 1) >= 10, "deisotoped: found %d z=1 complements", pop(cli_same, 1));
-
-    // Through tagSpectrum: the complements reach p_complement via Tables.
-    const FASTag::Tables tab(cli);
-    int below = 0;
-    for (const auto& t : FASTag::tagSpectrum(s.spec, s.prec_mz, 3, cli, tab)) below += t.p_complement < 1.0;
-    CHECK(below > 0, "deisotoped: no tag carries complement evidence");
+    // (That the complements reach p_complement and the E-values through Tables, (e) checks against 1.11.)
   }
 
   // ---------------------------------------------------------------- (c)

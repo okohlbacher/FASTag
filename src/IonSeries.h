@@ -638,7 +638,7 @@ namespace FASTag::IonSeries
   }
 
   /**
-    @brief The warning for c/z tags that -species left out (it reads b/y tags only).
+    @brief The warning for c/z tags that -species_out left out (it reads b/y tags only).
 
     @param[in] n Number of c/z tag rows left out.
     @return The warning text.
@@ -646,6 +646,6 @@ namespace FASTag::IonSeries
   inline std::string speciesExcludedWarning(std::size_t n)
   {
     return "Ion series: " + std::to_string(n)
-         + " tag rows read as c/z-dot ions were left out of -species, which counts b/y tags only.";
+         + " tag rows read as c/z-dot ions were left out of -species_out, which counts b/y tags only.";
   }
 }
