@@ -295,6 +295,41 @@ class TOPPFASTag : public OpenMS::TOPPBase
   /// getIntOption_(@p name), or the preset's value when it applies.
   int intOption_(const std::string& name) const;
 
+  /// TOPPBase's getStringOption_ and getStringList_. On Windows a read of an output option is held under
+  /// FASTag::Outputs::OptionRead: the stop watcher never ends the process inside TOPPBase's check of an output path,
+  /// whose OpenMS File::writable() probe (a hidden .omswt file created and removed at once) it once left behind.
+  /// Hides TOPPBase's members, so every read in this class goes through them; the value is TOPPBase's, unchanged,
+  /// and elsewhere they are TOPPBase's calls and nothing more.
+  std::string getStringOption_(const std::string& name) const
+  {
+#ifdef _WIN32
+    FASTag::Outputs::OptionRead hold(name, probesOutput_(name));
+#endif
+    return OpenMS::TOPPBase::getStringOption_(name);
+  }
+  OpenMS::StringList getStringList_(const std::string& name) const
+  {
+#ifdef _WIN32
+    FASTag::Outputs::OptionRead hold(name, probesOutput_(name));
+#endif
+    return OpenMS::TOPPBase::getStringList_(name);
+  }
+  /// Whether TOPPBase checks option @p name as an output path (File::writable): an output file, prefix or file list.
+  /// Unknown to TOPPBase (it throws for the read itself): held, the safe side.
+  bool probesOutput_(const std::string& name) const
+  {
+    try
+    {
+      const auto t = findEntry_(name).type;
+      return t == OpenMS::ParameterInformation::OUTPUT_FILE || t == OpenMS::ParameterInformation::OUTPUT_PREFIX
+             || t == OpenMS::ParameterInformation::OUTPUT_FILE_LIST;
+    }
+    catch (...)
+    {
+      return true;
+    }
+  }
+
 public:
   // toolhandler_test = false: FASTag lives outside the OpenMS tree and so is
   // not in ToolHandler's list. Passing true makes the TOPPBase constructor

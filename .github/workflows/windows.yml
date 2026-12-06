@@ -21,6 +21,33 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  # The Windows ctest before a release (owner 2026-12-06; doc/CI.md "Windows
+  # ctest and the Linux replay on pull requests"): a pull request that touches
+  # the CLI, its tests, the option table, CMake or this file runs job
+  # windows-x64 (the ctest, about 20 minutes on a GitHub-hosted runner with
+  # the OpenMS cache of main) and nothing else. 1.21.0's candidates were the
+  # first to see CRLF in captured stderr break removed_options_cli_test and
+  # presets_cli_test, and the stop_request flake.
+  # The paths: what the ctest builds and reads (src, include, test, the
+  # shipped data and the option table, the tools tests run, CMake, the
+  # checkout's line endings) and what builds the Windows OpenMS and .NET
+  # (.github/env, the Windows build scripts). Anything else is caught by
+  # main's push run, still before the candidates.
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - 'test/**'
+      - 'data/**'
+      - 'tools/**'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - '.gitattributes'
+      - '.github/env/**'
+      - '.github/scripts/build-openms-windows.sh'
+      - '.github/scripts/dotnet-fetch.sh'
+      - '.github/scripts/openms-*.sh'
+      - '.github/workflows/windows.yml'
   # See ci.yml's identical input. It matters more here: the Windows desktop
   # app has never been built in CI, so a tag would be its first run ever.
   workflow_dispatch:
@@ -324,7 +351,8 @@ jobs:
   # OpenMS install.
   windows-x64:
     name: windows-x64 build
-    if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
+    # Not on a pull request: it runs the ctest job (windows-x64) only.
+    if: github.event_name != 'pull_request' && (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: windows-2022
     needs: [version]
     # read only: job release-assets attaches the assets, after job

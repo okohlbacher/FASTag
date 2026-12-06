@@ -18,6 +18,13 @@
 #       app it listens and that it is stopping (<name>-listening and
 #       <name>-stopping are set)
 #   (e) an event name that cannot be opened: a warning, the run goes on (0)
+#   (f) a request inside TOPPBase's read of an output option
+#       (FASTAG_TEST_STOP_IN_OPTION_READ=out), where OpenMS creates and
+#       removes a writable probe (.<date>_<time>_<pid>_<n>.omswt): the watcher
+#       waits for the read to end (the hook's line is written), exit 143, and
+#       nothing is left, the probe included (it once was: (d), 1.21.0)
+#   (g) a request during a -write_ini export (TOPPBase's own path check):
+#       held the same way, exit 143, nothing left
 # The test hooks are live only with FASTAG_TEST_HOOKS=1.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
@@ -146,8 +153,12 @@ $stop = New-Object System.Threading.EventWaitHandle($true, [System.Threading.Eve
 $listening = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, "$($env:FT_EVENT)-listening")
 $stopping = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, "$($env:FT_EVENT)-stopping")
 $env:FASTAG_STOP_EVENT = $env:FT_EVENT
+# Without -Wait, the handle cached at once and then waited on: with -Wait -PassThru, ExitCode can be $null when no
+# handle was cached before the process ended (an empty "exit=" once, windows.yml run 47291047830).
 $p = Start-Process -FilePath $env:FT_BIN -ArgumentList @('-in', "`"$env:FT_IN`"", '-out', 't.tsv', '-qc_out', 'qc.tsv') `
-  -WorkingDirectory $env:FT_DIR -NoNewWindow -Wait -PassThru -RedirectStandardError (Join-Path $env:FT_DIR 'run.log')
+  -WorkingDirectory $env:FT_DIR -NoNewWindow -PassThru -RedirectStandardError (Join-Path $env:FT_DIR 'run.log')
+$null = $p.Handle
+$p.WaitForExit()
 "exit=$($p.ExitCode) listening=$($listening.WaitOne(0)) stopping=$($stopping.WaitOne(0))"
 $stop.Dispose(); $listening.Dispose(); $stopping.Dispose()
 PS
@@ -160,6 +171,26 @@ PS
   run "$TMP/bad" 'FASTAG_STOP_EVENT=NoSuchNamespace\fastag-stop'
   [ "$rc" = 0 ] || { cat "$TMP/bad/run.log" >&2; fail "(e) an unusable stop event failed the run ($rc)"; }
   grep -q "cannot watch the stop request" "$TMP/bad/run.log" || { cat "$TMP/bad/run.log" >&2; fail "(e) no warning"; }
+
+  # ---- (f) a request inside an output option's read (OpenMS's writable probe) ----
+  EVENT="Local\\fastag-stop-test-$$-$RANDOM"
+  F="$TMP/inread"
+  run "$F" FASTAG_STOP_EVENT="$EVENT" FASTAG_TEST_STOP_IN_OPTION_READ=out
+  [ "$rc" = 143 ] || { cat "$F/run.log" >&2; fail "(f) a stop inside an option read: exit $rc, not 143"; }
+  grep -q "FASTAG_TEST stop_in_option_read held" "$F/run.log" \
+    || { cat "$F/run.log" >&2; fail "(f) the watcher ended the run inside an option read"; }
+  [ "$(ls -A "$F")" = run.log ] || fail "(f) a stop inside an option read left files: $(ls -A "$F" | tr '\n' ' ')"
+
+  # ---- (g) a request during a -write_ini export (TOPPBase checks that path itself) ----
+  EVENT="Local\\fastag-stop-test-$$-$RANDOM"
+  F="$TMP/export"
+  mkdir -p "$F"
+  ( cd "$F" && env FASTAG_STOP_EVENT="$EVENT" FASTAG_TEST_STOP_IN_OPTION_READ=-write_ini "$BIN" -write_ini x.ini > run.log 2>&1 )
+  rc=$?
+  [ "$rc" = 143 ] || { cat "$F/run.log" >&2; fail "(g) a stop during an export: exit $rc, not 143"; }
+  grep -q "FASTAG_TEST stop_in_option_read held" "$F/run.log" \
+    || { cat "$F/run.log" >&2; fail "(g) the watcher ended the run inside the export"; }
+  [ "$(ls -A "$F")" = run.log ] || fail "(g) a stop during an export left files: $(ls -A "$F" | tr '\n' ' ')"
 fi
 
 echo "stop_request_cli_test: all checks passed"

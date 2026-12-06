@@ -215,6 +215,24 @@ at the console, the same as Hermes (mac-studio skill). Switch to GitHub
 switch back when the runner shows online (`./svc.sh status` on the Studio,
 or Settings > Actions > Runners).
 
+**Apple unreachable while the Studio is up.** On 2026-12-05 (about 20:05 to
+22:30 CET) every NSURLSession request on the Studio timed out (-1001):
+notarytool, codesign's timestamp, `nscurl`, while `curl` to the same hosts
+answered in 0.2 s. The 1.21.0 candidate failed three times, each after a slow
+timeout. `.github/scripts/apple-netprobe.sh` checks that path in seconds:
+`nscurl https://www.apple.com` (whose exit status is 0 even on a failed
+load: the output decides) and `notarytool history` with made-up credentials
+(a 401 from Apple means reachable; no secret anywhere, no keychain profile),
+both by absolute path (`/usr/bin/nscurl`, `/usr/bin/xcrun`: the preflight's
+replay has an xcrun shim in PATH that answers notarytool without Apple).
+It runs as the step "Apple reachable through NSURLSession (studio)" right
+after "Detect macOS signing readiness" in ci.yml's macOS build on the studio,
+so a candidate fails there at once with the cause named; as
+`tools/studio-preflight.sh netprobe` (also the first thing `start` does;
+`--skip-netprobe`); and as check (6) of `tools/release-preflight.sh`. When it
+fails: wait and re-run (it recovered by itself on 2026-12-05), or switch the
+run to GitHub's runners. Tests: `.github/scripts/tests/apple_netprobe_test.sh`.
+
 ## tools/macos-fallback.sh (with MACOS_RUNNER=github)
 
 Use it when a run's macOS jobs have waited 20 minutes or more without a
@@ -382,7 +400,8 @@ Fix a Studio problem over ssh in minutes instead of a CI round trip (owner,
 a full CI runner build"). From the laptop:
 
 ```bash
-tools/studio-preflight.sh start [--ref REF] [--keep-going]   # prints the run's id
+tools/studio-preflight.sh start [--ref REF] [--keep-going] [--skip-netprobe]   # prints the run's id
+tools/studio-preflight.sh netprobe      # Apple through NSURLSession, seconds (exit 0 reachable, 1 not)
 tools/studio-preflight.sh status [ID]   # exit 0 PASS, 1 FAIL, 3 running (for a job-watch)
 tools/studio-preflight.sh wait [ID]
 tools/studio-preflight.sh fetch ID DIR  # summary.tsv, logs/, driver.log
@@ -485,7 +504,9 @@ tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging: 
 - the GUI oracle (`node --test gui/e2e-real/oracle.test.mjs`; 1.18.0's
   third candidate);
 - the last Studio preflight of this commit passed (a warning when there is
-  none).
+  none);
+- the Studio reaches Apple through NSURLSession now
+  (`tools/studio-preflight.sh netprobe`; a warning when ssh fails).
 
 **Dispatch both candidates with the full payload.** `--dispatch` runs
 `gh workflow run ci.yml ... -f gui_dry_run=true -f gui_full_payload=true`
@@ -528,13 +549,19 @@ run passed on the tested tree**. Declined: output identity against the previous 
 - **Studio load.** One macOS job per release (gui-replay, about 10 minutes on the studio; the vX.Y.0 tag run it replaces took the same). The matrix waits for the two
   candidate runs on Linux runners (job `cli-ready` and the CLI fetches), so the studio is taken only once the
   candidates' own macOS jobs are done.
+- **The wait is bounded.** `tools/fetch_test_cli.sh` waits for the commit's run at most `CLI_RUN_WAIT` minutes
+  (default 280; it was `gh run watch`, without a bound, so only the job's 330-minute timeout ended it, with
+  no message). Then it fails with "did not finish within N minutes", naming the run and its last status. A run that
+  ends red fails at once; 15 failed status queries in a row end the wait. The same bound holds for a pull request's
+  wait for its build's artifact (`CLI_WAIT=artifact`, gui-linux in mode pr). Recovery: once the candidate build is
+  green, `gh run rerun <gate run> --failed` (the gate accepts the latest attempt).
 - **Before tagging.** `tools/release-preflight.sh --candidates VERSION BRANCH` lists the ci.yml and windows.yml
   candidates and the gui-matrix run whose gate passed for the tree. A failed GUI matrix: fix it on the release
   branch, which makes new candidates of the new tree (all three).
 - **Tests.** `.github/scripts/tests/release_scripts_test.sh`, "GUI gate" cases: a pass, another commit of the same
   tree, another tree, a failed matrix, a running one, an older pass after a newer failure, receipts of another
-  tree, another CLI or an earlier attempt, a gate without its receipt, the recheck by job name, and
-  `CLI_SHA_EVENT`.
+  tree, another CLI or an earlier attempt, a gate without its receipt, the recheck by job name,
+  `CLI_SHA_EVENT`, and the bounded wait ("fetch_test_cli wait").
 
 # CI: the OpenMS pin
 
@@ -679,7 +706,15 @@ one green build. Mode pr runs:
   no CLI and no replay (#210's failure). One macOS job of about 15 minutes, on the studio for the owner's own pull
   requests, on GitHub-hosted macos-15 for a fork's.
 
-No Windows job, no replay, no coverage report: the release candidate's full matrix keeps them. As with a labelled pull
+- **gui-replay (Linux, pull request)**: the real-output replay, as gui-replay runs it on macOS, in Chromium on a
+  GitHub-hosted Linux runner: `test/spec/specrun.py --tier fast --replay-out` with the pull request's own linux-x64
+  CLI (`CLI_WAIT=artifact`), the shipped Rust `build_args`, `npx playwright test -c e2e-real --project chromium
+  --workers 2`. About 4 minutes once the build job has uploaded the CLI (#273: 33 spec cases, 25 replay tests), no studio time. 1.21.0's macOS candidate replay was the first to see History open
+  a run's `auto` report paths as files named `auto`; this job sees that on the pull request.
+
+No Windows GUI job, no macOS replay (WebKit), no coverage report: the release candidate's full matrix keeps them.
+A pull request that touches, of these checks' paths, only the option table (`data/cli/`) or the spec runner
+(`test/spec/`) runs **mode replay**: gui-replay (Linux) alone, no studio job. As with a labelled pull
 request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
 group per pull request), so label a GUI pull request before its checks start, or expect them to restart. A label `gui-full-test` on the pull
 request runs the full matrix instead.
@@ -688,3 +723,30 @@ macOS capacity: gui-webkit is the pull request's only macOS job in gui-matrix. W
 30 minutes it is not a merge blocker: merge on ci.yml's build and gui-linux, and look at gui-webkit's result when it
 runs (it is never cancelled by the merge). A test failure in it is a real failure, though, as in #210. It runs on the
 studio like the other macOS jobs (doc/CI.md, first section); a fork's pull request runs it on macos-15.
+
+# CI: Windows ctest and the Linux replay on pull requests
+
+Owner, 2026-12-06 (BACKLOG "Release gates", 1.21.0): three kinds of defect surfaced only in 1.21.0's release
+candidates, because nothing ran them earlier: windows.yml's ctest (CRLF in captured stderr and in Python's stdout
+broke `removed_options_cli_test` and `presets_cli_test`; the `stop_request_cli_test` flake), and gui-matrix's
+real-output replay (History's `auto` report paths). Both now run on the pull requests that can break them, at a
+cost the one studio runner does not feel:
+
+| What | Runs on a pull request that touches | Where, how long |
+|---|---|---|
+| windows.yml job **windows-x64** (the Windows ctest) | what the ctest builds and reads: `src/`, `include/`, `test/`, `data/` (the option table `data/cli/` included), `tools/`, `CMakeLists.txt`, `cmake/`, `.gitattributes`; what builds the Windows OpenMS and .NET: `.github/env/`, `.github/scripts/build-openms-windows.sh`, `dotnet-fetch.sh`, `openms-*.sh`; and `.github/workflows/windows.yml` (the trigger's `paths:`) | GitHub-hosted `windows-2022`, about 20 minutes with main's OpenMS cache |
+| gui-matrix.yml job **gui-replay (Linux, pull request)** (the real-output replay, Chromium) | mode pr's paths (`.github/scripts/gui-paths.sh`): `gui/src/`, `gui/e2e-real/`, `gui/e2e-web/`, `gui/src-tauri/src/`, the GUI's package files, `src/*Options*`, `src/CliParam.h`, `src/FASTagTool.h`, `.github/env/`, the OpenMS pin, the checks themselves; and mode replay's: `data/cli/` (the option table), `test/spec/` | GitHub-hosted `ubuntu-24.04`, about 4 minutes after the CLI build |
+
+- **Windows on a pull request runs the ctest job only.** The release build (`windows-x64 build`: the bundle, the
+  installer, signing) is skipped by `github.event_name != 'pull_request'`; the installer checks, the release, cache
+  and promotion jobs were already limited to tags, dispatches or main. The documentation-only rule applies as on main
+  (job `release version`, `docs-only.sh`). A file outside the paths (ci.yml, README.md, the GUI's tauri.conf.json,
+  which some tests read) is caught by main's push run of windows.yml, still before the candidates. The
+  run is not needed for the merge gate (one green build, owner 2026-12-01), but a red Windows ctest is a real
+  failure: fix it before merging, or the release candidate finds it.
+- **Fast enough for every such pull request.** The suite takes about 16 minutes; with main's OpenMS cache (a pull
+  request reads its base branch's caches) the job takes about 20. Nightly on main was the fallback had it been
+  slower; it is not needed.
+- **The replay on macOS (WebKit) stays release-only**: gui-replay in the candidate's full matrix, on the studio.
+  The option table alone (mode replay) starts no studio job; mode pr's gui-webkit was there before.
+- Pull requests that touch neither list run neither job.
