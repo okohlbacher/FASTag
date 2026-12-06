@@ -219,10 +219,33 @@ esac
 if [ -n "${CLI_FIND_ONLY:-}" ] && { [ "$SRC" != ci ] || [ -z "$ART" ]; }; then
   out "run=release ${RELEASE_TAG:-latest}"; exit 0
 fi
+# has_art <run id>: the run's artifacts list names ART (rc 0), or does not (rc 1); a failed API call is asked again,
+# up to five times, then rc 2. A failed call was once read as "no artifact" (an HTTP 502 for the 1.21.1 GUI gate's
+# candidate): the job then waited for a release that was never coming.
+has_art() {
+  local i names
+  for i in 1 2 3 4 5; do
+    if names=$(gh api --paginate "repos/$REPO/actions/runs/$1/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name"); then
+      [ -n "$names" ] && return 0 || return 1
+    fi
+    echo "the artifacts of $WF run $1 could not be read (try $i of 5)" >&2
+    sleep $((i * ${FETCH_CLI_SLEEP:-10}))
+  done
+  return 2
+}
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   if [ -n "$PINNED_RUN" ]; then run=$PINNED_RUN; else run=$(find_run || true); fi
-  # (CLI_WAIT=artifact has just seen the artifact: never a promoted release.)
-  if [ -z "$PINNED_RUN" ] && [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && [ "${CLI_WAIT:-run}" != artifact ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -c . | grep -qv '^0$'; then
+  # (CLI_WAIT=artifact has just seen the artifact: never a promoted release. A release candidate,
+  # CLI_SHA_EVENT=workflow_dispatch, is a full build: never one either.)
+  art=0
+  if [ -z "$PINNED_RUN" ] && [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && [ "${CLI_WAIT:-run}" != artifact ]; then
+    has_art "$run" || art=$?
+    [ "$art" != 2 ] || { echo "::error::the GitHub API failed five times for the artifacts of $WF run $run" >&2; exit 1; }
+    if [ "$art" = 1 ] && [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ]; then
+      echo "::error::$WF run $run of ${CLI_SHA:0:10} is a release candidate without $ART" >&2; exit 1
+    fi
+  fi
+  if [ "$art" = 1 ]; then
     # A promoted release candidate: the tag's run built nothing. Use the
     # release once it is published.
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2

@@ -478,6 +478,15 @@ fcand fail "a dispatch without a release candidate job is refused"
 fixtures; druns "$(drun 901)"; rcj 901 success; rcj 905 none
 drun 905 > "$F/repos_o_r_actions_runs_905.json"
 fcand fail "a pinned run (CLI_RUN_ID) that is no candidate is refused" CLI_RUN_ID=905
+# A failed artifacts query is no "promoted release" (the 1.21.1 GUI gate's cli-ready read an HTTP 502 so and waited
+# for a release that was never coming): asked again, and a candidate without the artifact is an error, not a wait.
+fixtures; druns "$(drun 901)"; rcj 901 success; touch "$F/repos_o_r_actions_runs_901_artifacts_per_page_100.fail"
+fcand fail "an artifacts query that keeps failing ends the job (no wait for a release)" FETCH_CLI_SLEEP=0
+grep -q "could not be read (try 5 of 5)" "$F/log" && ! grep -q "promoted release" "$F/log" \
+  && ok "GUI gate: fetch_test_cli: a failed artifacts query is asked five times, never read as a promoted release" || bad "GUI gate: artifacts API failure" "$F/log"
+fixtures; druns "$(drun 901)"; rcj 901 success; arts 901 other-artifact
+fcand fail "a release candidate without the platform's artifact is an error, not a wait for a release" FETCH_CLI_SLEEP=0
+grep -q "is a release candidate without" "$F/log" && ok "GUI gate: fetch_test_cli: says the candidate lacks the artifact" || bad "GUI gate: candidate without artifact" "$F/log"
 # fetch_test_cli.sh takes a commit's dispatch run only when asked, and nothing but that.
 fixtures; env CLI_SHA="$(printf 'a%.0s' $(seq 40))" CLI_SHA_EVENT=schedule GITHUB_REPOSITORY=$R GH_TOKEN=x \
   bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
