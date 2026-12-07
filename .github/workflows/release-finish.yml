@@ -12,13 +12,15 @@ name: release-finish
 # - workflow_run: gui-matrix completed green, a workflow_dispatch run on
 #   release/* (the candidate's gate; .github/scripts/release-finish.sh waits
 #   up to 45 min for ci.yml's and windows.yml's candidates still running);
-# - pull_request_target labeled release-approved, by RELEASE_OWNER, on a PR
-#   from release/* in this repository (the gate may already be green);
 # - workflow_dispatch: version, dry_run (every check, no change; tag: a tag
-#   name to evaluate instead of vX.Y.Z, dry runs only).
+#   name to evaluate instead of vX.Y.Z, dry runs only). The label
+#   release-approved added by RELEASE_OWNER (the gate may already be green)
+#   arrives this way too: release-label.yml and release-label-relay.yml dispatch this workflow on main
+#   (pull_request_target is restricted on public repositories by default and
+#   ended in startup_failure, run 47773751350).
 #
-# Security: pull_request_target runs with this repository's permissions, so
-# no job here ever checks out, builds or runs pull request code: the scripts
+# Security: workflow_run runs with this repository's permissions, so no job
+# here ever checks out, builds or runs pull request code: the scripts
 # come from the default branch, also on a dispatch from another ref (whose
 # workflow file is that ref's, though: keep RELEASE_TOKEN in the Environment
 # "release" restricted to main), the PR is read only through the API, and
@@ -33,8 +35,6 @@ on:
   workflow_run:
     workflows: [gui-matrix]
     types: [completed]
-  pull_request_target:
-    types: [labeled]
   workflow_dispatch:
     inputs:
       version:
@@ -47,6 +47,9 @@ on:
       tag:
         description: 'Dry run only: evaluate this tag name instead of vX.Y.Z (a rehearsal on a finished release)'
         default: ''
+      pr:
+        description: 'The release PR (release-label-relay.yml passes the labelled one; empty: the newest PR of release/X.Y.Z)'
+        default: ''
 
 permissions: {}
 
@@ -58,19 +61,13 @@ jobs:
         && github.event.workflow_run.event == 'workflow_dispatch'
         && startsWith(github.event.workflow_run.head_branch, 'release/')
         && github.event.workflow_run.head_repository.full_name == github.repository)
-      || (github.event_name == 'pull_request_target'
-        && github.event.label.name == 'release-approved'
-        && github.event.pull_request.state == 'open'
-        && startsWith(github.event.pull_request.head.ref, 'release/')
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && github.event.sender.login == (vars.RELEASE_OWNER || github.repository_owner))
       || github.event_name == 'workflow_dispatch'
     # One decision per release and trigger at a time, never cancelled: a gate
-    # completion is never replaced by a label or a dispatch (a newer pending run
+    # completion is never replaced by a dispatch (the label's relay) (a newer pending run
     # of the same group replaces an older pending one). apply re-checks
     # everything under its own lock, so parallel decisions cannot double-merge.
     concurrency:
-      group: release-finish-${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || format('release/{0}', inputs.version) }}-${{ github.event_name }}${{ inputs.dry_run && '-dry' || '' }}
+      group: release-finish-${{ github.event.workflow_run.head_branch || format('release/{0}', inputs.version) }}-${{ github.event_name }}${{ inputs.dry_run && '-dry' || '' }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -91,7 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The default branch's scripts, at this run's commit when the run is on it
-          # (workflow_run, pull_request_target into main, a dispatch on main).
+          # (workflow_run, a dispatch on main).
           ref: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: .github/scripts
@@ -99,9 +96,9 @@ jobs:
         id: decide
         env:
           GH_TOKEN: ${{ github.token }}
-          TRIGGER: ${{ github.event_name == 'workflow_run' && 'gate' || github.event_name == 'pull_request_target' && 'label' || 'dispatch' }}
-          VERSION: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || inputs.version }}
-          PR: ${{ github.event.pull_request.number }}
+          TRIGGER: ${{ github.event_name == 'workflow_run' && 'gate' || 'dispatch' }}
+          VERSION: ${{ github.event.workflow_run.head_branch || inputs.version }}
+          PR: ${{ inputs.pr }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
           TAG_OVERRIDE: ${{ inputs.tag }}
           RELEASE_OWNER: ${{ vars.RELEASE_OWNER || github.repository_owner }}
@@ -137,7 +134,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The default branch's scripts, at this run's commit when the run is on it
-          # (workflow_run, pull_request_target into main, a dispatch on main).
+          # (workflow_run, a dispatch on main).
           ref: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: .github/scripts

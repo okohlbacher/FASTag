@@ -196,6 +196,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       # 'false': a documentation-only change (step changes); build and test skip
       code: ${{ steps.changes.outputs.code }}
+      release_pr: ${{ steps.changes.outputs.release_pr }}
       publish: ${{ steps.rc.outputs.publish }}
       release_id: ${{ steps.rc.outputs.release_id }}
       candidate_attempt: ${{ steps.rc.outputs.run_attempt }}
@@ -251,25 +252,59 @@ jobs:
       # commit), judged by the allowlist of the base (.github/scripts/docs-only.sh:
       # a change to the allowlist or to .github/ is never documentation).
       # Tags, dispatches and anything else: code=true.
-      # The release pull request (head release/*, this repository) skips them
-      # too: its candidates (dispatches on the release branch, a superset of
-      # this run) are its CI and its merge gate (doc/CI.md, "Release pull
-      # requests"); a fork's branch of that name runs everything.
+      # The release pull request (head release/* of this repository, into
+      # main) skips them too, when its head is a version-bump commit (step
+      # relpr, the base's release-commit.sh: one parent on main, only the
+      # release fields of the version-bump files): its candidates (dispatches on the release
+      # branch, a superset of this run) are its CI and its merge gate (doc/CI.md,
+      # "Release pull requests"). Any other head (a release/* branch pushed at a
+      # code commit, a fix on the release branch) and a fork's branch of that
+      # name run everything; check runs attach to the commit, so a skip there
+      # would make every pull request of that commit green.
+      # A release pull request skips its build and test jobs only at a
+      # version-bump commit, decided by the BASE's release-commit.sh (never
+      # the pull request's own copy), in a step of its own before any
+      # repository code runs here: the only step of this job that gets the
+      # token (contents: write in this job). No script at the base, or an
+      # error: every check runs.
+      - name: Release pull request at a version-bump commit?
+        id: relpr
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'main' && startsWith(github.head_ref, 'release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          r=false
+          # Exactly main (the expression's == ignores case): no other base's script runs.
+          if [ "$BASE_REF" != main ]; then echo "base '$BASE_REF' is not main: every check runs"
+          elif git fetch -q --no-tags --depth=1 origin "$BASE" && git show "$BASE:.github/scripts/release-commit.sh" > "$RUNNER_TEMP/release-commit.sh"; then
+            r=$(bash "$RUNNER_TEMP/release-commit.sh" "$HEAD_SHA" | sed -n 's/^release=//p')
+          else echo "::notice::no release-commit.sh at the base ${BASE:0:12}: every check runs"; fi
+          echo "release=${r:-false}" >> "$GITHUB_OUTPUT"
       - name: Documentation-only change?
         id: changes
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          RELEASE_COMMIT: ${{ steps.relpr.outputs.release }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           set -uo pipefail
           code=true
+          echo "release_pr=false" >> "$GITHUB_OUTPUT"
           # Case-sensitive, as the release dispatcher's origin/release/VERSION.
-          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
-            echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == release/* ]]; then
+            if [ "$RELEASE_COMMIT" = true ]; then
+              { echo "code=false"; echo "release_pr=true"; } >> "$GITHUB_OUTPUT"
+              echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "### $HEAD_REF: the head is not a version-bump commit, so every check runs" >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; }; then
             code=$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')
@@ -2051,8 +2086,25 @@ jobs:
     needs: [version, windows-x64-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     steps:
+      # On the release skip path only: the base's release-commit.sh (never the
+      # pull request's own copy) confirms the head is a version-bump commit,
+      # so a release/* branch pushed at a code commit cannot pass this gate
+      # (check runs attach to the commit; doc/CI.md "Release pull requests").
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.version.outputs.release_pr == 'true'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: The release pull request's head is a version-bump commit
+        if: needs.version.outputs.release_pr == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/release-commit.sh "$HEAD_SHA" check
       - env:
           VERSION_RESULT: ${{ needs.version.result }}
           CODE: ${{ needs.version.outputs.code }}
@@ -2591,7 +2643,7 @@ jobs:
             --workflow-id "$wid" --meta "run_attempt=$ATTEMPT" --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER"
           echo "thumbprint=$(jq -r '.windows_signer_thumbprint // "none"' "$M")" >> "$GITHUB_OUTPUT"
           for a in $(python3 .github/scripts/rc-manifest.py list "$M" | cut -f1 | sort -u); do
-            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 3 600
+            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 4 240
           done
           python3 .github/scripts/rc-manifest.py check "$M" --dir "$RUNNER_TEMP/a" --out promoted
           find promoted -type f -exec basename {} \; | tools/release_assets.sh check "$V"
@@ -2651,7 +2703,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-windows-x64 installer 3 600
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-windows-x64 installer 4 240
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/thermo-smoke.raw" \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  $RUNNER_TEMP/thermo-smoke.raw" | sha256sum -c -

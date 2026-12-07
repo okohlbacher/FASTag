@@ -10,8 +10,8 @@
 #   VERSION   X.Y.Z or release/X.Y.Z (the release branch is release/X.Y.Z)
 #   PR        the release PR's number, if the event names it (else: the PR of
 #             head release/X.Y.Z, newest first)
-#   TRIGGER   gate (the GUI release gate's run completed green), label
-#             (release-approved added) or dispatch
+#   TRIGGER   gate (the GUI release gate's run completed green) or dispatch
+#             (by hand, or release-label-relay.yml when the label was added)
 #   DRY_RUN   true: every check is made and reported, nothing is changed; a
 #             missing label is reported but does not stop the report
 #   TAG       dry run only: evaluate this tag name instead of vX.Y.Z (a
@@ -127,7 +127,7 @@ if [ "$MODE" = decide ]; then
     [[ "$PR" =~ ^[0-9]+$ ]] || fail "odd PR number '$PR'"
     pj=$(api "repos/$R/pulls/$PR") || fail "cannot read PR #$PR"
   else
-    pj=$(api "repos/$R/pulls?head=${R%%/*}:$BR&state=all&per_page=10" '.[0] // empty') || fail "cannot list the PRs of $BR"
+    pj=$(api "repos/$R/pulls?head=${R%%/*}:$BR&base=${BASE:-main}&state=all&per_page=10" '.[0] // empty') || fail "cannot list the PRs of $BR"
     [ -n "$pj" ] || fail "no pull request from $BR"
   fi
   # A non-blank separator: empty fields (merged_at) keep their place.

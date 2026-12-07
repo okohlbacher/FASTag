@@ -70,7 +70,7 @@ pr() {  # state merged_at labels [head-repo head-ref]
   j="{\"number\": 5, \"state\": \"$1\", \"merged_at\": $([ -n "$2" ] && echo "\"$2\"" || echo null), \"labels\": $3,
      \"head\": {\"repo\": {\"full_name\": \"${4:-o/r}\"}, \"ref\": \"${5:-$BR}\", \"sha\": \"$SHA\"}, \"base\": {\"ref\": \"main\"}}"
   echo "$j" > "$(fx repos/o/r/pulls/5)"
-  echo "[$j]" > "$(fx "repos/o/r/pulls?head=o:$BR&state=all&per_page=10")"
+  echo "[$j]" > "$(fx "repos/o/r/pulls?head=o:$BR&base=main&state=all&per_page=10")"
 }
 runs() {  # wf id:status:conclusion:tree ... (also the promotion window: the newest 50, and live manifests)
   local wf=$1 j='{"workflow_runs": [' w='{"workflow_runs": [' sep=""; shift
@@ -110,7 +110,7 @@ o() { grep -qx "$1" "$F/out"; }
 
 fixtures; decide 0 apply "all green, label by the owner, open PR, no tag: merge and tag"
 o merge=true && o tagit=true && o "sha=$SHA" && o tag=v$V && o pr=5 && ok "decide: outputs merge, tag, sha, pr" || bad "decide: outputs" "$F/out"
-fixtures; decide 0 apply "the PR number from the label event" PR=5 TRIGGER=label
+fixtures; decide 0 apply "the PR number given (PR=5)" PR=5
 fixtures; decide 1 "" "a version that is no release" VERSION=release/1.2
 fixtures; decide 1 "" "RELEASE_OWNER unset fails (never a default owner in the script)" RELEASE_OWNER=
 # 1. the PR
@@ -118,7 +118,7 @@ fixtures; pr open "" '[{"name": "release-approved"}]' evil/fork; decide 1 "" "a 
 grep -q "comes from .evil/fork." "$F/msg" && ok "decide: the fork is named" || bad "decide: fork msg" "$F/msg"
 fixtures; pr open "" '[{"name": "release-approved"}]' o/r release/9.9.9; decide 1 "" "PR #5 with another head branch (PR given)" PR=5
 fixtures; pr closed "" '[{"name": "release-approved"}]'; decide 1 "" "closed without a merge"
-fixtures; rm "$(fx "repos/o/r/pulls?head=o:$BR&state=all&per_page=10")"; echo '[]' > "$(fx "repos/o/r/pulls?head=o:$BR&state=all&per_page=10")"
+fixtures; rm "$(fx "repos/o/r/pulls?head=o:$BR&base=main&state=all&per_page=10")"; echo '[]' > "$(fx "repos/o/r/pulls?head=o:$BR&base=main&state=all&per_page=10")"
 decide 1 "" "no PR from the release branch"
 fixtures; touch "$F/$(key repos/o/r/pulls/5).fail"; decide 1 "" "PR unreadable (API error) fails" PR=5
 # 2. version
@@ -127,7 +127,7 @@ fixtures; CMV=1.2.2 fixtures; decide 1 "" "the head names another version"
 fixtures; runs windows.yml "12:completed:success:dddddddddddddddddddddddddddddddddddddddd"
 decide 1 "" "gate trigger: windows candidate of another tree only: fail"
 fixtures; runs windows.yml "12:completed:success:dddddddddddddddddddddddddddddddddddddddd"
-decide 0 not-ready "label trigger: a candidate missing: not ready (the gate finishes it)" TRIGGER=label
+decide 0 not-ready "dispatch (the label's relay): a candidate missing: not ready (the gate finishes it)" TRIGGER=dispatch
 fixtures; runs ci.yml "11:completed:failure:$TREE"
 decide 1 "" "a red ci.yml candidate, none green or running: fail at once"
 fixtures; runs ci.yml "10:completed:failure:$TREE" "11:completed:success:$TREE"
@@ -145,10 +145,10 @@ decide 0 apply "gate trigger: ci.yml finishes green during the wait: apply" WAIT
 wait
 fixtures; runs ci.yml "11:in_progress::$TREE"; decide 0 not-ready "dispatch: a candidate still running: not ready, no wait" TRIGGER=dispatch WAIT_S=100
 fixtures; touch "$F/$(key "repos/o/r/actions/workflows/windows.yml/runs?event=workflow_dispatch&branch=$BR&per_page=100").fail"
-decide 1 "" "candidates: API error is unknown, never absent: fail" TRIGGER=label
+decide 1 "" "candidates: API error is unknown, never absent: fail" TRIGGER=dispatch
 grep -q "did not answer (unknown, not absent)" "$F/msg" && ok "decide: the API error is named as unknown (a label trigger would say not-ready for absent)" || bad "decide: unknown msg" "$F/msg"
 fixtures; touch "$F/$(key "repos/o/r/actions/runs/13/jobs?per_page=100&filter=latest").fail"
-decide 1 "" "jobs list API error: fail" TRIGGER=label
+decide 1 "" "jobs list API error: fail" TRIGGER=dispatch
 grep -q "unknown, not absent" "$F/msg" && ok "decide: jobs API error is unknown" || bad "decide: jobs unknown msg" "$F/msg"
 # 4. tag state, idempotency
 fixtures; tagon v$V "$SHA"; decide 0 apply "tag already on the commit, PR open: merge only"

@@ -1,0 +1,41 @@
+name: release-label
+
+# The owner's label release-approved on a release PR starts release-finish
+# (doc/CI.md, "Release finish and post-release"), in two hops:
+#   1. this workflow, on the plain pull_request event: no permissions at all,
+#      it only succeeds for a label release-approved added by RELEASE_OWNER on
+#      an open PR from this repository's release/* branch into main;
+#   2. release-label-relay.yml, on this workflow's completion (workflow_run,
+#      always the default branch's file), checks the run again and
+#      dispatches release-finish.yml on main with actions: write.
+# A pull_request workflow runs the PR's merge-ref copy of this file, so it
+# holds no right; the one write sits in a workflow a branch cannot change.
+# release-finish cannot listen to the label itself: pull_request_target is
+# restricted on public repositories by default (startup_failure, run
+# 47773751350), and the owner keeps that Actions policy.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  label:
+    if: >-
+      github.event.label.name == 'release-approved'
+      && github.event.pull_request.state == 'open'
+      && startsWith(github.event.pull_request.head.ref, 'release/')
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.base.ref == 'main'
+      && github.event.sender.login == (vars.RELEASE_OWNER || github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: The owner's OK on the release PR
+        env:
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          echo "release-approved on PR #$PR ($BRANCH); release-label-relay.yml starts release-finish"

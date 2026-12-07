@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The default branch's scripts, at this run's commit when the run is on it
-          # (workflow_run, pull_request_target into main, a dispatch on main).
+          # (workflow_run, a dispatch on main).
           ref: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}
           persist-credentials: false
           sparse-checkout: .github/scripts
