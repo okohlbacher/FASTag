@@ -506,7 +506,16 @@ tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging: 
 - the last Studio preflight of this commit passed (a warning when there is
   none);
 - the Studio reaches Apple through NSURLSession now
-  (`tools/studio-preflight.sh netprobe`; a warning when ssh fails).
+  (`tools/studio-preflight.sh netprobe`; a warning when ssh fails);
+- main is green: the newest completed push run on main of ci.yml, windows.yml
+  and ui.yml (a cancelled one is passed over) and the newest scheduled
+  test-matrix.yml run (the nightly) succeeded. A red run, or a GitHub API
+  error, fails naming the run; a newer push run still going is a warning (the
+  check reads the completed one before it: wait for it when it tests code). A
+  green documentation-only push after a red one passes too (its build was
+  skipped): read the list. `--allow-red-main "REASON"` (before VERSION)
+  turns these into warnings and prints the reason; use it only for a known,
+  unrelated red (say which run and why in the release log).
 
 **Dispatch both candidates with the full payload.** `--dispatch` runs
 `gh workflow run ci.yml ... -f gui_dry_run=true -f gui_full_payload=true`
@@ -697,6 +706,67 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   version in an mzPeak archive's `mzpeak_index.json`, which every pin move changes. Its pins are in the follow-up
   pull request after main's first push on 685e029019.
 
+# CI: Release pull requests
+
+Release review 2026-12-07 (output/release-process-review/SYNTHESIS.md, items A4, A6, A7; owner decisions
+output/release-process-review/DECISIONS.md).
+
+- **Required checks on main** (branch protection, owner 2026-12-07; admins may override, `enforce_admins` off;
+  not strict, no review rule): one always-reporting gate job per workflow, on pull requests only:
+  `merge gate (linux-x64)` (ci.yml: job `release version` succeeded, and the linux-x64 build and its test passed, or
+  `code=false` skipped them: documentation only, the release pull request), `merge gate (windows-x64)` (windows.yml:
+  `release version` succeeded, and the ctest job passed, or was skipped because it decided `code=false`) and
+  `merge gate (gui)` (gui-matrix.yml: `plan` succeeded, and gui-linux and gui-replay-linux passed when it chose
+  them and were skipped when it did not; the macOS and Windows jobs of a labelled run are not required). Each gate
+  compares a skip with its planner's decision, so a chosen job that never ran fails it. Why gates and not the jobs
+  themselves: a job
+  skipped because its planner failed counts as passed; a skipped matrix job reports as `${{ matrix.name }} build`
+  and leaves the real name pending; and a workflow with a workflow-level `paths:` filter does not report at all.
+  So no required check may come from either. Renaming a gate means updating the protection (`gh api
+  repos/okohlbacher/FASTag/branches/main/protection`). A labelled (`gui-full-test`) run (mode full) runs no Linux
+  replay (gui-replay on macOS replaces it); a labelled documentation-only pull request runs nothing (plan reads
+  `docs-only.sh` too).
+- **No heavy CI on the release pull request.** A pull request whose head is a `release/*` branch of this
+  repository runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
+  a documentation-only change; the job summary says "Release pull request"), and gui-matrix's job `plan` sets mode
+  `none`, with or without the `gui-full-test` label (a new event no longer cancels the running run there, so the
+  label leaves no cancelled run; GitHub still replaces a pending run when a third event comes). The branch name
+  is matched case-sensitively (`release/`), as the dispatcher's `origin/release/VERSION`. Cheap jobs stay (`release version`, `OpenMS pins`,
+  gui-matrix `plan`). The release branch's candidates (ci.yml and windows.yml dispatched with `gui_dry_run` and
+  `gui_full_payload`, gui-matrix.yml with `candidate=true`; the GUI replay runs on macOS there, not on Linux) are its
+  CI and its merge gate: merge only when
+  `tools/release-preflight.sh --candidates VERSION release/VERSION` passes, with `gh pr merge --merge
+  --match-head-commit <candidate commit>`. The required checks pass there (skipped on purpose). A fork's
+  branch named `release/*` runs everything. ui.yml (Playwright on the e2e build, GitHub-hosted, no studio) still
+  runs when the bump touches `gui/`.
+- **The release pull request hears from its candidates.** `.github/workflows/release-notify.yml` runs on
+  `workflow_run` (completed) of build (ci.yml), windows and gui-matrix. For a dispatch on a `release/*` branch whose
+  "release candidate" (ci.yml, windows.yml) or "gui release gate" (gui-matrix.yml) job ran, it comments on the
+  branch's open pull request: passed or failed, the tree, the commit, the attempt, the failed jobs and the run
+  link, mentioning the login in the repository variable `RELEASE_OWNER` (unset: no mention; `gh variable set
+  RELEASE_OWNER --body <login>`). Success and failure alike, a rerun's attempt too; a cancelled run, a dispatch
+  that is no candidate or a branch without an open pull request says nothing. Only that job has
+  `pull-requests: write`. workflow_run runs the file as it is on main.
+- **Local waits get a deadline and wake when GitHub is unreachable.** A wait script for a job-watch (the release
+  logs' `wait-*.sh`) exits 0 when the runs completed (any conclusion, or at once when one fails), and also when (a) a
+  deadline passed (`DEADLINE=$(date -v+90M +%s)` when the watch starts, about twice the happy path; `[ "$(date +%s)"
+  -ge "$DEADLINE" ] && { echo "deadline passed"; exit 0; }`) or (b) GitHub did not answer three polls in a row
+  (count the failed `gh` calls in a file beside the script; reset it on an answer). The waking session then looks
+  at the runs itself (`gh run view <id>`), never assumes green; with eduVPN set the SOCKS proxy (HANDOFF) inside
+  the check. The comments above make most of these watches optional.
+- **Flake proofs.** A fix of a flaky test is shown with `ctest --repeat until-fail:N`, not with one green run.
+  Locally: `ctest --test-dir build -R '^stop_request' --repeat until-fail:200 --output-on-failure`. On Windows:
+  `gh workflow run windows.yml --ref <branch> -f ctest_repeat='^stop_request_cli_test$' -f ctest_repeat_count=200`
+  builds as the ctest job does and runs only those tests (step "Repeat one test (flake proof, ctest_repeat)";
+  not "Test", so a tag never reuses it as its test run; the build job does not run, and no other dispatch input
+  may be set). A selected test that skips (exit 77) fails the proof.
+- **The nightly (test-matrix.yml) runs a release CLI on its own tag's spec.** Its Windows leg (always a release:
+  ci.yml keeps no runnable Windows bundle) ran main's cases against the latest release and failed every night on
+  options and manifests main has and the release has not (1.16.10-1.21.0); with every other leg it also XPASSed
+  `cli.x.unbounded` (D-03, fixed long since; the marker is gone). A release now runs the `test/spec` of its tag; an
+  XPASS of a defect main no longer marks counts as passed (its JSON says `pass`, `reconciled_from: xpass`). The
+  preflight's main-green check reads this nightly.
+
 # CI: Score baseline (score_identity_test)
 
 ctest's `score_identity_test` compares every output of the build with a reference FASTag at full precision, at 1
@@ -797,16 +867,16 @@ cost the one studio runner does not feel:
 
 | What | Runs on a pull request that touches | Where, how long |
 |---|---|---|
-| windows.yml job **windows-x64** (the Windows ctest) | what the ctest builds and reads: `src/`, `include/`, `test/`, `data/` (the option table `data/cli/` included), `tools/`, `CMakeLists.txt`, `cmake/`, `.gitattributes`; what builds the Windows OpenMS and .NET: `.github/env/`, `.github/scripts/build-openms-windows.sh`, `dotnet-fetch.sh`, `openms-*.sh`; and `.github/workflows/windows.yml` (the trigger's `paths:`) | GitHub-hosted `windows-2022`, about 20 minutes with main's OpenMS cache |
+| windows.yml job **windows-x64** (the Windows ctest) | what the ctest builds and reads: `src/`, `include/`, `test/`, `data/` (the option table `data/cli/` included), `tools/`, `CMakeLists.txt`, `cmake/`, `.gitattributes`; what builds the Windows OpenMS and .NET: `.github/env/`, `.github/scripts/build-openms-windows.sh`, `dotnet-fetch.sh`, `openms-*.sh`; and `.github/workflows/windows.yml` (`WIN_CTEST_PATHS` in job `release version`; no workflow-level `paths:`, so the run always reports) | GitHub-hosted `windows-2022`, about 20 minutes with main's OpenMS cache |
 | gui-matrix.yml job **gui-replay (Linux, pull request)** (the real-output replay, Chromium) | mode pr's paths (`.github/scripts/gui-paths.sh`): `gui/src/`, `gui/e2e-real/`, `gui/e2e-web/`, `gui/src-tauri/src/`, the GUI's package files, `src/*Options*`, `src/CliParam.h`, `src/FASTagTool.h`, `.github/env/`, the OpenMS pin, the checks themselves; and mode replay's: `data/cli/` (the option table), `test/spec/` | GitHub-hosted `ubuntu-24.04`, about 4 minutes after the CLI build |
 
 - **Windows on a pull request runs the ctest job only.** The release build (`windows-x64 build`: the bundle, the
   installer, signing) is skipped by `github.event_name != 'pull_request'`; the installer checks, the release, cache
   and promotion jobs were already limited to tags, dispatches or main. The documentation-only rule applies as on main
   (job `release version`, `docs-only.sh`). A file outside the paths (ci.yml, README.md, the GUI's tauri.conf.json,
-  which some tests read) is caught by main's push run of windows.yml, still before the candidates. The
-  run is not needed for the merge gate (one green build, owner 2026-12-01), but a red Windows ctest is a real
-  failure: fix it before merging, or the release candidate finds it.
+  which some tests read) is caught by main's push run of windows.yml, still before the candidates. Since
+  2026-12-07 its result is required on main through `merge gate (windows-x64)` (see "Release pull requests"): a
+  pull request outside the paths skips the ctest, and the gate passes.
 - **Fast enough for every such pull request.** The suite takes about 16 minutes; with main's OpenMS cache (a pull
   request reads its base branch's caches) the job takes about 20. Nightly on main was the fallback had it been
   slower; it is not needed.

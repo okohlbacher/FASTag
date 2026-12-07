@@ -2394,10 +2394,6 @@
    "covers": [
     "CLI-X-19"
    ],
-   "xfail": {
-    "id": "D-03",
-    "match": "^timed out after 120 s$"
-   },
    "in": "ecoli-mzml",
    "timeout": 120,
    "args": [

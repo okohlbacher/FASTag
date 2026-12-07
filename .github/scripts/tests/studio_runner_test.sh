@@ -23,6 +23,8 @@
 #     post-release.yml (build's workflow_run): GitHub-hosted, scripts only
 #     from the default branch, no event value inside run, the PAT only in
 #     release-finish's job apply (doc/CI.md "Release finish and post-release");
+#     and release-notify.yml (workflow_run of dispatches on release/*, no
+#     checkout, PR comments only; doc/CI.md "Release pull requests");
 #   - every release-candidate part records its runner (rc-manifest.py
 #     --runner, self-hosted with the runner's name).
 # Needs python3 with PyYAML (installed with pip --user when missing).
@@ -77,6 +79,23 @@ for name in sorted(os.listdir(wfdir)):
     wf = load(name)
     on = wf.get(True, wf.get("on")) or {}
     events = set(on) if isinstance(on, dict) else set([on] if isinstance(on, str) else on)
+    if name == "release-notify.yml":
+        # The one workflow_run consumer (doc/CI.md "Release pull requests"):
+        # only a dispatch's run on a release/* branch (collaborators only),
+        # GitHub-hosted, no checkout, no secret; write access only to pull
+        # request comments.
+        check(events == {"workflow_run"}, "%s: workflow_run only" % name)
+        for jn, j in wf["jobs"].items():
+            cond = str(j.get("if", ""))
+            check("github.event.workflow_run.event == 'workflow_dispatch'" in cond and "startsWith(github.event.workflow_run.head_branch, 'release/')" in cond
+                  and "github.event.workflow_run.head_repository.full_name == github.repository" in cond,
+                  "%s: job %s runs only for this repository's dispatch on release/*" % (name, jn))
+            check(all("${{" not in (st.get("run") or "") for st in j.get("steps") or []), "%s: job %s passes event values through env, never ${{ }} in run" % (name, jn))
+            check(str(j.get("runs-on", "")).startswith("ubuntu"), "%s: job %s is GitHub-hosted" % (name, jn))
+            check("actions/checkout" not in json.dumps(j) and "secrets." not in json.dumps(j), "%s: job %s checks out nothing and names no secret" % (name, jn))
+            check(j.get("permissions") == {"actions": "read", "pull-requests": "write"}, "%s: job %s may only read runs and comment" % (name, jn))
+        check(wf.get("permissions") == {}, "%s: no default permissions" % name)
+        continue
     if name in ("release-finish.yml", "post-release.yml"):
         # The release finisher and its follow-up (doc/CI.md "Release finish
         # and post-release"): base-repository context on purpose, so they
