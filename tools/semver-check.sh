@@ -15,7 +15,7 @@
 #     refs to the last release itself is no output change and only noted, when that is all the change says:
 #     the pin has one version=, the last release, its linux-x64 asset and no `suspended=`; every changed refs
 #     file is a BINARY*.txt made by the last release ("Version: X.Y.Z") or a digest whose BINARY file changed
-#     with it and says so;
+#     with it and says so (a README*.md there is documentation);
 # or when CHANGELOG.md's "## VERSION" section has entries under "### Changed default(s)", "### Removed",
 # "### Added", "### New ..." or a heading about options or changed output. The warning names what changed and
 # suggests the next minor version; --allow-patch-with-changes "REASON" turns it into one printed override
@@ -138,6 +138,7 @@ if [ -n "$gate" ]; then
   bad=""
   while IFS= read -r f; do
     d=$(dirname "$f") b=$(basename "$f")
+    case $b in *.md) continue ;; esac  # a README of the refs is documentation
     case $b in
       BINARY*.txt) bin=$f ;;
       *.digest) bin="$d/BINARY.${b%.digest}.txt"; changed "$bin" || bin="$d/BINARY.txt" ;;
