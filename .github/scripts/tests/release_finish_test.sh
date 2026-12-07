@@ -60,6 +60,7 @@ fixtures() {
   runs windows.yml "12:completed:success:$TREE"; jobs 12 "release candidate" success
   runs gui-matrix.yml "13:completed:success:$TREE"; jobs 13 "gui release gate" success
   events owner
+  pushes "$SHA@2026-12-06T10:00:00Z"
 }
 pr() {  # state merged_at labels [head-repo head-ref]
   local j
@@ -75,10 +76,16 @@ runs() {  # wf id:status:conclusion:tree ...
   echo "$j]}" > "$(fx "repos/o/r/actions/workflows/$wf/runs?event=workflow_dispatch&branch=$BR&per_page=100")"
 }
 jobs() { echo "{\"jobs\": [{\"name\": \"$2\", \"conclusion\": \"$3\"}]}" > "$(fx "repos/o/r/actions/runs/$1/jobs?per_page=100&filter=latest")"; }
-events() {  # labelers of release-approved, oldest first
-  local j='[' sep=""
-  for a in "$@"; do j="$j$sep{\"event\": \"labeled\", \"label\": {\"name\": \"release-approved\"}, \"actor\": {\"login\": \"$a\"}}"; sep=,; done
-  echo "$j, {\"event\": \"labeled\", \"label\": {\"name\": \"gui-full-test\"}, \"actor\": {\"login\": \"mallory\"}}]" > "$(fx "repos/o/r/issues/5/events?per_page=100")"
+events() {  # labelers of release-approved, oldest first, as login[@time] (default 11:00Z)
+  local j='[' sep="" a t
+  for a in "$@"; do t=${a#*@}; [ "$t" = "$a" ] && t=2026-12-06T11:00:00Z; a=${a%%@*}
+    j="$j$sep{\"event\": \"labeled\", \"label\": {\"name\": \"release-approved\"}, \"actor\": {\"login\": \"$a\"}, \"created_at\": \"$t\"}"; sep=,; done
+  echo "$j, {\"event\": \"labeled\", \"label\": {\"name\": \"gui-full-test\"}, \"actor\": {\"login\": \"mallory\"}, \"created_at\": \"2026-12-06T12:00:00Z\"}]" > "$(fx "repos/o/r/issues/5/events?per_page=100")"
+}
+pushes() {  # sha@time ..., newest first (the activity API's order)
+  local j='[' sep="" p
+  for p in "$@"; do j="$j$sep{\"activity_type\": \"push\", \"after\": \"${p%%@*}\", \"timestamp\": \"${p#*@}\"}"; sep=,; done
+  echo "$j]" > "$(fx "repos/o/r/activity?ref=refs/heads/$BR&per_page=100")"
 }
 tagon() {  # tag commit (annotated)
   echo '{"object": {"type": "tag", "sha": "tagobj9"}}' > "$(fx "repos/o/r/git/ref/tags/$1")"
@@ -152,13 +159,24 @@ fixtures; events mallory; decide 0 not-ready "label added by someone else: does 
 fixtures; events owner mallory; decide 0 not-ready "re-added by someone else last: does not count"
 fixtures; events mallory owner; decide 0 apply "re-added by the owner last: counts"
 fixtures; touch "$F/$(key "repos/o/r/issues/5/events?per_page=100").fail"; decide 1 "" "events API error: fail"
+fixtures; pushes "$SHA@2026-12-06T11:30:00Z" "$SHA2@2026-12-06T10:00:00Z"
+decide 0 not-ready "OK given before the head was pushed (tree changed after it): not ready"
+grep -q "predates the push of the head" "$F/comments" && grep -q "@owner" "$F/comments" && ok "decide: a stale label is commented, mentioning the owner" || bad "decide: stale comment" "$F/log"
+fixtures; pushes "$SHA@2026-12-06T11:30:00Z"; events owner@2026-12-06T09:00:00Z owner@2026-12-06T12:00:00Z
+decide 0 apply "label re-applied after the push: counts"
+fixtures; pushes "$SHA@2026-12-06T12:00:00Z" "$SHA2@2026-12-06T11:00:00Z" "$SHA@2026-12-06T10:00:00Z"; events owner@2026-12-06T11:30:00Z
+decide 0 not-ready "head moved away and back (force push) after the OK: the newest push counts"
+fixtures; pushes "$SHA2@2026-12-06T10:00:00Z"; decide 1 "" "no push of the head in the activity: fail (cannot tell)"
+fixtures; touch "$F/$(key "repos/o/r/activity?ref=refs/heads/$BR&per_page=100").fail"; decide 1 "" "activity API error: fail"
+fixtures; pushes "$SHA@2026-12-06T11:30:00Z"; decide 0 dry-run "dry run: a stale label is reported, no comment" DRY_RUN=true
+grep -q "would stop here: label release-approved (2026-12-06T11:00:00Z) predates" "$F/log" && [ ! -e "$F/comments" ] && ok "decide: dry run reports the stale label without commenting" || bad "decide: dry stale" "$F/log"
 # dry run
 fixtures; decide 0 dry-run "dry run: everything green reports, changes nothing" DRY_RUN=true
 fixtures; pr closed 2026-12-07T00:00:00Z '[]'; tagon v$V "$SHA"
 decide 0 dry-run "dry run with a tag override on a finished release: would tag" DRY_RUN=true TAG_OVERRIDE=v$V-rehearsal
 grep -q "would tag v$V-rehearsal" "$F/log" && grep -q 'would stop here: label' "$F/log" && ok "decide: dry run names the tag and the missing label" || bad "decide: dry-run text" "$F/log"
 fixtures; decide 1 "" "tag override outside a dry run: refused" TAG_OVERRIDE=v9
-[ ! -s "$F/comments" ] && [ ! -s "$F/merges" ] && ok "decide never merges or comments" || bad "decide wrote"
+[ ! -s "$F/comments" ] && [ ! -s "$F/merges" ] && ok "decide never merges (and comments only on a stale label)" || bad "decide wrote"
 
 # ------------------------------------------------------------------ apply
 apply() {  # expect-exit case-name [env...]

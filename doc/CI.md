@@ -754,9 +754,15 @@ cost the one studio runner does not feel:
 # CI: Release finish and post-release
 
 Two workflows take a release from green candidates to a verified release without a session (release skill
-B1/B2; output/release-process-review/SYNTHESIS.md). The owner's one OK is the label **release-approved** on the
-release PR (principle "one authorization per release"); it covers the release branch, also a fix pushed to it
-afterwards (new candidates of the new tree are required anyway). Remove the label to stop a release.
+B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decisions 2026-12-07:
+
+- **One OK per release**: the label **release-approved** on the release PR is the owner's OK to merge, tag and
+  publish exactly the tested tree. It counts only if its newest "labeled" event is `RELEASE_OWNER`'s and newer
+  than the push that made the release branch point at the PR's head (repository activity API). A push after the
+  OK (a fix on the release branch) needs the label removed and added again; the finisher then says so on the PR.
+  Ordinary PR merges keep the owner-OK rule.
+- **Cadence**: at most one release per day, cut in the morning; hotfixes immediately. (A rule, not code.)
+- **Software Heritage**: save at most weekly; never fail a release on it.
 
 **release-finish.yml** (`.github/scripts/release-finish.sh decide|apply`):
 
@@ -770,8 +776,8 @@ afterwards (new candidates of the new tree are required anyway). Remove the labe
   `tools/release-preflight.sh --candidates` (a `workflow_dispatch` run on the branch whose "release candidate" /
   "gui release gate" job passed; an API error is retried, then fails, never "absent"; candidates still running are
   waited for up to 45 min on the gate trigger, a red one with nothing green or running fails at once); the tag
-  (absent, on the head commit, or elsewhere: fail, never moved); the label, whose newest "labeled" event must be
-  `RELEASE_OWNER`'s. Merged and tagged on the same commit: no-op. Missing label: "not ready", no comment.
+  (absent, on the head commit, or elsewhere: fail, never moved); the label (above). Merged and tagged on the same
+  commit: no-op. Missing label: "not ready", no comment; a stale label: "not ready" and a comment.
 - apply (job in Environment `release`, the only job that sees `RELEASE_TOKEN`): `gh pr merge --merge
   --match-head-commit <head>` and an annotated tag `vX.Y.Z` ("FASTag X.Y.Z") on the head commit, i.e. the
   candidates' commit, not the merge commit (promotion matches the tree; HANDOFF, 1.19.0), pushed with the PAT
@@ -781,7 +787,8 @@ afterwards (new candidates of the new tree are required anyway). Remove the labe
 - Security: `pull_request_target` runs with this repository's rights, so nothing here checks out or runs pull
   request code. The scripts come from the default branch (a dispatch: its own ref, which needs write access),
   the PR is read through the API only, every event value reaches the shell through `env` and is validated
-  (`release/X.Y.Z`, 40-hex shas), and the label counts only from `RELEASE_OWNER`.
+  (`release/X.Y.Z`, 40-hex shas), and the label counts only from `RELEASE_OWNER`, after the head's push. Between
+  decide and apply the head cannot change what is merged (`--match-head-commit`) or tagged (the decided sha).
 
 **post-release.yml** (`.github/scripts/post-release.sh`), on the green tag run of ci.yml (`workflow_run` of
 "build": ci.yml publishes with GITHUB_TOKEN, which sends no `release` event), on `release: published`, or by hand
@@ -804,8 +811,9 @@ afterwards (new candidates of the new tree are required anyway). Remove the labe
 **Owner's one-time setup.**
 
 1. A fine-grained PAT of the owner: resource owner okohlbacher, repository access only okohlbacher/FASTag,
-   permissions Contents: Read and write, Pull requests: Read and write (and Workflows: Read and write if a release
-   branch may change `.github/workflows/`: a merge of such a change is refused without it). Store it as
+   permissions Contents: Read and write, Pull requests: Read and write (a release branch that changes
+   `.github/workflows/` would also need Workflows: Read and write to be merged by the token; release branches
+   carry only the version bump, so merge such a PR by hand). Store it as
    `RELEASE_TOKEN`: `gh secret set RELEASE_TOKEN -R okohlbacher/FASTag` (or in the Environment `release`:
    `gh secret set RELEASE_TOKEN -R okohlbacher/FASTag --env release`). Not a GitHub App token: the Studio's
    job-started hook refuses every run whose actor, triggering actor or sender is not okohlbacher, so a tag pushed

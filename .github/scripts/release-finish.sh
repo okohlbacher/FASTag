@@ -32,8 +32,10 @@
 #      A completed red run with no green or running one of the tree: fail.
 #   4. the tag: on another commit -> fail (never moved). PR merged and the tag
 #      on the head commit -> noop (with or without the label);
-#   5. the label release-approved is on the PR, and its newest "labeled" event
-#      was made by RELEASE_OWNER (else not-ready: the label event finishes it).
+#   5. the label release-approved is on the PR, its newest "labeled" event
+#      was made by RELEASE_OWNER, after the push that made the branch point at
+#      the head (repository activity API): a push after the OK needs the label
+#      re-applied (else not-ready, with a comment when the label is stale).
 #   Then: merge if the PR is open, tag if the tag is absent.
 # Outputs (GITHUB_OUTPUT): result = apply | noop | not-ready | dry-run,
 #   pr, sha, tree, tag, version, merge (true/false), tagit (true/false).
@@ -201,24 +203,42 @@ if [ "$MODE" = decide ]; then
     out result noop; exit 0
   fi
   what="$([ $merge = true ] && echo "merge PR #$PR (--match-head-commit ${SHA:0:12})")$([ $merge = true ] && [ $tagit = true ] && echo ", then ")$([ $tagit = true ] && echo "tag $TAG (annotated) on ${SHA:0:12}, tree ${TREE:0:12}")"
-  # 5. the owner's label
+  # 5. the owner's label, given for this head: the newest "labeled
+  # release-approved" event must be the owner's and newer than the push that
+  # made the branch point at SHA (repository activity). One OK covers exactly
+  # the tested tree; a later push needs the label re-applied (owner decision
+  # 2026-12-07).
   labels=$(jq -r '[.labels[].name] | join(",")' <<< "$pj")
-  blocked=""
+  blocked=""; stale=""
   if [[ ",$labels," != *",release-approved,"* ]]; then
     blocked="label release-approved is not on PR #$PR"
   else
-    who=$(gh api --paginate "repos/$R/issues/$PR/events?per_page=100" --jq '.[] | select(.event == "labeled" and .label.name == "release-approved") | .actor.login' 2> "$T/err" | tail -1) \
+    ev=$(gh api --paginate "repos/$R/issues/$PR/events?per_page=100" --jq '.[] | select(.event == "labeled" and .label.name == "release-approved") | "\(.actor.login) \(.created_at)"' 2> "$T/err") \
       || fail "cannot read PR #$PR's events: $(tail -1 "$T/err")"
-    [ "$who" = "$OWNER" ] || blocked="label release-approved on PR #$PR was added by '${who:-?}', not $OWNER"
+    read -r who lat <<< "$(tail -1 <<< "$ev")"
+    if [ "$who" != "$OWNER" ]; then
+      blocked="label release-approved on PR #$PR was added by '${who:-?}', not $OWNER"
+    else
+      pushed=$(api "repos/$R/activity?ref=refs/heads/$BR&per_page=100" "[.[] | select(.after == \"$SHA\")][0].timestamp // empty") \
+        || fail "cannot read the push history of $BR (repository activity)"
+      [[ "$pushed" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || fail "no push of ${SHA:0:12} to $BR in the repository activity ('$pushed'): cannot tell whether the label came after it"
+      [[ "$lat" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$ ]] || fail "odd label time '$lat'"
+      if [[ "$lat" > "$pushed" ]]; then :
+      else
+        blocked="label release-approved ($lat) predates the push of the head ${SHA:0:12} ($pushed): the tree changed after the OK; re-apply the label"
+        stale=1
+      fi
+    fi
   fi
   if [ -n "$blocked" ]; then
     if [ "$DRY" = true ]; then say "would stop here: $blocked (dry run: continuing the report)"
     else
       say "gates green; waiting for the owner: $blocked"
+      [ -n "$stale" ] && comment "$PR" "${OWNER:+@$OWNER }release-finish: the candidates of ${SHA:0:12} are green, but $blocked (remove and add it to release this tree)."
       out result not-ready; exit 0
     fi
   else
-    say "label release-approved added by $OWNER"
+    say "label release-approved added by $OWNER at $lat, after the push of ${SHA:0:12} ($pushed)"
   fi
 
   [ "$merge" = false ] && say "PR #$PR is already merged"
