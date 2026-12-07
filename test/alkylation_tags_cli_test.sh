@@ -6,7 +6,10 @@
 # (CAM, NEM) or none (unmodified C), also under the default fixed
 # Carbamidomethyl that the shadow pass must drop; the tag TSV is byte-identical
 # with and without the option (synthetic and the real fixture); too few voting
-# spectra make no call; refusals (-stream, a collision with -out).
+# spectra make no call; refusals (-stream, a collision with -out). Since 1.22
+# the alias budget is the default (CAM called from the tags); the guard of
+# 1.21 (no_call alias_needs_database, candidate CAM) is checked with its
+# off-switch -alkylation_alias_needs_database (OFF below).
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
@@ -43,6 +46,7 @@ done
 # With -extension: a vote needs a C inside the tag, and length-3 tags without
 # extension leave 6 voting spectra of 60 (no call: few_cys_spectra).
 COMMON=(-tag_length 4 -extension 6 -fragment_tolerance 20 -fragment_tolerance_unit ppm)
+OFF=(-alkylation_alias_needs_database)  # 1.22: the alias budget's off-switch (the 1.21 call)
 
 # ---- the call per reagent; the tags unchanged. feedback 202dbcf4: -alkylation_out
 # needs no database: database_source none, no proteome read (an empty
@@ -65,11 +69,18 @@ for f in Carbamidomethyl Nethylmaleimide unmodified; do
   grep -q "Recon index" "$TMP/log" && fail "$f: a database was indexed"
   grep -q "^Alkylation: .* spectra vote from their tags, .*(tags) -> " "$TMP/log" || fail "$f: no -alkylation_out log line"
 done
-[ "$(cand "$TMP/Carbamidomethyl.alk.tsv" alkylation_tags_call)" = candidate:Carbamidomethyl ] \
-  || fail "CAM spectra: $(call "$TMP/Carbamidomethyl.alk.tsv") (want no_call alias_needs_database, candidate Carbamidomethyl)"
-[ "$(val "$TMP/Carbamidomethyl.alk.tsv" alkylation_tags_call reagent)" = - ] || fail "CAM spectra: the tag-only call names a reagent"
-[ "$(cand "$TMP/Carbamidomethyl.alk.tsv" alkylation_call)" = candidate:Carbamidomethyl ] \
-  && [ "$(val "$TMP/Carbamidomethyl.alk.tsv" alkylation_call reagent)" = - ] || fail "-alkylation_out CAM: not a candidate without a database"
+# 1.22 default: the alias budget calls CAM from the tags (the synthetic run has no unmodified-C votes: budget 1)
+[ "$(call "$TMP/Carbamidomethyl.alk.tsv")" = Carbamidomethyl ] || fail "CAM spectra, default (alias budget): $(call "$TMP/Carbamidomethyl.alk.tsv")"
+[ "$(val "$TMP/Carbamidomethyl.alk.tsv" alkylation_call reagent)" = Carbamidomethyl ] || fail "-alkylation_out CAM, default: not called"
+# with the off-switch: the 1.21 guard
+FASTAG_ALKYLATION_DIR="$TMP/noalk" run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/cam_off.tsv" "${COMMON[@]}" "${OFF[@]}" \
+  -alkylation_out "$TMP/cam_off.alk.tsv"
+same "$TMP/Carbamidomethyl.tsv" "$TMP/cam_off.tsv" "-alkylation_alias_needs_database changed the tag TSV"
+[ "$(cand "$TMP/cam_off.alk.tsv" alkylation_tags_call)" = candidate:Carbamidomethyl ] \
+  || fail "CAM spectra, off-switch: $(call "$TMP/cam_off.alk.tsv") (want no_call alias_needs_database, candidate Carbamidomethyl)"
+[ "$(val "$TMP/cam_off.alk.tsv" alkylation_tags_call reagent)" = - ] || fail "CAM spectra, off-switch: the tag-only call names a reagent"
+[ "$(cand "$TMP/cam_off.alk.tsv" alkylation_call)" = candidate:Carbamidomethyl ] \
+  && [ "$(val "$TMP/cam_off.alk.tsv" alkylation_call reagent)" = - ] || fail "-alkylation_out CAM, off-switch: not a candidate without a database"
 [ "$(val "$TMP/Carbamidomethyl.alk.tsv" alkt_form needs_database.Carbamidomethyl)" = "C+G:0.0000" ] \
   || fail "20 ppm: needs_database.Carbamidomethyl '$(val "$TMP/Carbamidomethyl.alk.tsv" alkt_form needs_database.Carbamidomethyl)'"
 for f in Nethylmaleimide Methylthio Carboxymethyl unmodified; do
@@ -93,7 +104,7 @@ tr -d '\r' < "$TMP/Carbamidomethyl.alk.tsv" | cut -f1 | grep -qx -e alk_cys -e a
   && fail "placement sections without a database"
 # a variable modification without a twin (Oxidation (M), 147.035) leaves the
 # twin rows empty and the call made (twins of a modification: alkylation_tags_test)
-run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/vm.tsv" "${COMMON[@]}" -variable_modifications 'Oxidation (M)' \
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/vm.tsv" "${COMMON[@]}" "${OFF[@]}" -variable_modifications 'Oxidation (M)' \
   -alkylation_out "$TMP/vm.alk.tsv"
 [ "$(val "$TMP/vm.alk.tsv" alkt_form twin.Carbamidomethyl) $(val "$TMP/vm.alk.tsv" alkt_run forms_resolved)" = "- yes" ] \
   || fail "Oxidation (M) made a twin"
@@ -103,7 +114,9 @@ run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/vm.tsv" "${COMMON[@]}" -variable_
 # synthetic peptides (one protein each); short tags (length 3, extension 1)
 # leave the C outside many tags, so the placement call under the default fixed
 # CAM is made and agrees: -alkylation_out names Carbamidomethyl (source
-# tags+placement). NEM spectra are called from the tags as before.
+# tags+placement). NEM spectra are called from the tags as before. (With the
+# off-switch: the tag call is the 1.21 candidate; by default the alias budget
+# calls CAM from the tags and the placements agree.)
 {
   i=0
   for pep in LTSEFCYQEK DVHLPWCEFR SYELPDCQVK NFEECLTSVR TPEVCDHLWK QLSECYFTER VLDECFNPSK WYEPCLSVDR \
@@ -113,18 +126,22 @@ run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/vm.tsv" "${COMMON[@]}" -variable_
   done
 } > "$TMP/syn.fasta"
 run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/db.tsv" -tag_length 3 -extension 1 -fragment_tolerance 20 \
-  -fragment_tolerance_unit ppm -fasta "$TMP/syn.fasta" -alkylation_out "$TMP/db.alk.tsv"
+  -fragment_tolerance_unit ppm -fasta "$TMP/syn.fasta" -alkylation_out "$TMP/db.alk.tsv" "${OFF[@]}"
 [ "$(val "$TMP/db.alk.tsv" alkylation_placement_call status) $(val "$TMP/db.alk.tsv" alkylation_placement_call reagent)" \
   = "call Carbamidomethyl" ] || fail "synthetic FASTA: the placement call is not CAM ($(val "$TMP/db.alk.tsv" alkylation_placement_call reason))"
 [ "$(cand "$TMP/db.alk.tsv" alkylation_tags_call)" = candidate:Carbamidomethyl ] || fail "with a FASTA: the tag call names CAM"
 [ "$(val "$TMP/db.alk.tsv" alkylation_call status) $(val "$TMP/db.alk.tsv" alkylation_call reagent) $(val "$TMP/db.alk.tsv" alkylation_call source)" \
   = "call Carbamidomethyl tags+placement" ] || fail "with a FASTA: the combined call does not name CAM from tags+placement"
 grep -q "call Carbamidomethyl (tags+placement)" "$TMP/log" || fail "with a FASTA: log line"
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/dbd.tsv" -tag_length 3 -extension 1 -fragment_tolerance 20 \
+  -fragment_tolerance_unit ppm -fasta "$TMP/syn.fasta" -alkylation_out "$TMP/dbd.alk.tsv"
+[ "$(val "$TMP/dbd.alk.tsv" alkylation_call status) $(val "$TMP/dbd.alk.tsv" alkylation_call reagent) $(val "$TMP/dbd.alk.tsv" alkylation_call source)" \
+  = "call Carbamidomethyl tags+placement" ] || fail "with a FASTA, default: the combined call does not name CAM from tags+placement"
 run -in "$TMP/Nethylmaleimide.mzML" -out "$TMP/dbn.tsv" "${COMMON[@]}" -alkylation_out "$TMP/dbn.alk.tsv"
 [ "$(val "$TMP/dbn.alk.tsv" alkylation_call reagent) $(val "$TMP/dbn.alk.tsv" alkylation_call source)" = "Nethylmaleimide tags" ] \
   || fail "NEM at 20 ppm is no longer called from the tags"
 grep -q "no_call alias_needs_database (candidate Carbamidomethyl, needs a protein database to confirm)" "$TMP/log" && fail "NEM log names CAM"
-run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/dbc.tsv" "${COMMON[@]}" -alkylation_out "$TMP/dbc.alk.tsv"
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/dbc.tsv" "${COMMON[@]}" "${OFF[@]}" -alkylation_out "$TMP/dbc.alk.tsv"
 grep -q "no_call alias_needs_database (candidate Carbamidomethyl, needs a protein database to confirm) (tags)" "$TMP/log" \
   || fail "no database: the log does not name the candidate"
 
@@ -157,37 +174,37 @@ alk "$TMP/cap.alk.tsv" > "$TMP/cap.alk"
 same "$TMP/t1.alk" "$TMP/cap.alk" "-max_tags/-max_evalue changed the alkylation report"
 
 # ---- two thirds CAM, one third NEM: above the minimum share 0.6, CAM
-run -in "$TMP/mixed.mzML" -out "$TMP/mx.tsv" "${COMMON[@]}" -alkylation_out "$TMP/mx.alk.tsv"
-[ "$(cand "$TMP/mx.alk.tsv" alkylation_tags_call)" = candidate:Carbamidomethyl ] || fail "mixed (2:1) spectra: $(call "$TMP/mx.alk.tsv")"
+run -in "$TMP/mixed.mzML" -out "$TMP/mx.tsv" "${COMMON[@]}" "${OFF[@]}" -alkylation_out "$TMP/mx.alk.tsv"
+[ "$(cand "$TMP/mx.alk.tsv" alkylation_tags_call)" = candidate:Carbamidomethyl ] || fail "mixed (2:1) spectra, off-switch: $(call "$TMP/mx.alk.tsv")"
+run -in "$TMP/mixed.mzML" -out "$TMP/mxd.tsv" "${COMMON[@]}" -alkylation_out "$TMP/mxd.alk.tsv"
+[ "$(call "$TMP/mxd.alk.tsv")" = Carbamidomethyl ] || fail "mixed (2:1) spectra, default (alias budget): $(call "$TMP/mxd.alk.tsv")"
 # (1.21: -alkylation_min_share, which made the 2:1 mix ambiguous here, is a constant.)
 
-# ---- -alkylation_alias_budget (wave 2026-12-02, opt-in): the run-level alias
-# budget lets the tags call CAM (no unmodified-C votes, so no alias reading);
-# off (0, the default) the report is the same as without the option; the tags
-# are unchanged either way; unmodified C stays none.
-run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/b0.tsv" "${COMMON[@]}" -alkylation_out "$TMP/b0.alk.tsv" -alkylation_alias_budget 0
-alk "$TMP/Carbamidomethyl.alk.tsv" > "$TMP/cam.alk"; alk "$TMP/b0.alk.tsv" > "$TMP/b0.alk"
-same "$TMP/cam.alk" "$TMP/b0.alk" "-alkylation_alias_budget 0 changed the report"
-run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/b5.tsv" "${COMMON[@]}" -alkylation_out "$TMP/b5.alk.tsv" -alkylation_alias_budget 0.5
-same "$TMP/Carbamidomethyl.tsv" "$TMP/b5.tsv" "-alkylation_alias_budget changed the tag TSV"
-[ "$(call "$TMP/b5.alk.tsv")" = Carbamidomethyl ] || fail "CAM spectra, alias budget 0.5: $(call "$TMP/b5.alk.tsv")"
-[ "$(val "$TMP/b5.alk.tsv" alkylation_call reagent)" = Carbamidomethyl ] \
-  || fail "alkylation_call with the alias budget: $(val "$TMP/b5.alk.tsv" alkylation_call status) $(val "$TMP/b5.alk.tsv" alkylation_call reason)"
-[ "$(val "$TMP/b5.alk.tsv" alkt_form alias_budget)" = 0.5 ] || fail "no alias_budget row"
-[ -n "$(val "$TMP/b5.alk.tsv" alkt_form counted.Carbamidomethyl)" ] || fail "no counted.Carbamidomethyl row"
-[ -n "$(val "$TMP/b5.alk.tsv" alkt_form immonium.Carbamidomethyl)" ] || fail "no immonium.Carbamidomethyl row"
-[ -z "$(val "$TMP/Carbamidomethyl.alk.tsv" alkt_form alias_budget)" ] || fail "an alias_budget row without the option"
+# ---- the alias budget (wave 2026-12-02; opt-in -alkylation_alias_budget until 1.21, the default since 1.22):
+# the run-level alias budget lets the tags call CAM (no unmodified-C votes, so no alias reading);
+# -alkylation_alias_needs_database turns it off (the 1.21 report: no budget rows); the tags are unchanged
+# either way; unmodified C stays none.
+R0="$TMP/Carbamidomethyl.alk.tsv"
+[ "$(val "$R0" alkt_form alias_budget)" = 0.5 ] || fail "no alias_budget row by default"
+[ -n "$(val "$R0" alkt_form counted.Carbamidomethyl)" ] || fail "no counted.Carbamidomethyl row"
+[ -n "$(val "$R0" alkt_form immonium.Carbamidomethyl)" ] || fail "no immonium.Carbamidomethyl row"
+tr -d '\r' < "$R0" | awk -F'\t' '$1 == "alkt_form" && $2 == "alias_budget" { print $5 }' \
+  | grep -q -- "the default since 1.22; -alkylation_alias_needs_database turns it off" || fail "the alias_budget row does not name the off-switch"
+[ -z "$(val "$TMP/cam_off.alk.tsv" alkt_form alias_budget)" ] || fail "an alias_budget row with the off-switch"
+for k in counted.Carbamidomethyl budget.background immonium.Carbamidomethyl abstained.Carbamidomethyl; do
+  [ -z "$(val "$TMP/cam_off.alk.tsv" alkt_form $k)" ] || fail "a $k row with the off-switch"
+done
 "$BIN" -threads 4 -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/b54.tsv" "${COMMON[@]}" -alkylation_out "$TMP/b54.alk.tsv" \
-  -alkylation_alias_budget 0.5 >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "-alkylation_alias_budget, -threads 4"; }
-alk "$TMP/b5.alk.tsv" > "$TMP/b5.alk"; alk "$TMP/b54.alk.tsv" > "$TMP/b54.alk"
-same "$TMP/b5.alk" "$TMP/b54.alk" "the budgeted report differs between 2 and 4 threads"
+  >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "alias budget, -threads 4"; }
+alk "$R0" > "$TMP/cam.alk"; alk "$TMP/b54.alk.tsv" > "$TMP/b54.alk"
+same "$TMP/cam.alk" "$TMP/b54.alk" "the budgeted report differs between 2 and 4 threads"
 # phase 2: -alkylation_immonium_gate (opt-in); 0 changes nothing
 # (1.21: -alkylation_resolved_alias was removed; removed_options_cli_test checks the refusal.)
 run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/g0.tsv" "${COMMON[@]}" -alkylation_out "$TMP/g0.alk.tsv" -alkylation_immonium_gate 0
 alk "$TMP/g0.alk.tsv" > "$TMP/g0.alk"
 same "$TMP/cam.alk" "$TMP/g0.alk" "-alkylation_immonium_gate 0 changed the report"
 run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/g5.tsv" "${COMMON[@]}" -alkylation_out "$TMP/g5.alk.tsv" \
-  -alkylation_alias_budget 0.5 -alkylation_immonium_gate 0.3
+  -alkylation_immonium_gate 0.3
 same "$TMP/Carbamidomethyl.tsv" "$TMP/g5.tsv" "phase-2 options changed the tag TSV"
 [ "$(call "$TMP/g5.alk.tsv")" = Carbamidomethyl ] || fail "CAM spectra (with their immonium ion), gate 0.3: $(call "$TMP/g5.alk.tsv")"
 # the synthetic spectra carry no F / Y immonium ions: the gate cannot judge the run and leaves the call
@@ -195,10 +212,11 @@ same "$TMP/Carbamidomethyl.tsv" "$TMP/g5.tsv" "phase-2 options changed the tag T
 [ "$(val "$TMP/g5.alk.tsv" alkt_form immonium_gate.reference)" = 0 ] || fail "gate reference '$(val "$TMP/g5.alk.tsv" alkt_form immonium_gate.reference)'"
 run -in "$TMP/Nethylmaleimide.mzML" -out "$TMP/gn.tsv" "${COMMON[@]}" -alkylation_out "$TMP/gn.alk.tsv" -alkylation_immonium_gate 0.3
 [ "$(call "$TMP/gn.alk.tsv")" = Nethylmaleimide ] || fail "NEM spectra, phase-2 options: $(call "$TMP/gn.alk.tsv")"
-run -in "$TMP/unmodified.mzML" -out "$TMP/bu.tsv" "${COMMON[@]}" -alkylation_out "$TMP/bu.alk.tsv" -alkylation_alias_budget 0.5
-[ "$(call "$TMP/bu.alk.tsv")" = none ] || fail "unmodified spectra, alias budget 0.5: $(call "$TMP/bu.alk.tsv")"
-run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/bw.tsv" "${COMMON[@]}" -alkylation_alias_budget 0.5
-grep -q -- "-alkylation_alias_budget is only read for" "$TMP/log" || fail "no warning for -alkylation_alias_budget without a report"
+run -in "$TMP/unmodified.mzML" -out "$TMP/bu.tsv" "${COMMON[@]}" -alkylation_out "$TMP/bu.alk.tsv" "${OFF[@]}"
+[ "$(call "$TMP/bu.alk.tsv")" = none ] || fail "unmodified spectra, off-switch: $(call "$TMP/bu.alk.tsv")"
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/bw.tsv" "${COMMON[@]}" "${OFF[@]}"
+grep -q -- "-alkylation_alias_needs_database is only read for" "$TMP/log" || fail "no warning for -alkylation_alias_needs_database without a report"
+same "$TMP/Carbamidomethyl.base.tsv" "$TMP/bw.tsv" "-alkylation_alias_needs_database without a report changed the tag TSV"
 
 # ---- a 0.5 Da run cannot resolve CAM from Carboxymethyl (twins, one edge): no call, the twin row says it
 run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/da.tsv" -tag_length 4 -extension 6 -fragment_tolerance 0.5 -fragment_tolerance_unit Da \
@@ -219,7 +237,7 @@ run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/da.tsv" -tag_length 4 -extension 
 # at 1000 m/z, where the run-wide guard of format 2 made no call) the CAM
 # edges below 984 m/z resolve, and the run is called
 run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/p500.tsv" -tag_length 4 -extension 6 -fragment_tolerance 500 \
-  -fragment_tolerance_unit ppm -alkylation_out "$TMP/p500.alk.tsv"
+  -fragment_tolerance_unit ppm -alkylation_out "$TMP/p500.alk.tsv" "${OFF[@]}"
 [ "$(cand "$TMP/p500.alk.tsv" alkylation_tags_call)" = candidate:Carbamidomethyl ] || fail "500 ppm: $(call "$TMP/p500.alk.tsv")"
 [ "$(val "$TMP/p500.alk.tsv" alkt_run forms_resolved)" = no ] || fail "500 ppm: forms_resolved at 1000 m/z is not no"
 case "$(val "$TMP/p500.alk.tsv" alkt_run resolved_below_mz)" in 984.01*) ;; *) fail "500 ppm: resolved_below_mz $(val "$TMP/p500.alk.tsv" alkt_run resolved_below_mz)";; esac

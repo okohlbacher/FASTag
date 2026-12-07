@@ -680,7 +680,8 @@ namespace FASTag::AlkylationTags
   Alkylation::Call aliasGuard(const Alkylation::Call& c, const VoteContext& ctx);
 
   /**
-    @brief The run-level alias budget (-alkylation_alias_budget, opt-in, experimental).
+    @brief The run-level alias budget (the default since 1.22, at ALIAS_BUDGET_KAPPA; off with
+    -alkylation_alias_needs_database; -alkylation_alias_budget <kappa>, opt-in, until 1.21).
 
     An exact alias of a form (aliasNeedsDatabase(): C + G for
     Carbamidomethyl, A + C for Propionamide) is a pair with an unmodified C.
@@ -704,10 +705,15 @@ namespace FASTag::AlkylationTags
     readings are at most 0.39 times the unmodified-C excess (timsTOF; 0.05
     on Orbitrap runs).
   */
+  /// The budget's kappa (readings of an exact alias per unmodified-C vote above the background): the value of
+  /// the preregistered held-out tests (prereg/alkdbfree2, prereg/alkdbfree3), above the largest ratio seen
+  /// without alkylation (0.39). Fixed since 1.22 (owner 2026-12-07); -alkylation_alias_budget set it until 1.21.
+  inline constexpr double ALIAS_BUDGET_KAPPA = 0.5;
+
   struct Budget
   {
     bool on = false;          ///< kappa > 0
-    double kappa = 0.0;       ///< -alkylation_alias_budget
+    double kappa = 0.0;       ///< ALIAS_BUDGET_KAPPA, or 0 (off)
     double background = 0.0;  ///< median readings (votes + abstentions + alias rejections) of the background forms
     std::uint64_t unmodified_excess = 0;  ///< max(0, unmodified votes - background), rounded down
     std::array<double, NUM_CANDIDATES> budget{};          ///< per exact-alias form; 0 otherwise
@@ -796,7 +802,7 @@ namespace FASTag::AlkylationTags
     @param[in] s the call settings
     @param[in] cands the candidate forms
     @param[in] info what the report states about the run
-    @param[in] budget the alias budget when -alkylation_alias_budget is on (adds the budget rows); null: off
+    @param[in] budget the alias budget when it is on (the default; adds the budget rows); null: off
     @return the report rows
   */
   std::vector<Digest::Row> rows(const Tally& t, const Alkylation::Call& c, const Alkylation::Settings& s,

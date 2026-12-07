@@ -808,10 +808,10 @@ the rows of `alkylation_call`, with the votes in place of the binned spectra:
 |---|---|---|
 | `-alkylation_tags_out <tsv>` | off | the report; refused with `-stream`, guarded against overwriting inputs and other outputs |
 | `-alkylation_min_spectra`, `-alkylation_min_share` | 10, 0.6 | shared with `-alkylation_out` |
-| `-alkylation_alias_budget <kappa>` | 0 (off) | opt-in, experimental (held-out test passed 2026-12-05, not a default): the run-level alias budget below |
+| `-alkylation_alias_needs_database` | off | the run-level alias budget below is the default since 1.22 (held-out test passed 2026-12-05; owner decision 2026-12-07); this flag turns it off, as 1.21 and earlier. `-alkylation_alias_budget <kappa>` (opt-in until 1.21; 0 off) was removed in 1.22 |
 | `-alkylation_resolved_alias <on\|off>`, `-alkylation_immonium_gate <rho>` | off, 0 | opt-in, experimental: the last section |
 
-## `-alkylation_alias_budget` (opt-in, experimental; held-out results at the end of the next section)
+## The alias budget (default since 1.22; opt-in `-alkylation_alias_budget` until 1.21; held-out results at the end of the next section)
 
 **Why.** With format 4 the tags almost never call Carbamidomethyl or
 Propionamide: a vote whose C edge the exact alias (C + G, A + C) reads as well
@@ -837,7 +837,9 @@ PXD073683) and 0.39 times their excess over the background on one timsTOF run
 100 times them on Orbitrap runs). By composition, 11 to 15 % of the C
 neighbours are G and 11 to 12 % are A in six UniProt proteomes.
 
-**The rule.** With `-alkylation_alias_budget <kappa>` (kappa > 0):
+**The rule.** By default since 1.22 (kappa = 0.5, fixed; until 1.21 the opt-in
+`-alkylation_alias_budget <kappa>` with kappa > 0), and not with
+`-alkylation_alias_needs_database`:
 
 - background = the lower median of the readings (votes + abstentions + alias
   rejections) of the forms without an exact alias other than unmodified C (at
@@ -856,20 +858,21 @@ neighbours are G and 11 to 12 % are A in six UniProt proteomes.
   Propionamide (also S + S) and Carboxymethyl (13C), so at 0.02 Da the option
   changes no call.
 
-0.5 is the value tried (above the largest ratio seen without alkylation, 0.39).
-Off (0, the default) every output is byte-identical to the release; on, the
-alkylation report changes and, like any option not at its default, the
-parameter list an `-out_spectra` mzML records; the tag TSV and the other
-reports do not change. With
-the option on, the count rows (`alkt_form <form>`, `alkt_run spectra`,
+0.5 is the value tried in both held-out tests (above the largest ratio seen
+without alkylation, 0.39), and the fixed kappa since 1.22. The budget changes
+only the alkylation report (and the log line that states its call); the tag
+TSV and the other reports do not change. With `-alkylation_alias_needs_database`
+every output is byte-identical to 1.21 (apart from the parameter lists of an
+`-out_spectra` mzML and of `-params_out`, which name the flag). With
+the budget on, the count rows (`alkt_form <form>`, `alkt_run spectra`,
 `alkt_form alias_unconfirmed`) are those after the budget, so the share's
 denominator is still votes + conflicts + `alias_unconfirmed`; the raw readings
 are `counted.<form>` + `abstained.<form>`. The rows below are added only when
-the option is on:
+the budget is on:
 
 | key | value |
 |---|---|
-| `alias_budget` | kappa |
+| `alias_budget` | kappa (0.5) |
 | `budget.background` | the background readings |
 | `budget.unmodified_excess` | unmodified-C votes above the background (n: the unmodified-C votes) |
 | `abstained.<form>` | the `alias_unconfirmed` spectra by the form they read (six rows) |
@@ -989,6 +992,7 @@ projects FASTag had not seen; truth from the PRIDE record; `-tag_length 4
   call, kept all 13 right MMTS calls and removed one wrong call (the MMTS run:
   CAM immonium ion in 0 of 36 readings).
 
-All three stay opt-in and experimental; a default change of the budget (e.g. in
-Characterize) is the owner's decision. Without these options every output is
-unchanged.
+The owner made the alias budget the default in 1.22 (decision 2026-12-07; until
+1.21 it was the opt-in `-alkylation_alias_budget`), with
+`-alkylation_alias_needs_database` as its off-switch. The resolved alias was
+removed in 1.21; the immonium gate stays opt-in and experimental.
