@@ -750,3 +750,79 @@ cost the one studio runner does not feel:
 - **The replay on macOS (WebKit) stays release-only**: gui-replay in the candidate's full matrix, on the studio.
   The option table alone (mode replay) starts no studio job; mode pr's gui-webkit was there before.
 - Pull requests that touch neither list run neither job.
+
+# CI: Release finish and post-release
+
+Two workflows take a release from green candidates to a verified release without a session (release skill
+B1/B2; output/release-process-review/SYNTHESIS.md). The owner's one OK is the label **release-approved** on the
+release PR (principle "one authorization per release"); it covers the release branch, also a fix pushed to it
+afterwards (new candidates of the new tree are required anyway). Remove the label to stop a release.
+
+**release-finish.yml** (`.github/scripts/release-finish.sh decide|apply`):
+
+- Started by the green gui-matrix run of a `release/*` dispatch (the candidate's gate), by the label
+  release-approved added by `RELEASE_OWNER` on an open PR from `release/*` of this repository
+  (`pull_request_target`), or by hand: `gh workflow run release-finish.yml -f version=X.Y.Z -f dry_run=false`
+  (`dry_run` defaults to true: every check and the decision, no merge, tag or comment; `-f tag=vX.Y.Z-rehearsal`
+  evaluates another tag name, dry runs only).
+- decide (read-only token, no secret): the release PR (head `release/X.Y.Z` in this repository, base main, open or
+  merged); `CMakeLists.txt` at its head names X.Y.Z; the three candidates of the head's tree, as
+  `tools/release-preflight.sh --candidates` (a `workflow_dispatch` run on the branch whose "release candidate" /
+  "gui release gate" job passed; an API error is retried, then fails, never "absent"; candidates still running are
+  waited for up to 45 min on the gate trigger, a red one with nothing green or running fails at once); the tag
+  (absent, on the head commit, or elsewhere: fail, never moved); the label, whose newest "labeled" event must be
+  `RELEASE_OWNER`'s. Merged and tagged on the same commit: no-op. Missing label: "not ready", no comment.
+- apply (job in Environment `release`, the only job that sees `RELEASE_TOKEN`): `gh pr merge --merge
+  --match-head-commit <head>` and an annotated tag `vX.Y.Z` ("FASTag X.Y.Z") on the head commit, i.e. the
+  candidates' commit, not the merge commit (promotion matches the tree; HANDOFF, 1.19.0), pushed with the PAT
+  (passed through the environment, never argv). The tag run of ci.yml and windows.yml then promotes and publishes.
+  Without `RELEASE_TOKEN` it comments "gates green ... set RELEASE_TOKEN or tag by hand" with the exact commands
+  and succeeds. Failures comment on the PR, mentioning the owner. One run per version at a time, never cancelled.
+- Security: `pull_request_target` runs with this repository's rights, so nothing here checks out or runs pull
+  request code. The scripts come from the default branch (a dispatch: its own ref, which needs write access),
+  the PR is read through the API only, every event value reaches the shell through `env` and is validated
+  (`release/X.Y.Z`, 40-hex shas), and the label counts only from `RELEASE_OWNER`.
+
+**post-release.yml** (`.github/scripts/post-release.sh`), on the green tag run of ci.yml (`workflow_run` of
+"build": ci.yml publishes with GITHUB_TOKEN, which sends no `release` event), on `release: published`, or by hand
+(`gh workflow run post-release.yml -f tag=vX.Y.Z`; idempotent):
+
+1. **Tap**: `okohlbacher/homebrew-fastag` Casks/fastag.rb and fastag-cli.rb name X.Y.Z and the sha256 digests of
+   `FASTag-X.Y.Z-gui-macos-arm64.dmg` and `FASTag-X.Y.Z-macos-arm64.dmg`; waits up to 20 min for update-casks'
+   commit; a wrong sha256 fails at once; a newer version in the tap (rehearsal) is skipped.
+2. **Website**: gh-pages index.html cites "Version X.Y.Z, YEAR." and `swh:1:rel:<annotated tag object sha>` (as
+   by hand since 1.19.0). If not, branch `pages/X.Y.Z`, a PR into gh-pages, merged with `--match-head-commit`,
+   all with `RELEASE_TOKEN` (this repository does not let GITHUB_TOKEN open PRs; without the token the branch is
+   pushed and the commands are reported). Then the live page must show both within 10 min.
+3. **Software Heritage**: a save request only if the newest accepted one is 7 days old or older (SWH answered
+   every save with HTTP 400, empty body, from 2026-12-04 on, after ~8 saves in 5 days). Never fails the job; says
+   whether the swh:1:rel id resolves yet. ci.yml's own "Request a Software Heritage save" step (release-notes
+   job, continue-on-error) still saves on every tag; it should go, so that the weekly rule holds.
+4. **Report**: a comment on the release PR (mentioning the owner on failure) and the job summary. Tap or website
+   failed: the job fails. The laptop's `brew upgrade` is not part of it.
+
+**Owner's one-time setup.**
+
+1. A fine-grained PAT of the owner: resource owner okohlbacher, repository access only okohlbacher/FASTag,
+   permissions Contents: Read and write, Pull requests: Read and write (and Workflows: Read and write if a release
+   branch may change `.github/workflows/`: a merge of such a change is refused without it). Store it as
+   `RELEASE_TOKEN`: `gh secret set RELEASE_TOKEN -R okohlbacher/FASTag` (or in the Environment `release`:
+   `gh secret set RELEASE_TOKEN -R okohlbacher/FASTag --env release`). Not a GitHub App token: the Studio's
+   job-started hook refuses every run whose actor, triggering actor or sender is not okohlbacher, so a tag pushed
+   by an App's bot would leave the tag run's macOS jobs unrunnable.
+2. `gh variable set RELEASE_OWNER -R okohlbacher/FASTag --body okohlbacher` (the workflows fall back to the
+   repository owner).
+3. Optional: in Settings, Environments, `release`, restrict deployments to the branch main and tags `v*`
+   (post-release's `release` event runs on the tag ref).
+4. The label: `gh label create release-approved -R okohlbacher/FASTag --description "Owner's OK: merge and tag when every gate is green"`.
+
+**Studio runner.** `tools/studio-runner/job-started.sh` accepts only events push, pull_request and
+workflow_dispatch whose `GITHUB_ACTOR`, `GITHUB_TRIGGERING_ACTOR` and event `sender` are all okohlbacher (and
+push only to main or `v*` tags). A tag pushed with the owner's PAT has okohlbacher as actor and sender, so the tag
+run stays eligible; so does main's push run after a merge with the PAT. With GITHUB_TOKEN there would be no run at
+all; with an App token the actor is the bot and every macOS job is refused (killed).
+
+**Tests.** `.github/scripts/tests/release_finish_test.sh` (candidates by tree, red/pending/absent/unknown, the
+bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry run, apply with and without the
+token) and `post_release_test.sh` (tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
+token; the 7-day SWH rule and refusals; the report).

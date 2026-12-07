@@ -2712,6 +2712,8 @@ jobs:
           bash .github/scripts/tests/studio_preflight_test.sh
           bash .github/scripts/tests/score_baseline_test.sh
           bash .github/scripts/tests/apple_netprobe_test.sh
+          bash .github/scripts/tests/release_finish_test.sh
+          bash .github/scripts/tests/post_release_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
