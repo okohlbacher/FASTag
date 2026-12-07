@@ -8,8 +8,9 @@ macOS parts; ctest; cargo-warm), gui-matrix.yml (gui-replay, gui-webkit)
 and test-matrix.yml (an owner's dispatch). Linux and Windows stay
 GitHub-hosted. Since 2026-12-07 a second runner on the same Mac,
 `mac-studio-test` (labels `self-hosted, macOS, ARM64, studio-test`), runs
-ci.yml's macOS ctest job (`test-macos`) and nothing else ("Two runners",
-below).
+ci.yml's macOS ctest job (`test-macos`) and, since the same day, a tag's
+smoke of the promoted macOS images (`promoted-smoke-macos`, in a clean room
+of its own), and nothing else ("Two runners", below).
 
 ## Switching
 
@@ -25,9 +26,8 @@ below).
   the run.
 - **What never runs there**, whatever the switch says: a fork's pull request,
   any run that someone other than the owner started or re-ran (a bot such
-  as Dependabot, a collaborator), test-matrix's nightly schedule, windows.yml,
-  and promoted-smoke-macos (a tag's check of the promoted images on a clean
-  GitHub-hosted Mac). ci.yml's job `version` (step `mrunner`) and
+  as Dependabot, a collaborator), test-matrix's nightly schedule and
+  windows.yml. ci.yml's job `version` (step `mrunner`) and
   gui-matrix.yml's job `plan` decide it and print the reason in the summary.
 - **The other way round**, when GitHub has macOS runners but the variable
   says `github` and a run's macOS jobs got none: `tools/macos-fallback.sh`
@@ -175,7 +175,8 @@ below).
    WebKit/Playwright sessions at once overload the WindowServer. The second
    runner `mac-studio-test` (label `studio-test`, folder
    `~/gh-runners/FASTag-test.noindex`) runs only ci.yml's `test-macos`
-   (ctest), beside whatever `mac-studio` runs: the workflows send nothing
+   (ctest) and `promoted-smoke-macos` (a tag's check of the promoted images),
+   beside whatever `mac-studio` runs: the workflows send nothing
    else there (`macos_legs_test` of job `version`), and its job-started hook
    refuses any other job (the runner's registered name in `.runner` decides
    the role, never the job). Its hooks leave the fixed `/tmp` names of the
@@ -368,8 +369,12 @@ finished with nothing to fall back for, and the loop ends there.
     its always() cleanup removes it; a hard-killed job never gets that far),
     and log the names they removed, never contents. The runner itself also
     empties `_temp` when the next job starts; the hooks do not rely on it.
+  - Both: disk images mounted under the runner's `_work/` (the promoted
+    macOS smoke mounts the promoted images in its `RUNNER_TEMP`; a job killed
+    hard never reaches its always() step) are detached and logged by mount
+    point; no other mount is touched.
   - Job-started: the gate above (on `mac-studio-test` only ci.yml's
-    `test-macos`), then it empties the workspace and resets the
+    `test-macos` and `promoted-smoke-macos`), then it empties the workspace and resets the
     job HOME's micromamba environments and shell init files. The workspace
     is the fixed path `_work/FASTag/FASTag`, never `GITHUB_WORKSPACE`, which
     a step can rewrite. It writes the job HOME's `.bash_profile` with
@@ -426,9 +431,96 @@ Set up like the first, in its own folder, as its own LaunchAgent, same user
   # config.sh rewrites .env and .path: write both back, then
   GITHUB_ACTIONS_RUNNER_SERVICE_TEMPLATE=$PWD/actions.runner.plist.template ./svc.sh install && ./svc.sh start
   ```
-- **Down or missing:** test-macos waits in the queue. `gh variable set
-  MACOS_RUNNER --body github` moves both jobs back to GitHub, as for the
-  first runner.
+- **Down or missing:** test-macos and a tag's promoted-smoke-macos wait in
+  the queue. `gh variable set MACOS_RUNNER --body github` moves every macOS
+  job back to GitHub, as for the first runner; set it before tagging when
+  the Studio is down. A smoke already waiting keeps the Studio (job
+  `version` decided its runner) until the Studio is back.
+
+### The promoted macOS smoke on mac-studio-test (owner 2026-12-07)
+
+A tag's `promoted-smoke-macos` ("promoted macOS images") checks the notarized
+disk images that promote-assets attached to the draft. Until 2026-12-07 it
+ran on GitHub-hosted `macos-15`, and on the 1.21.4 tag run (47885946617)
+GitHub assigned no runner to it in attempts 1 and 2 (each cancelled after
+15 minutes; attempt 3 got one at once; no GitHub incident). Now it runs on
+`mac-studio-test` by the same decision and legs as test-macos
+(`needs.version.outputs.macos_runner == 'studio'`: the label of
+`macos_legs_test`), else on `macos-15` (`MACOS_RUNNER=github`,
+`macos_runner=github`, a run that is not the owner's). A self-hosted job
+waits for its runner instead of being cancelled; the job's 30 minutes count
+from its start.
+
+The hosted runner was a clean machine; the Studio has the Command Line
+Tools, the account's signing identities, older FASTag installs and a second
+runner beside it. So the job builds a clean room on either runner and
+checks the images as a user gets them:
+
+1. **Clean room** (step "The clean room", before anything is fetched):
+   `RUNNER_TEMP/cleanroom` (symlink-free: the app does not find its bundled
+   CLI through a symlinked path, as `/tmp` is one), with an empty `home/` and
+   `tmp/` written to `HOME` and `TMPDIR` for every later step. It prints
+   where each tool comes from (gh, jq, python3, xcrun, stapler, hdiutil,
+   spctl, ditto, xattr, codesign, perl, uuidgen, dscl) and requires Python
+   3.12: on the Studio `STUDIO_PYTHON` (its `python3` is the Command Line
+   Tools' 3.9), on GitHub setup-python; `gh` is the Studio's
+   `~/gh-runners/bin/gh`.
+2. **As downloaded**: copies of both disk images get the quarantine
+   attribute as Safari writes it (`0083;<time>;Safari;<uuid>`); on these
+   copies `stapler validate`, `spctl --assess --type open --context
+   context:primary-signature` and `spctl --assess --type install`. The app
+   is copied out of its mounted image with `ditto` (the copy inherits the
+   quarantine of the quarantined image, as a drag to Applications does;
+   checked on the app and its CLI); on the copy `codesign --verify --deep
+   --strict`, `spctl --assess --type execute`, `stapler validate`, the
+   notices and the pinned taxonomy index. The CLI image's folder is copied
+   out the same way: quarantine, `codesign --verify` of `FASTag.bin`, the
+   index, `--help` reporting this version. (`--type execute` applies to the
+   app only: for a disk image or a bare binary spctl answers "does not seem
+   to be an app".) `--help` goes to a file before it is searched: `grep -q`
+   on a pipe ends the pipe early, and under `pipefail` the CLI's SIGPIPE
+   failed the check (found replaying the steps on the laptop).
+3. **Started from the copy** with `env -i` (HOME and TMPDIR of the clean
+   room, PATH only the system's, no `FASTAG_BIN`): the app's self-test must
+   report `ok`, `source: bundled` and the CLI path inside the copy, so an
+   older FASTag on the machine cannot stand in for it. A quarantined,
+   notarized app started this way runs at once (on the Studio in 2 s). It
+   is started by its executable, not through LaunchServices: a user's first
+   double-click (Gatekeeper's "downloaded from the Internet" dialog, App
+   Translocation when the app was not moved by Finder) is not exercised; that
+   dialog needs a click, which a headless runner cannot give.
+4. **Nothing of it left** (step "Remove the clean room, nothing left",
+   `always()`, with `set +e`: every command runs): processes started from
+   the clean room are killed (its path as a literal pattern), every image
+   mounted under it detached, the app copy unregistered from LaunchServices,
+   the clean room removed. Then the step fails if the clean room, a mount or
+   attached image from it, a process from it, or a file of the app
+   (`de.openms.fastag*`, `FASTag*`) under the account's or the runner's
+   `Library` written since the clean room was made is still there, and also
+   when one of these probes itself fails (never read as "nothing left"). The
+   clean room is named before anything is made, so a failed first step is
+   cleaned up too. The job never calls `security` and signs nothing
+   (`codesign --verify` only); `studio_runner_test.sh` holds it to that,
+   with read access; the token is passed (`GH_TOKEN`) only to the download
+   step (checkout gets the default read-only token, `persist-credentials:
+   false`). The hooks detach an image a hard-killed job left mounted.
+
+**What remains outside the clean room.** WebKit keeps an app's website data
+under the account's home whatever `HOME` says (its networking process is
+started by launchd, not by the job): `~/Library/WebKit/de.openms.fastag` and
+`~/Library/Caches/de.openms.fastag/WebKit`. Found while testing this job on
+the laptop; the build job's own self-test of the app writes the same store
+on the Studio, under the same user. It is reported as a notice and left in
+place, never removed: on the Studio a store that appears during the smoke
+may be the sibling runner's (review finding), and restoring one under a
+live WebKit process could corrupt its database. syspolicyd's record of the
+Gatekeeper verdict for the app's code is the system's, out of reach without
+root, and harmless.
+
+**A rerun is by hand.** release-notify's one automatic rerun of a
+download-only failure (job tag-run) re-runs as the bot, which the Studio's
+hook refuses; a failed job that ran on a self-hosted runner therefore gets
+the alarm with `gh run rerun <run> --failed` for the owner.
 
 Commands on the Studio (`cd ~/gh-runners/FASTag.noindex`, or
 `FASTag-test.noindex` for the test runner):
@@ -1105,8 +1197,8 @@ passed in 110 s. Two parts:
   job timed out, the run was cancelled, the attempt is 2 or later, the run is already re-running, or the
   repository variable `RELEASE_AUTO_RERUN` is `false`; then it is the alarm above. The rerun is what the
   coordinator did by hand on 1.21.3: job version is not re-run, so the draft id and the Windows receipt still
-  match. Every job a promoted tag re-runs is GitHub-hosted, so the Studio hook (which refuses the bot as triggering
-  actor) is not involved. windows.yml tag runs are never re-run here: ci.yml's windows gate has failed on them
+  match. Not when a failed job ran on a self-hosted runner (the promoted macOS smoke on `mac-studio-test` since
+  2026-12-07): the Studio hook refuses the bot as triggering actor, so the alarm asks the owner to rerun it by hand. windows.yml tag runs are never re-run here: ci.yml's windows gate has failed on them
   already, so both must be re-run together, by hand.
 
 **Every stage has a GitHub-side alarm** (no local watch is the mechanism): candidates and GUI gate:

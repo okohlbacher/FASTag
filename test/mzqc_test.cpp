@@ -572,6 +572,94 @@ namespace
     CHECK(c.facts()[0].injection_time == 12.5f && c.nativeIds()[0] == "scan=0", "Thermo-style injection time and native id");
   }
 
+  /// The TSV-only extras (setExtras(true, false), a -qc_out .tsv run): every report row equals the full
+  /// collection's, full read and subsampled; only the mzQC-only fields stay empty. #210 review follow-up.
+  void testCollectorTsvMode()
+  {
+    using namespace OpenMS;
+    namespace Q = FASTag::RunQC;
+    const float nan = std::numeric_limits<float>::quiet_NaN(), inf = std::numeric_limits<float>::infinity();
+    const auto spectrum = [](int level, double rt, std::vector<float> in, double it) {
+      MSSpectrum s;
+      s.setMSLevel(level);
+      s.setRT(rt);
+      s.setNativeID("scan=" + std::to_string(static_cast<int>(rt)));
+      if (level == 2)
+      {
+        Precursor p;
+        p.setMZ(500.0 + rt);
+        s.getPrecursors().push_back(p);
+      }
+      if (it >= 0)
+      {
+        Acquisition acq;
+        acq.setMetaValue("ion injection time", it);
+        s.getAcquisitionInfo().push_back(acq);
+      }
+      for (std::size_t k = 0; k < in.size(); ++k) s.push_back(Peak1D(100.0 + k, in[k]));
+      return s;
+    };
+    // MS1 at 0, 10, 20 s; MS2: all zero, zero + NaN, a negative one, an infinite one, no peaks, normal, and one
+    // MS2 that is scanned but never read (index 8).
+    const std::vector<MSSpectrum> run = {
+        spectrum(1, 0, {100, 50}, 20),     spectrum(2, 1, {0, 0}, 30),   spectrum(2, 2, {0, nan}, 35),
+        spectrum(2, 3, {-1}, 40),          spectrum(2, 4, {inf, 2}, 45), spectrum(1, 10, {300}, 22),
+        spectrum(2, 11, {}, 50),           spectrum(2, 12, {1, 3, 2}, -1), spectrum(2, 13, {5, 6}, 55),
+        spectrum(1, 20, {100}, 24)};
+    Q::Collector full(run.size(), Q::InstrumentMap{}, 2, 0.02, false), tsv(run.size(), Q::InstrumentMap{}, 2, 0.02, false);
+    full.setExtras(true);
+    tsv.setExtras(true, false);
+    for (Q::Collector* c : {&full, &tsv})
+    {
+      for (std::size_t i = 0; i < run.size(); ++i)
+      {
+        c->scan(i % 2, i, run[i]);
+        if (run[i].getMSLevel() == 1) c->peaks(i, run[i]);
+        else if (i != 8) c->ms2(i % 2, i, run[i], i == 7 ? 1e-5 : 1.0, i == 7 ? "PEP" : "");
+      }
+      c->finish();
+    }
+    const auto text = [](const std::vector<Row>& rs) {
+      std::string t;
+      for (const Row& r : rs) t += r.section + '\t' + r.key + '\t' + r.value + '\t' + r.n + '\t' + r.description + '\n';
+      return t;
+    };
+    CHECK(text(full.rows(false)) == text(tsv.rows(false)), "TSV mode: the full read's rows are the full collection's");
+    CHECK(text(full.rows(true)) == text(tsv.rows(true)), "TSV mode: the subsampled rows are the full collection's");
+    const auto& ef = full.ms2Extras();
+    const auto& et = tsv.ms2Extras();
+    bool same = ef.size() == et.size();
+    for (std::size_t i = 0; same && i < ef.size(); ++i)
+      same = ef[i].read == et[i].read && ef[i].empty == et[i].empty && ef[i].n_peaks == et[i].n_peaks;
+    CHECK(same, "TSV mode: read, empty and n_peaks as in the full collection");
+    CHECK(et[1].empty && !et[2].empty && !et[3].empty && !et[4].empty && et[6].read && et[6].empty &&
+              et[6].n_peaks == 0 && !et[8].read,
+          "TSV mode: zero/NaN/negative/infinite/no-peak/unread MS2");
+    CHECK(tsv.nativeIds().empty() && tsv.selectedIonKeys().empty() && et[7].tic == 0 && std::isnan(et[7].sn),
+          "TSV mode: no native ids, selected ions, TIC or S/N");
+    // Selected ions: every MS2 scanned (the unread one too), 501-504 and 511-513.
+    CHECK(full.nativeIds().size() == run.size() && full.selectedIonKeys().size() == 7 && ef[7].tic == 6,
+          "full mode still collects them");
+    // The seven qc_version 5 rows of a subsample: the run-wide four are n/a, the sample's medians stay.
+    const auto get = [](const std::vector<Row>& rs, const std::string& k) -> std::string {
+      for (const Row& x : rs)
+        if (x.key == k) return x.value;
+      return "-";
+    };
+    const std::vector<Row> sub = tsv.rows(true), all = tsv.rows(false);
+    for (const char* k : {"run_duration", "ms2_rate", "empty_ms2", "cycle_time_median_ms1"})
+      CHECK(get(sub, k) == "n/a" && get(all, k) != "n/a" && get(all, k) != "-", "subsampled %s: n/a (full: %s)", k,
+            get(all, k).c_str());
+    // Peak counts of the 6 MS2 read: 2 2 1 2 0 3 -> 2; MS2 injection times 30 35 40 45 50 55 (one MS2 states
+    // none) -> 42.5; MS1 20 22 24 -> 22.
+    CHECK(get(sub, "peak_density_median_ms2") == "2" && get(all, "peak_density_median_ms2") == "2",
+          "subsampled peak density: the sample's (%s)", get(sub, "peak_density_median_ms2").c_str());
+    CHECK(get(sub, "injection_time_median_ms2") == "42.5" && get(sub, "injection_time_median_ms1") == "22",
+          "subsampled injection times: the sample's (%s, %s)", get(sub, "injection_time_median_ms2").c_str(),
+          get(sub, "injection_time_median_ms1").c_str());
+    CHECK(get(all, "empty_ms2") == "2", "empty MS2: the all-zero and the no-peak one (%s)", get(all, "empty_ms2").c_str());
+  }
+
   void testIonCurrent()
   {
     using namespace OpenMS;
@@ -779,6 +867,26 @@ namespace
     CHECK(ok.error.empty() && ok.version == "v1" && ok.classes.size() == 1 && ok.classes[0].validated, "CRLF, extra column: %s",
           ok.error.c_str());
     CHECK(!Q::loadPsmCalibration("/no/such/psm_calibration.tsv").error.empty(), "missing file");
+    // #210 review: a BOM or a whitespace-only line still fails the load with the same error (the report names
+    // it), and the hint (stderr only) says why; an accepted table, or one failing for another reason, has none.
+    const std::string body = "# version: v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t1\n";
+    const Q::PsmCalibration bom = table("\xEF\xBB\xBF" + body);
+    const Q::PsmCalibration nobom = table("# version: v1\nklass\tp_tagged\tp_untagged\tfactor\tvalidated\n");
+    CHECK(bom.classes.empty() && bom.error == nobom.error && bom.hint.find("byte-order mark") != std::string::npos &&
+              nobom.hint.empty(),
+          "BOM: error '%s' unchanged, hint '%s'", bom.error.c_str(), bom.hint.c_str());
+    const Q::PsmCalibration ws = table(body + " \t\r\n");
+    CHECK(!ws.error.empty() && ws.error.find("malformed row") != std::string::npos &&
+              ws.hint.find("line 4 holds only spaces or tabs") != std::string::npos,
+          "whitespace-only line: error '%s', hint '%s'", ws.error.c_str(), ws.hint.c_str());
+    const Q::PsmCalibration ws0 = table("  \n" + body);
+    CHECK(ws0.error.find("no column class") != std::string::npos && ws0.hint.find("line 1 ") != std::string::npos,
+          "whitespace-only first line: error '%s', hint '%s'", ws0.error.c_str(), ws0.hint.c_str());
+    const Q::PsmCalibration crlf_blank = table("# version: v1\r\n\r\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\r\nITMS\t0.5\t0.1\t2\t1\r\n");
+    CHECK(crlf_blank.error.empty() && crlf_blank.hint.empty() && crlf_blank.classes.size() == 1,
+          "a CRLF blank line loads as before: '%s'", crlf_blank.error.c_str());
+    const Q::PsmCalibration bad = table("# version: v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t1.5\t0.1\t2\t1\n");
+    CHECK(!bad.error.empty() && bad.hint.empty(), "another failure: no hint ('%s')", bad.hint.c_str());
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
     CHECK(Q::psmEstimate(by, 1000, 400, "", false, Q::PsmCalibration{"", {}, "x"}).why == "calibration", "unreadable table");
@@ -1034,6 +1142,7 @@ int main()
   testStats();
   testPhase2();
   testCollectorExtras();
+  testCollectorTsvMode();
   testIonCurrent();
   testPsmEstimate();
   testPsmEstimateV2();

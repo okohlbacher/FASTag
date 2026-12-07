@@ -4,8 +4,11 @@
 # `security`, for each of the two runners (doc/CI.md, "Two runners"):
 #   - App Store Connect key material (asc-api-key.* in the runner's temp)
 #     is removed at job start and job end, logged by name, other files kept;
-#   - mac-studio-test admits only ci.yml's test-macos, mac-studio any
-#     admitted job, an unknown runner nothing;
+#   - mac-studio-test admits only ci.yml's test-macos and
+#     promoted-smoke-macos, mac-studio any admitted job, an unknown runner
+#     nothing;
+#   - a disk image left mounted under the runner's work folder is detached
+#     at job start and job end (macOS only: hdiutil);
 #   - only mac-studio removes the fixed /tmp names of ci.yml's build steps.
 # The hooks kill their Runner.Worker ancestor on a refusal; the copies here
 # match a name no process has, so that a refusal never kills the CI job
@@ -84,6 +87,19 @@ if hook "$d" job-started test-macos gui-matrix.yml; then bad "mac-studio-test re
 else ok "mac-studio-test refuses a gui-matrix.yml job (the GUI replay stays on mac-studio)"; fi
 d=$(runner mac-studio-test)
 hook "$d" job-started test-macos && ok "mac-studio-test admits ci.yml's test-macos" || bad "mac-studio-test admits ci.yml's test-macos" "$W/out"
+d=$(runner mac-studio-test)
+hook "$d" job-started promoted-smoke-macos && ok "mac-studio-test admits ci.yml's promoted-smoke-macos" \
+  || bad "mac-studio-test admits ci.yml's promoted-smoke-macos" "$W/out"
+for j in promoted-smoke-deb macos-release promote-assets gui-linux; do
+  d=$(runner mac-studio-test)
+  if hook "$d" job-started "$j"; then bad "mac-studio-test refuses ci.yml's $j" "$W/out"
+  else grep -q "DENIED: job '$j'" "$d/_diag/hooks.log" && ok "mac-studio-test refuses ci.yml's $j" || bad "mac-studio-test refuses ci.yml's $j" "$d/_diag/hooks.log"; fi
+done
+for wf in gui-matrix.yml test-matrix.yml; do
+  d=$(runner mac-studio-test)
+  if hook "$d" job-started promoted-smoke-macos "$wf"; then bad "mac-studio-test refuses promoted-smoke-macos of $wf" "$W/out"
+  else ok "mac-studio-test refuses a job named promoted-smoke-macos in $wf (only ci.yml's)"; fi
+done
 d=$(runner mac-studio)
 hook "$d" job-started gui-replay gui-matrix.yml && ok "mac-studio admits gui-matrix.yml's gui-replay" || bad "mac-studio admits gui-matrix.yml's gui-replay" "$W/out"
 d=$(runner other-box)
@@ -115,5 +131,29 @@ for h in job-started job-completed; do
   hook "$d" "$h" build-macos; [ ! -e /tmp/ci-bruker.log ] && ok "mac-studio $h removes /tmp/ci-bruker.log" \
     || bad "mac-studio $h removes /tmp/ci-bruker.log" "$W/out"
 done
+# A disk image a hard-killed job left mounted in the runner's temp (the
+# promoted macOS smoke mounts the promoted images there): detached by both
+# hooks, on both runners, and logged. A mount elsewhere is never touched.
+if [ "$(uname)" = Darwin ] && command -v hdiutil > /dev/null; then
+  for i in img other; do hdiutil create -size 2m -fs HFS+ -volname "hooktest-$i" "$W/$i.dmg" > /dev/null 2>&1 || bad "hdiutil create $i"; done
+  mkdir -p "$W/elsewhere"
+  hdiutil attach "$W/other.dmg" -nobrowse -readonly -mountpoint "$W/elsewhere" > /dev/null 2>&1 || bad "hdiutil attach elsewhere"
+  for name in mac-studio-test mac-studio; do
+    job=promoted-smoke-macos; [ "$name" = mac-studio ] && job=build-macos
+    for h in job-started job-completed; do
+      d=$(runner "$name"); m="$d/_work/_temp/cleanroom/mnt/gui"; mkdir -p "$m"
+      hdiutil attach "$W/img.dmg" -nobrowse -readonly -mountpoint "$m" > /dev/null 2>&1 || { bad "hdiutil attach"; continue; }
+      hook "$d" "$h" "$job"
+      if ! /sbin/mount | grep -qF " on $(cd "$m" && pwd -P) (" && grep -q "disk images detached: .*cleanroom/mnt/gui" "$d/_diag/hooks.log" \
+         && ! grep -q 'STILL MOUNTED' "$d/_diag/hooks.log"; then ok "$name $h: detaches an image left mounted in the runner's temp, logged"
+      else bad "$name $h: detaches an image left mounted in the runner's temp" "$d/_diag/hooks.log"; hdiutil detach "$m" -force > /dev/null 2>&1; fi
+    done
+  done
+  /sbin/mount | grep -qF " on $(cd "$W/elsewhere" && pwd -P) (" && ok "a mount outside the runner's work folder is left alone" \
+    || bad "a mount outside the runner's work folder is left alone"
+  hdiutil detach "$W/elsewhere" -force > /dev/null 2>&1
+else
+  echo "skip disk-image cases (no hdiutil: not macOS)"
+fi
 echo "studio_hooks_test: $passed passed, $failed failed"
 [ "$failed" = 0 ]

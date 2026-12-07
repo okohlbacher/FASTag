@@ -20,8 +20,11 @@
 # mention; attempt 2 is reported with one if it does not pass (cancelled
 # too). windows.yml is never re-run here: its receipt is per attempt, and
 # ci.yml's windows gate has failed on it already, so both tag runs must be
-# re-run together, by hand (stuck-release triage). AUTO_RERUN=false switches
-# the rerun off (repository variable RELEASE_AUTO_RERUN).
+# re-run together, by hand (stuck-release triage). Nor a failed job that ran
+# on a self-hosted runner (the promoted macOS smoke on the Studio's
+# mac-studio-test): the rerun's triggering actor is the bot, which the
+# Studio's hook refuses, so the owner re-runs it by hand. AUTO_RERUN=false
+# switches the rerun off (repository variable RELEASE_AUTO_RERUN).
 #
 # Env: GH_TOKEN (actions: write, pull-requests: write, issues: write),
 # GITHUB_REPOSITORY, RUN_ID, ATTEMPT, TAG, HEAD_SHA (the tag's commit), WF
@@ -70,18 +73,18 @@ esac
 mention=""; [[ "${RELEASE_OWNER:-}" =~ ^[A-Za-z0-9-]+$ ]] && mention="@$RELEASE_OWNER "
 marker="<!-- tag-run-alarm $RUN_ID/$ATTEMPT -->"
 
-# The jobs of this attempt that did not pass, with their failed steps:
-# name TAB conclusion TAB step=conclusion|step=conclusion...
+# The jobs of this attempt that did not pass, with their runner labels and failed steps:
+# name TAB conclusion TAB label,label... (- for none) TAB step=conclusion|step=conclusion...
 jobs_ok=1
 if ! api --paginate "repos/$R/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
     --jq '.jobs[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral")
-          | [.name, .conclusion, ([.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "\(.name)=\(.conclusion)"] | join("|"))] | join("\t")' \
+          | [.name, .conclusion, ((.labels // []) | if length == 0 then "-" else join(",") end), ([.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "\(.name)=\(.conclusion)"] | join("|"))] | join("\t")' \
     > "$T/bad"; then
   jobs_ok=""
 fi
 failed=""; bt='`'
 if [ -n "$jobs_ok" ]; then
-  while IFS=$'\t' read -r jn jc js; do
+  while IFS=$'\t' read -r jn jc _ js; do
     [ -n "$jn" ] || continue
     item="$bt$jn$bt ($jc"
     if [ -n "$js" ]; then
@@ -103,8 +106,9 @@ elif [ -z "$jobs_ok" ]; then why="its jobs could not be read"
 elif [ ! -s "$T/bad" ]; then why="no failed job is listed"
 else
   dl=0
-  while IFS=$'\t' read -r jn jc js; do
+  while IFS=$'\t' read -r jn jc jl js; do
     [ -n "$jn" ] || continue
+    case ",$jl," in *,self-hosted,*) why="$bt$jn$bt ran on a self-hosted runner ($jl), whose hook refuses the bot's rerun: rerun it by hand (gh run rerun $RUN_ID --failed)"; break ;; esac
     if [ "$jn" = "$AFTER_JOB" ] && [ "$jc" = failure ] && [ "$js" = "$AFTER_STEP=failure" ]; then continue; fi
     if [ "$jc" != failure ] || [ -z "$js" ]; then why="$bt$jn$bt ended $jc${js:+ in ${js//=/ }}, not in a download"; break; fi
     IFS='|' read -r -a steps <<< "$js"

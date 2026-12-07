@@ -631,6 +631,24 @@ namespace
       check(r_od.ok && A::infoLine(r_od.call) == fast_line, std::string(n) + ": OnDisc probeRun = probeFile");
       check(r_mem.ok && A::infoLine(r_mem.call) == fast_line, std::string(n) + ": in-memory probeRun = probeFile");
     }
+    // A Bruker run (ProbeSource::bruker, FASTag's own .d/.d.zip decision) has no mzML header to scan: its path
+    // is not read for provenance. The path here is an mzML whose HEADER names diaTracer, the spectra are the
+    // E. coli DDA ones (no per-spectrum provenance), so only the header scan can mark them.
+    {
+      PeakMap ecoli;
+      FileHandler().loadExperiment(f("Ecoli_MS2_small.mzML"), ecoli, {FileTypes::MZML});
+      A::ProbeSource s;
+      s.exp = &ecoli;
+      s.n_total = ecoli.size();
+      const A::ProbeResult scanned = A::probeRun(f("diatracer_like.mzML"), s);
+      s.bruker = true;
+      const A::ProbeResult bruker = A::probeRun(f("diatracer_like.mzML"), s);
+      check(scanned.ok && !scanned.ms2.empty() && scanned.call.frac_provenance == 1.0,
+            "an mzML path: its header provenance marks every probed MS2");
+      check(bruker.ok && bruker.ms2.size() == scanned.ms2.size() && bruker.call.frac_provenance == 0.0 &&
+                bruker.call.mode == Mode::DDA,
+            "a Bruker run: no header scan, the spectra's own DDA call (" + bruker.call.why + ")");
+    }
     // 1.12.2: the fast reader's probe reads in parallel and parses only the
     // fields it needs. At any thread count and cap it must give exactly the
     // serial full-field collectMs2Meta(): the same MS2 in the same order.

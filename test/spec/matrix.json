@@ -4266,6 +4266,32 @@
    ]
   },
   {
+   "id": "CLI-OUT-42",
+   "title": "-qc_psm_calibration PSM estimate rows in the -qc_out TSV [v1 table: seven rows, two-bin value and interval from ms2_tagged_e001; v2 table: five more, the near-empty bin and the QC-failure flag; n/a for MGF and unreadable tables, the warning names a BOM or whitespace-only line; psm_anchor.py tables; timsTOF class for Bruker .d; other rows and the tag TSV unchanged; ignored with an .mzQC -qc_out]",
+   "tests": [
+    "ctest:run_qc_cli_test",
+    "ctest:mzqc_test",
+    "ctest:bruker_cli_test",
+    "ctest:cli_review_fixes_test"
+   ]
+  },
+  {
+   "id": "CLI-OUT-43",
+   "title": "-qc_out qc_version 5 run-level rows (run_duration, ms2_rate, empty_ms2, peak_density_median_ms2, injection_time_median_ms1/ms2, cycle_time_median_ms1) [values = an independent reading of every mzML/MGF fixture; subsampled: the four run-wide rows n/a, the medians the sample's; a TSV-only run collects only what they read]",
+   "tests": [
+    "ctest:mzqc_cli_test",
+    "ctest:mzqc_test",
+    "ctest:run_qc_cli_test"
+   ]
+  },
+  {
+   "id": "CLI-OUT-44",
+   "title": "-out_spectra <name>.mzpeak with -qc_out <name>.mzQC: the run.mzQC member [stored at the root, listed in the index (other, MS:1003160), bytes = the -qc_out file; the other members unchanged; the archive still tags]",
+   "tests": [
+    "ctest:mzpeak_roundtrip"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [

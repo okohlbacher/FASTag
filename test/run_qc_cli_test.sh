@@ -17,7 +17,9 @@
 #   (j) -qc_psm_calibration with a v1 table (no p_sparse): its seven rows only
 #       with the option (every other row and the tag TSV unchanged), the
 #       two-bin value and interval from ms2_tagged_e001 and the table's ITMS
-#       class, n/a for MGF and for a table without a needed column
+#       class, n/a for MGF and for a table without a needed column; a table
+#       with a UTF-8 BOM or a whitespace-only line: n/a as before, the
+#       warning names the cause, the report does not
 #   (k) -qc_psm_calibration with a v2 table: v1's seven rows then five more
 #       (every other row and the tag TSV unchanged); the near-empty count and
 #       the three-bin number from the census (n_peaks < 15, best_evalue <=
@@ -171,6 +173,28 @@ printf 'class\tp_tagged\tfactor\tvalidated\nITMS\t0.5\t2\t0\n' > "$TMP/nocol.tsv
   || { cat "$TMP/nd.log" >&2; fail "(j) an unreadable calibration table made the run fail"; }
 qcd "$TMP/ndqc.tsv" psm_estimate | grep -q "calibration table could not be read (.*no column p_untagged)" \
   || fail "(j) table without p_untagged: $(qcd "$TMP/ndqc.tsv" psm_estimate)"
+# A table saved with a UTF-8 BOM, or with a line of only spaces, fails as before (the report is the one of a table
+# failing with the same error); only the warning on stderr names the cause (#210 review).
+printf '\357\273\277# version: test-v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/cal.tsv"
+"$BIN" -in "$IN" -out "$TMP/bom.tsv" "${LOOSE[@]}" -qc_out "$TMP/bomqc.tsv" -qc_psm_calibration "$TMP/cal.tsv" > "$TMP/bom.log" 2>&1 \
+  || { cat "$TMP/bom.log" >&2; fail "(j) a BOM table made the run fail"; }
+# (the BOM hides the version line too: the BOM'd line is read as the header, so no version is read)
+printf 'klass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/cal.tsv"
+"$BIN" -in "$IN" -out "$TMP/kl.tsv" "${LOOSE[@]}" -qc_out "$TMP/klqc.tsv" -qc_psm_calibration "$TMP/cal.tsv" > "$TMP/kl.log" 2>&1 \
+  || { cat "$TMP/kl.log" >&2; fail "(j) a table without class made the run fail"; }
+awk -F'\t' '$1 == "qc"' "$TMP/bomqc.tsv" > "$TMP/bomqc.rest"
+awk -F'\t' '$1 == "qc"' "$TMP/klqc.tsv" > "$TMP/klqc.rest"
+grep -q 'no column class' "$TMP/bomqc.rest" && cmp -s "$TMP/bomqc.rest" "$TMP/klqc.rest" \
+  || fail "(j) the BOM table's report differs from a table failing the same way"
+grep -q 'Likely cause: .*byte-order mark' "$TMP/bom.log" || fail "(j) the warning does not name the BOM"
+grep -q 'Likely cause' "$TMP/kl.log" && fail "(j) a hint without a BOM"
+grep -q 'byte-order' "$TMP/bomqc.tsv" && fail "(j) the hint reached the report"
+printf '# version: test-v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\n  \nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/ws.tsv"
+"$BIN" -in "$IN" -out "$TMP/ws.out" "${LOOSE[@]}" -qc_out "$TMP/wsqc.tsv" -qc_psm_calibration "$TMP/ws.tsv" > "$TMP/ws.log" 2>&1 \
+  || { cat "$TMP/ws.log" >&2; fail "(j) a whitespace line made the run fail"; }
+[ "$(qcv "$TMP/wsqc.tsv" psm_estimate)" = n/a ] || fail "(j) whitespace line: estimate $(qcv "$TMP/wsqc.tsv" psm_estimate)"
+grep -q 'Likely cause: .*line 3 holds only spaces or tabs' "$TMP/ws.log" || fail "(j) the warning does not name line 3"
+grep -q 'spaces or tabs' "$TMP/wsqc.tsv" && fail "(j) the whitespace hint reached the report"
 
 # ---- (k) -qc_psm_calibration, a v2 table: three bins and the QC check --------------------
 # A tag-yield limit the fixture passes: the number is given.

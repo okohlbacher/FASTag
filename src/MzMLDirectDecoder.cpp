@@ -819,8 +819,10 @@ namespace FASTag
       // The intensities alone, converted as below (to float, Peak1D's type).
       // ponytail: the m/z (and any other) array is not decoded at all, which is
       // the whole gain (PXD000001, profile MS1: -25 % run time at 1 thread). A
-      // damaged m/z stream therefore goes unnoticed here, where the full read
-      // would throw; a run without -qc_out never reads these spectra either.
+      // damaged m/z stream, or a damaged further array (the MS:1000786 ion
+      // mobility array of a timsTOF conversion), therefore goes unnoticed here,
+      // where the full read would throw (accepted for #210); a run without
+      // -qc_out never reads these spectra either.
       // Decode and drop the other arrays here if OpenMS's verdict is wanted.
       std::size_t iw = 0;
       if (!impl_->values_of(in, impl_->bytes[1], n, iw)) return false;
