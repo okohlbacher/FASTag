@@ -59,7 +59,7 @@ export interface SpeciesFacts {
   ms2: number | null
   params: Record<string, unknown> | null | undefined
   /// Some MS2 were tagged at a tolerance in Da (the run's unit, or ion-trap
-  /// MS2 under Tolerance by analyser).
+  /// MS2 under the per-analyser tolerance).
   da: boolean
   /// The run's fragment tolerance is known (its parameters or reports);
   /// unknown, a tolerance in Da cannot be ruled out.

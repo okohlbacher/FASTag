@@ -33,8 +33,8 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
 3. The **Instrument** preset under **About these spectra** sets the fragment tolerance. MS2
    spectra that the file marks as ion-trap (in the Thermo filter string, `ITMS`, or in the
    spectrum's instrument configuration) are tagged at the ion-trap tolerance (0.5 Da by default)
-   regardless of the preset while Advanced › Fragment tolerance by analyser › **Tolerance by
-   analyser** is on (the default; turned off, the preset applies to every spectrum). The preset's tolerance applies to all
+   regardless of the preset while Advanced › Fragment tolerance by analyser › **One tolerance for
+   every analyser** is off (the default; turned on, the preset applies to every spectrum). The preset's tolerance applies to all
    other spectra and to the placement and mass-shift reports, so it must match the analyser that
    measured the MS2: about 20 ppm for Orbitrap, Astral or TOF MS2, 0.5 Da for ion-trap MS2. This
    file's spectra are marked `ITMS`, so at the defaults its tags are read at 0.5 Da whatever the preset; choose
@@ -45,9 +45,9 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
 6. Click **Run**.
 
 If the tolerance was wrong for ion-trap spectra the file does not mark as such (an MGF file, or any
-file with **Tolerance by analyser** turned off), **Checks after the run** can say so from the peak
+file with **One tolerance for every analyser** turned on), **Checks after the run** can say so from the peak
 spacing it saw (the absence of a warning does not confirm that the tolerance is correct) and offers a re-run with the right setting. (The screenshot
-was taken with **Tolerance by analyser** turned off, so the example's ion-trap spectra were read at
+was taken with **One tolerance for every analyser** turned on, so the example's ion-trap spectra were read at
 20 ppm.)
 
 ![Checks after a run at the wrong tolerance](images/manual-02-checks-after-run.png)

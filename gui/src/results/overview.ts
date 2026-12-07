@@ -106,8 +106,8 @@ export interface Overview {
   /// error, a failed write): why a report asked for was not written.
   outputNotes: string[]
   /// A-7: the Da tolerance ion-trap MS2 of a species run were tagged at
-  /// (Tolerance by analyser), and how many of the MS2: the Species tab
-  /// shows the caveat with the same counts.
+  /// (the per-analyser tolerance: One tolerance for every analyser off), and
+  /// how many of the MS2: the Species tab shows the caveat with the same counts.
   itmsDa?: { tol: number; itms: number; of: number }
   /// D-02: the run's log is not at hand (a run reopened from History).
   noLog?: true
@@ -520,7 +520,7 @@ export function buildOverview(i: OverviewInputs): Overview {
         lowRes.push(what)
       }
   }
-  // A-7: ion-trap MS2 tagged at a Da tolerance (Tolerance by analyser, the
+  // A-7: ion-trap MS2 tagged at a Da tolerance (the per-analyser tolerance, the
   // default), whatever the run's own fragment tolerance: the same caveat,
   // with the counts the log gives.
   const itms = log.itmsTagged && log.itmsTagged.itms > 0 ? log.itmsTagged : null
