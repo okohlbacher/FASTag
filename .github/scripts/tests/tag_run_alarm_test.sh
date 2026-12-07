@@ -44,12 +44,13 @@ world() {
   echo '[]' > "$(fx "repos/o/r/issues/5/comments?per_page=100")"
   echo '{"run_attempt": 1, "status": "completed"}' > "$(fx repos/o/r/actions/runs/77)"
 }
-# jobs ATTEMPT 'name:conclusion:failedstep' ...
+# jobs ATTEMPT 'name:conclusion:failedstep[:label,label...]' ... (labels default: macos-15; none: [])
 jobs() {
   local a=$1 j='{"jobs": [' sep=""; shift
-  for x in "$@"; do IFS=: read -r jn jc js <<< "$x"
+  for x in "$@"; do IFS=: read -r jn jc js jl <<< "$x"
     st='[]'; [ -n "$js" ] && st="[{\"name\": \"Set up job\", \"conclusion\": \"success\"}, {\"name\": \"$js\", \"conclusion\": \"${SC:-failure}\"}]"
-    j="$j$sep{\"name\": \"$jn\", \"conclusion\": \"$jc\", \"steps\": $st}"; sep=,
+    lb=$(printf '%s' "${jl:-macos-15}" | jq -R 'if . == "none" then [] else split(",") end')
+    j="$j$sep{\"name\": \"$jn\", \"conclusion\": \"$jc\", \"labels\": $lb, \"steps\": $st}"; sep=,
   done
   echo "$j]}" > "$(fx "repos/o/r/actions/runs/77/attempts/$a/jobs?per_page=100")"
 }
@@ -75,6 +76,17 @@ grep -q "Re-ran" "$F/sum" && ok "rerun: recorded in the job summary" || bad "rer
 world; jobs 1 "promoted .deb on ubuntu-22.04:failure:Fetch the .deb and the tarball" "promoted macOS images:failure:Fetch the promoted images" "release-complete:failure:Every job of this release passed"
 alarm 0 "smoke jobs' downloads failed: re-run"
 [ -s "$F/reruns" ] && ok "rerun: download steps of the smoke jobs count" || bad "rerun: smoke downloads" "$F/log"
+# The promoted macOS smoke on the Studio's test runner: its hook refuses the bot's rerun.
+world; jobs 1 "promoted macOS images:failure:Fetch the promoted images:self-hosted,macOS,ARM64,studio-test" "release-complete:failure:Every job of this release passed"
+alarm 0 "the macOS smoke's download failed on the Studio: alarm, no rerun"
+[ ! -e "$F/reruns" ] && grep -q "@owner" "$F/comments" && grep -q "ran on a self-hosted runner (self-hosted,macOS,ARM64,studio-test)" "$F/comments" \
+  && grep -q "gh run rerun 77 --failed" "$F/comments" && ok "alarm: a self-hosted job is re-run by hand, not by the bot" || bad "alarm: self-hosted smoke" "$F/comments"
+world; jobs 1 "promoted macOS images:failure:Fetch the promoted images:macos-15" "release-complete:failure:Every job of this release passed"
+alarm 0 "the macOS smoke's download failed on GitHub-hosted macos-15: re-run"
+[ -s "$F/reruns" ] && ok "rerun: the GitHub-hosted macOS smoke's download counts" || bad "rerun: hosted macOS smoke" "$F/log"
+world; jobs 1 "promoted macOS images:failure:Fetch the promoted images:none" "release-complete:failure:Every job of this release passed"
+alarm 0 "a job without labels (never assigned): re-run"
+[ -s "$F/reruns" ] && ok "rerun: a job with no labels is no self-hosted job" || bad "rerun: no labels" "$F/log"
 world; jobs 1 "promote-assets:failure:Download the candidate's manifest" "release-complete:failure:Every job of this release passed"
 alarm 0 "the manifest download failed: re-run"
 [ -s "$F/reruns" ] && ok "rerun: the manifest download counts" || bad "rerun: manifest download" "$F/log"

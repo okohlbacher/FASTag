@@ -1,7 +1,8 @@
 #!/bin/bash
 # FASTag's runners on the Studio: job-started hook of both, "mac-studio"
 # (the default macOS runner: builds, signing, GUI replay) and
-# "mac-studio-test" (ci.yml's test-macos only); ACTIONS_RUNNER_HOOK_JOB_STARTED
+# "mac-studio-test" (ci.yml's test-macos and promoted-smoke-macos only);
+# ACTIONS_RUNNER_HOOK_JOB_STARTED
 # in each runner's .env, deployed as <runner>/hooks/job-started.sh (doc/CI.md).
 #
 # Runs before the first step of every job this runner picks up. A refused
@@ -25,12 +26,15 @@
 #    own check, independent of whatever YAML a branch carries.
 # 2. ROLE. Which runner this is comes from the name config.sh registered
 #    (<runner>/.runner), never from the job. mac-studio-test takes only
-#    ci.yml's job test-macos: no signing, no GUI job ever runs there.
+#    ci.yml's jobs test-macos (ctest) and promoted-smoke-macos (a tag's check
+#    of the promoted, notarized images): no signing, no GUI replay ever runs
+#    there.
 # 3. CLEAN SLATE. The job's workspace is emptied and the job HOME loses what
 #    the previous job may have left (the whole micromamba root: an env linked
 #    from a kept package cache once ran clang from pkgs/, where its @rpath
 #    libraries are not; shell init blocks), and App Store Connect key
-#    material a hard-killed job left in the runner's temp is deleted.
+#    material a hard-killed job left in the runner's temp is deleted, and
+#    disk images it left mounted under the runner's work folder detached.
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd -P)   # the runner root: this script is <runner>/hooks/job-started.sh
 LOG="$R/_diag/hooks.log"
@@ -100,20 +104,34 @@ if [ "$EV" = pull_request ]; then
 fi
 if [ "$EV" = workflow_dispatch ]; then [ "$IN" != github ] || deny "input macos_runner is github"; fi
 # --- role ------------------------------------------------------------------
-# mac-studio-test runs ci.yml's ctest job only (its labels: self-hosted,
-# macOS, ARM64, studio-test). Signing (one keychain search list per job
-# HOME, the account's login keychain) and the WebKit GUI replay (one
-# WindowServer session) stay on mac-studio.
+# mac-studio-test runs ci.yml's ctest job and the tag's smoke of the
+# promoted macOS images only (its labels: self-hosted, macOS, ARM64,
+# studio-test). Signing (one keychain search list per job HOME, the
+# account's login keychain) and the WebKit GUI replay (one WindowServer
+# session) stay on mac-studio.
 case "$NAME" in
   mac-studio) ;;
   mac-studio-test)
-    [ "${WF%%@*}" = okohlbacher/FASTag/.github/workflows/ci.yml ] && [ "${GITHUB_JOB:-}" = test-macos ] \
-      || deny "job '${GITHUB_JOB:-}' of '${WF%%@*}' on the test runner (it takes only ci.yml's test-macos)" ;;
+    case "${WF%%@*}:${GITHUB_JOB:-}" in
+      okohlbacher/FASTag/.github/workflows/ci.yml:test-macos) ;;
+      okohlbacher/FASTag/.github/workflows/ci.yml:promoted-smoke-macos) ;;
+      *) deny "job '${GITHUB_JOB:-}' of '${WF%%@*}' on the test runner (it takes only ci.yml's test-macos and promoted-smoke-macos)" ;;
+    esac ;;
   *) deny "runner '$NAME' (this hook serves mac-studio and mac-studio-test)" ;;
 esac
 log "accepted: $WF (actor $ACTOR, attempt ${GITHUB_RUN_ATTEMPT:-?})"
 
 # --- clean slate ---------------------------------------------------------
+# Disk images a job mounted under this runner's work folder (ci.yml's
+# promoted-smoke-macos mounts the promoted images in its RUNNER_TEMP and
+# detaches them in an always() step; a job killed hard never gets there).
+# Only mounts under <runner>/_work/, by path; logged by mount point.
+mnt=$(/sbin/mount 2>/dev/null | sed -n 's|^.* on \(/.*\) ([^()]*)$|\1|p' | grep -F "$R/_work/") || mnt=
+if [ -n "$mnt" ]; then
+  while IFS= read -r m; do /usr/bin/hdiutil detach "$m" -force > /dev/null 2>&1 || true; done <<< "$mnt"
+  still=$(/sbin/mount 2>/dev/null | sed -n 's|^.* on \(/.*\) ([^()]*)$|\1|p' | grep -F "$R/_work/") || still=
+  log "disk images detached: $(printf '%s\n' "$mnt" | tr '\n' ' ')${still:+-- STILL MOUNTED: $(printf '%s\n' "$still" | tr '\n' ' ')}"
+fi
 # The workspace of okohlbacher/FASTag is always <runner>/_work/FASTag/FASTag.
 # A fixed path, never GITHUB_WORKSPACE: a step can rewrite that variable
 # (GITHUB_ENV) before the job-completed hook reads it.

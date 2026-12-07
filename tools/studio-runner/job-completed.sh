@@ -2,8 +2,9 @@
 # FASTag's runners on the Studio: job-completed hook of both, "mac-studio"
 # and "mac-studio-test" (ACTIONS_RUNNER_HOOK_JOB_COMPLETED in each runner's
 # .env; deployed as <runner>/hooks/job-completed.sh, doc/CI.md).
-# Runs after the job's last post step. Removes what the job left: the
-# workspace (OpenMS install, build trees: several GB), the micromamba env,
+# Runs after the job's last post step. Removes what the job left: disk
+# images mounted under the runner's work folder, the workspace (OpenMS
+# install, build trees: several GB), the micromamba env,
 # the shell init blocks, the fixed /tmp names of ci.yml (mac-studio only),
 # App Store Connect key material and any signing keychain of the job
 # (search list, default keychain); trims the
@@ -17,6 +18,16 @@ mkdir -p "$R/_diag"
 # byte-order mark, which /usr/bin/jq 1.7 reads). Unreadable: no name, every job refused.
 NAME=$(/usr/bin/jq -r '.agentName // ""' "$R/.runner" 2>/dev/null) || NAME=
 log() { printf '%s job-completed run=%s job=%s %s\n' "$(date -u +%FT%TZ)" "${GITHUB_RUN_ID:-?}" "${GITHUB_JOB:-?}" "$*" >> "$LOG"; }
+# Disk images a job mounted under this runner's work folder (ci.yml's
+# promoted-smoke-macos mounts the promoted images in its RUNNER_TEMP and
+# detaches them in an always() step; a job killed hard never gets there).
+# Only mounts under <runner>/_work/, by path; logged by mount point.
+mnt=$(/sbin/mount 2>/dev/null | sed -n 's|^.* on \(/.*\) ([^()]*)$|\1|p' | grep -F "$R/_work/") || mnt=
+if [ -n "$mnt" ]; then
+  while IFS= read -r m; do /usr/bin/hdiutil detach "$m" -force > /dev/null 2>&1 || true; done <<< "$mnt"
+  still=$(/sbin/mount 2>/dev/null | sed -n 's|^.* on \(/.*\) ([^()]*)$|\1|p' | grep -F "$R/_work/") || still=
+  log "disk images detached: $(printf '%s\n' "$mnt" | tr '\n' ' ')${still:+-- STILL MOUNTED: $(printf '%s\n' "$still" | tr '\n' ' ')}"
+fi
 # The workspace of okohlbacher/FASTag is always <runner>/_work/FASTag/FASTag.
 # A fixed path, never GITHUB_WORKSPACE: a step can rewrite that variable
 # (GITHUB_ENV) before the job-completed hook reads it.
