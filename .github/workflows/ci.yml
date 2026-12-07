@@ -1619,25 +1619,34 @@ jobs:
           # three secrets ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 exist (owner
           # 2026-12-07; doc/CI.md "Notarization with an App Store Connect API
           # key"), else the Apple ID keychain profile below, unchanged. The .p8
-          # goes into a 0600 file in a 0700 folder of RUNNER_TEMP (umask 077
-          # above; printf is a builtin, so the key reaches no argv) and is
-          # never printed; notarize.sh and Tauri get its path (NOTARY_KEY_*),
-          # and "Delete signing keychain" removes it, verified.
+          # goes into a 0600 file in a fresh 0700 folder (mktemp: a random
+          # name, never a pre-existing path or link) in RUNNER_TEMP (umask 077
+          # above; printf is a builtin, so the key reaches no argv), is parsed
+          # (openssl pkey, from the file) and never printed; notarize.sh and
+          # Tauri get its path (NOTARY_KEY_*), and "Delete signing keychain"
+          # removes it, verified.
+          if [ -n "$ASC_KEY_ID$ASC_ISSUER_ID$ASC_KEY_P8" ] && { [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; }; then
+            echo "::warning title=App Store Connect API key incomplete::ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 must all be set; the API key is not used"
+          fi
           if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
-            ASC_DIR="${RUNNER_TEMP}/asc-api-key"
+            [[ "$ASC_KEY_ID" =~ ^[A-Za-z0-9]+$ ]] || { echo "::error::secret ASC_KEY_ID is not a key ID (letters and digits)"; exit 1; }
+            [[ "$ASC_ISSUER_ID" =~ ^[A-Za-z0-9-]+$ ]] || { echo "::error::secret ASC_ISSUER_ID is not an issuer ID (a UUID)"; exit 1; }
+            ASC_DIR=$(mktemp -d "${RUNNER_TEMP}/asc-api-key.XXXXXXXX")
+            chmod 700 "$ASC_DIR"
             P8="$ASC_DIR/AuthKey.p8"
-            mkdir -p "$ASC_DIR" && chmod 700 "$ASC_DIR"
             printf '%s\n' "$ASC_KEY_P8" > "$P8"
             chmod 600 "$P8"
-            grep -q -- '-----BEGIN PRIVATE KEY-----' "$P8" \
-              || { rm -f "$P8"; echo "::error::secret ASC_KEY_P8 is not a .p8 private key (PEM, as downloaded from App Store Connect)"; exit 1; }
+            if ! grep -q -- '-----BEGIN PRIVATE KEY-----' "$P8" || ! grep -q -- '-----END PRIVATE KEY-----' "$P8" \
+               || ! openssl pkey -in "$P8" -noout > /dev/null 2>&1; then
+              rm -rf "$ASC_DIR"
+              echo "::error::secret ASC_KEY_P8 is not a readable .p8 private key (the PEM file as downloaded from App Store Connect)"; exit 1
+            fi
             { echo "NOTARY_KEY_PATH=$P8"; echo "NOTARY_KEY_ID=$ASC_KEY_ID"; echo "NOTARY_ISSUER=$ASC_ISSUER_ID"; } >> "$GITHUB_ENV"
             echo "notarization: App Store Connect API key (notarytool --key/--key-id/--issuer)"
             echo "- notarization: App Store Connect API key" >> "$GITHUB_STEP_SUMMARY"
-          elif [ -n "$MACOS_NOTARY_PASSWORD" ]; then
-            if [ -n "$ASC_KEY_ID$ASC_ISSUER_ID$ASC_KEY_P8" ]; then
-              echo "::warning title=App Store Connect API key incomplete::ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 must all be set; notarizing with the Apple ID (app-specific password) instead"
-            fi
+          elif [ -z "$MACOS_NOTARY_PASSWORD" ]; then
+            echo "::warning title=No notarization credentials::neither the App Store Connect API key (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) nor MACOS_NOTARY_PASSWORD: notarization will fail"
+          else
             echo "- notarization: Apple ID (app-specific password)" >> "$GITHUB_STEP_SUMMARY"
             # notarytool asks for the password when --password is absent;
             # expect answers its prompt from the environment. It validates
@@ -2415,9 +2424,9 @@ jobs:
           D="${RUNNER_TEMP}/default-keychain-before.txt"
           security delete-keychain "$K" 2>/dev/null || true
           rm -f "$K" "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/notary-*.id "${RUNNER_TEMP}"/notary-*.err
-          rm -rf "${RUNNER_TEMP}/asc-api-key"
+          rm -rf "${RUNNER_TEMP}"/asc-api-key.*
           # Verified, not assumed: the signing keychain, the .p12 and the API key are gone.
-          for f in "$K" "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}/asc-api-key"; do
+          for f in "$K" "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/asc-api-key.*; do
             [ ! -e "$f" ] || { echo "::error::$f is still there after the cleanup"; exit 1; }
           done
           if [ -f "$B" ]; then

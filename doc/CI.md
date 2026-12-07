@@ -980,9 +980,11 @@ Owner decision 2026-12-07: notarytool authenticates with an App Store Connect AP
 app-specific password stays as the fallback (for one release, then it goes).
 
 **Selection** (ci.yml, step "Import Apple Developer ID cert into CI keychain (macOS)"): when the three secrets
-`ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` all exist, the step writes the .p8 into
-`$RUNNER_TEMP/asc-api-key/AuthKey.p8` (folder 0700, file 0600, written by a shell builtin so the key reaches no
-command line, never printed) and sets `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` for the job. Then:
+`ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` all exist, the step checks the IDs (key ID: letters and
+digits; issuer: a UUID), writes the .p8 into `$RUNNER_TEMP/asc-api-key.<random>/AuthKey.p8` (a fresh `mktemp -d`
+folder 0700, file 0600, written by a shell builtin so the key reaches no command line, never printed), requires
+it to parse (`openssl pkey -in <file> -noout`; a truncated or non-PEM secret fails the step) and sets
+`NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` for the job. Then:
 
 - `.github/scripts/notarize.sh` (the CLI and app disk images) calls `notarytool ... --key <path> --key-id <id>
   --issuer <uuid>`; only the file's path is on the command line. A partial set of the three variables, or a
@@ -992,9 +994,18 @@ command line, never printed) and sets `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NO
   exist, even empty).
 - "Delete signing keychain (macOS)" (always) removes the key folder and fails if it is still there.
 
+**Exposure (review 2026-12-07, accepted):** from the import to the cleanup, every later step of the macOS build
+job runs as the same user and could read the key file, as it can already use the unlocked signing keychain (the
+Developer ID private key and the Apple ID notary profile). The key's role is Developer (notarization only),
+revocable in App Store Connect. A runner killed hard between import and cleanup leaves the folder until the
+runner empties `_temp` at the next job's start; the Studio's hooks remove a stranded `cert.p12` explicitly but
+not yet `asc-api-key.*` (follow-up: add it to `tools/studio-runner/job-started.sh` and `job-completed.sh` and
+deploy them while the runner is idle, before the secrets are set).
+
 Without the three secrets nothing changes: `notarytool store-credentials` makes the keychain profile from
 `MACOS_APPLE_ID`, `MACOS_TEAM_ID` and `MACOS_NOTARY_PASSWORD`, and notarize.sh and Tauri use the Apple ID as
-before. One or two of the three secrets set: a warning, and the Apple ID path. The job summary names the path
+before. One or two of the three secrets set: a warning, and the Apple ID path; neither credential: a warning
+(notarization then fails). The job summary names the path
 taken ("notarization: App Store Connect API key" or "Apple ID"). Stub tests: `notarize_test.sh` (the key wins over
 the profile on every notarytool call, the key's content is on no command line and in no log, the profile without
 a key, a partial set and a missing file refused).
