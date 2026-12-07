@@ -456,7 +456,8 @@ jobs:
             { echo "release="; echo "publish=false"; echo "promote=false"; echo "release_id="; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          { echo "release=$REL"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"
+          # release and publish are written only once the lookup and the draft succeeded: a run that failed
+          # here (no candidate) must not qualify the release jobs downstream, whose conditions say !cancelled().
           if [ "$FORCE" = true ]; then
             { echo "promote=false"; echo "run_id="; echo "run_attempt="; echo "manifest_sha256="; } >> "$GITHUB_OUTPUT"
             echo "::warning title=Forced rebuild::$REL: force_rebuild or RELEASE_FORCE_REBUILD=$GITHUB_REF_NAME is set: no promotion, every release file is built and tested here"
@@ -468,7 +469,7 @@ jobs:
             fi
           fi
           id=$(bash .github/scripts/release-draft.sh create "$REL")
-          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+          { echo "release=$REL"; echo "publish=$PUBLISH"; echo "release_id=$id"; } >> "$GITHUB_OUTPUT"
           echo "### $REL: draft release $id (publish: $PUBLISH)" >> "$GITHUB_STEP_SUMMARY"
 
   build-linux-x64:
@@ -4570,10 +4571,12 @@ jobs:
     # writes the receipt), 335 minutes, plus a little queueing: 348. Shorter,
     # the publisher timed out while Windows was still on its way to a correct
     # receipt (review finding 12). 358 is within a GitHub-hosted job's 360;
-    # more queueing than that cannot be waited for in one job. Every other
-    # release run promotes (release-candidate.sh fails closed: a tag without
-    # a candidate fails in job version, in both workflows) and waits 90
-    # minutes: a promoted tag once waited 5.8 hours here for nothing.
+    # more queueing than that cannot be waited for in one job. A tag push
+    # that is not forced promotes (release-candidate.sh fails closed: a tag
+    # without a candidate fails in job version, in both workflows) and waits
+    # 90 minutes: a promoted tag once waited 5.8 hours here for nothing. A
+    # promote_to dry run keeps the long bound: its windows.yml half takes
+    # force_rebuild as an input of its own.
     timeout-minutes: 358
     permissions:
       contents: read
@@ -4592,7 +4595,7 @@ jobs:
           REL: ${{ needs.version.outputs.release }}
           ID: ${{ needs.version.outputs.release_id }}
           PAIR: ${{ inputs.pair }}
-          WAIT_S: ${{ (inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name)) && '20880' || '5400' }}
+          WAIT_S: ${{ (inputs.promote_to != '' || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name)) && '20880' || '5400' }}
         run: bash .github/scripts/wait-release-gates.sh windows.yml "$REL" "$ID" gates "$WAIT_S"
       - name: The accepted Windows run
         id: receipt

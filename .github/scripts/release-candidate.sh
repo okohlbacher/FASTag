@@ -31,7 +31,10 @@
 # (600); "no candidate" is final at once. A rebuild is only ever explicit:
 # force_rebuild (promote_to) or the repository variable RELEASE_FORCE_REBUILD
 # naming the tag, which the workflows handle without calling this script.
-# RC_REQUIRE=0: the old answer (promote=false, exit 0) without retries.
+# RC_REQUIRE=0 (exactly; any other value counts as 1): the old answer
+# (promote=false, exit 0) without retries. Each run's attempt and status are
+# read from the run itself, not from the run lists (a re-run started between
+# two list queries must not leave its superseded attempt promotable).
 #
 # Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY, GITHUB_RUN_ID,
 # GITHUB_SHA and VERSION (the release version). RC_META may hold extra
@@ -43,7 +46,12 @@ OUT="${GITHUB_OUTPUT:-/dev/stdout}"
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 PY=$(command -v python3 || command -v python)
-REQUIRE=${RC_REQUIRE:-1}
+REQUIRE=1
+case "${RC_REQUIRE:-1}" in
+  0) REQUIRE=0 ;;
+  1) ;;
+  *) echo "::warning::RC_REQUIRE='${RC_REQUIRE}' is neither 0 nor 1: failing closed (1)" ;;
+esac
 
 no() {
   { echo "promote=false"; echo "run_id="; echo "run_attempt="; echo "manifest_sha256="; echo "run_url="; echo "reason=$1"; } >> "$OUT"
@@ -85,7 +93,7 @@ while IFS= read -r kv; do [ -n "$kv" ] && META+=(--meta "$kv"); done <<< "${RC_M
 # could not be read.
 WHY=""
 lookup() {
-  local unknown="" running="" head tree parents p q out list id attempt branch sha status ok hosted live gone a msha url
+  local unknown="" running="" head tree parents p q out list id run rtree attempt branch sha status ok hosted live gone a msha url now
   if ! head=$(api_retry "repos/$REPO/git/commits/$GITHUB_SHA" --jq '"\(.tree.sha) \([(.parents // [])[].sha] | join(" "))"') \
      || ! read -r tree parents <<< "$head" || [ -z "$tree" ]; then
     WHY="could not read the tree of $GITHUB_SHA"; return 2
@@ -98,26 +106,33 @@ lookup() {
   echo "Promotion: $GITHUB_SHA, tree $TREE, version $VERSION, workflow $WID"
   list=""
   for q in $(for p in $GITHUB_SHA $parents; do echo "head_sha=$p&"; done) ""; do
-    if out=$(api_retry "repos/$REPO/actions/workflows/$WID/runs?event=workflow_dispatch&${q}per_page=100" --jq "
-        .workflow_runs[]
-        | select(.id != $GITHUB_RUN_ID)
-        | select(.head_commit.tree_id == \"$TREE\")
-        | \"\(.id) \(.run_attempt) \(.head_branch) \(.head_sha) \(.status)\""); then
+    # The raw body, checked to be a run list: an empty or odd 2xx body is "not known", never "no runs".
+    if out=$(api_retry "repos/$REPO/actions/workflows/$WID/runs?event=workflow_dispatch&${q}per_page=100") \
+       && out=$(jq -er --argjson me "$GITHUB_RUN_ID" --arg t "$TREE" '
+            (.workflow_runs | arrays) as $r | ($r[] | select(.id != $me and .head_commit.tree_id == $t) | "\(.id)"), ""' <<< "$out"); then
       list="$list$out"$'\n'
     else
       unknown="could not list this workflow's dispatch runs (${q:-newest 100})"
     fi
   done
-  # Newest first, each run once (the queries overlap).
-  list=$(printf '%s' "$list" | grep . | sort -k1,1nr | awk '!seen[$1]++')
-  while read -r id attempt branch sha status; do
+  # Newest first, each run once (the queries overlap; attempt and status are read from the run below).
+  list=$(printf '%s' "$list" | grep . | sort -nru)
+  while read -r id; do
     [ -n "$id" ] || continue
+    if [ "$PASS" -gt 1 ] && [ "$(date +%s)" -ge "$END" ]; then
+      unknown="${unknown:-the lookup ran out of its ${RC_LOOKUP_WAIT:-600} s before run $id}"; break
+    fi
+    run=$(api_retry "repos/$REPO/actions/runs/$id" --jq '"\(.run_attempt) \(.status) \(.head_branch) \(.head_sha) \(.head_commit.tree_id)"') \
+      && read -r attempt status branch sha rtree <<< "$run" && [[ "$attempt" =~ ^[0-9]+$ ]] \
+      || { echo "Promotion: could not read run $id; skipping it"; unknown="could not read run $id"; continue; }
+    [ "$rtree" = "$TREE" ] || continue
     if [ "$status" != completed ]; then
       echo "Promotion: run $id ($branch) of the tree is still $status"; running="dispatch run $id of tree $TREE is still $status"; continue
     fi
     # The jobs of the run's latest attempt: its "release candidate" job passed.
+    # (Every query below prints something on a readable body; an empty answer is "not known".)
     ok=$(api_retry "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --jq '
-      [.jobs[] | select(.name == "release candidate" and .conclusion == "success")] | length') \
+      .jobs | arrays | [.[] | select(.name == "release candidate" and .conclusion == "success")] | length') && [ -n "$ok" ] \
       || { echo "Promotion: could not read the jobs of run $id attempt $attempt; skipping it"; unknown="could not read the jobs of run $id"; continue; }
     if [ "${ok:-0}" -lt 1 ]; then
       echo "Promotion: run $id ($branch) has the tree but no successful release candidate job"
@@ -129,15 +144,17 @@ lookup() {
     # says the same per file (rc-manifest.py); this asks the API, not the
     # run's own record. An API error skips the run (not known).
     hosted=$(api_retry "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --paginate --jq '
-      .jobs[] | select((.labels // []) | any(. == "self-hosted"))
-              | select(((.labels // []) | any(. == "studio")) and .runner_name == "mac-studio" | not) | .name') \
+      .jobs | arrays | ((.[] | select((.labels // []) | any(. == "self-hosted"))
+              | select(((.labels // []) | any(. == "studio")) and .runner_name == "mac-studio" | not) | .name), "#read")') \
+      && grep -qx '#read' <<< "$hosted" && hosted=$(grep -vx '#read' <<< "$hosted" || true) \
       || { echo "Promotion: could not read the runners of run $id; skipping it"; unknown="could not read the runners of run $id"; continue; }
     if [ -n "$hosted" ]; then
       echo "Promotion: run $id ran jobs on a self-hosted runner other than the studio ($(tr '\n' ',' <<< "$hosted" | sed 's/,$//')); never a candidate"
       continue
     fi
     # Its unexpired artifacts (also: is the manifest there at all, before fetching it).
-    live=$(api_retry "repos/$REPO/actions/runs/$id/artifacts?per_page=100" --paginate --jq '.artifacts[] | select(.expired == false) | .name') \
+    live=$(api_retry "repos/$REPO/actions/runs/$id/artifacts?per_page=100" --paginate --jq '.artifacts | arrays | ((.[] | select(.expired == false) | .name), "#read")') \
+      && grep -qx '#read' <<< "$live" \
       || { echo "Promotion: could not list the artifacts of run $id; skipping it"; unknown="could not list the artifacts of run $id"; continue; }
     if ! grep -qxF release-candidate-manifest <<< "$live"; then
       echo "Promotion: run $id: no release-candidate-manifest artifact; skipping it"; continue
@@ -159,6 +176,12 @@ lookup() {
     if [ -n "$gone" ]; then
       echo "Promotion: run $id: artifacts expired or missing:$gone; skipping it"; continue
     fi
+    # Still the run's latest attempt (a re-run started during this check supersedes it: not known yet).
+    now=$(api_retry "repos/$REPO/actions/runs/$id" --jq '"\(.run_attempt) \(.status)"') \
+      || { unknown="could not read run $id again"; continue; }
+    if [ "$now" != "$attempt completed" ]; then
+      echo "Promotion: run $id is now '$now', not attempt $attempt completed; asking again"; unknown="run $id changed during the check (a re-run?)"; continue
+    fi
     msha=$("$PY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$DIR/manifest.json")
     url="https://github.com/$REPO/actions/runs/$id"
     echo "::notice title=Release files promoted::tree $TREE: the files of candidate run $id ($branch, $sha, attempt $attempt): $url"
@@ -172,15 +195,20 @@ lookup() {
   return 1
 }
 
-TREE=""; WID=""
+TREE=""; WID=""; PASS=0
+# The bound: the first pass looks at every run; after END no new pass starts, and a later pass stops before its
+# next run (one it is fetching finishes).
 END=$(( $(date +%s) + ${RC_LOOKUP_WAIT:-600} ))
 while :; do
+  PASS=$((PASS + 1))
   lookup; rc=$?
   [ "$rc" = 0 ] && exit 0
   [ "$rc" = 1 ] && no "$WHY"
   # Not known yet.
   if [ "$REQUIRE" != 1 ]; then no "$WHY"; fi
-  [ "$(date +%s)" -lt "$END" ] || no "$WHY (still not known after ${RC_LOOKUP_WAIT:-600} s)"
-  echo "Promotion: not known yet ($WHY); asking again in ${RC_POLL:-60} s ($(( END - $(date +%s) )) s left)"
-  sleep "${RC_POLL:-60}"
+  left=$(( END - $(date +%s) ))
+  [ "$left" -gt 0 ] || no "$WHY (still not known after ${RC_LOOKUP_WAIT:-600} s)"
+  w=${RC_POLL:-60}; [ "$w" -lt "$left" ] || w=$left
+  echo "Promotion: not known yet ($WHY); asking again in $w s ($left s left)"
+  sleep "$w"
 done

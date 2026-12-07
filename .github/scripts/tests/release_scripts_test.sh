@@ -39,9 +39,10 @@ tt() {  # expect-reuse case-name; the runs list and jobs are in $F
     bash "$S/tested-tree.sh" linux-x64 > "$F/log" 2>&1
   if grep -qx "reuse=$1" "$out"; then ok "tested-tree: $2"; else bad "tested-tree: $2" "$F/log"; fi
 }
-runs() {  # id:event:tree[:status] ... (status default completed)
+runs() {  # id:event:tree[:status] ... (status default completed); also each run as read by id (run_attempt 1)
   local j='{"workflow_runs": ['; local sep=""
   for r in "$@"; do IFS=: read -r id ev tr stt <<< "$r"
+    [ -f "$F/repos_o_r_actions_runs_$id.json" ] || echo "{\"id\": $id, \"run_attempt\": 1, \"status\": \"${stt:-completed}\", \"head_branch\": \"b\", \"head_sha\": \"s$id\", \"head_commit\": {\"tree_id\": \"$tr\"}}" > "$F/repos_o_r_actions_runs_$id.json"
     j="$j$sep{\"id\": $id, \"event\": \"$ev\", \"head_branch\": \"b\", \"head_sha\": \"s$id\", \"run_attempt\": 1, \"status\": \"${stt:-completed}\", \"head_commit\": {\"tree_id\": \"$tr\"}}"; sep=,; done
   echo "$j]}"
 }
@@ -177,7 +178,7 @@ echo '{"assets": [{"name": "FASTag-1.2.3-gui-macos-arm64.dmg", "size": 4, "diges
 # ------------------------------------------------------------------ release-candidate.sh
 rc() {  # expect case-name [RC_META]; fails closed: no promotion exits 1 (RC_REQUIRE=0: 0)
   local out="$F/out" want=0; : > "$out"
-  [ "$1" = false ] && [ "${RC_REQUIRE:-1}" = 1 ] && want=1
+  [ "$1" = false ] && [ "${RC_REQUIRE:-1}" != 0 ] && want=1
   run_env VERSION=1.2.3 GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$F/summary" RC_META="${3:-}" \
     RC_LOOKUP_WAIT="${RCW:-0}" RC_POLL="${RCP:-0}" RC_API_SLEEP=0 bash "$S/release-candidate.sh" "$F/rc" > "$F/log" 2>&1
   local got=$?
@@ -241,8 +242,9 @@ rc true "the manifest's sha256 is an output" && grep -q '^manifest_sha256=[0-9a-
 # A2: the tag fails closed. A lookup that cannot tell is asked again (RC_LOOKUP_WAIT), then fails naming the reason;
 # "no candidate" fails at once; RC_REQUIRE=0 keeps the old answer; force_rebuild never reaches the lookup (below).
 fixtures; touch "$F/${LIST%.json}.fail"
-RCW=2 RCP=1 rc false "A2: a lookup that keeps failing is asked again, then fails closed"
-[ "$(grep -c 'event=workflow_dispatch&per_page=100 ' "$F/calls")" -ge 6 ] && grep -q 'title=No release candidate::could not list' "$F/log" && grep -q 'still not known after 2 s' "$F/log" \
+s0=$(date +%s); RCW=2 RCP=5 rc false "A2: a lookup that keeps failing is asked again, then fails closed"
+[ $(( $(date +%s) - s0 )) -lt 6 ] && ok "release-candidate: A2: ... the last pause is cut to the bound (RC_LOOKUP_WAIT)" || bad "release-candidate: bound" "$F/log"
+[ "$(grep -c 'event=workflow_dispatch&per_page=100$' "$F/calls")" -ge 6 ] && grep -q 'title=No release candidate::could not list' "$F/log" && grep -q 'still not known after 2 s' "$F/log" \
   && grep -q 'RELEASE_FORCE_REBUILD' "$F/log" && ok "release-candidate: A2: ... asked in more than one pass, the error names the reason and the override" || bad "release-candidate: A2: retry passes" "$F/log"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801; echo 4 > "$F/${LIST%.json}.failn"
 RCW=30 RCP=0 rc true "A2: a lookup error that clears within the wait promotes"
@@ -263,10 +265,31 @@ fixtures; echo '{"tree": {"sha": "t1"}, "parents": [{"sha": "p0"}, {"sha": "p9"}
 echo '{"workflow_runs": []}' > "$F/$LIST"; echo '{"workflow_runs": []}' > "$F/repos_o_r_actions_workflows_7_runs_event_workflow_dispatch_head_sha_p0_per_page_100.json"
 runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_event_workflow_dispatch_head_sha_p9_per_page_100.json"; cand 801 801
 rc true "a candidate of the tag commit's parent is found by head_sha, outside the recency window"
+fixtures; runs 803:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_event_workflow_dispatch_head_sha_${SHA}_per_page_100.json"
+runs 803:workflow_dispatch:t1 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+jobs "release candidate" "Merge" failure > "$F/repos_o_r_actions_runs_803_attempts_1_jobs_per_page_100.json"
+rc true "a rejected run listed by head_sha and in the window is looked at once, then the next run" \
+  && [ "$(grep -c 'runs/803/attempts/1/jobs' "$F/calls")" = 1 ] && grep -qx 'run_id=801' "$F/out" \
+  && ok "release-candidate: ... (one jobs query for 803, 801 promoted)" || bad "release-candidate: dedupe" "$F/calls"
+# Review (codex, kimi): the head_sha list says attempt 1 completed, a re-run has since started attempt 2. The run's
+# own record decides: attempt 1 is superseded, never promoted.
 fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_event_workflow_dispatch_head_sha_${SHA}_per_page_100.json"
-runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
-rc true "a run listed by head_sha and in the window is looked at once" && [ "$(grep -c 'runs/801/attempts/1/jobs' "$F/calls")" = 1 ] \
-  && ok "release-candidate: ... (one jobs query)" || bad "release-candidate: dedupe" "$F/calls"
+echo '{"workflow_runs": []}' > "$F/$LIST"; cand 801 801
+echo '{"id": 801, "run_attempt": 2, "status": "in_progress", "head_branch": "b", "head_sha": "s801", "head_commit": {"tree_id": "t1"}}' > "$F/repos_o_r_actions_runs_801.json"
+rc false "a re-run started after the list: the superseded attempt is not promoted (waited for, then fails)"
+grep -q 'run 801 .*still in_progress' "$F/log" && ! grep -q 'runs/801/attempts/1/jobs' "$F/calls" \
+  && ok "release-candidate: ... attempt 2 read from the run, attempt 1 never checked" || bad "release-candidate: re-run race" "$F/log"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo 01 > "$F/repos_o_r_actions_runs_801.failseq"; echo '{"id": 801, "run_attempt": 1, "status": "completed", "head_branch": "b", "head_sha": "s801", "head_commit": {"tree_id": "t1"}}' > "$F/repos_o_r_actions_runs_801.json"
+RCW=30 rc true "the run is read again right before promoting (a failed re-read is asked again, then promotes)"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801; touch "$F/repos_o_r_actions_runs_801_attempts_1_jobs_per_page_100.empty"
+rc false "an empty 200 body for the jobs is 'not known', never 'no candidate job'"
+grep -q 'not known\|still not known' "$F/log" && grep -q 'could not read the jobs of run 801' "$F/log" && ok "release-candidate: ... (named)" || bad "release-candidate: empty jobs body" "$F/log"
+fixtures; touch "$F/${LIST%.json}.empty"
+rc false "an empty 200 body for the run list is 'not known'"
+grep -q "could not list this workflow's dispatch runs (newest 100)" "$F/log" && ok "release-candidate: ... (named)" || bad "release-candidate: empty list body" "$F/log"
+fixtures; touch "$F/${LIST%.json}.fail"
+RC_REQUIRE=false rc false "RC_REQUIRE other than 0 or 1 fails closed"
 
 # The version job's step (ci.yml) around the lookup: force_rebuild still rebuilds, logged loudly, without asking
 # for a candidate; without it, no candidate fails the step.
@@ -286,7 +309,8 @@ vstep FORCE=true && grep -qx promote=false "$F/out" && grep -q '^release_id=[0-9
   && ! grep -q 'actions/workflows' "$F/calls" && ok "A2: version step: force_rebuild/RELEASE_FORCE_REBUILD still rebuilds (logged, no lookup, a draft)" || bad "A2: forced rebuild" "$F/log"
 fixtures; echo '{"workflow_runs": []}' > "$F/$LIST"
 vstep FORCE=false && bad "A2: version step: a tag without a candidate fails" "$F/log" \
-  || { ! grep -q '^release_id=' "$F/out" && grep -q 'No release candidate' "$F/log" && ok "A2: version step: a tag without a candidate fails before any draft" || bad "A2: tag without candidate" "$F/log"; }
+  || { ! grep -q '^release_id=' "$F/out" && ! grep -q '^release=' "$F/out" && grep -q 'No release candidate' "$F/log" \
+       && ok "A2: version step: a tag without a candidate fails before any draft, writing no release= (the release jobs stay skipped)" || bad "A2: tag without candidate" "$F/log"; }
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 vstep FORCE=false && grep -qx promote=true "$F/out" && grep -q '^release_id=[0-9]' "$F/out" && ok "A2: version step: a tag with its candidate promotes" || bad "A2: tag promotes" "$F/log"
 
@@ -405,7 +429,11 @@ gates() {  # run-id release [attempt-in-receipt] [release-id] [latest attempt] [
   arts "$1" "release-gates-$2"
   jobs release-complete x success > "$F/repos_o_r_actions_runs_$1_attempts_${5:-1}_jobs_per_page_100.json"
 }
-wruns() { echo "{\"workflow_runs\": [$1]}" > "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_100.json"; }
+wruns() {  # the list, and each run as read by id (rrun overrides)
+  echo "{\"workflow_runs\": [$1]}" > "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_100.json"
+  jq -c '.workflow_runs[]' "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_100.json" \
+    | while read -r j; do echo "$j" > "$F/repos_o_r_actions_runs_$(jq .id <<< "$j").json"; done
+}
 wrun() {  # id attempt event status conclusion branch
   printf '{"id": %s, "run_attempt": %s, "event": "%s", "status": "%s", "conclusion": %s, "head_branch": "%s"}' "$@"; }
 fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3
@@ -434,7 +462,7 @@ s0=$(date +%s); wg v1.2.3 "$F/g" 600 && bad "A1: wait-release-gates: a green run
        && ok "A1: wait-release-gates: a completed green run whose receipt names another draft fails at once, naming run, attempt and both ids" || bad "A1: mismatched green receipt" "$F/log"; }
 fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; jobs release-complete x skipped > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"
 s0=$(date +%s); wg v1.2.3 "$F/g" 600 && bad "A1: wait-release-gates: a green run without release-complete passed" \
-  || { [ $(( $(date +%s) - s0 )) -lt 30 ] && grep -q 'release-complete of windows.yml run 950 attempt 1 did not pass' "$F/log" \
+  || { [ $(( $(date +%s) - s0 )) -lt 30 ] && grep -q 'completed green without a receipt for release id 42 at c1: release-complete of windows.yml run 950 attempt 1 ended skipped' "$F/log" \
        && ok "A1: wait-release-gates: a completed green run whose release-complete did not pass fails at once" || bad "A1: green run, no release-complete" "$F/log"; }
 # A1: a GitHub API error is "not known": asked again, then a failure naming it after GATES_UNKNOWN_MAX polls (not the
 # deadline); one that clears does not count.
@@ -444,6 +472,38 @@ s0=$(date +%s); wg v1.2.3 "$F/g" 600 && bad "A1: wait-release-gates: an unreadab
        && ok "A1: wait-release-gates: an API error is asked again, then fails naming it (not at the deadline)" || bad "A1: API unknown" "$F/log"; }
 fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3; echo 4 > "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_100.failn"
 wg v1.2.3 "$F/g" 600 && grep -q 'not known this time (4 of 5' "$F/log" && ok "A1: wait-release-gates: an API error that clears within the polls passes" || bad "A1: API unknown that clears" "$F/log"
+fixtures; wruns "$(wrun 950 1 push in_progress null v1.2.3)"; arts 950 x; echo '{"jobs": []}' > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"
+echo 11110111100 > "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_100.failseq"
+GATES_UNKNOWN_MAX=5 wg v1.2.3 "$F/g" 3 && bad "A1: counter reset: passed" \
+  || { ! grep -q 'could not be read 5 times' "$F/log" && grep -q 'within 3 s' "$F/log" \
+       && ok "A1: wait-release-gates: a readable poll resets the count (4 errors, a pending poll, 4 errors: still waiting)" || bad "A1: counter reset" "$F/log"; }
+# Review (codex, kimi): the list says attempt 1 completed green, but a re-run has started attempt 2 (the run read by
+# id): no verdict from the stale attempt, the wait goes on.
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3 1 41
+echo '{"id": 950, "run_attempt": 2, "status": "queued", "conclusion": null}' > "$F/repos_o_r_actions_runs_950.json"
+wg v1.2.3 "$F/g" 2 && bad "A1: re-run race passed" || { ! grep -q 'completed green without' "$F/log" && grep -q 'within 2 s' "$F/log" \
+  && ok "A1: wait-release-gates: a re-run started since the list keeps the wait going (no verdict from the old attempt)" || bad "A1: re-run race" "$F/log"; }
+fixtures; wruns "$(wrun 950 1 push completed '"failure"' v1.2.3)"; arts 950 x
+echo '{"id": 950, "run_attempt": 2, "status": "in_progress", "conclusion": null}' > "$F/repos_o_r_actions_runs_950.json"
+wg v1.2.3 "$F/g" 2 && bad "A1: re-run of a red run passed" || { ! grep -q 'without passing' "$F/log" \
+  && ok "A1: wait-release-gates: a red run being re-run is waited for (the re-run may pass)" || bad "A1: re-run of red run" "$F/log"; }
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3; touch "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.empty"
+wg v1.2.3 "$F/g" 600 && bad "A1: empty jobs body passed" || { ! grep -q 'completed green without' "$F/log" && grep -q 'could not be read 5 times' "$F/log" \
+  && ok "A1: wait-release-gates: an empty 200 body for the jobs is 'not known', never 'release-complete did not pass'" || bad "A1: empty jobs body" "$F/log"; }
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; echo '{"jobs": [{"name": "release-complete", "conclusion": null}]}' > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"; arts 950 x
+wg v1.2.3 "$F/g" 2 && bad "A1: release-complete null passed" || { ! grep -q 'completed green without' "$F/log" \
+  && ok "A1: wait-release-gates: a release-complete without a conclusion yet is waited for" || bad "A1: release-complete pending" "$F/log"; }
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; jobs release-complete x success > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"; arts 950 other
+s0=$(date +%s); wg v1.2.3 "$F/g" 600 && bad "A1: green run without receipt passed" || { [ $(( $(date +%s) - s0 )) -lt 30 ] && grep -q 'has no receipt release-gates-v1.2.3' "$F/log" \
+  && ok "A1: wait-release-gates: a completed green run whose release-complete passed but that has no receipt artifact fails at once" || bad "A1: green run without receipt" "$F/log"; }
+fixtures; touch "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_100.empty"
+wg v1.2.3 "$F/g" 600 && bad "A1: empty list body passed" || { grep -q 'could not be read 5 times' "$F/log" && ok "A1: wait-release-gates: an empty 200 body for the run list is 'not known'" || bad "A1: empty list" "$F/log"; }
+# Draft mode (review, codex): an earlier dispatch of the commit for another draft has no receipt of this name; it is
+# not "not known" on every poll (which ended the wait after five polls while this pair was still building).
+fixtures; wruns "$(wrun 960 1 workflow_dispatch in_progress null b), $(wrun 950 1 workflow_dispatch completed '"success"' b)"
+jobs release-complete x success > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"; arts 950 release-gates-ci-promotion-test-a; arts 960 x; echo '{"jobs": []}' > "$F/repos_o_r_actions_runs_960_attempts_1_jobs_per_page_100.json"
+wg ci-promotion-test-x "$F/g" 3 && bad "A1: draft mode passed" || { ! grep -q 'could not be read 5 times' "$F/log" && grep -q 'within 3 s' "$F/log" \
+  && ok "A1: wait-release-gates: another draft's earlier dispatch does not count as 'not known' (the pair keeps waiting)" || bad "A1: draft other pair" "$F/log"; }
 fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3; touch "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.fail"
 wg v1.2.3 "$F/g" 600 && bad "A1: wait-release-gates: unreadable jobs passed" \
   || { grep -q 'the jobs of windows.yml run 950 attempt 1 could not be read' "$F/log" && ! grep -q 'completed green without' "$F/log" \
@@ -519,11 +579,17 @@ gg 2 && bad "GUI gate: a passed gate without a receipt counted" || ok "GUI gate:
 # Transient API failures are asked again, not taken for "no candidate"; GATES_UNKNOWN_MAX in a row fail with the reason.
 gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success
 touch "$F/repos_o_r_actions_workflows_gui-matrix.yml_runs_event_workflow_dispatch_per_page_100.fail"
-gg 600 && bad "GUI gate: an unreadable run list passed" || { [ "$(grep -c "cannot list" "$F/log")" = 5 ] && grep -q "could not be listed 5 times in a row (GitHub API: gh: Server Error" "$F/log" \
+gg 600 && bad "GUI gate: an unreadable run list passed" || { [ "$(grep -c "not known this time" "$F/log")" = 5 ] && grep -q "could not be listed (GitHub API: gh: Server Error (HTTP 500) ), 5 polls in a row" "$F/log" \
   && ok "GUI gate: an unreadable run list is asked again, then fails naming the API error (not at the deadline)" || bad "GUI gate: run list failure not retried" "$F/log"; }
 gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success
 echo 3 > "$F/repos_o_r_actions_workflows_gui-matrix.yml_runs_event_workflow_dispatch_per_page_100.failn"
 gg 600 && ok "GUI gate: a run list that fails three times and then answers passes" || bad "GUI gate: transient list failure" "$F/log"
+gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; touch "$F/repos_o_r_actions_runs_970_attempts_1_jobs_per_page_100.fail"
+gg 600 && bad "GUI gate: unreadable jobs passed" || { [ "$(grep -c 'not known this time' "$F/log")" = 5 ] && grep -q 'the jobs of gui-matrix.yml run 970 attempt 1 could not be read' "$F/log" \
+  && ok "GUI gate: the jobs of a run of the tree that cannot be read count as 'not known' (5 polls, not the deadline)" || bad "GUI gate: per-run unknown" "$F/log"; }
+gfix; touch "$F/repos_o_r_actions_workflows_gui-matrix.yml_runs_event_workflow_dispatch_per_page_100.empty"
+gg 600 && bad "GUI gate: empty list passed" || { grep -q 'could not be listed' "$F/log" && ! grep -q 'none is running' "$F/log" \
+  && ok "GUI gate: an empty 200 body for the run list is 'not known', not 'no candidate'" || bad "GUI gate: empty list" "$F/log"; }
 gfix; gruns "$(grun 970 1 in_progress null c4)"
 gg 2 && bad "GUI gate: unknown tree passed" || { grep -q "running or unreadable" "$F/log" \
   && ok "GUI gate: a run whose commit cannot be read is waited for, not taken for another tree" || bad "GUI gate: unknown tree" "$F/log"; }

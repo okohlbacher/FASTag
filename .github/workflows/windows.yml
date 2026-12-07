@@ -331,7 +331,9 @@ jobs:
           if [ "$signs" = true ]; then policy=${POLICY_INPUT:-release-signing}; fi
           # ... and the signer's CN (exact), which a candidate must match too.
           signer=none; [ "$signs" = true ] && signer=$EXPECTED_SIGNER
-          { echo "release=$REL"; echo "publish=$PUBLISH"; echo "signing_policy=$policy"; echo "signer=$signer"; } >> "$GITHUB_OUTPUT"
+          # release and publish: written below, once the lookup and the draft succeeded (a failed lookup must not
+          # qualify the release jobs, whose conditions say !cancelled()).
+          { echo "signing_policy=$policy"; echo "signer=$signer"; } >> "$GITHUB_OUTPUT"
           if [ "$FORCE" = true ]; then
             { echo "promote=false"; echo "run_id="; echo "run_attempt="; echo "manifest_sha256="; } >> "$GITHUB_OUTPUT"
           else
@@ -342,7 +344,7 @@ jobs:
             fi
           fi
           id=$(RELEASE_WAIT=600 bash .github/scripts/release-draft.sh find "$REL")
-          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+          { echo "release=$REL"; echo "publish=$PUBLISH"; echo "release_id=$id"; } >> "$GITHUB_OUTPUT"
           echo "### $REL: release $id (Windows signing: $policy)" >> "$GITHUB_STEP_SUMMARY"
 
   # ----------------------------------------------------------------- FASTag

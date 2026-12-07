@@ -541,24 +541,37 @@ untested fallback. Since then:
   runs), and it shows as a "Forced rebuild" warning. The runs looked at are
   those of the tag's commit and of its parents (by `head_sha`, so a tag on
   the release PR's merge commit finds the release branch's candidates) and
-  the 100 newest dispatch runs.
-- **The publisher's Windows wait is 90 minutes** (`windows-gates`,
+  the 100 newest dispatch runs; each run's attempt and status are read from
+  the run itself, and again right before it is promoted (a re-run started
+  meanwhile supersedes it). An empty or odd 200 body counts as not known.
+  The step writes `release`/`publish` only after the lookup and the draft
+  succeeded (both workflows), so a failed lookup leaves every release job
+  skipped instead of starting jobs that fail on missing artifacts.
+- **The publisher's Windows wait is 90 minutes on a tag** (`windows-gates`,
   `WAIT_S` 5400): a tag either promotes in both workflows or fails in job
-  version. Only a forced rebuild keeps 348 minutes (20880 s); a promoted tag
-  once waited 5.8 hours there for nothing.
+  version. A tag forced by `RELEASE_FORCE_REBUILD` and every `promote_to`
+  dry run (its windows.yml half has a `force_rebuild` input of its own) keep
+  348 minutes (20880 s); a promoted tag once waited 5.8 hours there for
+  nothing.
 - **A finished producer that cannot match is an error now.** In
   `wait-release-gates.sh` (tag mode), the newest windows.yml push run of the
-  tag that completed green but whose release-complete did not pass, or whose
-  receipt names another release id, attempt or commit (v1.21.0: the tag's
-  other draft, 349 minutes), fails at once, naming the run, the attempt and
-  both release ids.
+  tag that completed green but whose release-complete ended without success,
+  that has no receipt, or whose receipt names another release id, attempt or
+  commit (v1.21.0: the tag's other draft, 349 minutes), fails at once,
+  naming the run, the attempt and both release ids. The verdict needs the
+  run read directly at the same attempt: a re-run started since the list
+  keeps the wait going.
 - **API errors are "not known", never "absent".** `wait-release-gates.sh`
-  (also its gui mode) asks again at the next poll; 5 polls in a row that
-  cannot tell (`GATES_UNKNOWN_MAX`) fail with gh's error. One that clears
-  does not count.
+  asks again at the next poll; 5 polls in a row that cannot tell
+  (`GATES_UNKNOWN_MAX`: the run list, or the jobs, artifacts or receipt of
+  the run that counts; in gui mode of a run of the tag's tree) fail with
+  gh's error. A readable poll resets the count. An empty or odd 200 body is
+  not known either. A run whose commit cannot be read is still waited for
+  until the deadline (it may be of another tree).
 - **codesign retries.** Every `codesign ... --timestamp` in ci.yml goes
   through `.github/scripts/codesign-retry.sh`: 3 tries, 20 and 40 s apart
-  (Apple's timestamp server, 1.21.0). `notarize.sh` already submits up to 3
+  (Apple's timestamp server, 1.21.0). It prints no arguments; codesign's own
+  messages pass through as before (GitHub masks the identity secret). `notarize.sh` already submits up to 3
   times and waits by submission ID.
 - **Tests.** `release_scripts_test.sh` (cases "A1", "A2": a mismatched green
   receipt fails fast, an API error is asked again and then fails, a lookup
@@ -595,8 +608,8 @@ run passed on the tested tree**. Declined: output identity against the previous 
   candidate runs on Linux runners (job `cli-ready` and the CLI fetches), so the studio is taken only once the
   candidates' own macOS jobs are done.
 - **The wait is bounded.** `tools/fetch_test_cli.sh` waits for the commit's run at most `CLI_RUN_WAIT` minutes
-  (default 280, and 60 for a release candidate, whose runs take 15-35 minutes; it was `gh run watch`, without a
-  bound, so only the job's 330-minute timeout ended it, with no message). A candidate's "release candidate" job
+  (default 280; for a release candidate 60 for ci.yml, whose runs take 15-35 minutes, and 150 for windows.yml,
+  about 20 but 80-105 with a cold OpenMS cache; it was `gh run watch`, without a bound, so only the job's 330-minute timeout ended it, with no message). A candidate's "release candidate" job
   that cannot be read (GitHub API) is asked five times, then an error, never "pending". Then it fails with "did not finish within N minutes", naming the run and its last status. A run that
   ends red fails at once; 15 failed status queries in a row end the wait. The same bound holds for a pull request's
   wait for its build's artifact (`CLI_WAIT=artifact`, gui-linux in mode pr). Recovery: once the candidate build is

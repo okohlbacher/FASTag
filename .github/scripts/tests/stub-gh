@@ -5,7 +5,9 @@
 #   gh api [-X M] [-H h] [-f|-F k=v]... [--paginate] [--input F] <endpoint> [--jq q]
 #     GET  -> $GH_FIXTURES/<endpoint, / ? = & : as _>.json (through jq when
 #             --jq); a missing file is a 404, a file "<name>.fail" a 500, a
-#             file "<name>.failn" holding N: a 502 for the next N calls
+#             file "<name>.failn" holding N: a 502 for the next N calls; a file
+#             "<name>.failseq" ("1101"): call k fails when character k is 1 (then
+#             answers); a file "<name>.empty": an empty 200 body
 #     releases (list, create), releases/<id> (get, PATCH), releases/<id>/assets
 #     (list), releases/assets/<id> (DELETE), uploads.github.com .../assets?name=N
 #     (POST --input) act on $GH_FIXTURES/releases.state.json, a JSON array
@@ -138,6 +140,11 @@ PY
 esac
 f="$F/$(echo "$ep" | tr '/?=&:' '_____').json"
 [ -f "${f%.json}.fail" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+if [ -s "${f%.json}.failseq" ]; then
+  q1=$(cut -c1 "${f%.json}.failseq"); cut -c2- "${f%.json}.failseq" > "${f%.json}.failseq.t"; mv "${f%.json}.failseq.t" "${f%.json}.failseq"
+  [ "$q1" = 1 ] && { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
+fi
+[ -f "${f%.json}.empty" ] && exit 0
 if [ -f "${f%.json}.failn" ] && [ "$(cat "${f%.json}.failn")" -gt 0 ]; then
   echo $(( $(cat "${f%.json}.failn") - 1 )) > "${f%.json}.failn"; echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1
 fi

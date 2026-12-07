@@ -29,9 +29,11 @@
 #             finished green, and a promoted release only if it is already
 #             published; never poll (a job on the single studio runner).
 # CLI_RUN_WAIT  with CLI_SHA: minutes to wait for the run to end, or with
-#             CLI_WAIT=artifact for its artifact (default 280; 60 for a release
-#             candidate, CLI_SHA_EVENT=workflow_dispatch, whose runs take 15-35;
-#             then an error naming the run, not the job's timeout).
+#             CLI_WAIT=artifact for its artifact (default 280; for a release
+#             candidate, CLI_SHA_EVENT=workflow_dispatch: 60 for ci.yml, whose
+#             runs take 15-35, and 150 for windows.yml, whose runs take about
+#             20 but 80-105 with a cold OpenMS cache; then an error naming the
+#             run, not the job's timeout).
 # CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
 #             artifact takes the platform's artifact as soon as its build job
 #             has uploaded it (a pull request's GUI checks).
@@ -132,10 +134,13 @@ esac
 # after it and is bounded separately.) A failed status query is asked again,
 # up to 15 times in a row.
 # run_wait_limit: CLI_RUN_WAIT as a number of minutes (base 10: "08" is 8), or an error. A release candidate's
-# default is 60 (about twice its run; 280 let the GUI gate wait hours for a candidate that was not coming).
+# default is about twice its run, a cold cache included: 60 for ci.yml, 150 for windows.yml (280 let the GUI gate
+# wait hours for a candidate that was not coming).
 run_wait_limit() {
   local d=280 l
-  [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ] && d=60
+  if [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ]; then
+    if [ "$WF" = windows.yml ]; then d=150; else d=60; fi
+  fi
   l=${CLI_RUN_WAIT:-$d}
   [[ "$l" =~ ^[0-9]+$ ]] || { echo "::error::CLI_RUN_WAIT must be whole minutes, not '$l'" >&2; return 1; }
   echo $((10#$l))
