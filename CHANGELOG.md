@@ -6,7 +6,9 @@
 
 - `buildtaxdb <proteomes> <out.taxdb>` writes the index beside the output and renames it into place, as `--pack` and
   `--unpack` do: a FASTag run that has the old index open no longer sees it truncated (Linux, macOS) or makes the
-  build fail at the very end (Windows), and a full disk no longer leaves a half-written index.
+  build fail at the very end (Windows), and a full disk no longer leaves a half-written index. As for FASTag's own
+  outputs, an output that is a symlink now replaces the file it points to (also for `--pack` and `--unpack`, which
+  replaced the link), and a replaced file keeps its permissions.
 - Windows: when an output cannot replace the earlier file because another program keeps that file open, the error
   now says so and what to do, after the operating system's reason.
 
