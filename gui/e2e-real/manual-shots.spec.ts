@@ -380,13 +380,16 @@ test('section 1-2: the example run (manual-01 to 04)', async ({ page }) => {
   await expect.soft(page.locator('.sp-svg')).toBeVisible({ timeout: 60_000 })
   const align = page.getByText('Alignment on the database')
   await expect.soft(align).toHaveCount(1)
-  // The alignment in view below the plot (manual section 2): its scrolling
-  // pane moved until the heading sits at y 470 of the 800 px window.
+  // The whole plot, its ladders' letters included, and as much of the
+  // alignment below it as fits (manual section 2): the scrolling pane moved
+  // until the plot's top sits just under the result tabs.
   if ((await align.count()) > 0)
-    await align.evaluate((h) => {
-      let e: HTMLElement | null = h.parentElement
+    await page.locator('.sp-svg').first().evaluate((svg) => {
+      let e: HTMLElement | null = svg.parentElement
       while (e && !(e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))) e = e.parentElement
-      ;(e ?? document.scrollingElement)?.scrollBy(0, h.getBoundingClientRect().top - 470)
+      const tabs = document.querySelector('[role="tablist"][aria-label="Results"]')
+      const under = (tabs?.getBoundingClientRect().bottom ?? 0) + 12
+      ;(e ?? document.scrollingElement)?.scrollBy(0, Math.max(0, svg.getBoundingClientRect().top - under))
     })
   await page.waitForTimeout(800)
   await shot(page, 'manual-04-spectrum')
