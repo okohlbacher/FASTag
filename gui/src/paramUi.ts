@@ -878,7 +878,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
   // 1.20.1 (G14): a CLI provenance file; the app keeps its own History record.
   params_out: {
-    hidden: 'set by the app on every run (1.21, Q28): the parameters beside the tags table, <name>.params.ini',
+    hidden: 'set by the app on every run (1.21): the parameters beside the tags table, <name>.params.ini',
     help: {
       text: 'Write the parameters a run used as an INI file that FASTag can read back. The app writes one beside the tags table of every run.'
     }
