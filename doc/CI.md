@@ -1011,3 +1011,59 @@ conda-forge upload between the two solves failed the check (glog, 1.20.0). Now e
   On macOS the test job needs the build, so a build re-run re-runs the test anyway.
 - **Tests**: `.github/scripts/tests/conda_explicit_test.sh` (stub gh and micromamba: the list of the current
   attempt only, a build that ended without one, API errors, md5-less lists).
+# CI: Notarization with an App Store Connect API key
+
+Owner decision 2026-12-07: notarytool authenticates with an App Store Connect API key; the Apple ID with its
+app-specific password stays as the fallback (for one release, then it goes).
+
+**Selection** (ci.yml, step "Import Apple Developer ID cert into CI keychain (macOS)"): when the three secrets
+`ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` all exist, the step checks the IDs (key ID: letters and
+digits; issuer: a UUID), writes the .p8 into `$RUNNER_TEMP/asc-api-key.<random>/AuthKey.p8` (a fresh `mktemp -d`
+folder 0700, file 0600, written by a shell builtin so the key reaches no command line, never printed), requires
+it to parse (`openssl pkey -in <file> -noout`; a truncated or non-PEM secret fails the step) and sets
+`NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER` for the job. Then:
+
+- `.github/scripts/notarize.sh` (the CLI and app disk images) calls `notarytool ... --key <path> --key-id <id>
+  --issuer <uuid>`; only the file's path is on the command line. A partial set of the three variables, or a
+  missing or empty key file, fails before any notarytool call (no silent fallback).
+- Tauri's own notarization of the .app gets `APPLE_API_KEY`, `APPLE_API_ISSUER` and `APPLE_API_KEY_PATH`;
+  `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID` are unset for it (Tauri takes the Apple ID whenever those
+  exist, even empty).
+- "Delete signing keychain (macOS)" (always) removes the key folder and fails if it is still there.
+
+**Exposure (review 2026-12-07, accepted):** from the import to the cleanup, every later step of the macOS build
+job runs as the same user and could read the key file, as it can already use the unlocked signing keychain (the
+Developer ID private key and the Apple ID notary profile). The key's role is Developer (notarization only),
+revocable in App Store Connect. A runner killed hard between import and cleanup leaves the folder until the
+runner empties `_temp` at the next job's start; the Studio's hooks remove a stranded `cert.p12` explicitly but
+not yet `asc-api-key.*` (follow-up: add it to `tools/studio-runner/job-started.sh` and `job-completed.sh` and
+deploy them while the runner is idle, before the secrets are set).
+
+Without the three secrets nothing changes: `notarytool store-credentials` makes the keychain profile from
+`MACOS_APPLE_ID`, `MACOS_TEAM_ID` and `MACOS_NOTARY_PASSWORD`, and notarize.sh and Tauri use the Apple ID as
+before. One or two of the three secrets set: a warning, and the Apple ID path; neither credential: a warning
+(notarization then fails). The job summary names the path
+taken ("notarization: App Store Connect API key" or "Apple ID"). Stub tests: `notarize_test.sh` (the key wins over
+the profile on every notarytool call, the key's content is on no command line and in no log, the profile without
+a key, a partial set and a missing file refused).
+
+**One-time owner setup:**
+
+1. App Store Connect, Users and Access, Integrations, App Store Connect API, Team Keys: generate a key with the
+   **Developer** role (enough for notarization; not Admin). Download `AuthKey_<KEYID>.p8` (only once possible) and
+   note the Key ID and the Issuer ID shown above the list.
+2. Store the three secrets (the .p8 as it is, from the file; nothing on a command line):
+
+   ```bash
+   gh secret set ASC_KEY_ID    -R okohlbacher/FASTag --body <KEYID>
+   gh secret set ASC_ISSUER_ID -R okohlbacher/FASTag --body <issuer-uuid>
+   gh secret set ASC_KEY_P8    -R okohlbacher/FASTag < AuthKey_<KEYID>.p8
+   ```
+
+   Then delete the downloaded .p8 or keep it in the password manager only.
+3. Check with the next candidate (`gh workflow run ci.yml --ref <release branch> -f gui_dry_run=true -f
+   gui_full_payload=true`): the macOS build's summary says "notarization: App Store Connect API key" and the
+   notarize steps pass. After one release on the key, delete `MACOS_NOTARY_PASSWORD` (and revoke the
+   app-specific password at appleid.apple.com); the Apple ID branch then no longer runs.
+4. Revoking: App Store Connect, revoke the key, then `gh secret delete ASC_KEY_P8` (and the two IDs): the next
+   run falls back to the Apple ID while `MACOS_NOTARY_PASSWORD` exists.

@@ -1562,6 +1562,9 @@ jobs:
           MACOS_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
           MACOS_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
           MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
           set -euo pipefail
           KEYCHAIN_PATH="${RUNNER_TEMP}/fastag-signing.keychain-db"
@@ -1625,7 +1628,39 @@ jobs:
           # Which intermediate issued the identity (a public name; the chain codesign needs).
           security find-certificate -a -p "$KEYCHAIN_PATH" | openssl crl2pkcs7 -nocrl -certfile /dev/stdin 2>/dev/null \
             | openssl pkcs7 -print_certs -noout 2>/dev/null | grep -E '^issuer=.*Developer ID' | sort -u || true
-          if [ -n "$MACOS_NOTARY_PASSWORD" ]; then
+          # Notarization credentials: the App Store Connect API key when all
+          # three secrets ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 exist (owner
+          # 2026-12-07; doc/CI.md "Notarization with an App Store Connect API
+          # key"), else the Apple ID keychain profile below, unchanged. The .p8
+          # goes into a 0600 file in a fresh 0700 folder (mktemp: a random
+          # name, never a pre-existing path or link) in RUNNER_TEMP (umask 077
+          # above; printf is a builtin, so the key reaches no argv), is parsed
+          # (openssl pkey, from the file) and never printed; notarize.sh and
+          # Tauri get its path (NOTARY_KEY_*), and "Delete signing keychain"
+          # removes it, verified.
+          if [ -n "$ASC_KEY_ID$ASC_ISSUER_ID$ASC_KEY_P8" ] && { [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; }; then
+            echo "::warning title=App Store Connect API key incomplete::ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 must all be set; the API key is not used"
+          fi
+          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_KEY_P8" ]; then
+            [[ "$ASC_KEY_ID" =~ ^[A-Za-z0-9]+$ ]] || { echo "::error::secret ASC_KEY_ID is not a key ID (letters and digits)"; exit 1; }
+            [[ "$ASC_ISSUER_ID" =~ ^[A-Za-z0-9-]+$ ]] || { echo "::error::secret ASC_ISSUER_ID is not an issuer ID (a UUID)"; exit 1; }
+            ASC_DIR=$(mktemp -d "${RUNNER_TEMP}/asc-api-key.XXXXXXXX")
+            chmod 700 "$ASC_DIR"
+            P8="$ASC_DIR/AuthKey.p8"
+            printf '%s\n' "$ASC_KEY_P8" > "$P8"
+            chmod 600 "$P8"
+            if ! grep -q -- '-----BEGIN PRIVATE KEY-----' "$P8" || ! grep -q -- '-----END PRIVATE KEY-----' "$P8" \
+               || ! openssl pkey -in "$P8" -noout > /dev/null 2>&1; then
+              rm -rf "$ASC_DIR"
+              echo "::error::secret ASC_KEY_P8 is not a readable .p8 private key (the PEM file as downloaded from App Store Connect)"; exit 1
+            fi
+            { echo "NOTARY_KEY_PATH=$P8"; echo "NOTARY_KEY_ID=$ASC_KEY_ID"; echo "NOTARY_ISSUER=$ASC_ISSUER_ID"; } >> "$GITHUB_ENV"
+            echo "notarization: App Store Connect API key (notarytool --key/--key-id/--issuer)"
+            echo "- notarization: App Store Connect API key" >> "$GITHUB_STEP_SUMMARY"
+          elif [ -z "$MACOS_NOTARY_PASSWORD" ]; then
+            echo "::warning title=No notarization credentials::neither the App Store Connect API key (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) nor MACOS_NOTARY_PASSWORD: notarization will fail"
+          else
+            echo "- notarization: Apple ID (app-specific password)" >> "$GITHUB_STEP_SUMMARY"
             # notarytool asks for the password when --password is absent;
             # expect answers its prompt from the environment. It validates
             # the credentials with Apple: three tries, then the job fails
@@ -2091,6 +2126,14 @@ jobs:
           # none given, unset both, and Tauri signs with APPLE_SIGNING_IDENTITY
           # from the job keychain in the search list.
           if [ -z "${APPLE_CERTIFICATE:-}" ]; then unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD; fi
+          # The App Store Connect API key when the signing step chose it
+          # (NOTARY_KEY_*): Tauri takes the Apple ID whenever APPLE_ID and
+          # APPLE_PASSWORD exist, even empty, so those go; then it notarizes
+          # with APPLE_API_KEY, APPLE_API_ISSUER and the key file's path.
+          if [ -n "${NOTARY_KEY_PATH:-}" ]; then
+            unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID
+            export APPLE_API_KEY="$NOTARY_KEY_ID" APPLE_API_ISSUER="$NOTARY_ISSUER" APPLE_API_KEY_PATH="$NOTARY_KEY_PATH"
+          fi
           # Tauri notarizes the .app itself (its own submit-and-wait); a lost
           # connection there (-1001 / -1005, the failure notarize.sh absorbs
           # for the two disk images) gets one more build, which reuses the
@@ -2394,8 +2437,9 @@ jobs:
           D="${RUNNER_TEMP}/default-keychain-before.txt"
           security delete-keychain "$K" 2>/dev/null || true
           rm -f "$K" "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/notary-*.id "${RUNNER_TEMP}"/notary-*.err
-          # Verified, not assumed: the signing keychain and the .p12 are gone.
-          for f in "$K" "${RUNNER_TEMP}/cert.p12"; do
+          rm -rf "${RUNNER_TEMP}"/asc-api-key.*
+          # Verified, not assumed: the signing keychain, the .p12 and the API key are gone.
+          for f in "$K" "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/asc-api-key.*; do
             [ ! -e "$f" ] || { echo "::error::$f is still there after the cleanup"; exit 1; }
           done
           if [ -f "$B" ]; then
