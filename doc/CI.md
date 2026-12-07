@@ -899,11 +899,18 @@ B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decis
 
 **release-finish.yml** (`.github/scripts/release-finish.sh decide|apply`):
 
-- Started by the green gui-matrix run of a `release/*` dispatch (the candidate's gate), by the label
-  release-approved added by `RELEASE_OWNER` on an open PR from `release/*` of this repository
-  (`pull_request_target`), or by hand: `gh workflow run release-finish.yml -f version=X.Y.Z -f dry_run=false`
-  (`dry_run` defaults to true: every check and the decision, no merge, tag or comment; `-f tag=vX.Y.Z-rehearsal`
-  evaluates another tag name, dry runs only).
+- Started by the green gui-matrix run of a `release/*` dispatch (the candidate's gate), or by a dispatch:
+  `gh workflow run release-finish.yml -f version=X.Y.Z -f dry_run=false` (`dry_run` defaults to true: every check
+  and the decision, no merge, tag or comment; `-f tag=vX.Y.Z-rehearsal` evaluates another tag name, dry runs only).
+- **The label arrives through a relay**, `release-label.yml`: on `pull_request` (labeled), if the label is
+  release-approved, the PR open, from this repository's `release/*` into main, and the sender `RELEASE_OWNER`, it
+  runs `gh workflow run release-finish.yml --ref main -f version=X.Y.Z -f dry_run=false` with GITHUB_TOKEN (a
+  dispatch is one of the two events such a token may start). Only `actions: write`, no checkout, no action, no
+  secret; the branch must match `release/X.Y.Z`. `release/rehearsal-X.Y.Z` dispatches a dry run of X.Y.Z (a
+  rehearsal of the relay). release-finish decides everything again (label by the owner after the last push,
+  candidates, tag); the relay only rings. Why not `pull_request_target`: GitHub restricts it on public
+  repositories by default; the label run ended in startup_failure (run 47773751350, 1.21.3), and the owner keeps
+  that Actions policy. A failed relay shows as a red check on the release PR.
 - decide (read token plus pull-requests: write for its comments, no secret): the release PR (head `release/X.Y.Z` in this repository, base main, open or
   merged); `CMakeLists.txt` at its head names X.Y.Z; the three candidates of the head's tree, as
   `tools/release-preflight.sh --candidates` (a `workflow_dispatch` run on the branch whose "release candidate" /
@@ -921,7 +928,7 @@ B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decis
   (passed through the environment, never argv). The tag run of ci.yml and windows.yml then promotes and publishes.
   Without `RELEASE_TOKEN` it comments "gates green ... set RELEASE_TOKEN or tag by hand" with the exact commands
   (one `&&` chain, also in the job summary) and succeeds; if the comment cannot be posted, the job fails. Failures comment on the PR, mentioning the owner. One run per version at a time, never cancelled.
-- Security: `pull_request_target` runs with this repository's rights, so nothing here checks out or runs pull
+- Security: `workflow_run` runs with this repository's rights, so nothing here checks out or runs pull
   request code. The scripts come from the default branch, also on a dispatch from another ref (whose workflow
   file is that ref's, hence the Environment restricted to main below),
   the PR is read through the API only, every event value reaches the shell through `env` and is validated
@@ -946,6 +953,35 @@ B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decis
    gone: this is the only save.
 4. **Report**: a comment on the release PR (mentioning the owner on failure) and the job summary. Tap or website
    failed or did not finish: the job fails. The laptop's `brew upgrade` is not part of it.
+
+**A red tag run is reported on GitHub** (`release-notify.yml`, job tag-run, `.github/scripts/tag-run-alarm.sh`).
+On 1.21.3 the ci.yml tag run sat red for 40 minutes: post-release ends quietly ("not published") on a red tag run,
+and the session's local wake-up never came. Now, when the push run of a `vX.Y.Z` tag of ci.yml or windows.yml ends
+failure, timed_out or startup_failure, the job comments on the merged release PR (head `release/X.Y.Z` of this
+repository; without one, on the open issue "Release vX.Y.Z: tag run failed", or opens it), mentioning
+`RELEASE_OWNER`, with the failed jobs, their failed steps and the run link; once per run and attempt (a marker). If
+it cannot post anywhere, the job is red (GitHub's failed-run mail is then the last resort).
+
+**One automatic rerun of a download failure.** On 1.21.3 promote-assets failed after one artifact (FASTag-linux-
+x64-portable, 361 MB) stalled 900 s and then 590 s (run 47779196988); a manual `gh run rerun --failed` 40 min later
+passed in 110 s. Two parts:
+- fetch-artifact.sh gets shorter, more tries on the tag path: ci.yml promote-assets 4 x 300 s per artifact (in
+  parallel, budget 1500 s; the largest, 830 MB, takes about 80 s), the promoted smoke jobs 4 x 300 s, windows.yml
+  4 x 240 s (its 686 MB installer took 8 s). A stall now costs 5 minutes, not 15.
+- If the first attempt of a ci.yml tag run still fails only in artifact downloads (the steps "Download the
+  candidate's files" of promote-assets, now apart from "Check the manifest and every byte", "Fetch the .deb and the
+  tarball", "Fetch the promoted images"; release-complete's "Every job of this release passed" may fail after
+  them), the job calls `rerun-failed-jobs` once (attempt 2) and says so on the PR, without a mention. Not when any
+  other step or job failed, a job timed out, the attempt is 2 or later, the run is already re-running, or the
+  repository variable `RELEASE_AUTO_RERUN` is `false`; then it is the alarm above. The rerun is what the
+  coordinator did by hand on 1.21.3: job version is not re-run, so the draft id and the Windows receipt still
+  match. Every job a promoted tag re-runs is GitHub-hosted, so the Studio hook (which refuses the bot as triggering
+  actor) is not involved. windows.yml tag runs are never re-run here: ci.yml's windows gate has failed on them
+  already, so both must be re-run together, by hand.
+
+**Every stage has a GitHub-side alarm** (no local watch is the mechanism): candidates and GUI gate:
+release-notify (job comment); the label: release-label (a red check on the PR) and release-finish (a comment
+when it stops); finish: release-finish; tag runs: release-notify (job tag-run); publication: post-release's report.
 
 **Owner's one-time setup.**
 
@@ -972,7 +1008,10 @@ all; with an App token the actor is the bot and every macOS job is refused (kill
 **Tests.** `.github/scripts/tests/release_finish_test.sh` (candidates by tree, red/pending/absent/unknown, the
 bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry run, apply with and without the
 token) and `post_release_test.sh` (tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
-token; the 7-day SWH rule and refusals; the report).
+token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
+that only alarms, PR/issue/fallback, once per attempt; the relay's step as written in release-label.yml: which
+dispatch each branch name starts) and `studio_runner_test.sh` (no `pull_request_target` anywhere; the relay's and
+the tag-run job's triggers, conditions and permissions).
 
 # CI: One conda solve per run
 

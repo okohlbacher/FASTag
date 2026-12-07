@@ -2852,6 +2852,7 @@ jobs:
           bash .github/scripts/tests/apple_netprobe_test.sh
           bash .github/scripts/tests/release_finish_test.sh
           bash .github/scripts/tests/post_release_test.sh
+          bash .github/scripts/tests/tag_run_alarm_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
@@ -3607,7 +3608,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" "${SMOKE_ARTIFACT:-FASTag-gui-linux-$GUI_ARCH-deb}" "$RUNNER_TEMP/gui" 3 600
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" "${SMOKE_ARTIFACT:-FASTag-gui-linux-$GUI_ARCH-deb}" "$RUNNER_TEMP/gui" 4 300
           ls -l "$RUNNER_TEMP/gui"
       - name: The tarball runs from an arbitrary prefix
         run: |
@@ -4509,15 +4510,31 @@ jobs:
             .github/scripts
             tools/release_assets.sh
           sparse-checkout-cone-mode: false
-      - name: Fetch the candidate's files and check every byte
+      # Downloads only, in a step of their own: a red tag run whose only
+      # failures are this step (and release-complete after it) is re-run once
+      # by release-notify.yml (job tag-run; doc/CI.md "Release finish and
+      # post-release"). 4 tries of 300 s each per artifact, all in parallel:
+      # the largest (830 MB) takes about 80 s; on 1.21.3 one stalled 900 s and
+      # then 590 s (run 47779196988).
+      - name: Download the candidate's files
+        run: |
+          set -euo pipefail
+          export FETCH_BUDGET=1500
+          bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 4 120
+          pids=()
+          for a in $(python3 .github/scripts/rc-manifest.py list "$RUNNER_TEMP/m/manifest.json" | cut -f1 | sort -u); do
+            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 4 300 & pids+=($!)
+          done
+          # Every download ends (and says why) before the step fails.
+          rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
+          exit "$rc"
+      - name: Check the manifest and every byte
         env:
           MSHA: ${{ needs.version.outputs.manifest_sha256 }}
           ATTEMPT: ${{ needs.version.outputs.candidate_attempt }}
           V: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          export FETCH_BUDGET=1500
-          bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
           M="$RUNNER_TEMP/m/manifest.json"
           got=$(sha256sum < "$M" | cut -d' ' -f1)
           [ "$got" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected ($got, not $MSHA)"; exit 1; }
@@ -4526,11 +4543,6 @@ jobs:
           python3 .github/scripts/rc-manifest.py verify "$M" --tree "$tree" --version "$V" --run-id "$RUN" \
             --workflow-id "$wid" --meta "run_attempt=$ATTEMPT" --meta macos_signed=true
           echo "MANIFEST=$M" >> "$GITHUB_ENV"
-          pids=()
-          for a in $(python3 .github/scripts/rc-manifest.py list "$M" | cut -f1 | sort -u); do
-            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 3 900 & pids+=($!)
-          done
-          for p in "${pids[@]}"; do wait "$p"; done
           python3 .github/scripts/rc-manifest.py check "$M" --dir "$RUNNER_TEMP/a" --out promoted
           rm -rf "$RUNNER_TEMP/a"
           find promoted -type f -exec basename {} \; | tools/release_assets.sh check "$V"
@@ -4635,7 +4647,7 @@ jobs:
       - name: Fetch the promoted images
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-macos-arm64 "$RUNNER_TEMP/d" 3 600
+        run: bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-macos-arm64 "$RUNNER_TEMP/d" 4 300
       - name: The promoted disk images
         shell: bash
         run: |

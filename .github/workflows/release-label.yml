@@ -1,0 +1,60 @@
+name: release-label
+
+# The owner's label release-approved on a release PR starts release-finish
+# (doc/CI.md, "Release finish and post-release"). release-finish cannot
+# listen to the label itself: pull_request_target is restricted on public
+# repositories by default (startup_failure, run 47773751350), and the owner
+# keeps that Actions policy. So this relay runs on the plain pull_request
+# event and only dispatches release-finish.yml on main; a dispatch with
+# GITHUB_TOKEN is one of the two events such a token may start.
+#
+# Only a label release-approved added by RELEASE_OWNER on an open PR from
+# this repository's release/* branch into main counts here. release-finish
+# decides everything again on its own (the label's actor and its time after
+# the head's push, the candidates, the tag): this relay only rings its bell.
+# A branch release/rehearsal-X.Y.Z starts a dry run of X.Y.Z (a rehearsal of
+# the relay itself: no merge, no tag, no comment).
+#
+# No checkout, no secret, no pull request code; the only right is
+# actions: write (the dispatch). The branch name reaches the shell through
+# env and is matched against release/X.Y.Z before it is used.
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  relay:
+    if: >-
+      github.event.label.name == 'release-approved'
+      && github.event.pull_request.state == 'open'
+      && startsWith(github.event.pull_request.head.ref, 'release/')
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.base.ref == 'main'
+      && github.event.sender.login == (vars.RELEASE_OWNER || github.repository_owner)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start release-finish on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ "$BRANCH" =~ ^release/([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then v=${BASH_REMATCH[1]} dry=false
+          elif [[ "$BRANCH" =~ ^release/rehearsal-([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then v=${BASH_REMATCH[1]} dry=true
+          else echo "::error::PR #$PR: '$BRANCH' is not release/X.Y.Z (or release/rehearsal-X.Y.Z): nothing to start"; exit 1
+          fi
+          ok=""
+          for i in 1 2 3; do
+            if gh workflow run release-finish.yml -R "$REPO" --ref main -f "version=$v" -f "dry_run=$dry"; then ok=1; break; fi
+            [ "$i" = 3 ] || sleep $((10 * i))
+          done
+          [ -n "$ok" ] || { echo "::error::could not start release-finish.yml for $v (3 tries)"; exit 1; }
+          echo "started release-finish.yml on main: version $v, dry_run $dry (label on PR #$PR)" | tee -a "$GITHUB_STEP_SUMMARY"

@@ -2591,7 +2591,7 @@ jobs:
             --workflow-id "$wid" --meta "run_attempt=$ATTEMPT" --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER"
           echo "thumbprint=$(jq -r '.windows_signer_thumbprint // "none"' "$M")" >> "$GITHUB_OUTPUT"
           for a in $(python3 .github/scripts/rc-manifest.py list "$M" | cut -f1 | sort -u); do
-            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 3 600
+            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 4 240
           done
           python3 .github/scripts/rc-manifest.py check "$M" --dir "$RUNNER_TEMP/a" --out promoted
           find promoted -type f -exec basename {} \; | tools/release_assets.sh check "$V"
@@ -2651,7 +2651,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-windows-x64 installer 3 600
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-windows-x64 installer 4 240
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/thermo-smoke.raw" \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  $RUNNER_TEMP/thermo-smoke.raw" | sha256sum -c -
