@@ -106,12 +106,12 @@ namespace FASTag
     // With FILE_SHARE_DELETE (a C runtime stream has none): a writer that
     // publishes a new file at this name (replaceFileAtomic) is not blocked
     // while this reads it, and this keeps reading the file it opened.
+    std::vector<char> buf(1 << 16);   // before the handle: a throw leaks nothing
     HANDLE f = CreateFileW(std::filesystem::path(path).c_str(), GENERIC_READ,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (f == INVALID_HANDLE_VALUE) return std::string();
     Sha256 h;
-    std::vector<char> buf(1 << 16);
     bool ok = true;
     for (;;)
     {

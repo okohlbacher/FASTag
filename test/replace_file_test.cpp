@@ -117,6 +117,7 @@ int main()
   }
   // A reader without FILE_SHARE_DELETE (a C runtime stream), closed after 300 ms: the retry waits it out.
   {
+    put(a, "four");
     HANDLE r = CreateFileW(t.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     check(r != INVALID_HANDLE_VALUE, "open the target without FILE_SHARE_DELETE");
@@ -124,7 +125,6 @@ int main()
       std::this_thread::sleep_for(std::chrono::milliseconds(300));
       if (r != INVALID_HANDLE_VALUE) CloseHandle(r);
     });
-    put(a, "four");
     const auto t0 = std::chrono::steady_clock::now();
     const bool ok = replaceFileAtomic(a, t);
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
@@ -162,7 +162,8 @@ int main()
     const std::string h1 = FASTag::sha256File(t.string());
     put(dir / "v2", v2);
     const std::string h2 = FASTag::sha256File((dir / "v2").string());
-    std::atomic<int> failed{0}, torn{0};
+    check(h1.size() == 64 && h2.size() == 64 && h1 != h2, "the two versions hash");
+    std::atomic<int> failed{0}, torn{0}, missing{0}, whole{0};
     std::atomic<bool> stop{false};
     std::vector<std::thread> ts;
     for (int r = 0; r < 2; ++r)
@@ -170,7 +171,9 @@ int main()
         while (!stop)
         {
           const std::string h = FASTag::sha256File(t.string());
-          if (!h.empty() && h != h1 && h != h2) ++torn;
+          if (h.empty()) ++missing;
+          else if (h != h1 && h != h2) ++torn;
+          else ++whole;
         }
       });
     std::vector<std::thread> ws;
@@ -188,6 +191,12 @@ int main()
     for (auto& r : ts) r.join();
     check(failed == 0, std::to_string(failed.load()) + " of 200 concurrent replaces failed");
     check(torn == 0, std::to_string(torn.load()) + " reads saw neither whole version");
+    check(whole > 0, "the readers read the target");
+    std::cout << "replace_file_test: 200 concurrent replaces, " << whole.load() << " whole reads, " << missing.load()
+              << " opens refused\n";
+#ifndef _WIN32
+    check(missing == 0, std::to_string(missing.load()) + " reads found no target (rename(2) never leaves the name empty)");
+#endif
     const std::string last = FASTag::sha256File(t.string());
     check(last == h1 || last == h2, "the target is one whole version at the end");
   }
