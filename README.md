@@ -1401,7 +1401,10 @@ precursor's less one) it explains carrying the gap.
   has at least 3 spectra and at least as many as the variant (a row is never
   absorbed by a smaller one, so an M+1 pick that outnumbers M stays a row of its
   own). Variants count with the parent (`isotope_spectra`) and get no
-  composition of their own. Catalogue entries that are themselves sums keep
+  composition of their own. The same rule at offsets with no chemistry
+  (0.85-1.15 Da) pairs up to 14 spectra per PXD000865 run by chance, against
+  42-186 at 13C: where a run has few isotope picks, a fifth to a quarter of
+  its grouped spectra can be chance pairs. Catalogue entries that are themselves sums keep
   their name (Dioxidation, Dimethyl, Met-loss+Acetyl are families of their own).
   `-delta_counts_out` sums the rows by family (`family_Phospho_spectra`, by
   units `_n1`, `_n2`, ...) and credits each spectrum once to every modification
