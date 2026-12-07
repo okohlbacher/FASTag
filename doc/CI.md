@@ -652,18 +652,23 @@ output/release-process-review/DECISIONS.md).
   not strict, no review rule): one always-reporting gate job per workflow, on pull requests only:
   `merge gate (linux-x64)` (ci.yml: job `release version` succeeded, and the linux-x64 build and its test passed, or
   `code=false` skipped them: documentation only, the release pull request), `merge gate (windows-x64)` (windows.yml:
-  `release version` succeeded, and the ctest job passed or was skipped by its decision) and `merge gate (gui)`
-  (gui-matrix.yml: `plan` succeeded, and every job it chose passed). Why gates and not the jobs themselves: a job
+  `release version` succeeded, and the ctest job passed, or was skipped because it decided `code=false`) and
+  `merge gate (gui)` (gui-matrix.yml: `plan` succeeded, and gui-linux and gui-replay-linux passed when it chose
+  them and were skipped when it did not; the macOS and Windows jobs of a labelled run are not required). Each gate
+  compares a skip with its planner's decision, so a chosen job that never ran fails it. Why gates and not the jobs
+  themselves: a job
   skipped because its planner failed counts as passed; a skipped matrix job reports as `${{ matrix.name }} build`
   and leaves the real name pending; and a workflow with a workflow-level `paths:` filter does not report at all.
   So no required check may come from either. Renaming a gate means updating the protection (`gh api
-  repos/okohlbacher/FASTag/branches/main/protection`). A labelled (`gui-full-test`) documentation-only pull request
-  makes gui-linux wait for a build ci.yml never makes: remove the label there.
+  repos/okohlbacher/FASTag/branches/main/protection`). A labelled (`gui-full-test`) run (mode full) runs no Linux
+  replay (gui-replay on macOS replaces it); a labelled documentation-only pull request runs nothing (plan reads
+  `docs-only.sh` too).
 - **No heavy CI on the release pull request.** A pull request whose head is a `release/*` branch of this
   repository runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
   a documentation-only change; the job summary says "Release pull request"), and gui-matrix's job `plan` sets mode
-  `none`, with or without the `gui-full-test` label (its runs on a release head queue instead of cancelling each
-  other, so the label no longer leaves a cancelled run). Cheap jobs stay (`release version`, `OpenMS pins`,
+  `none`, with or without the `gui-full-test` label (a new event no longer cancels the running run there, so the
+  label leaves no cancelled run; GitHub still replaces a pending run when a third event comes). The branch name
+  is matched case-sensitively (`release/`), as the dispatcher's `origin/release/VERSION`. Cheap jobs stay (`release version`, `OpenMS pins`,
   gui-matrix `plan`). The release branch's candidates (ci.yml and windows.yml dispatched with `gui_dry_run` and
   `gui_full_payload`, gui-matrix.yml with `candidate=true`; the GUI replay runs on macOS there, not on Linux) are its
   CI and its merge gate: merge only when

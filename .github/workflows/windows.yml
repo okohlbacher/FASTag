@@ -232,9 +232,9 @@ jobs:
       # A flake proof runs alone: the build job it skips is what the
       # installer, release and promotion jobs consume.
       - name: ctest_repeat runs alone
-        if: inputs.ctest_repeat != '' && (inputs.gui_dry_run || inputs.promote_to != '' || inputs.release_tag != '' || inputs.mimalloc_timing)
+        if: inputs.ctest_repeat != '' && (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to != '' || inputs.force_rebuild || inputs.pair != '' || inputs.release_tag != '' || inputs.signing_policy != '' || inputs.mimalloc_timing)
         run: |
-          echo "::error::ctest_repeat cannot be combined with gui_dry_run, promote_to, release_tag or mimalloc_timing"
+          echo "::error::ctest_repeat runs alone: no other dispatch input may be set"
           exit 1
       - name: Every OpenMS install pinned (releases)
         if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != '' || inputs.release_tag != ''
@@ -265,8 +265,8 @@ jobs:
         run: |
           set -uo pipefail
           code=true
-          # Lowercased: GitHub's startsWith (gui-matrix.yml) ignores case.
-          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "${HEAD_REF,,}" == release/* ]]; then
+          # Case-sensitive, as the release dispatcher's origin/release/VERSION.
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
             echo "code=false" >> "$GITHUB_OUTPUT"
             echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -1928,10 +1928,12 @@ jobs:
           echo "ctest -R '$RE' ($n tests) --repeat until-fail:$N"
           ctest --test-dir fastag/build -R "$RE" --repeat "until-fail:$N" --output-on-failure --timeout 1500 2>&1 | tee ctest-repeat.log
           # A skipped test (exit 77, SKIP_RETURN_CODE) leaves ctest at 0: no proof.
-          if tr -d '\r' < ctest-repeat.log | grep -qE '\*\*\*Skipped|Not Run'; then
+          # grep the file itself (no pipe: SIGPIPE under pipefail); both
+          # patterns end before a CR.
+          if grep -qE '\*\*\*Skipped|Not Run' ctest-repeat.log; then
             echo "::error::a selected test was skipped or not run: no flake proof"; exit 1
           fi
-          tr -d '\r' < ctest-repeat.log | grep -qE 'Test +#[0-9]+: .* Passed' || { echo "::error::no Passed line in the log"; exit 1; }
+          grep -qE 'Test +#[0-9]+: .* Passed' ctest-repeat.log || { echo "::error::no Passed line in the log"; exit 1; }
           echo "### Flake proof: \`ctest -R '$RE' --repeat until-fail:$N\` passed ($n tests)" >> "$GITHUB_STEP_SUMMARY"
       - name: Test
         if: steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
@@ -2014,14 +2016,14 @@ jobs:
     steps:
       - env:
           VERSION_RESULT: ${{ needs.version.result }}
+          CODE: ${{ needs.version.outputs.code }}
           TEST: ${{ needs.windows-x64-test.result }}
         run: |
           [ "$VERSION_RESULT" = success ] || { echo "::error::job release version: $VERSION_RESULT"; exit 1; }
-          case "$TEST" in
-            success) echo "windows-x64 ctest passed" ;;
-            skipped) echo "windows-x64 ctest skipped by job release version's decision: passed" ;;
-            *) echo "::error::windows-x64 ctest: $TEST"; exit 1 ;;
-          esac
+          # Skipped only by release version's decision (code=false).
+          want=success; [ "$CODE" = false ] && want=skipped
+          [ "$TEST" = "$want" ] || { echo "::error::windows-x64 ctest: $TEST, expected $want (code=$CODE)"; exit 1; }
+          echo "windows-x64 ctest: $TEST (code=$CODE): passed"
 
   # ------------------------------------------- installed app, x64 + ARM64
   # The installer as users get it, on x64 and on Windows on ARM64 (where the
