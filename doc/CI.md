@@ -973,3 +973,41 @@ all; with an App token the actor is the bot and every macOS job is refused (kill
 bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry run, apply with and without the
 token) and `post_release_test.sh` (tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
 token; the 7-day SWH rule and refusals; the report).
+
+# CI: One conda solve per run
+
+Owner decision 2026-12-07 (release skill B4; BACKLOG finding #18). The release gates' identity check
+(`.github/scripts/openms-identity.sh check`, in ci.yml's release candidate and release complete, windows.yml's
+likewise) requires, per leg, that the job whose CLI ships (`<leg> build`) and the job ctest ran in (`<leg>`) had the
+same OpenMS install, compiler and conda environment (the sha256 of `micromamba list --explicit --md5`). Until
+1.21.3 each job solved `.github/env/openms.yml` itself (on the Studio without an environment cache), and a
+conda-forge upload between the two solves failed the check (glog, 1.20.0). Now each run solves once per leg:
+
+- **The build job** solves as before (step "Install the toolchain and dependencies") and exports what it got:
+  step "Export the conda environment" (`.github/scripts/conda-explicit.sh export`, `micromamba env export
+  --explicit --md5`: one `URL#md5` per package, every line checked for its md5), artifact
+  `conda-explicit-<leg>` (30 days).
+- **The test job** of that leg waits for that artifact (`conda-explicit.sh fetch <leg>`: an upload of the build
+  job's current attempt, never an earlier attempt's; at most `CONDA_LIST_WAIT` = 45 min while the build is queued
+  or running; at once an error when the build ended without one; API errors 5 times in a row are an error) and
+  installs exactly that list with setup-micromamba (`environment-file` = the list, `environment-name: fastag`):
+  no solve, and micromamba checks every package's md5. On GitHub-hosted runners the environment cache is keyed
+  on the list itself.
+- **macOS**: `test-macos` `needs: build-macos`. The Studio has one runner and runs one job at a time, so a test
+  job waiting there for a build job that cannot start would hold the runner until the wait ran out. Order on the
+  Studio is therefore build, then test (they ran one after the other before, in either order). With a second
+  runner instance for tests, drop `build-macos` from `needs`: the wait alone suffices.
+- **Linux** (`test`, linux-x64 and linux-arm64): the wait (about a minute into the build job), no `needs`, so the
+  merge gate's linux-x64 test does not wait for the whole build.
+- **Windows** (windows.yml): the ctest job `windows-x64` installs the list of `windows-x64 build` whenever the run
+  has that job (not on a pull request, not for a `ctest_repeat` flake proof: there it solves, as before).
+- **No lock file** is committed: the solve still follows `.github/env/openms.yml` on every run. The identity check
+  is unchanged and still runs: it now compares two installs of one list.
+- **Re-runs.** A test job re-run alone installs the list of the build's latest attempt (GitHub keeps every
+  attempt's artifact under the same name; the test takes the newest one made at or after that build attempt's
+  start). A Linux or Windows build re-run alone (`gh run rerun --failed` when only the build failed) solves again;
+  if that solve differs (cache miss and a conda-forge upload in between) the identity check rejects it against the
+  earlier test. Then re-run the leg's test job too (`gh run rerun <run> --job <test job id>`), or the whole run.
+  On macOS the test job needs the build, so a build re-run re-runs the test anyway.
+- **Tests**: `.github/scripts/tests/conda_explicit_test.sh` (stub gh and micromamba: the list of the current
+  attempt only, a build that ended without one, API errors, md5-less lists).
