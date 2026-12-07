@@ -609,6 +609,9 @@ namespace FASTag::RunQC
     std::string version;
     std::vector<PsmCalibrationClass> classes;
     std::string error;
+    /// When error is set: what in the file likely caused it, for the warning on stderr only (never in the report,
+    /// which names error alone): a UTF-8 byte-order mark at its start, or a line of only spaces or tabs. "" otherwise.
+    std::string hint;
     int model = 1;  ///< 2 when the table has the v2 columns (p_sparse, sparse_peaks)
   };
   /**
@@ -623,7 +626,8 @@ namespace FASTag::RunQC
     >= 0, or "-": not checked). One of p_sparse / sparse_peaks without the other is an error.
 
     @param[in] path The file.
-    @return The table; error set (and no classes) when it cannot be read.
+    @return The table; error set (and no classes) when it cannot be read, then hint too where a likely cause is
+      known (a BOM, a whitespace-only line). A file the loader accepts is never refused for either.
   */
   PsmCalibration loadPsmCalibration(const std::string& path);
   /// What the v2 estimate reads of a run beyond the MS2 counts (Collector::rows() fills it).
@@ -770,10 +774,13 @@ namespace FASTag::RunQC
       per MS2 its peak count, TIC and signal-to-noise (ms2Extras()), the native
       id of every spectrum (nativeIds(): the injection and half-TIC tables) and
       the distinct selected-ion m/z (selectedIonKeys()).
-      Off by default; the TSV does not read them. Call before the first scan().
+      Off by default. The TSV report reads only an MS2's read, empty and n_peaks (its qc_version 5 rows), so a run
+      that writes no mzQC collects just those (mzqc false): tic stays 0, sn NaN, nativeIds() and selectedIonKeys()
+      empty. Call before the first scan().
       @param[in] on Collect them.
+      @param[in] mzqc Also what only the mzQC document reads (TIC, S/N, native ids, selected-ion m/z).
     */
-    void setExtras(bool on);
+    void setExtras(bool on, bool mzqc = true);
     /// @brief Per input index (setExtras(true)); empty otherwise.
     const std::vector<Ms2Extra>& ms2Extras() const { return ms2_extra_; }
     /// @brief Per input index, the native id of every spectrum read; "" otherwise (setExtras(true)).
@@ -905,6 +912,7 @@ namespace FASTag::RunQC
     std::vector<std::uint32_t> psm_peaks_;  ///< v2: by input index, the MS2's peaks (Census::signal()'s n_peaks)
     std::vector<std::uint8_t> psm_tagged_;  ///< v2: by input index, 1 = best tag at E <= 0.01
     bool extras_ = false;
+    bool extras_mzqc_ = false;             ///< extras_ for an mzQC document, not just the TSV (setExtras())
     std::vector<Ms2Extra> ms2_extra_;      ///< by input index (extras_)
     std::vector<std::string> native_ids_;  ///< by input index (extras_)
     std::vector<long long> selected_keys_; ///< extras_: distinct, ascending (finish())

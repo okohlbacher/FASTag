@@ -180,8 +180,10 @@ namespace FASTag::Acquisition
       }
       else
       {
-        // DIAspeXtract and diaTracer name themselves in the mzML header.
-        const bool provenance = !src.mgf && !src.ra && mzmlHeaderProvenance(in);
+        // DIAspeXtract and diaTracer name themselves in the mzML header. Only an mzML has one: not an MGF, a
+        // vendor run read through ra, nor a Bruker .d (a directory) or .d.zip (an archive whose stored members
+        // could hold the same text).
+        const bool provenance = !src.mgf && !src.ra && !src.bruker && mzmlHeaderProvenance(in);
         std::function<MSSpectrum(Size)> head;
         std::shared_ptr<PeakMap> od_meta;
         if (src.mgf)
