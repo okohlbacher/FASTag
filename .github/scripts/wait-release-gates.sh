@@ -102,14 +102,16 @@ if [ "${1:-}" = gui ]; then
     # read this time (API errors are asked again, not taken for "no
     # candidate"). why: this poll could not read the run list, or the jobs or
     # receipt of a run of this tree; GATES_UNKNOWN_MAX such polls in a row
-    # fail. (A run whose commit cannot be read is waited for until the
-    # deadline: it may be of another tree.)
-    going=0; why=""
+    # fail -- unless another run of the tree is still running (a run that
+    # cannot be read must not cut off one that may still pass; the deadline
+    # bounds that). (A run whose commit cannot be read is waited for until
+    # the deadline: it may be of another tree.)
+    going=0; why=""; listfail=0; running=0
     # The body must be a run list: an empty or odd 2xx body is "not known", never "no runs".
     if ! runs=$(api "repos/$REPO/actions/workflows/$GWF/runs?event=workflow_dispatch&per_page=100" 2> "$TC/err" \
           | jq -er '(.workflow_runs | arrays) as $r | ($r | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.head_sha)"), ""'); then
       why="the $GWF runs could not be listed (GitHub API: $(tr '\n' ' ' < "$TC/err"))"
-      runs=""; going=1
+      runs=""; going=1; listfail=1
     fi
     while read -r id attempt status conclusion head; do
       [ -n "$id" ] || continue
@@ -137,9 +139,11 @@ if [ "${1:-}" = gui ]; then
         echo "$GWF run $id attempt $attempt: its receipt is not for tree ${TREE:0:12} at ${head:0:12} from this attempt"
         continue
       fi
-      [ "$status" = completed ] || going=$((going + 1))
+      [ "$status" = completed ] || { going=$((going + 1)); running=$((running + 1)); }
     done <<< "$runs"
-    if [ -n "$why" ]; then
+    if [ -n "$why" ] && [ "$listfail" = 0 ] && [ "$running" -gt 0 ]; then
+      echo "gui gate: $why (another run of the tree is still running: waiting for it)"
+    elif [ -n "$why" ]; then
       unknown=$((unknown + 1))
       echo "gui gate: not known this time ($unknown of ${GATES_UNKNOWN_MAX:-5} in a row): $why"
       [ "$unknown" -lt "${GATES_UNKNOWN_MAX:-5}" ] \
@@ -175,25 +179,29 @@ ERRF=$(mktemp); trap 'rm -f "$ERRF"' EXIT
 
 # receipt <run id> <attempt>: rc 0 with the receipt in $DIR when that attempt passed its gates; 1 its
 # release-complete has not ended (yet); 2 not known (a GitHub API error, an empty or odd body, a failed download);
-# 3 the receipt is not this release's (another release, release id, commit, run, attempt or pair; or none of that
-# name); 4 its release-complete ended without success. $WHY says which.
+# 3 the receipt is not this release's (another release, release id, commit, run, attempt or pair); 4 its
+# release-complete ended without success; 5 its release-complete job is absent, or it has no receipt of that name
+# (in draft mode: another draft's run; on a tag, final only when seen on two polls in a row: a listing may lag).
+# $WHY says which.
 receipt() {
   local id=$1 attempt=$2 rc_state names
   WHY=""
   rc_state=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" 2> "$ERRF" \
     | jq -er '.jobs | arrays | ([.[] | select(.name == "release-complete")][0]) as $j
-              | if $j == null or $j.conclusion == null then "pending" else $j.conclusion end') \
+              | if $j == null then "absent" elif $j.conclusion == null then "pending" else $j.conclusion end') \
     || { WHY="the jobs of $WF run $id attempt $attempt could not be read: $(tr '\n' ' ' < "$ERRF")"; return 2; }
   case "$rc_state" in
     success) ;;
     pending) WHY="release-complete of $WF run $id attempt $attempt has not ended"; return 1 ;;
+    absent) WHY="$WF run $id attempt $attempt has no release-complete job"; return 5 ;;
     *) WHY="release-complete of $WF run $id attempt $attempt ended $rc_state"; return 4 ;;
   esac
+  # Every page must be an artifact list (one odd page is "not known", not "no receipt").
   names=$(api "repos/$REPO/actions/runs/$id/artifacts?per_page=100" --paginate 2> "$ERRF" \
-    | jq -ers 'if ([.[] | .artifacts | arrays] | length) == 0 then error("no artifact list")
-               else [.[] | .artifacts | arrays | .[] | select(.expired == false) | .name] | join("\n") end') \
+    | jq -ers 'if length == 0 or any(.[]; (.artifacts | type) != "array") then error("no artifact list")
+               else [.[] | .artifacts[] | select(.expired == false) | .name] | join("\n") end') \
     || { WHY="the artifacts of $WF run $id could not be listed: $(tr '\n' ' ' < "$ERRF")"; return 2; }
-  grep -qxF "$NAME" <<< "$names" || { WHY="$WF run $id has no receipt $NAME (another release's run)"; return 3; }
+  grep -qxF "$NAME" <<< "$names" || { WHY="$WF run $id has no receipt $NAME"; return 5; }
   bash "$HERE/fetch-artifact.sh" "$id" "$NAME" "$DIR" 3 120 > /dev/null \
     || { WHY="the receipt $NAME of $WF run $id could not be fetched"; return 2; }
   jq -e --arg r "$REL" --arg s "$SHA" --argjson rid "$RID" --argjson run "$id" --argjson att "$attempt" \
@@ -206,22 +214,33 @@ receipt() {
       echo "$WF run $id attempt $attempt: its receipt is not for $REL ($RID) at $SHA from this attempt: $WHY"
       return 3; }
 }
-# settled <run id> <attempt>: rc 0 when the run, read directly (not from the list), is still at <attempt> and
-# completed; it prints its conclusion. 1: a re-run started since the list (not settled); 2: not readable (it
-# prints why).
-settled() {
+# current <run id>: the run read directly (not from the list): prints "<attempt> <status> <conclusion>"; rc 2 (and
+# why) when it cannot be read or the answer is odd.
+current() {
   local st a status conclusion
   st=$(api "repos/$REPO/actions/runs/$1" --jq '"\(.run_attempt) \(.status) \(.conclusion)"' 2> "$ERRF") \
     || { echo "$WF run $1 could not be read: $(tr '\n' ' ' < "$ERRF")"; return 2; }
   read -r a status conclusion <<< "$st"
-  [ "$a" = "$2" ] && [ "$status" = completed ] || return 1
+  [[ "$a" =~ ^[0-9]+$ ]] && [ -n "$status" ] || { echo "$WF run $1: odd answer '$st'"; return 2; }
+  echo "$a $status $conclusion"
+}
+# settled <run id> <attempt>: rc 0 when the run, read directly, is still at <attempt> and completed with a
+# conclusion; it prints the conclusion. 1: a re-run started since the list, or no conclusion yet (not settled);
+# 2: not readable (it prints why).
+settled() {
+  local st a status conclusion
+  st=$(current "$1") || { echo "$st"; return 2; }
+  read -r a status conclusion <<< "$st"
+  [ "$a" = "$2" ] && [ "$status" = completed ] && [ -n "$conclusion" ] && [ "$conclusion" != null ] || return 1
   echo "$conclusion"
 }
 
-unknown=0
+unknown=0; strike=""
 while :; do
   # Newest first. A failed listing, or an empty or odd body, is "not known" (asked again), never "no run".
-  poll_unknown=""
+  # progressing: in draft mode, a dispatch still running whose release-complete has not ended (this pair's run may
+  # be it): another run that cannot be read does not count toward GATES_UNKNOWN_MAX then (the deadline bounds it).
+  poll_unknown=""; progressing=0; last_strike=$strike; strike=""
   if ! runs=$(api "repos/$REPO/actions/workflows/$WF/runs?head_sha=$SHA&per_page=100" 2> "$ERRF" \
       | jq -er '(.workflow_runs | arrays) as $r | ($r | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.event) \(.status) \(.conclusion) \(.head_branch)"), ""'); then
     poll_unknown="the $WF runs of $SHA could not be listed: $(tr '\n' ' ' < "$ERRF")"; runs=""
@@ -235,15 +254,26 @@ while :; do
     fi
     receipt "$id" "$attempt"; r=$?
     if [ "$r" = 0 ]; then
-      echo "$WF run $id (attempt $attempt, $event): its gates passed for $REL ($RID) at $SHA"
-      exit 0
+      # Still that attempt (a re-run started since the list supersedes the receipt: the publish's recheck would
+      # refuse it, so wait for the new attempt's instead).
+      if ! cur=$(current "$id"); then poll_unknown="$cur"
+      elif [ "${cur%% *}" = "$attempt" ]; then
+        echo "$WF run $id (attempt $attempt, $event): its gates passed for $REL ($RID) at $SHA"
+        exit 0
+      else
+        echo "$WF run $id: a receipt of attempt $attempt, but the run is at attempt ${cur%% *} now: waiting for that one"
+        r=1
+      fi
     fi
+    # A run still going may not list its release-complete job or receipt yet: pending, not final.
+    [ "$r" = 5 ] && [ "$status" != completed ] && r=1
     [ "$r" = 2 ] && poll_unknown="$WHY"
+    [ "$r" = 1 ] && [ "$status" != completed ] && progressing=$((progressing + 1))
     if [ "$MODE" = tag ]; then
       # A completed run decides only once read directly at the same attempt (a re-run started since the list
       # keeps the wait going).
       c=""; sr=1
-      if [ "$status" = completed ] && { [ "$conclusion" != success ] || [ "$r" = 3 ] || [ "$r" = 4 ]; }; then
+      if [ "$status" = completed ] && { [ "$conclusion" != success ] || [ "$r" -ge 3 ]; }; then
         c=$(settled "$id" "$attempt"); sr=$?
         [ "$sr" = 2 ] && poll_unknown="$c"
       fi
@@ -252,7 +282,11 @@ while :; do
           echo "::error::$WF run $id of $REL (attempt $attempt) completed ($c) without passing its release gates; not publishing"
           exit 1
         fi
-        if [ "$r" = 3 ] || [ "$r" = 4 ]; then
+        # No release-complete job, or no receipt: final only when the previous poll saw the same (a lagging listing).
+        if [ "$r" = 5 ] && [ "$last_strike" != "$id/$attempt" ]; then
+          echo "$WHY; asking once more before failing"; strike="$id/$attempt"; r=1
+        fi
+        if [ "$r" -ge 3 ]; then
           # Completed green, and no receipt for this release can come from it any more (v1.21.0 waited 349
           # minutes for a receipt that named the tag's other draft).
           echo "::error::$WF run $id of $REL (attempt $attempt) completed green without a receipt for release id $RID at $SHA: $WHY. No receipt can come from it; not publishing (doc/CI.md, stuck-release triage: compare the drafts' release ids)"
@@ -262,7 +296,9 @@ while :; do
       break  # only the newest push run of the tag counts
     fi
   done <<< "$runs"
-  if [ -n "$poll_unknown" ]; then
+  if [ -n "$poll_unknown" ] && [ "$progressing" -gt 0 ]; then
+    echo "not known this time: $poll_unknown (a dispatch of this commit is still running: waiting for it)"
+  elif [ -n "$poll_unknown" ]; then
     unknown=$((unknown + 1))
     echo "not known this time ($unknown of ${GATES_UNKNOWN_MAX:-5} in a row): $poll_unknown"
     [ "$unknown" -lt "${GATES_UNKNOWN_MAX:-5}" ] \

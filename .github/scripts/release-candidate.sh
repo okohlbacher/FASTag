@@ -28,7 +28,11 @@
 # candidate exercised (v1.18.0, v1.21.0). An answer that is not known yet
 # (the GitHub API failed, or a dispatch run of the tree is still running) is
 # asked again every RC_POLL seconds (60) for up to RC_LOOKUP_WAIT seconds
-# (600); "no candidate" is final at once. A rebuild is only ever explicit:
+# (600); "no candidate" is final at once. The bound is on starting work, not
+# a hard wall clock: the first pass always looks at every run, the last
+# pause is cut so that one more pass starts at the deadline, and a later
+# pass stops before its next run once past it (a fetch under way, itself
+# bounded by fetch-artifact.sh, finishes). A rebuild is only ever explicit:
 # force_rebuild (promote_to) or the repository variable RELEASE_FORCE_REBUILD
 # naming the tag, which the workflows handle without calling this script.
 # RC_REQUIRE=0 (exactly; any other value counts as 1): the old answer
@@ -196,8 +200,8 @@ lookup() {
 }
 
 TREE=""; WID=""; PASS=0
-# The bound: the first pass looks at every run; after END no new pass starts, and a later pass stops before its
-# next run (one it is fetching finishes).
+# The bound (see the header): the first pass looks at every run; the last pause ends at END for one more pass,
+# which stops before its next run once past END.
 END=$(( $(date +%s) + ${RC_LOOKUP_WAIT:-600} ))
 while :; do
   PASS=$((PASS + 1))

@@ -7,7 +7,8 @@
 #             --jq); a missing file is a 404, a file "<name>.fail" a 500, a
 #             file "<name>.failn" holding N: a 502 for the next N calls; a file
 #             "<name>.failseq" ("1101"): call k fails when character k is 1 (then
-#             answers); a file "<name>.empty": an empty 200 body
+#             answers); a file "<name>.empty": an empty 200 body; a file
+#             "<name>.then.json": replaces <name>.json after it was served once
 #     releases (list, create), releases/<id> (get, PATCH), releases/<id>/assets
 #     (list), releases/assets/<id> (DELETE), uploads.github.com .../assets?name=N
 #     (POST --input) act on $GH_FIXTURES/releases.state.json, a JSON array
@@ -150,3 +151,4 @@ if [ -f "${f%.json}.failn" ] && [ "$(cat "${f%.json}.failn")" -gt 0 ]; then
 fi
 [ -f "$f" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
 out < "$f"
+if [ -f "${f%.json}.then.json" ]; then mv "${f%.json}.then.json" "$f"; fi

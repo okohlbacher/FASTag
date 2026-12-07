@@ -535,7 +535,8 @@ untested fallback. Since then:
   run) fails the run when no candidate of the tree is found, at once, with
   the reason. An answer that is not known yet (a GitHub API error, or a
   dispatch run of the tree still running) is asked again every 60 s for up
-  to 10 minutes (`RC_LOOKUP_WAIT`), then fails naming it. There is no silent
+  to 10 minutes (`RC_LOOKUP_WAIT`; the first pass always completes, one last
+  pass starts at the deadline), then fails naming it. There is no silent
   rebuild: a rebuild is only `force_rebuild` (with `promote_to`) or the
   repository variable `RELEASE_FORCE_REBUILD=<tag>` (then re-run both tag
   runs), and it shows as a "Forced rebuild" warning. The runs looked at are
@@ -556,16 +557,19 @@ untested fallback. Since then:
 - **A finished producer that cannot match is an error now.** In
   `wait-release-gates.sh` (tag mode), the newest windows.yml push run of the
   tag that completed green but whose release-complete ended without success,
-  that has no receipt, or whose receipt names another release id, attempt or
-  commit (v1.21.0: the tag's other draft, 349 minutes), fails at once,
-  naming the run, the attempt and both release ids. The verdict needs the
-  run read directly at the same attempt: a re-run started since the list
-  keeps the wait going.
+  or whose receipt names another release id, attempt or commit (v1.21.0: the
+  tag's other draft, 349 minutes), fails at once, naming the run, the
+  attempt and both release ids; one with no release-complete job or no
+  receipt at all fails on the second poll (a listing may lag). Every verdict,
+  and taking a receipt, needs the run read directly at the same attempt: a
+  re-run started since the list keeps the wait going.
 - **API errors are "not known", never "absent".** `wait-release-gates.sh`
   asks again at the next poll; 5 polls in a row that cannot tell
   (`GATES_UNKNOWN_MAX`: the run list, or the jobs, artifacts or receipt of
   the run that counts; in gui mode of a run of the tag's tree) fail with
-  gh's error. A readable poll resets the count. An empty or odd 200 body is
+  gh's error, unless another run that may still pass is running (a
+  promote_to pair, a newer gui-matrix run of the tree): then the deadline
+  bounds the wait. A readable poll resets the count. An empty or odd 200 body is
   not known either. A run whose commit cannot be read is still waited for
   until the deadline (it may be of another tree).
 - **codesign retries.** Every `codesign ... --timestamp` in ci.yml goes
