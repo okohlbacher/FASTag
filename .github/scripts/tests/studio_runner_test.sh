@@ -8,6 +8,11 @@
 #   - the hook admits only the owner's push, same-repository pull request
 #     and dispatch, never a fork's pull request, and both hooks take the
 #     job's signing keychains out of the user's search list;
+#   - two runners on the Studio: mac-studio (label studio: builds, signing,
+#     GUI) and mac-studio-test (label studio-test): only ci.yml's test-macos
+#     is routed to studio-test, and the hook admits nothing else there; both
+#     hooks remove App Store Connect key material (asc-api-key.*) from the
+#     runner's temp (studio_hooks_test.sh runs them);
 #   - a job reaches the studio only through the run's decision (ci.yml job
 #     version, gui-matrix.yml job plan, test-matrix's owner dispatch), which
 #     checks the owner and refuses forks; nothing else names a self-hosted
@@ -95,6 +100,13 @@ check("GITHUB_WORKSPACE" not in re.sub(r"#.*", "", hook), "the hook never takes 
 for nm, h in (("job-started", hook), ("job-completed", done_hook)):
     check('security list-keychains -d user -s' in h and 'grep -v "^$R/"' in h,
           "%s: takes this runner's signing keychains out of the user's search list" % nm)
+    check('T="$R/_work/_temp"' in h and h.count("-name 'asc-api-key.*'") >= 3 and "-exec rm -rf {} +" in h,
+          "%s: removes asc-api-key.* from the runner's own temp (a fixed path)" % nm)
+    check('NAME=$(sed -n' in h and '"$R/.runner"' in h, "%s: knows its runner by the registered name (.runner)" % nm)
+    check('[ "$NAME" != mac-studio ] || rm -rf /tmp/ci-bruker.tsv' in h, "%s: only mac-studio removes the build steps' /tmp names" % nm)
+check('mac-studio-test)\n    [ "${WF%%@*}" = okohlbacher/FASTag/.github/workflows/ci.yml ] && [ "${GITHUB_JOB:-}" = test-macos ] \\\n      || deny' in hook,
+      "the hook admits only ci.yml's test-macos on mac-studio-test")
+check(re.search(r'\*\) deny "runner', hook) is not None, "the hook refuses an unknown runner")
 
 for name in sorted(os.listdir(wfdir)):
     if not name.endswith((".yml", ".yaml")):
@@ -258,8 +270,20 @@ for x in ('[ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]', '[ "$ACT
 check("github.event.pull_request.head.repo.full_name" in json.dumps(v["mrunner"]["env"]), "ci.yml: mrunner reads the pull request's head repository")
 check("steps.mrunner.outputs.macos_runner" in json.dumps(v["legs"].get("env", {})) and
       'if [ "$MACOS_RUNNER" = studio ]' in v["legs"]["run"], "ci.yml: the studio labels go into the macOS legs only by mrunner")
-for jid in ("build-macos", "test-macos"):
-    check("macos_legs" in json.dumps(jobs[jid]["strategy"]), "ci.yml: %s runs on the macOS legs" % jid)
+check(json.dumps(jobs["build-macos"]["strategy"]["matrix"]) == json.dumps({"include": "${{ fromJSON(needs.version.outputs.macos_legs) }}"}),
+      "ci.yml: build-macos runs on the macOS legs (label studio on the studio)")
+check(json.dumps(jobs["test-macos"]["strategy"]["matrix"]) == json.dumps({"include": "${{ fromJSON(needs.version.outputs.macos_legs_test) }}"}),
+      "ci.yml: test-macos runs on the macOS test legs (label studio-test on the studio)")
+lr = v["legs"]["run"]
+check(lr.count('"studio-test"') == 1 and 'mact=$(jq -c \'map(select(.name | startswith("macos")) | .runner = ["self-hosted", "macOS", "ARM64", "studio-test"])\'' in lr
+      and "mact=$mac" in lr and 'echo "macos_legs_test=$mact"' in lr,
+      "ci.yml: the legs step puts studio-test only into macos_legs_test, else the GitHub-hosted legs")
+for wn in sorted(os.listdir(wfdir)):
+    if wn.endswith((".yml", ".yaml")):
+        txt = open(os.path.join(wfdir, wn)).read()
+        n = txt.count("studio-test")
+        check(n == 0 or (wn == "ci.yml" and "studio-test" not in json.dumps({k: j for k, j in jobs.items() if k != "version"})),
+              "%s: only ci.yml's job version names studio-test" % wn)
 steps = {st.get("name"): st for st in jobs["build-macos"]["steps"]}
 imp = steps["Import Apple Developer ID cert into CI keychain (macOS)"]
 check("openssl rand" in imp["run"] and "MACOS_KEYCHAIN_PASSWORD" not in json.dumps(imp),

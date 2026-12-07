@@ -25,7 +25,7 @@
 # when NSURLSession cannot reach Apple (2026-12-05: down for 2.5 h while curl
 # worked); --skip-netprobe skips that check (the replayed step still runs).
 #
-# Refuses to start while the Studio's FASTag runner has a job. Needs ssh to
+# Refuses to start while either of the Studio's FASTag runners has a job. Needs ssh to
 # the Studio (STUDIO, default oliver@100.94.67.26), and here git, gh (the
 # busy check; without it the hook log decides) and python3 with PyYAML.
 set -euo pipefail
@@ -37,16 +37,20 @@ SSH=(ssh -o BatchMode=yes -o ConnectTimeout=25 "$STUDIO")
 die() { echo "studio-preflight: $*" >&2; exit 2; }
 
 busy() {
-  # 0 = a FASTag job runs on the Studio now (or we cannot tell), 1 = idle.
+  # 0 = a FASTag job runs on the Studio now, on either runner (or we cannot
+  # tell), 1 = idle.
   local b
-  if b=$(gh api repos/okohlbacher/FASTag/actions/runners --jq '.runners[] | select(.name == "mac-studio") | .busy' 2>/dev/null) \
+  if b=$(gh api repos/okohlbacher/FASTag/actions/runners --jq '[.runners[] | select(.name == "mac-studio" or .name == "mac-studio-test") | .busy] | if length == 0 then "" else (any | tostring) end' 2>/dev/null) \
      && [ -n "$b" ]; then
     [ "$b" = true ]; return
   fi
-  # The hook log: the last job-started without its job-completed.
-  local last
-  last=$("${SSH[@]}" "grep -E 'job-(started|completed)' ~/gh-runners/FASTag.noindex/_diag/hooks.log | grep -v DENIED | tail -1") || return 0
-  case "$last" in *job-started*) return 0 ;; *) return 1 ;; esac
+  # The hook logs: the last job-started without its job-completed.
+  local last d
+  for d in FASTag.noindex FASTag-test.noindex; do
+    last=$("${SSH[@]}" "f=~/gh-runners/$d/_diag/hooks.log; [ -f \$f ] || exit 0; grep -E 'job-(started|completed)' \$f | grep -v DENIED | tail -1") || return 0
+    case "$last" in *job-started*) return 0 ;; esac
+  done
+  return 1
 }
 
 # The network probe on the Studio, over ssh (the script on stdin; seconds, no secrets).
@@ -74,7 +78,7 @@ start)
   done
   cd "$ROOT"
   SHA=$(git rev-parse --verify "$REF^{commit}") || die "no commit $REF"
-  if busy; then die "the Studio's FASTag runner has a job (or its state is unknown): not now"; fi
+  if busy; then die "a FASTag runner on the Studio has a job (or its state is unknown): not now"; fi
   if [ "$PROBE" = true ]; then
     netprobe || die "the Studio cannot reach Apple through NSURLSession (above): its signing and notarization would time out. Wait and retry, or pass --skip-netprobe"
   fi

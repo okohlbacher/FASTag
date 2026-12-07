@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# The Studio runners' hooks (tools/studio-runner/job-started.sh and
+# job-completed.sh) run, not read: in a scratch runner folder with a stub
+# `security`, for each of the two runners (doc/CI.md, "Two runners"):
+#   - App Store Connect key material (asc-api-key.* in the runner's temp)
+#     is removed at job start and job end, logged by name, other files kept;
+#   - mac-studio-test admits only ci.yml's test-macos, mac-studio any
+#     admitted job, an unknown runner nothing;
+#   - only mac-studio removes the fixed /tmp names of ci.yml's build steps.
+# The hooks kill their Runner.Worker ancestor on a refusal; the copies here
+# match a name no process has, so that a refusal never kills the CI job
+# running this test (checked: exactly one line changed).
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../../.." && pwd)
+[ -x /usr/bin/jq ] || { echo "studio_hooks_test: no /usr/bin/jq (the hook's gate needs it)"; exit 1; }
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
+passed=0 failed=0
+ok() { passed=$((passed + 1)); echo "ok   $1"; }
+bad() { failed=$((failed + 1)); echo "FAIL $1"; [ -z "${2:-}" ] || sed 's/^/     /' "$2"; }
+
+mkdir -p "$W/bin"
+cat > "$W/bin/security" <<'EOF'
+#!/bin/sh
+# stub: an empty runner search list and no default keychain
+exit 0
+EOF
+chmod +x "$W/bin/security"
+
+# runner NAME: a scratch runner folder with .runner (byte-order mark as config.sh writes it) and the hooks.
+runner() {
+  local d="$W/$1"
+  rm -rf "$d"; mkdir -p "$d/hooks" "$d/_work/_temp" "$d/_work/FASTag/FASTag" "$d/home"
+  printf '\357\273\277{\n  "agentId": 1,\n  "agentName": "%s",\n  "poolName": "Default"\n}\n' "$1" > "$d/.runner"
+  for h in job-started job-completed; do
+    sed 's/\*Runner\.Worker)/*Runner.Worker.never-in-tests)/' "$ROOT/tools/studio-runner/$h.sh" > "$d/hooks/$h.sh"
+  done
+  n=$(diff "$ROOT/tools/studio-runner/job-started.sh" "$d/hooks/job-started.sh" | grep -c '^>')
+  [ "$n" = 1 ] || { echo "studio_hooks_test: the worker-kill line of job-started.sh changed ($n lines replaced); adjust this test"; exit 1; }
+  # Key material as ci.yml's import step leaves it, and a file that must stay.
+  mkdir -p "$d/_work/_temp/asc-api-key.AbC12345"; echo SECRET-P8-BODY > "$d/_work/_temp/asc-api-key.AbC12345/AuthKey.p8"
+  echo SECRET-P8-BODY > "$d/_work/_temp/asc-api-key.loose"
+  echo keep > "$d/_work/_temp/other.txt"
+  echo "$d"
+}
+cat > "$W/event.json" <<'EOF'
+{"inputs": {"macos_runner": "default"}, "sender": {"login": "okohlbacher"}, "repository": {"full_name": "okohlbacher/FASTag"}}
+EOF
+# hook DIR job-started|job-completed JOB [WORKFLOW]: as the runner calls it (bash -e -o pipefail), a clean environment.
+hook() {
+  env -i PATH="$W/bin:/usr/bin:/bin:/usr/sbin:/sbin" HOME="$1/home" \
+    GITHUB_EVENT_NAME=workflow_dispatch GITHUB_REPOSITORY=okohlbacher/FASTag GITHUB_ACTOR=okohlbacher \
+    GITHUB_TRIGGERING_ACTOR=okohlbacher GITHUB_EVENT_PATH="$W/event.json" GITHUB_RUN_ID=1 GITHUB_RUN_ATTEMPT=1 \
+    GITHUB_JOB="$3" GITHUB_WORKFLOW_REF="okohlbacher/FASTag/.github/workflows/${4:-ci.yml}@refs/heads/x" \
+    bash -e -o pipefail "$1/hooks/$2.sh" > "$W/out" 2>&1
+}
+nokey() { [ -z "$(find "$1/_work/_temp" -maxdepth 1 -name 'asc-api-key.*')" ] && [ -f "$1/_work/_temp/other.txt" ]; }
+
+for name in mac-studio mac-studio-test; do
+  job=test-macos; [ "$name" = mac-studio ] && job=build-macos
+  for h in job-started job-completed; do
+    d=$(runner "$name")
+    if hook "$d" "$h" "$job" && nokey "$d"; then ok "$name $h: asc-api-key.* removed, other files kept"
+    else bad "$name $h: asc-api-key.* removed, other files kept" "$W/out"; fi
+    grep -q 'App Store Connect key material removed: asc-api-key.AbC12345 asc-api-key.loose' "$d/_diag/hooks.log" \
+      && ok "$name $h: the removal is logged by name" || bad "$name $h: the removal is logged by name" "$d/_diag/hooks.log"
+    ! grep -q SECRET-P8-BODY "$d/_diag/hooks.log" "$W/out" && ok "$name $h: no key content in the log or output" \
+      || bad "$name $h: no key content in the log or output"
+  done
+done
+d=$(runner mac-studio-test); rm -rf "$d"/_work/_temp/asc-api-key.*
+hook "$d" job-started test-macos && grep -q 'accepted:' "$d/_diag/hooks.log" && ! grep -q 'key material' "$d/_diag/hooks.log" \
+  && ok "nothing to remove: no log line" || bad "nothing to remove: no log line" "$W/out"
+
+# Roles.
+d=$(runner mac-studio-test)
+if hook "$d" job-started build-macos; then bad "mac-studio-test refuses build-macos" "$W/out"
+else grep -q "DENIED: job 'build-macos'" "$d/_diag/hooks.log" && ok "mac-studio-test refuses build-macos (signing stays on mac-studio)" \
+  || bad "mac-studio-test refuses build-macos" "$d/_diag/hooks.log"; fi
+d=$(runner mac-studio-test)
+if hook "$d" job-started test-macos gui-matrix.yml; then bad "mac-studio-test refuses gui-matrix.yml" "$W/out"
+else ok "mac-studio-test refuses a gui-matrix.yml job (the GUI replay stays on mac-studio)"; fi
+d=$(runner mac-studio-test)
+hook "$d" job-started test-macos && ok "mac-studio-test admits ci.yml's test-macos" || bad "mac-studio-test admits ci.yml's test-macos" "$W/out"
+d=$(runner mac-studio)
+hook "$d" job-started gui-replay gui-matrix.yml && ok "mac-studio admits gui-matrix.yml's gui-replay" || bad "mac-studio admits gui-matrix.yml's gui-replay" "$W/out"
+d=$(runner other-box)
+if hook "$d" job-started test-macos; then bad "an unknown runner name admits nothing" "$W/out"
+else grep -q "DENIED: runner 'other-box'" "$d/_diag/hooks.log" && ok "an unknown runner name admits nothing" || bad "an unknown runner name admits nothing" "$d/_diag/hooks.log"; fi
+d=$(runner mac-studio); rm -f "$d/.runner"
+if hook "$d" job-started build-macos; then bad "no .runner: nothing admitted" "$W/out"; else ok "no .runner: nothing admitted"; fi
+d=$(runner mac-studio)
+if hook "$d" job-started build-macos other.yml; then bad "the workflow gate still holds" "$W/out"; else ok "the workflow gate still holds (other.yml refused)"; fi
+
+# The fixed /tmp names of the build steps: mac-studio only.
+for h in job-started job-completed; do
+  d=$(runner mac-studio-test); echo x > /tmp/ci-bruker.log
+  hook "$d" "$h" test-macos; [ -f /tmp/ci-bruker.log ] && ok "mac-studio-test $h leaves /tmp/ci-bruker.log (a build beside it)" \
+    || bad "mac-studio-test $h leaves /tmp/ci-bruker.log" "$W/out"
+  d=$(runner mac-studio)
+  hook "$d" "$h" build-macos; [ ! -e /tmp/ci-bruker.log ] && ok "mac-studio $h removes /tmp/ci-bruker.log" \
+    || bad "mac-studio $h removes /tmp/ci-bruker.log" "$W/out"
+done
+echo "studio_hooks_test: $passed passed, $failed failed"
+[ "$failed" = 0 ]

@@ -197,7 +197,8 @@ env:
   # passed, writes the manifest. A v* tag of the same git tree attaches
   # those files instead of building them again (job version, promote).
   # The macOS parts may come from the studio (rc-manifest.py records
-  # self-hosted:mac-studio; release-candidate.sh admits no other self-hosted runner).
+  # self-hosted:mac-studio; release-candidate.sh admits no other self-hosted
+  # runner but the studio's test runner mac-studio-test, which builds no part).
   RC_CANDIDATE: ${{ inputs.gui_dry_run && inputs.gui_full_payload && 'true' || 'false' }}
 
 jobs:
@@ -238,9 +239,11 @@ jobs:
       linux_legs: ${{ steps.legs.outputs.linux_legs }}
       linux_x64_leg: ${{ steps.legs.outputs.linux_x64_leg }}
       linux_arm64_leg: ${{ steps.legs.outputs.linux_arm64_leg }}
-      # build-macos and test-macos: the studio's labels when macos_runner is
-      # studio, else macos-15.
+      # build-macos: the studio's labels when macos_runner is studio, else
+      # macos-15. test-macos: the studio's test runner (label studio-test),
+      # else macos-15.
       macos_legs: ${{ steps.legs.outputs.macos_legs }}
+      macos_legs_test: ${{ steps.legs.outputs.macos_legs_test }}
       # studio or github (step mrunner)
       macos_runner: ${{ steps.mrunner.outputs.macos_runner }}
     steps:
@@ -460,14 +463,19 @@ jobs:
             echo "linux_legs=$(jq -c 'map(select(.name | startswith("linux")))' <<<"$legs")"
             echo "linux_x64_leg=$(jq -c 'map(select(.name == "linux-x64"))' <<<"$legs")"
             echo "linux_arm64_leg=$(jq -c 'map(select(.name == "linux-arm64"))' <<<"$legs")"
-            # The studio: the self-hosted runner's labels instead of macos-15,
-            # for build-macos and test-macos alike.
+            # The studio: the self-hosted runners' labels instead of macos-15.
+            # build-macos on mac-studio (label studio: signing, packaging),
+            # test-macos on mac-studio-test (label studio-test: ctest only),
+            # a second runner on the same Mac (doc/CI.md, "Two runners").
             if [ "$MACOS_RUNNER" = studio ]; then
               mac=$(jq -c 'map(select(.name | startswith("macos")) | .runner = ["self-hosted", "macOS", "ARM64", "studio"])' <<<"$legs")
+              mact=$(jq -c 'map(select(.name | startswith("macos")) | .runner = ["self-hosted", "macOS", "ARM64", "studio-test"])' <<<"$legs")
             else
               mac=$(jq -c 'map(select(.name | startswith("macos")))' <<<"$legs")
+              mact=$mac
             fi
             echo "macos_legs=$mac"
+            echo "macos_legs_test=$mact"
           } >> "$GITHUB_OUTPUT"
           echo "build legs: $(jq -r 'map(.name) | join(", ")' <<<"$legs")" | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -2762,11 +2770,13 @@ jobs:
           path: validator-reports
           if-no-files-found: warn
 
-  # After build-macos: its conda list is what this job installs, and the
-  # studio has one runner, which runs one job at a time (a test job waiting
-  # there for a build job that cannot start would hold the runner until the
-  # wait ran out). With a second runner for tests, the wait of step "The
-  # build job's conda environment list" alone would do.
+  # On the studio's test runner (mac-studio-test, label studio-test; doc/CI.md
+  # "Two runners"), beside the builds and GUI jobs of mac-studio. Still after
+  # build-macos: its conda list is what this job installs, and the step "The
+  # build job's conda environment list" waits at most 45 minutes for it. A
+  # build queued behind other jobs of mac-studio (a second run, a candidate,
+  # the GUI replay) can take longer than that, and the test job would then
+  # fail after holding the test runner the whole time.
   test-macos:
     name: ${{ matrix.name }}
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
@@ -2779,7 +2789,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.version.outputs.macos_legs) }}
+        include: ${{ fromJSON(needs.version.outputs.macos_legs_test) }}
     steps: *test-steps
 
   # ------------------------------------------------------------ merge gate
@@ -2913,13 +2923,15 @@ jobs:
       # draft per tag, notarization by submission ID. Seconds; they decide
       # what a release attaches, so they run on every PR.
       # And the studio fallback's policy over the workflow files (doc/CI.md),
-      # and that the Studio preflight can evaluate every macOS step.
+      # the Studio runners' hooks run in a scratch folder, and that the
+      # Studio preflight can evaluate every macOS step.
       - name: Release scripts (stub tests)
         run: |
           bash .github/scripts/tests/release_scripts_test.sh
           bash .github/scripts/tests/notarize_test.sh
           bash .github/scripts/tests/conda_explicit_test.sh
           bash .github/scripts/tests/studio_runner_test.sh
+          bash .github/scripts/tests/studio_hooks_test.sh
           bash .github/scripts/tests/dotnet_fetch_test.sh
           bash .github/scripts/tests/studio_preflight_test.sh
           bash .github/scripts/tests/score_baseline_test.sh
