@@ -724,7 +724,7 @@ if(FASTAG_BUILD_TESTS)
 
   # Integration: -recon_id_out in mzid, idXML and mzTab holds what -recon_out
   # holds; .mzid is empty (0 bytes) without placements; with
-  # FASTAG_BASELINE_BIN all of it equals the baseline's (the pinned 1.18.1
+  # FASTAG_BASELINE_BIN all of it equals the baseline's (the pinned 1.21.3
   # release on the node gate; an older one through tools/baseline_compat.sh).
   add_test(NAME recon_ids_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_ids_test.sh $<TARGET_FILE:FASTag>
@@ -734,7 +734,7 @@ if(FASTAG_BUILD_TESTS)
 
   # Baseline identity: every legacy output of this build equals the baseline
   # binary's on the fixtures, after date/version masking. Needs
-  # FASTAG_BASELINE_BIN (on the node gate: the pinned 1.18.1 release; any
+  # FASTAG_BASELINE_BIN (on the node gate: the pinned 1.21.3 release; any
   # release from 1.11.0 at the legacy defaults, tools/baseline_compat.sh, #178);
   # SKIPs without it.
   # buildtaxdb is compared too when FASTAG_BASELINE_BUILDTAXDB is set. With
