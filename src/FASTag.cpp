@@ -3025,25 +3025,88 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     FASTag::ComplTol::Estimate est;
     Size n_conf = 0;
   };
-  const auto measure_complement = [&](const std::vector<MSSpectrum>& probe_specs, const FASTag::Param& by_base,
+  // The probes read through readers of their own, one per OpenMP thread,
+  // made on first use and dropped after the probes (as the tagging loop
+  // gives each thread its own reader): the main reader stays as it was.
+  // Thermo .raw: one clone of the input's reader per thread.
+  std::vector<std::unique_ptr<IMSExperimentRandomAccess>> thermo_probe_readers(static_cast<size_t>(read_threads));
+  const auto thermo_probe_reader = [&]() -> IMSExperimentRandomAccess& {
+    std::unique_ptr<IMSExperimentRandomAccess>& r = thermo_probe_readers.at(static_cast<size_t>(omp_get_thread_num()));
+    if (!r) r = vra->clone();
+    return *r;
+  };
+  std::vector<std::unique_ptr<FASTag::IndexedMzMLReader>> probe_freaders(static_cast<size_t>(read_threads));
+  std::vector<std::unique_ptr<FASTag::MgfReader>> probe_mreaders(static_cast<size_t>(read_threads));
+  std::vector<std::unique_ptr<OnDiscMSExperiment>> probe_oreaders(static_cast<size_t>(read_threads));
+  // Spectrum i as read_spectrum() reads it, from inside a parallel region
+  // (not mzPeak, which the probes read in a pass of their own).
+  const auto probe_read = [&](Size i) -> MSSpectrum {
+    const size_t t = static_cast<size_t>(omp_get_thread_num());
+    if (mgf)
+    {
+      std::unique_ptr<FASTag::MgfReader>& r = probe_mreaders.at(t);
+      if (!r) r = std::make_unique<FASTag::MgfReader>(*mgf);
+      return r->getSpectrum(i);
+    }
+    if (vra) return thermo_probe_reader().getSpectrum(i);
+    if (fastmz)
+    {
+      std::unique_ptr<FASTag::IndexedMzMLReader>& r = probe_freaders.at(t);
+      if (!r) r = std::make_unique<FASTag::IndexedMzMLReader>(*fastmz);
+      return r->getSpectrum(i, by_analyzer ? FASTag::IndexedMzMLReader::ALL_FIELDS |
+                                                 FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS
+                                           : FASTag::IndexedMzMLReader::ALL_FIELDS);
+    }
+    if (streaming)
+    {
+      std::unique_ptr<OnDiscMSExperiment>& r = probe_oreaders.at(t);
+      if (!r) r = std::make_unique<OnDiscMSExperiment>(*ondisc);
+      return r->getSpectrum(i);
+    }
+    return exp[i];
+  };
+  // The probe readers' direct decoding, handed back to the main reader as
+  // its own serial reads of the same spectra would have left it (speed
+  // only: both decoders give the same spectrum bit for bit).
+  const auto settle_probe_readers = [&]() {
+    if (!fastmz) return;
+    std::size_t n_direct = 0, n_openms = 0;
+    for (const auto& r : probe_freaders)
+      if (r)
+      {
+        n_direct += r->directDecoded();
+        n_openms += r->openmsDecoded();
+      }
+    if (n_direct == 0 && n_openms >= FASTag::IndexedMzMLReader::DIRECT_PROBE) fastmz->setDirectDecoding(false);
+  };
+  // A probe's spectra, by index into the run: read (and sorted) by the
+  // thread that tags each one, so no more than one spectrum per thread is
+  // held at a time. mzPeak input: the copies its probe pass keeps (held).
+  // The first failure in probe order is rethrown after the loop.
+  std::map<Size, MSSpectrum> held;  // mzPeak: the accepted candidates, as read
+  const auto measure_complement = [&](const std::vector<Size>& picked, const FASTag::Param& by_base,
                                       const FASTag::Param* cz_base, double window) {
     namespace CT = FASTag::ComplTol;
+    const int team = read_threads;
+    static_cast<void>(team);  // used by the pragma only
     const FASTag::Param probe_by = CT::probeParam(by_base, window);
     const FASTag::Tables probe_tab_by(probe_by);
     const bool any_cz = cz_base != nullptr;
     const FASTag::Param probe_cz = any_cz ? CT::probeParam(*cz_base, window) : probe_by;
     const FASTag::Tables probe_tab_cz(probe_cz);
-    std::vector<std::vector<double>> per_spec(probe_specs.size());
-    std::vector<char> confident(probe_specs.size(), 0);
+    std::vector<std::vector<double>> per_spec(picked.size());
+    std::vector<char> confident(picked.size(), 0);
     // An exception must not leave the OpenMP region (std::terminate): each
     // iteration stores its own and the first is rethrown after the loop.
-    std::vector<std::exception_ptr> probe_failed(probe_specs.size());
-#pragma omp parallel for schedule(dynamic, 8)
-    for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(probe_specs.size()); ++k)
+    std::vector<std::exception_ptr> probe_failed(picked.size());
+#pragma omp parallel for schedule(dynamic, 1) num_threads(team)
+    for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(picked.size()); ++k)
     {
       try
       {
-        const MSSpectrum& s = probe_specs[static_cast<Size>(k)];
+        const Size idx = picked[static_cast<Size>(k)];
+        MSSpectrum s = mzs ? held.at(idx) : probe_read(idx);
+        s.sortByPosition();
         const Precursor& pc = s.getPrecursors().front();
         // The series rule of the tagging pass (IonSeries::seriesInRun).
         const FASTag::IonSeries::Series sr =
@@ -3072,40 +3135,38 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     r.n_conf = static_cast<Size>(std::count(confident.begin(), confident.end(), char(1)));
     return r;
   };
-  // The probe draw: a uniform draw of 4x the probe size over all spectra
+  // The probe draws: a uniform draw of 4x the probe size over all spectra
   // (MS1 included; the level is known only once read), every one read; of
-  // the MS2 among them that @p keep accepts, a second uniform draw keeps the
+  // the MS2 among them that a probe accepts, a second uniform draw keeps the
   // probe size (ComplTol::pickProbe), so the probe spans the whole run.
-  // mzPeak input (read in one pass by MzPeakStream) reads the same
+  // The run's auto window accepts every MS2 with peaks and a precursor, the
+  // ion-trap window those of them that are ion trap: both draw the same
+  // candidates (same size, same seed), so one pass reads them for both, in
+  // parallel; the first failure in index order is rethrown, as the serial
+  // read would. mzPeak input (read in one pass by MzPeakStream) reads the
   // candidates in a pass of its own before the tagging pass
   // (readMzPeakSpectra, centroided as the tagging pass centroids) and keeps
   // the accepted ones, so the probe is the one the same run read as mzML
   // draws. @p pass_s, when given, receives that pass's wall time.
-  // Thermo .raw: the probes read through one clone of the input's reader
-  // per OpenMP thread (as the tagging loop does), made on first use and
-  // dropped after the probes.
-  std::vector<std::unique_ptr<IMSExperimentRandomAccess>> thermo_probe_readers(static_cast<size_t>(read_threads));
-  const auto thermo_probe_reader = [&]() -> IMSExperimentRandomAccess& {
-    std::unique_ptr<IMSExperimentRandomAccess>& r = thermo_probe_readers.at(static_cast<size_t>(omp_get_thread_num()));
-    if (!r) r = vra->clone();
-    return *r;
+  struct ProbeCandidates
+  {
+    std::vector<Size> all;   ///< accepted for the run's auto window
+    std::vector<Size> itms;  ///< accepted for the ion-trap window
   };
-  const auto draw_probe = [&](Size want, auto&& keep, double* pass_s = nullptr) {
-    namespace CT = FASTag::ComplTol;
+  const auto scan_candidates = [&](Size want, bool want_all, bool want_itms, double* pass_s = nullptr) {
     // A local for the num_threads clauses: MSVC's OpenMP does not resolve a
     // captured variable there.
     const int team = read_threads;
     static_cast<void>(team);  // used by the pragmas only
     const FASTag::SampleMask cand = FASTag::sampleByCount(n_total, std::min<Size>(n_total, 4 * want), 0x434F4D50u);
-    const auto accept = [&keep](const MSSpectrum& s) {
-      return s.getMSLevel() == 2 && !s.empty() && !s.getPrecursors().empty() && keep(s);
+    const auto base = [](const MSSpectrum& s) {
+      return s.getMSLevel() == 2 && !s.empty() && !s.getPrecursors().empty();
     };
-    std::vector<Size> ms2_idx;
-    std::map<Size, MSSpectrum> held;  // mzPeak: the accepted candidates, as read
+    ProbeCandidates out;
+    std::vector<Size> cand_idx;
     if (mzs)
     {
       const auto a = std::chrono::steady_clock::now();
-      std::vector<Size> cand_idx;
       for (Size i = 0; i < n_total; ++i)
         if (cand[i]) cand_idx.push_back(i);
       Size k = 0;
@@ -3113,30 +3174,34 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           in, mzpeak_decode_threads, cand_idx,
           [&](MSSpectrum& s) {
             const Size i = cand_idx[k++];
-            if (!accept(s)) return;
-            ms2_idx.push_back(i);
+            if (!base(s)) return;
+            const bool all = want_all;
+            const bool it = want_itms && is_itms(s);
+            if (!all && !it) return;
+            if (all) out.all.push_back(i);
+            if (it) out.itms.push_back(i);
             held.emplace(i, std::move(s));
           },
           pick_mzpeak);
       if (pass_s) *pass_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+      return out;
     }
-    else if (vra)
+    // Per candidate: 1 accepted by the auto window, 2 by the ion-trap window.
+    std::vector<char> passed;
+    std::vector<std::exception_ptr> failed;
+    if (vra)
     {
-      // Thermo .raw: what accept() reads but the peaks is in the scan
+      // Thermo .raw: what the acceptance reads but the peaks is in the scan
       // header (the MS level is indexed; precursors, filter string and
       // instrument configuration come with the metadata, which decodes no
       // peaks -- and, unlike a full read, no parent MS1 for the precursor
-      // intensity). Only a scan that passes there has its peaks read
-      // (alone) for the emptiness test, so a run whose MS2 keep() rejects
-      // decodes nothing. The decision is accept()'s on the scan as read:
-      // the same set, in the same order, as reading every candidate. The
-      // candidates are read in parallel (thermo_probe_reader), the first
-      // failure in index order rethrown, as the serial read would.
-      std::vector<Size> cand_idx;
+      // intensity). Only a scan a probe still wants has its peaks read
+      // (alone) for the emptiness test, so a run whose MS2 no probe wants
+      // decodes nothing. The decision is the one on the scan as read.
       for (Size i = 0; i < n_total; ++i)
         if (cand[i] && vra->getSpectrumMSLevel(i) == 2) cand_idx.push_back(i);
-      std::vector<char> passed(cand_idx.size(), 0);
-      std::vector<std::exception_ptr> failed(cand_idx.size());
+      passed.assign(cand_idx.size(), 0);
+      failed.resize(cand_idx.size());
 #pragma omp parallel for schedule(dynamic, 16) num_threads(team)
       for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(cand_idx.size()); ++k)
       {
@@ -3145,71 +3210,58 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {
           IMSExperimentRandomAccess& r = thermo_probe_reader();
           const MSSpectrum head = FASTag::Thermo::ms2Metadata(r, cand_idx[uk]);
-          if (head.getMSLevel() != 2 || head.getPrecursors().empty() || !keep(head)) continue;
-          passed[uk] = r.getSpectrumPeaks(cand_idx[uk]).empty() ? 0 : 1;
+          if (head.getMSLevel() != 2 || head.getPrecursors().empty()) continue;
+          const char m = static_cast<char>((want_all ? 1 : 0) | (want_itms && is_itms(head) ? 2 : 0));
+          if (m == 0) continue;
+          passed[uk] = r.getSpectrumPeaks(cand_idx[uk]).empty() ? 0 : m;
         }
         catch (...)
         {
           failed[uk] = std::current_exception();  // an exception must not leave the region
         }
       }
-      for (Size k = 0; k < cand_idx.size(); ++k)
-      {
-        if (failed[k]) std::rethrow_exception(failed[k]);
-        if (passed[k]) ms2_idx.push_back(cand_idx[k]);
-      }
-      t_step = step_("probe_scan", t_step);
     }
     else
     {
       for (Size i = 0; i < n_total; ++i)
-      {
-        if (!cand[i]) continue;
-        if (accept(read_spectrum(i))) ms2_idx.push_back(i);
-      }
-    }
-    std::vector<MSSpectrum> probe_specs;
-    probe_specs.reserve(want);
-    const std::vector<Size> picked = CT::pickProbe(ms2_idx, want, 0x50524F42u);
-    if (vra)
-    {
-      // Thermo .raw: the probe spectra read in full (as the tagging loop
-      // reads them), in parallel, kept in draw order.
-      probe_specs.resize(picked.size());
-      std::vector<std::exception_ptr> failed(picked.size());
+        if (cand[i]) cand_idx.push_back(i);
+      passed.assign(cand_idx.size(), 0);
+      failed.resize(cand_idx.size());
 #pragma omp parallel for schedule(dynamic, 4) num_threads(team)
-      for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(picked.size()); ++k)
+      for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(cand_idx.size()); ++k)
       {
         const Size uk = static_cast<Size>(k);
         try
         {
-          probe_specs[uk] = thermo_probe_reader().getSpectrum(picked[uk]);
-          probe_specs[uk].sortByPosition();
+          const MSSpectrum s = probe_read(cand_idx[uk]);
+          if (!base(s)) continue;
+          passed[uk] = static_cast<char>((want_all ? 1 : 0) | (want_itms && is_itms(s) ? 2 : 0));
         }
         catch (...)
         {
-          failed[uk] = std::current_exception();
+          failed[uk] = std::current_exception();  // an exception must not leave the region
         }
       }
-      for (const std::exception_ptr& e : failed)
-        if (e) std::rethrow_exception(e);
-      t_step = step_("probe_read", t_step);
-      return probe_specs;
     }
-    for (const Size i : picked)
+    for (Size k = 0; k < cand_idx.size(); ++k)
     {
-      MSSpectrum s = mzs ? std::move(held.at(i)) : read_spectrum(i);
-      s.sortByPosition();
-      probe_specs.push_back(std::move(s));
+      if (failed[k]) std::rethrow_exception(failed[k]);
+      if (passed[k] & 1) out.all.push_back(cand_idx[k]);
+      if (passed[k] & 2) out.itms.push_back(cand_idx[k]);
     }
-    return probe_specs;
+    t_step = step_("probe_scan", t_step);
+    return out;
   };
+  const Size compl_probe_want = static_cast<Size>(FASTag::Cli::Fixed::COMPLEMENT_PROBE);
+  double mzpeak_pass_s = 0;
+  const ProbeCandidates probe_cands =
+      compl_auto || by_analyzer ? scan_candidates(compl_probe_want, compl_auto, by_analyzer, &mzpeak_pass_s)
+                                : ProbeCandidates();
   if (compl_auto)
   {
     namespace CT = FASTag::ComplTol;
-    const Size want = static_cast<Size>(FASTag::Cli::Fixed::COMPLEMENT_PROBE);
     const double window = CT::measurementWindow(p.frag_tol, p.tol_ppm);
-    const std::vector<MSSpectrum> probe_specs = draw_probe(want, [](const MSSpectrum&) { return true; });
+    const std::vector<Size> probe_specs = CT::pickProbe(probe_cands.all, compl_probe_want, 0x50524F42u);
     const ComplProbe cp =
         measure_complement(probe_specs, len_params.front(), len_params_cz.empty() ? nullptr : &len_params_cz.front(),
                            window);
@@ -3282,7 +3334,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // every Param as before (byte-identical tags); an ion-trap spectrum found
   // later in such a run still gets the ion-trap tolerance, with the
   // -complement_tolerance window. Not under -stream. mzPeak input (read in
-  // one pass) draws the same probe in a pass of its own (draw_probe); an
+  // one pass) draws the same probe in a pass of its own (scan_candidates); an
   // archive without filter strings or analyzer metadata (OpenMS before
   // OpenMS/OpenMS#10955 drops the filter string) finds no ion-trap MS2 and
   // keeps its tags.
@@ -3290,9 +3342,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (by_analyzer)
   {
     namespace CT = FASTag::ComplTol;
-    const Size want = static_cast<Size>(FASTag::Cli::Fixed::COMPLEMENT_PROBE);
-    double mzpeak_pass_s = 0;
-    const std::vector<MSSpectrum> it_specs = draw_probe(want, is_itms, &mzpeak_pass_s);
+    const std::vector<Size> it_specs = CT::pickProbe(probe_cands.itms, compl_probe_want, 0x50524F42u);
     t_step = step_("itms_draw", t_step);
     // 1.20.1 (G3): -isotope_error's resolution check (Hyp::validate, phase 1)
     // saw -fragment_tolerance only; the run's ion-trap MS2 are tagged at
@@ -3378,7 +3428,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::cerr << itms_log_ << std::endl;
   }
 
+  settle_probe_readers();
   thermo_probe_readers.clear();
+  probe_freaders.clear();
+  probe_mreaders.clear();
+  probe_oreaders.clear();
+  held.clear();
   t_step = step_("itms_probe", t_step);
   const auto t_tables_a = std::chrono::steady_clock::now();
   g_t_probe = std::chrono::duration<double>(t_tables_a - t_probe_a).count();
