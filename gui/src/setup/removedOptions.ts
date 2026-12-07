@@ -54,6 +54,10 @@ export interface RemovedRow {
   /// The default in the last release that had the option ('' for none or
   /// for a value row): a saved value equal to it goes without being named.
   oldDefault?: string
+  /// 'ignore' (1.22, owner 2026-12-07): the CLI ignores an -ini item at
+  /// oldDefault with a warning instead of refusing it; the app, to match,
+  /// names the dropped value in its summary line even at oldDefault.
+  iniAtDefault?: string
 }
 
 export const REMOVED: readonly RemovedRow[] = (manifest as { removed?: RemovedRow[] }).removed ?? []
@@ -327,7 +331,7 @@ export function mapRemoved<T = ParamValue>(
   for (const [name, v] of Object.entries(values)) {
     const row = rowOf(rows, name, v, from)
     if (!row) continue
-    const c: RemovedChange = { name, value: valueText(v), ofValue: row.value !== '', kind: 'dropped', reported: !unset(v) && !atOldDefault(valueText(v), row.oldDefault), removedIn: row.removedIn }
+    const c: RemovedChange = { name, value: valueText(v), ofValue: row.value !== '', kind: 'dropped', reported: !unset(v) && (row.iniAtDefault === 'ignore' || !atOldDefault(valueText(v), row.oldDefault)), removedIn: row.removedIn }
     // A removed value goes; the option keeps its default.
     delete out[name]
     changes.push(c)

@@ -942,7 +942,9 @@ Error: 2 options were removed; see the CHANGELOG, "Removed". Nothing was run.
 ```
 
 Every removed name of the file is listed at once, so an old INI is fixed in one pass: delete the lines named, or
-replace them as the message says. FASTag never rewrites a file or a command line. The list is
+replace them as the message says. One exception (1.22): `-alkylation_alias_budget` at its 1.21 default `0.0` in an
+INI or CTD file is ignored with a one-line warning instead (column `ini_at_default` of the list); any other value,
+a JSON INI and the command line still stop the run. FASTag never rewrites a file or a command line. The list is
 `data/cli/removed-options.tsv` (name, removed value, replacement, release, reason); the app maps saved settings,
 presets, imported INI files and History re-runs by the same list and says in one line what it changed. The
 CHANGELOG's "Removed" sections list the same names.

@@ -22,13 +22,19 @@
 
 ### Removed
 
-**Breaking:** a command line or INI file with this option stops with exit code 6 and says what to use instead.
+**Breaking on the command line:** this option there, with any value, stops the run with exit code 6 and says what
+to use instead.
 
 - `-alkylation_alias_budget` (`<kappa>`, opt-in since 1.18.0): the budget is the default and kappa is fixed at 0.5.
-  Use `-alkylation_alias_needs_database` for `-alkylation_alias_budget 0`. An INI written by FASTag 1.18 to 1.21
-  (`-write_ini`, `-params_out`) holds the item, at 0.0 unless set, so it stops too: remove the item or write a new
-  INI. The app maps saved settings, presets, imported INIs and History re-runs by dropping it (the new default
-  applies).
+  Use `-alkylation_alias_needs_database` for `-alkylation_alias_budget 0`. **Old INI files keep working:** an INI or
+  CTD written by FASTag 1.18 to 1.21 (`-write_ini`, `-params_out`) holds the item at its default `0.0`; such an item
+  is ignored with one warning line, `Warning: -alkylation_alias_budget is removed in 1.22: the alias budget is now
+  the default; use -alkylation_alias_needs_database to turn it off (ignored in <file>, which holds its old default
+  0.0)`, and the run goes on with the new default (owner decision 2026-12-07; the file is not changed). Any other
+  value in an INI, the item in a JSON `-ini` (or in a UTF-16 INI, or as an ITEM with an end tag: forms `-write_ini`
+  never writes) still stop with exit code 6. The table marks such a row with its
+  new column `ini_at_default` (`ignore`). The app drops the saved value from settings, presets, imported INIs and
+  History re-runs and names it in its one summary line, also at `0.0`.
 
 ## 1.21.2 (2026-12-06)
 

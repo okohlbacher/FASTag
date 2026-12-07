@@ -45,15 +45,19 @@ namespace FASTag::Removed
         if (line.empty() || line[0] == '#') continue;
         if (!header)
         {
-          if (line != "name\tvalue\treplacement\tremoved_in\treason\tapp\told_default")
+          if (line != "name\tvalue\treplacement\tremoved_in\treason\tapp\told_default\tini_at_default")
             throw std::runtime_error("removed-options.tsv: unexpected header: " + line);
           header = true;
           continue;
         }
         const std::vector<std::string> c = splitTabs(line);
-        if (c.size() != 7) throw std::runtime_error("removed-options.tsv: not 7 cells: " + line);
+        if (c.size() != 8) throw std::runtime_error("removed-options.tsv: not 8 cells: " + line);
         const auto cell = [](const std::string& s) { return s == "-" ? std::string() : s; };
-        Row r{c[0], cell(c[1]), cell(c[2]), c[3], c[4], c[5], cell(c[6])};
+        if (c[7] != "-" && c[7] != "ignore")
+          throw std::runtime_error("removed-options.tsv: ini_at_default is neither - nor ignore: " + line);
+        Row r{c[0], cell(c[1]), cell(c[2]), c[3], c[4], c[5], cell(c[6]), c[7] == "ignore"};
+        if (r.ini_ignore_at_default && (!r.value.empty() || r.old_default.empty()))
+          throw std::runtime_error("removed-options.tsv: ini_at_default ignore needs an option row with an old_default: " + line);
         if (r.name.empty() || r.removed_in.empty() || r.reason.empty() || r.app.empty())
           throw std::runtime_error("removed-options.tsv: empty name, removed_in, reason or app: " + line);
         rows.push_back(std::move(r));
@@ -176,7 +180,28 @@ namespace FASTag::Removed
       return false;
     }
 
-    void scanXml(const std::string& text, std::vector<const Row*>& found)
+    /// Whether @p v spells @p d: the same text, or both numbers of the same value ("0" for "0.0").
+    bool sameValue(const std::string& v, const std::string& d)
+    {
+      if (v == d) return true;
+      if (v.empty() || d.empty()) return false;
+      char* ev = nullptr;
+      char* ed = nullptr;
+      const double a = std::strtod(v.c_str(), &ev);
+      const double b = std::strtod(d.c_str(), &ed);
+      return *ev == '\0' && *ed == '\0' && a == b;
+    }
+
+    /// An -ini item at its old default that is ignored (Row::ini_ignore_at_default), and where it is in the text.
+    struct Ignored
+    {
+      const Row* row;
+      size_t begin;  ///< the item's '<'
+      size_t end;    ///< one past its '>'
+    };
+
+    /// @p ignored null: every row counts as found (no tolerance).
+    void scanXml(const std::string& text, std::vector<const Row*>& found, std::vector<Ignored>* ignored = nullptr)
     {
       std::vector<std::string> nodes;
       size_t p = 0;
@@ -207,6 +232,7 @@ namespace FASTag::Removed
         }
         if (e >= text.size()) return;
         const std::string tag = text.substr(p + 1, e - p - 1);
+        const size_t item_begin = p;
         p = e + 1;
         size_t n = 0;
         while (n < tag.size() && !std::isspace(static_cast<unsigned char>(tag[n])) && tag[n] != '/') ++n;
@@ -225,6 +251,13 @@ namespace FASTag::Removed
         if ((elem != "ITEM" && elem != "ITEMLIST") || !fastagSection(nodes)) continue;
         const auto attrs = attributes(tag);
         const std::string name = attribute(attrs, "name");
+        // 1.22: a self-closing ITEM at its old default of an "ignore" row goes (with a warning), not refused.
+        if (const Row* r = find(name); ignored && r && r->ini_ignore_at_default && elem == "ITEM" && self_closing &&
+                                       sameValue(attribute(attrs, "value"), r->old_default))
+        {
+          ignored->push_back({r, item_begin, p});
+          continue;
+        }
         addOnce(found, find(name));
         if (elem == "ITEM")
         {
@@ -398,37 +431,85 @@ namespace FASTag::Removed
     return found;
   }
 
-  std::vector<const Row*> inIniFile(const std::string& path)
+  namespace
   {
-    std::vector<const Row*> found;
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return found;
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    // UTF-16 (a BOM, e.g. an INI saved as "Unicode" on Windows): the markup and the names are ASCII, so
-    // dropping the zero byte of each code unit is enough to scan it.
-    if (text.size() >= 2 && ((text[0] == '\xFF' && text[1] == '\xFE') || (text[0] == '\xFE' && text[1] == '\xFF')))
+    /// inIniFile(), and with @p ignored the items of an XML file at their old default that go with a warning
+    /// (Row::ini_ignore_at_default); @p text receives the file as read (UTF-8 or single-byte: a UTF-16 file and a
+    /// JSON file are never tolerated, so @p ignored stays empty for them).
+    std::vector<const Row*> scanIni(const std::string& path, std::vector<Ignored>* ignored, std::string* text_out)
     {
-      const size_t lo = text[0] == '\xFF' ? 0 : 1;
-      std::string narrow;
-      for (size_t k = 2 + lo; k < text.size(); k += 2) narrow += text[k];
-      text = narrow;
+      std::vector<const Row*> found;
+      std::ifstream in(path, std::ios::binary);
+      if (!in) return found;
+      std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      // UTF-16 (a BOM, e.g. an INI saved as "Unicode" on Windows): the markup and the names are ASCII, so
+      // dropping the zero byte of each code unit is enough to scan it.
+      bool utf16 = false;
+      if (text.size() >= 2 && ((text[0] == '\xFF' && text[1] == '\xFE') || (text[0] == '\xFE' && text[1] == '\xFF')))
+      {
+        const size_t lo = text[0] == '\xFF' ? 0 : 1;
+        std::string narrow;
+        for (size_t k = 2 + lo; k < text.size(); k += 2) narrow += text[k];
+        text = narrow;
+        utf16 = true;
+      }
+      const size_t first = text.find_first_not_of(" \t\r\n\xEF\xBB\xBF");
+      if (first != std::string::npos && text[first] == '{') scanJson(text, found);
+      else scanXml(text, found, utf16 ? nullptr : ignored);
+      if (text_out) *text_out = text;
+      return found;
     }
-    const size_t first = text.find_first_not_of(" \t\r\n\xEF\xBB\xBF");
-    if (first != std::string::npos && text[first] == '{') scanJson(text, found);
-    else scanXml(text, found);
-    return found;
-  }
+  } // namespace
+
+  std::vector<const Row*> inIniFile(const std::string& path) { return scanIni(path, nullptr, nullptr); }
 
   bool check(const std::vector<std::string>& args, std::vector<std::string>& messages)
   {
     messages.clear();
     for (const Row* r : inArgs(args)) messages.push_back(message(*r, ""));
-    // TOPPBase reads the last -ini given.
     std::string ini;
     for (size_t i = 0; i + 1 < args.size(); ++i)
       if (args[i] == "-ini" || args[i] == "--ini") ini = args[i + 1];
     if (!ini.empty())
       for (const Row* r : inIniFile(ini)) messages.push_back(message(*r, "in " + ini));
+    return !messages.empty();
+  }
+
+  bool check(const std::vector<std::string>& args, std::vector<std::string>& messages,
+             std::vector<std::string>& warnings, std::string& filtered_ini)
+  {
+    messages.clear();
+    warnings.clear();
+    filtered_ini.clear();
+    for (const Row* r : inArgs(args)) messages.push_back(message(*r, ""));
+    // TOPPBase reads the last -ini given.
+    std::string ini;
+    for (size_t i = 0; i + 1 < args.size(); ++i)
+      if (args[i] == "-ini" || args[i] == "--ini") ini = args[i + 1];
+    if (ini.empty()) return !messages.empty();
+    std::vector<Ignored> ignored;
+    std::string text;
+    for (const Row* r : scanIni(ini, &ignored, &text)) messages.push_back(message(*r, "in " + ini));
+    for (const Ignored& g : ignored)
+      warnings.push_back("-" + g.row->name + " is removed in " + g.row->removed_in + ": " + g.row->reason + "; use " +
+                         g.row->replacement + " (ignored in " + ini + ", which holds its old default " +
+                         g.row->old_default + ")");
+    // Only when the run goes on: the file without the ignored items, each with the indentation before it.
+    if (messages.empty() && !ignored.empty())
+    {
+      size_t from = 0;
+      for (const Ignored& g : ignored)
+      {
+        size_t b = g.begin;
+        while (b > from && (text[b - 1] == ' ' || text[b - 1] == '\t')) --b;
+        size_t e = g.end;
+        if (e < text.size() && text[e] == '\r') ++e;
+        if (e < text.size() && text[e] == '\n') ++e;
+        filtered_ini.append(text, from, b - from);
+        from = e;
+      }
+      filtered_ini.append(text, from, std::string::npos);
+    }
     return !messages.empty();
   }
 }

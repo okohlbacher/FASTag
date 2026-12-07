@@ -11,6 +11,7 @@
 #include "RemovedOptions.h"
 #include "Terminus.h"
 
+#include <random>
 #include <sstream>
 
 #include <future>
@@ -510,6 +511,12 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
 
 TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 {
+  // TOPPBase has read the -ini copy (main(), 1.22 ini_at_default): remove it now, before anything long runs.
+  if (!g_temp_ini.empty())
+  {
+    std::error_code ec;
+    std::filesystem::remove(g_temp_ini, ec);
+  }
   // The phases of a run, in order; each starts at a "// ---- phase N" banner:
   //   (1) option checks, refusals and tagging parameters
   //   (2) report setup: digest, label and mass-gap tables, run rows
@@ -7546,11 +7553,25 @@ int main(int argc, const char** argv)
   // TOPPBase's parse (which has no hook and would only say "unknown"), with
   // exit code 6 and a message naming the replacement. Every one is listed,
   // so that a saved INI is fixed in one pass.
+  // 1.22 (owner 2026-12-07): a row with ini_at_default "ignore" (-alkylation_alias_budget) is not refused in an
+  // XML -ini file when the item holds the option's old default: a warning, and TOPPBase reads a temporary copy
+  // of the file without that item (it stops on any name it does not know). The user's file is not changed.
+  struct TempIni
+  {
+    std::string path;
+    ~TempIni()
+    {
+      std::error_code ec;
+      if (!path.empty()) std::filesystem::remove(path, ec);
+    }
+  } temp_ini;
   {
     std::vector<std::string> messages;
+    std::vector<std::string> warnings;
+    std::string filtered_ini;
     try
     {
-      FASTag::Removed::check(std::vector<std::string>(argv + 1, argv + argc), messages);
+      FASTag::Removed::check(std::vector<std::string>(argv + 1, argv + argc), messages, warnings, filtered_ini);
     }
     catch (const std::exception& e)
     {
@@ -7563,6 +7584,44 @@ int main(int argc, const char** argv)
       std::cerr << "Error: " << messages.size() << (messages.size() == 1 ? " option was" : " options were")
                 << " removed; see the CHANGELOG, \"Removed\". Nothing was run." << std::endl;
       return TOPPBase::ILLEGAL_PARAMETERS;
+    }
+    for (const std::string& w : warnings) std::cerr << "Warning: " << w << std::endl;
+    if (!filtered_ini.empty())
+    {
+      // The last -ini is the one TOPPBase reads (and the one check() read).
+      size_t at = 0;
+      for (size_t i = 1; i + 1 < args.size(); ++i)
+        if (std::strcmp(args[i], "-ini") == 0 || std::strcmp(args[i], "--ini") == 0) at = i + 1;
+      // A new file (exclusive create: never an existing one), readable by the user only, with the original's
+      // extension (TOPPBase picks the parser by it).
+      std::error_code ec;
+      const std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
+      std::random_device rd;
+      std::filesystem::path tmp;
+      std::FILE* f = nullptr;
+      for (int attempt = 0; !ec && at != 0 && !f && attempt < 16; ++attempt)
+      {
+        tmp = dir / ("FASTag-ini-" + std::to_string(rd()) + "-" + std::to_string(rd()) +
+                     std::filesystem::path(args[at]).extension().string());
+        f = std::fopen(tmp.string().c_str(), "wbx");
+      }
+      bool ok = f != nullptr;
+      if (f)
+      {
+        temp_ini.path = tmp.string();
+        std::filesystem::permissions(tmp, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                                     ec);
+        ok = std::fwrite(filtered_ini.data(), 1, filtered_ini.size(), f) == filtered_ini.size();
+        ok = std::fclose(f) == 0 && ok;
+      }
+      if (!ok)
+      {
+        std::cerr << "Error: cannot write a copy of the -ini file without its ignored items to " << dir.string()
+                  << std::endl;
+        return TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
+      }
+      g_temp_ini = temp_ini.path;
+      args[at] = temp_ini.path.c_str();
     }
   }
   const DescriptorRequest descriptor = requestedDescriptor(argc, argv);
