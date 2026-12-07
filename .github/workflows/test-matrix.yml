@@ -153,6 +153,7 @@ jobs:
               [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::odd release tag '$tag' (source: $CLI_DESC)"; exit 1; }
               git fetch -q --no-tags --depth 1 origin "+refs/tags/$tag:refs/tags/$tag"
               git worktree add -q --detach "$RUNNER_TEMP/spec-src" "$tag"
+              [ -f "$RUNNER_TEMP/spec-src/test/spec/specrun.py" ] || { echo "::error::$tag has no test/spec/specrun.py (the spec harness starts at v1.16.6)"; exit 1; }
               echo "dir=$RUNNER_TEMP/spec-src" >> "$GITHUB_OUTPUT"
               echo "::notice::$CLI_DESC runs the spec of $tag, not of ${GITHUB_REF_NAME}" ;;
             *) echo "dir=$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT" ;;
@@ -180,7 +181,9 @@ jobs:
           cat spec.log
           # A tag's spec may still mark a known defect that this ref's spec
           # no longer marks (fixed since): its XPASS is that fix, not a
-          # failure. Any other XPASS or FAIL keeps rc.
+          # failure, and the JSON the coverage report reads says pass (with
+          # the raw status kept as reconciled_from). Any other XPASS or FAIL
+          # keeps rc.
           if [ "$rc" = 1 ] && [ "$SPEC_DIR" != "$GITHUB_WORKSPACE" ]; then
             python - "spec-${{ matrix.platform }}.json" test/spec/matrix.json <<'EOF' && rc=0
           import json, sys
@@ -189,7 +192,13 @@ jobs:
           bad = [c["id"] for c in res if c["status"] == "fail" or (c["status"] == "xpass" and (c["id"] not in here or "xfail" in here[c["id"]]))]
           fixed = [c["id"] for c in res if c["status"] == "xpass" and c["id"] not in bad]
           print("XPASS of a defect this ref no longer marks (fixed since the release): " + (", ".join(fixed) or "none"))
-          sys.exit(1 if bad or not fixed else 0)
+          if bad or not fixed:
+              sys.exit(1)
+          d = json.load(open(sys.argv[1], encoding="utf-8"))
+          for c in d["cases"]:
+              if c["id"] in fixed:
+                  c["reconciled_from"], c["status"] = c["status"], "pass"
+          json.dump(d, open(sys.argv[1], "w", encoding="utf-8"), indent=1)
           EOF
           fi
           { echo "### CLI spec cases, ${{ matrix.platform }} ($CLI_DESC)"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

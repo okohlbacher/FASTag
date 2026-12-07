@@ -41,8 +41,8 @@ MODE=check
 ALLOW_RED_MAIN=''
 while [ $# -gt 0 ]; do
   case "$1" in
-    --candidates) MODE=candidates; shift ;;
-    --dispatch) MODE=dispatch; shift ;;
+    --candidates|--dispatch) [ "$MODE" = check ] || { echo "one of --candidates and --dispatch"; exit 2; }
+      MODE=${1#--}; shift ;;
     --allow-red-main) [ -n "${2:-}" ] && [ "${2#-}" = "$2" ] || { echo "--allow-red-main needs a reason"; exit 2; }
       ALLOW_RED_MAIN=$2; shift 2 ;;
     --) shift; break ;;
@@ -50,8 +50,9 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
-V=${1:?usage: release-preflight.sh [--candidates|--dispatch] VERSION [REF]}
+V=${1:?usage: release-preflight.sh [--candidates|--dispatch] [--allow-red-main REASON] VERSION [REF]}
 REF=${2:-HEAD}
+[ $# -le 2 ] || { echo "unexpected arguments after REF: ${*:3}"; exit 2; }
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "odd version $V"; exit 2; }
 cd "$ROOT" || exit 2
 SHA=$(git rev-parse --verify "$REF^{commit}") || exit 2
@@ -176,9 +177,14 @@ red_main() {
 for spec in ci.yml:push windows.yml:push ui.yml:push test-matrix.yml:schedule; do
   wf=${spec%%:*}; ev=${spec#*:}
   # Three states: a run (with its conclusion), none, unknown (the API failed).
-  if ! runs=$(gh run list -R okohlbacher/FASTag --workflow "$wf" --branch main --event "$ev" --status completed -L 10 \
+  if ! runs=$(gh run list -R okohlbacher/FASTag --workflow "$wf" --branch main --event "$ev" --status completed -L 30 \
         --json databaseId,conclusion,headSha,url -q '.[] | "\(.databaseId) \(.conclusion) \(.headSha) \(.url)"' 2>&1); then
     red_main "main: the $ev runs of $wf could not be listed: $(echo "$runs" | tail -1)"; continue
+  fi
+  # A newer run still going: its verdict is not known yet (warn; wait for it if it tests code).
+  if [ "$ev" = push ] && newer=$(gh run list -R okohlbacher/FASTag --workflow "$wf" --branch main --event push -L 1 \
+        --json databaseId,status,headSha -q '.[0] | select(.status != "completed") | "\(.databaseId) \(.headSha[0:8])"' 2>/dev/null) && [ -n "$newer" ]; then
+    warn "main: the newest push run of $wf ($newer) is still running; the check below reads the one before it"
   fi
   # A run cancelled by a newer push (concurrency) says nothing about main.
   line=$(printf '%s\n' "$runs" | awk '$2 != "cancelled" && $2 != "skipped" && NF' | head -1)

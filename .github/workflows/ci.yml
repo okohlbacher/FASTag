@@ -289,7 +289,8 @@ jobs:
         run: |
           set -uo pipefail
           code=true
-          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
+          # Lowercased: GitHub's startsWith (gui-matrix.yml) ignores case.
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "${HEAD_REF,,}" == release/* ]]; then
             echo "code=false" >> "$GITHUB_OUTPUT"
             echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -2665,13 +2666,14 @@ jobs:
           [ "$VERSION_RESULT" = success ] || { echo "::error::job release version: $VERSION_RESULT"; exit 1; }
           if [ "$CODE" = false ]; then echo "build and test skipped on purpose (documentation only or the release pull request): passed"; exit 0; fi
           [ "$BUILD" = success ] || { echo "::error::linux-x64 build: $BUILD"; exit 1; }
-          for i in 1 2 3; do
-            if t=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
-                  --jq '.jobs[] | select(.name == "linux-x64") | .conclusion'); then break; fi
-            [ "$i" = 3 ] && { echo "::error::the jobs of this run could not be read (GitHub API)"; exit 1; }
-            sleep $((10 * i))
+          # A conclusion, or retry: an API error, or a row not (yet) listed.
+          t=''
+          for i in 1 2 3 4; do
+            t=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+                  --jq '.jobs[] | select(.name == "linux-x64") | .conclusion // "pending"') || t=''
+            case "$t" in ''|pending) [ "$i" = 4 ] || sleep $((10 * i)) ;; *) break ;; esac
           done
-          [ "$t" = success ] || { echo "::error::linux-x64 test: ${t:-not found}"; exit 1; }
+          [ "$t" = success ] || { echo "::error::linux-x64 test: ${t:-not found (or the GitHub API failed)}"; exit 1; }
           echo "linux-x64 build and test passed"
 
   # ----------------------------------------------------------- OpenMS pins

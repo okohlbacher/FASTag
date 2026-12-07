@@ -229,6 +229,13 @@ jobs:
       # Pull requests: job openms-pins of ci.yml; main pushes, where new pins
       # are made, only warn there (doc/CI.md, "CI: the OpenMS pin"). 1.18.0
       # failed at its candidate for want of this.
+      # A flake proof runs alone: the build job it skips is what the
+      # installer, release and promotion jobs consume.
+      - name: ctest_repeat runs alone
+        if: inputs.ctest_repeat != '' && (inputs.gui_dry_run || inputs.promote_to != '' || inputs.release_tag != '' || inputs.mimalloc_timing)
+        run: |
+          echo "::error::ctest_repeat cannot be combined with gui_dry_run, promote_to, release_tag or mimalloc_timing"
+          exit 1
       - name: Every OpenMS install pinned (releases)
         if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != '' || inputs.release_tag != ''
         run: |
@@ -258,7 +265,8 @@ jobs:
         run: |
           set -uo pipefail
           code=true
-          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
+          # Lowercased: GitHub's startsWith (gui-matrix.yml) ignores case.
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "${HEAD_REF,,}" == release/* ]]; then
             echo "code=false" >> "$GITHUB_OUTPUT"
             echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -274,14 +282,15 @@ jobs:
             WIN_CTEST_PATHS=('src/*' 'include/*' 'test/*' 'data/*' 'tools/*' 'CMakeLists.txt' 'cmake/*' '.gitattributes'
               '.github/env/*' '.github/scripts/build-openms-windows.sh' '.github/scripts/dotnet-fetch.sh'
               '.github/scripts/openms-*.sh' '.github/workflows/windows.yml')
-            if files=$(git diff --no-renames --name-only "$BASE" "$GITHUB_SHA" 2>/dev/null) && [ -n "$files" ]; then
+            # NUL-delimited: a plain --name-only C-quotes a non-ASCII path.
+            if git diff --no-renames --name-only -z "$BASE" "$GITHUB_SHA" > "$RUNNER_TEMP/win-diff" 2>/dev/null && [ -s "$RUNNER_TEMP/win-diff" ]; then
               hit=''
-              while IFS= read -r f; do
+              while IFS= read -r -d '' f; do
                 for p in "${WIN_CTEST_PATHS[@]}"; do
                   # shellcheck disable=SC2053  # the patterns are globs
                   if [[ "$f" == $p ]]; then hit=$f; break 2; fi
                 done
-              done <<< "$files"
+              done < "$RUNNER_TEMP/win-diff"
               if [ -z "$hit" ]; then
                 code=false
                 echo "### No path the Windows ctest reads: job windows-x64 skipped (it reports as passed)" >> "$GITHUB_STEP_SUMMARY"
@@ -1913,10 +1922,16 @@ jobs:
           SHARE=$(find "$WS/openms-install" -type d -path '*/share/OpenMS' 2>/dev/null | head -1)
           [ -n "$SHARE" ] && export OPENMS_DATA_PATH="$SHARE"
           export OMP_WAIT_POLICY=PASSIVE KMP_BLOCKTIME=0
-          n=$(ctest --test-dir fastag/build -N -R "$RE" | sed -n 's/^Total Tests: //p')
+          # tr: the native ctest writes CRLF.
+          n=$(ctest --test-dir fastag/build -N -R "$RE" | tr -d '\r' | sed -n 's/^Total Tests: \([0-9]*\)$/\1/p')
           [ "${n:-0}" -gt 0 ] || { echo "::error::no ctest test matches '$RE'"; exit 1; }
           echo "ctest -R '$RE' ($n tests) --repeat until-fail:$N"
           ctest --test-dir fastag/build -R "$RE" --repeat "until-fail:$N" --output-on-failure --timeout 1500 2>&1 | tee ctest-repeat.log
+          # A skipped test (exit 77, SKIP_RETURN_CODE) leaves ctest at 0: no proof.
+          if tr -d '\r' < ctest-repeat.log | grep -qE '\*\*\*Skipped|Not Run'; then
+            echo "::error::a selected test was skipped or not run: no flake proof"; exit 1
+          fi
+          tr -d '\r' < ctest-repeat.log | grep -qE 'Test +#[0-9]+: .* Passed' || { echo "::error::no Passed line in the log"; exit 1; }
           echo "### Flake proof: \`ctest -R '$RE' --repeat until-fail:$N\` passed ($n tests)" >> "$GITHUB_STEP_SUMMARY"
       - name: Test
         if: steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
@@ -1981,6 +1996,32 @@ jobs:
           name: mzpeak-validator-ctest-windows-x64
           path: validator-reports
           if-no-files-found: warn
+
+  # ------------------------------------------------------------ merge gate
+  # The required check of main for this workflow (owner 2026-12-07, doc/CI.md
+  # "Release pull requests"). windows-x64 itself would read as passed when it
+  # is skipped because job release version FAILED; this job always reports:
+  # release version must have succeeded, and the ctest job passed or was
+  # skipped by its decision (no ctest path, documentation only, the release
+  # pull request).
+  merge-gate:
+    name: merge gate (windows-x64)
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: [version, windows-x64-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - env:
+          VERSION_RESULT: ${{ needs.version.result }}
+          TEST: ${{ needs.windows-x64-test.result }}
+        run: |
+          [ "$VERSION_RESULT" = success ] || { echo "::error::job release version: $VERSION_RESULT"; exit 1; }
+          case "$TEST" in
+            success) echo "windows-x64 ctest passed" ;;
+            skipped) echo "windows-x64 ctest skipped by job release version's decision: passed" ;;
+            *) echo "::error::windows-x64 ctest: $TEST"; exit 1 ;;
+          esac
 
   # ------------------------------------------- installed app, x64 + ARM64
   # The installer as users get it, on x64 and on Windows on ARM64 (where the

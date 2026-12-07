@@ -54,14 +54,26 @@ jobs:
           # No such job, or skipped: not a candidate dispatch (or cancelled before it).
           case "${st:-skipped}" in skipped|none) echo "run $RUN_ID: no \"$job\" job ran (${st:-absent}); nothing to say"; exit 0 ;; esac
           [ "$CONCLUSION" != cancelled ] || { echo "run $RUN_ID was cancelled; nothing to say"; exit 0; }
-          pr=$(gh pr list -R "$REPO" --head "$BRANCH" --state open --json number -q '.[0].number // empty')
-          [ -n "$pr" ] || { echo "::notice::no open pull request for $BRANCH; $what: $st"; exit 0; }
+          # The release pull request: from this repository's branch into main
+          # (a fork's branch of the same name, or another base, is not it).
+          pr=$(gh pr list -R "$REPO" --head "$BRANCH" --base main --state open --json number,headRepository,headRepositoryOwner \
+            --jq "[.[] | select(.headRepositoryOwner.login + \"/\" + .headRepository.name == \"$REPO\")][0].number // empty")
+          [ -n "$pr" ] || { echo "::notice::no open pull request from $BRANCH into main; $what: $st"; exit 0; }
+          # Once per run and attempt (a re-run of this notifier posts nothing new).
+          marker="<!-- release-notify $RUN_ID/$ATTEMPT -->"
+          if gh pr view "$pr" -R "$REPO" --json comments --jq '.comments[].body' | grep -qF -- "$marker"; then
+            echo "#$pr already has the comment for run $RUN_ID attempt $ATTEMPT"; exit 0
+          fi
           # shellcheck disable=SC2016 # the backticks are Markdown
           failed=$(printf '%s\n' "$jobs" | awk -F'\t' '($1 == "failure" || $1 == "timed_out") && n++ < 8 { print $2 }' | sed 's/^/`/; s/$/`/' | paste -sd, - | sed 's/,/, /g')
           mention=''; [[ "$OWNER" =~ ^[A-Za-z0-9-]+$ ]] && mention="@$OWNER "
           mark=passed; [ "$st" = success ] || mark="**$st**"
-          [ "$CONCLUSION" = success ] || mark="$mark (run: $CONCLUSION)"
+          # release-preflight.sh --candidates accepts only a green run.
+          if [ "$st" = success ] && [ "$CONCLUSION" != success ]; then
+            mark="**not usable**: its job passed, but the run ended $CONCLUSION (release-preflight --candidates needs a green run)"
+          elif [ "$CONCLUSION" != success ]; then mark="$mark (run: $CONCLUSION)"; fi
           body="${mention}${what} $mark on \`$BRANCH\` (tree \`${TREE:0:12}\`, commit \`${SHA:0:10}\`, attempt $ATTEMPT): $RUN_URL"
           [ -z "$failed" ] || body="$body"$'\n\n'"Failed jobs: $failed"
+          body="$body"$'\n\n'"$marker"
           gh pr comment "$pr" -R "$REPO" --body "$body"
           echo "commented on #$pr: $body"
