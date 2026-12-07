@@ -426,10 +426,13 @@ mod tests {
 
     #[test]
     fn a_dump_refuses_a_relative_input_and_an_id_that_reads_as_an_option() {
-        assert!(dump_args("run.mzML", SCAN, None).is_err());
-        assert!(dump_args("/d/a.mzML", "-force", None).is_err());
-        assert!(dump_args("/d/a.mzML", "", None).is_err());
-        assert!(dump_args("/d/a.mzML", "scan=1\n-force", None).is_err());
+        assert!(dump_args("run.mzML", SCAN, None).unwrap_err().starts_with("not an absolute path"));
+        // An absolute input on every platform (Windows: "/d/a.mzML" is not
+        // absolute, so the input check alone would refuse these).
+        let input = abs("/d/a.mzML");
+        for id in ["-force", "", "scan=1\n-force"] {
+            assert!(dump_args(&input, id, None).unwrap_err().starts_with("not a native ID"), "{id:?}");
+        }
     }
 
     #[test]

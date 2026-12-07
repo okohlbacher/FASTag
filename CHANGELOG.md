@@ -10,6 +10,13 @@
 - A `-qc_out` TSV report no longer collects what only the mzQC document reads (native ids, selected-ion m/z, MS2
   TIC and signal-to-noise). The report does not change.
 - The acquisition check no longer reads a Bruker `.d` or `.d.zip` path as if it were an mzML header.
+- `buildtaxdb <proteomes> <out.taxdb>` writes the index beside the output and renames it into place, as `--pack` and
+  `--unpack` do: a FASTag run that has the old index open no longer sees it truncated (Linux, macOS) or makes the
+  build fail at the very end (Windows), and a full disk no longer leaves a half-written index. As for FASTag's own
+  outputs, an output that is a symlink now replaces the file it points to (also for `--pack` and `--unpack`, which
+  replaced the link), and a replaced file keeps its permissions.
+- Windows: when an output cannot replace the earlier file because another program keeps that file open, the error
+  now says so and what to do, after the operating system's reason.
 
 ## 1.21.4 (2026-12-07)
 

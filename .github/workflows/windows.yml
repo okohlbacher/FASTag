@@ -2076,12 +2076,25 @@ jobs:
           # The four parts of charge_cli_test (#6), which skip on a binary that
           # cannot start. stop_request_cli_test: the app's Cancel on Windows
           # (#173, the stop event). mzqc_test and mzqc_cli_test: the mzQC run QC
-          # (Windows paths and URIs, pymzqc through uv).
-          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test indexed_mzml_test mimalloc_redirect_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species stop_request_cli_test mzqc_test mzqc_cli_test; do
+          # (Windows paths and URIs, pymzqc through uv). replace_file_test,
+          # output_guard_test and packed_taxdb_cli_test: publishing a file
+          # while others read it (src/ReplaceFile.h).
+          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test indexed_mzml_test mimalloc_redirect_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species stop_request_cli_test mzqc_test mzqc_cli_test replace_file_test output_guard_test packed_taxdb_cli_test; do
             grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
           done
 
+      # Informational: what replace_file_test measured (ctest shows a passing
+      # test's output nowhere else): a replace while a share-delete reader,
+      # a reader without share-delete, and a mapping hold the target
+      # (src/ReplaceFile.h, "Who can still hold a target").
+      - name: Windows replace probes
+        if: steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
+        continue-on-error: true
+        shell: bash
+        run: |
+          ctest --test-dir fastag/build -R '^replace_file_test$' -V --timeout 120 > replace-probe.log 2>&1 || true
+          grep -a 'replace_file_test:' replace-probe.log | tee -a "$GITHUB_STEP_SUMMARY" || echo "no probe lines"
       - name: Collect the ctest validator reports
         if: always() && steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
         shell: bash

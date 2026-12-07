@@ -2994,9 +2994,9 @@ jobs:
   # - every lib test (P1 PR a): path handling differs there (a root-relative
   #   \data\x.tsv is not absolute; ResolvedOutputs, GUI-DESIGN 6.3), and the
   #   GUI ships for Windows. No OpenMS and no CLI: the run-lifecycle tests that
-  #   drive the sh stub are cfg(unix). Informational (step-level
-  #   continue-on-error) until it has been green once, except the Open and
-  #   Reveal tests (reveal::), which are required.
+  #   drive the sh stub are cfg(unix). Required since 653d1734 (2026-11-25:
+  #   the four Windows path failures in ini::, inspect::, spectrum:: fixed);
+  #   the reveal:: and browser:: steps also name the tests that must pass.
   # pwsh, not bash: Git Bash's link.exe shadows MSVC's linker (windows.yml,
   # "Build the desktop app").
   gui-windows:
@@ -3051,7 +3051,7 @@ jobs:
       # depend on the Windows share modes (open_read: no writer while a read
       # holds the file). The whole module must pass, and each named test must
       # report ok, so a rename or a filter that matches nothing fails; the
-      # full suite below stays informational.
+      # full suite below is required as well.
       - name: Backend browser tests (Windows)
         working-directory: gui/src-tauri
         shell: pwsh

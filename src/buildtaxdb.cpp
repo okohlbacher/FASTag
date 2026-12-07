@@ -83,16 +83,35 @@ namespace
     return fs::exists(out, ec) && fs::equivalent(in, out, ec) && !ec;
   }
 
-  /// A staging file beside @p out of this invocation alone: a unique name
-  /// (pid, a random number), created exclusively without following a link
-  /// (O_EXCL | O_NOFOLLOW, Windows CREATE_NEW), and refused if it is the
-  /// input itself; published by publish() (replacing @p out, also on
-  /// Windows) only after it verified, removed otherwise.
+  /// @p path with symlinks followed (up to 40 hops), as OutputGuard's
+  /// resolveTarget: an output that is a link replaces the file it points to,
+  /// not the link. A dangling link resolves to the file it would create.
+  fs::path resolveLinks(const fs::path& path)
+  {
+    fs::path p(path);
+    for (int hop = 0; hop < 40; ++hop)
+    {
+      std::error_code e;
+      const auto st = fs::symlink_status(p, e);
+      if (e || !fs::is_symlink(st)) break;
+      const fs::path t = fs::read_symlink(p, e);
+      if (e) break;
+      p = t.is_absolute() ? t : p.parent_path() / t;
+    }
+    return p;
+  }
+
+  /// A staging file beside @p out (its links followed) of this invocation
+  /// alone: a unique name (pid, a random number), created exclusively without
+  /// following a link (O_EXCL | O_NOFOLLOW, Windows CREATE_NEW), and refused
+  /// if it is the input itself; published by publish() (replacing @p out,
+  /// also on Windows, with the permissions of the file it replaces) only
+  /// after it verified, removed otherwise.
   struct Staged
   {
     fs::path out, tmp;
     std::string err;
-    Staged(const char* o, const char* in) : out(o)
+    Staged(const char* o, const char* in) : out(resolveLinks(o))
     {
       std::random_device rd;
       for (int attempt = 0; attempt < 8 && tmp.empty(); ++attempt)
@@ -118,15 +137,17 @@ namespace
     ~Staged() { std::error_code ec; if (!tmp.empty()) fs::remove(tmp, ec); }
     bool publish()
     {
+#ifndef _WIN32
+      {
+        std::error_code es, ep;  // best effort: as OutputGuard, the old file's mode
+        const auto st = fs::status(out, es);
+        if (!es && fs::is_regular_file(st)) fs::permissions(tmp, st.permissions(), fs::perm_options::replace, ep);
+      }
+#endif
       if (!FASTag::replaceFileAtomic(tmp, out))
       {
-#ifdef _WIN32
-        const int code = static_cast<int>(GetLastError());
-#else
-        const int code = errno;
-#endif
-        std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << ": "
-                  << std::system_category().message(code) << "\n";
+        const std::string why = FASTag::replaceFileFailure(out);
+        std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << ": " << why << "\n";
         return false;
       }
       tmp.clear();
@@ -283,8 +304,15 @@ int main(int argc, char** argv)
     idx.build(entries, taxids, k);
     std::cerr << "  " << idx.nKmers() << " distinct k-mers, " << idx.taxa().size() << " taxa\n";
 
+    // Staged and renamed into place, as --pack and --unpack: never written
+    // into the final name, which a running FASTag may have mapped (POSIX: a
+    // truncation under its map; Windows: refused) and which a full disk
+    // would leave half written.
     std::string err;
-    if (!idx.save(out, &err)) { std::cerr << "save failed: " << err << "\n"; return 1; }
+    Staged st(out.c_str(), dir.c_str());
+    if (!st.err.empty()) { std::cerr << st.err << "\n"; return 1; }
+    if (!idx.save(st.tmp.string(), &err)) { std::cerr << "save failed: " << err << "\n"; return 1; }
+    if (!st.publish()) return 1;
     std::cerr << "wrote " << out << "\n";
     return 0;
   }
