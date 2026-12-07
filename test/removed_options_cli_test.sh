@@ -60,7 +60,8 @@ def removed_section(rel):
         if re.match(re.escape(rel) + r'(\.0)? ', h.group(1) + " "):
             return sec(i)
     for i, h in enumerate(heads):
-        if h.group(1) == "Unreleased":
+        # "## Unreleased" or "## Unreleased (<rel>.x)" (1.22: the version in development named)
+        if h.group(1) == "Unreleased" or re.match(r'Unreleased \(' + re.escape(rel) + r'(\.\d+)*\)$', h.group(1)):
             return sec(i)
     return None
 for l in body[1:]:

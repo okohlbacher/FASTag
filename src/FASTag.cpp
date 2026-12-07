@@ -1854,7 +1854,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"species_orientation", "-species_out", want_species},
         {"digest_quality", "-digest_out", digest_on},  // 1.13 digqual
         {"alkylation_proteome", "-alkylation_out", alkylation_on},
-        {"alkylation_alias_budget", "-alkylation_out", alkylation_on},
+        {"alkylation_alias_needs_database", "-alkylation_out", alkylation_on},
         {"alkylation_immonium_gate", "-alkylation_out", alkylation_on},
         // ---- 1.12 F: ignored-option warnings ----
         {"census_ids", "-census_out", censusOn_()},
@@ -6965,10 +6965,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const FASTag::AlkylationTags::Tally& tt = run_acc.d.alkt;
     // Codex7 review n1: the tag call never names a form with an exact alias
     // (aliasGuard); the placements on a database can confirm it. With
-    // -alkylation_alias_budget (opt-in) the run-level alias budget replaces
-    // the guard (callBudget).
-    const FASTag::AlkylationTags::Budget alk_budget =
-        FASTag::AlkylationTags::aliasBudget(tt, alkt_ctx, getDoubleOption_("alkylation_alias_budget"));
+    // the run-level alias budget (the default since 1.22; off with
+    // -alkylation_alias_needs_database) replaces the guard (callBudget).
+    const FASTag::AlkylationTags::Budget alk_budget = FASTag::AlkylationTags::aliasBudget(
+        tt, alkt_ctx,
+        getFlag_("alkylation_alias_needs_database") ? 0.0 : FASTag::AlkylationTags::ALIAS_BUDGET_KAPPA);
     FASTag::AlkylationTags::Gate alk_gate;
     const FASTag::Alkylation::Call tag_call = FASTag::AlkylationTags::immoniumGate(
         FASTag::AlkylationTags::callBudget(tt, alk_settings, alkt_ctx, alk_budget), tt, alkt_cands,

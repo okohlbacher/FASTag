@@ -130,3 +130,4 @@ extension_da_stop	on	-extension_da_stop (a flag)	1.21	a flag since 1.21	set:exte
 extension_da_stop	off	nothing (off is the default)	1.21	a flag since 1.21	drop	off
 gap_groups	on	-gap_groups (a flag)	1.21	a flag since 1.21	set:gap_groups=true	-
 gap_groups	off	nothing (off is the default)	1.21	a flag since 1.21	drop	off
+alkylation_alias_budget	-	-alkylation_alias_needs_database (for 0, off)	1.22	the alias budget is the default since 1.22, at 0.5	drop	0.0

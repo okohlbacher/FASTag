@@ -751,12 +751,12 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'How many MS2 spectra at the start of the run the acquisition check reads (metadata only).'
     }
   },
-  alkylation_alias_budget: {
-    // Wave 2026-12-02 (alkylation-dbfree): a CLI-only research option of the
-    // database-free alkylation call; experimental, opt-in (held-out test passed 2026-12-05, not a default).
-    hidden: 'experimental, opt-in command-line option of the database-free alkylation call',
+  alkylation_alias_needs_database: {
+    // 1.22: the alias budget of the database-free alkylation call (wave 2026-12-02; opt-in
+    // -alkylation_alias_budget until 1.21) is the default; this flag is its command-line off-switch.
+    hidden: 'command-line off-switch of the alias budget of the database-free alkylation call (default since 1.22)',
     help: {
-      text: 'Lets the alkylation call from the tags name Carbamidomethyl or Propionamide without a database: their readings above a budget, set by the unmodified-cysteine votes, count. Experimental and opt-in; its preregistered held-out test passed (47 of 49 calls right), it is not a default.'
+      text: 'Leaves Carbamidomethyl and Propionamide to a database in the alkylation call from the tags, as FASTag 1.21 and earlier did. Without it (the default since 1.22) the call names them without a database when their readings exceed a budget set by the unmodified-cysteine votes; its preregistered held-out test passed (47 of 49 calls right).'
     }
   },
   alkylation_immonium_gate: {

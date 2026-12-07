@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Golden INIs (1.21 CI gate): the -write_ini of every minor release from 1.11 to 1.20 and the 1.20.0 CTD
+# Golden INIs (1.21 CI gate): the -write_ini of every minor release from 1.11 to 1.21 and the 1.20.0 CTD
 # (gui/src/fixtures/ini/) given as -ini either load, or stop with exit 6 and only the pointing errors of
 # data/cli/removed-options.tsv: every name the file holds that this build does not know is in the table, so no
 # old INI meets TOPPBase's bare "Unknown (or deprecated) Parameter". Mapped the way the app maps saved settings
@@ -41,7 +41,7 @@ for f in "$GOLD"/fastag-*-write_ini.ini "$GOLD"/fastag-*.ctd; do
   "$BIN" -in "$IN" -out "$TMP/m-$b.tsv" -ini "$TMP/mapped-$b" -threads 2 > /dev/null 2> "$TMP/m-$b.err" </dev/null \
     || { cat "$TMP/m-$b.err" >&2; fail "$b mapped by the table's app rules does not load"; }
 done
-[ $n -ge 11 ] || fail "only $n golden files in $GOLD"
+[ $n -ge 13 ] || fail "only $n golden files in $GOLD"
 # This build's descriptors round-trip.
 "$BIN" -in "$IN" -out "$TMP/plain.tsv" -threads 2 > /dev/null 2>&1 </dev/null || fail "plain run"
 "$BIN" -write_ini "$TMP/self.ini" > /dev/null 2>&1 || fail "-write_ini"

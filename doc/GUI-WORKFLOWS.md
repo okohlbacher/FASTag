@@ -463,7 +463,7 @@ under "Other analyses" there.
 | Charge and ions (global) | `precursor_isotope_errors` | Precursor isotope error | Advanced (all) |  |
 | Complement pairs (global) | `complement_window` | Complement window | Advanced (all) |  |
 | Modifications (global) | `variable_modifications` | Variable modifications | Settings (W5); Advanced (W1, W2, W3, W4, W6, W7) |  |
-| not in the form | `alkylation_alias_budget` | Alkylation alias budget | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
+| not in the form | `alkylation_alias_needs_database` | Alkylation alias needs database | hidden: command-line off-switch of the alias budget of the database-free alkylation call (default since 1.22) |  |
 | not in the form | `alkylation_immonium_gate` | Alkylation immonium gate | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
 | not in the form | `data_paths` | Data paths | hidden: capability check for the app; prints JSON and exits |  |
 | not in the form | `debug` | Debug | hidden: TOPP boilerplate |  |
