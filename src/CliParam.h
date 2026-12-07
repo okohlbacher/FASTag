@@ -89,6 +89,11 @@ namespace FASTag::Cli
     inline constexpr double DELTA_ISOBAR_TOLERANCE = 0.001;///< Da, was -delta_isobar_tolerance
     inline constexpr double DELTA_GROUP = 0.004;           ///< Da, was -delta_group
     inline constexpr double RECON_SUB_TOLERANCE = 5.0;     ///< ppm, was -recon_sub_tolerance (_unit ppm)
+    // 1.22 (#314-#316): -delta_out compositions, isotope variants, families (ShiftCompose::Settings)
+    inline constexpr double DELTA_LABEL_SHARE = 0.02;      ///< share of the shifted samples a run's label needs
+    inline constexpr int DELTA_ISO_PARENT_MIN = 3;         ///< spectra an isotope parent row needs
+    inline constexpr double DELTA_ISO_CAP = 0.00967;       ///< Da: half the 13C - deamidation separation
+    inline constexpr double DELTA_SHIFT_MIN = 0.5;         ///< Da: rows nearer 0 get no composition
   }
 
   /**

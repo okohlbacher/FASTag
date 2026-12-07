@@ -10,8 +10,10 @@
 #include "Presets.h"
 #include "RemovedOptions.h"
 #include "Terminus.h"
+#include "ShiftCompose.h"
 
 #include <random>
+#include <numeric>
 #include <sstream>
 
 #include <future>
@@ -1883,7 +1885,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       }
     }
   }
-  const std::string digest_dir = (digest_on || gap_needed) ? digestDir_() : std::string();
+  // 1.22: -delta_out reads massgap_mods.tsv for its compositions too (optional there).
+  const std::string digest_dir = (digest_on || gap_needed || delta_sites) ? digestDir_() : std::string();
   // The shipped tables resolved from the digest directory below: inputs the
   // run consumes although no option names them, so the path guard checks
   // every output against them too ({label, path}).
@@ -2005,6 +2008,55 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     gap_settings.silac_share = FASTag::Cli::Fixed::MASSGAP_SILAC_SHARE;
     gap_settings.silac_min = static_cast<std::uint64_t>(FASTag::Cli::Fixed::MASSGAP_SILAC_MIN);
     gap_combos = FD::combinations(gap_mods, gap_settings.max_mods);
+  }
+  // 1.22 (#314-#316): -delta_out's compositions use -massgap_out's list. With
+  // -massgap_out that list (a bad one has failed above); without it the
+  // file is optional: read into temporaries, and on any error a warning and
+  // empty composition and family columns, never a failed run. The shown
+  // Unimod sites give the families' sited counts.
+  std::vector<FD::GapMod> compose_mods;
+  FASTag::ShiftCompose::SiteTable compose_sites;
+  if (delta_sites)
+  {
+    if (gap_needed) compose_mods = gap_mods;
+    else
+    {
+      const std::string mp = shippedFile_(digest_dir, "massgap_mods.tsv");
+      std::string err;
+      std::vector<FD::GapMod> tmp;
+      if (mp.empty()) err = "massgap_mods.tsv not found in the digest data folder '" + digest_dir + "'";
+      else
+      {
+        resolved_inputs.emplace_back("massgap_mods (shipped)", mp);
+        std::ifstream mf(mp.c_str());
+        if (!mf || !FD::parseGapMods(mf, tmp, &err))
+        {
+          if (err.empty()) err = "cannot read '" + mp + "'";
+          tmp.clear();
+        }
+        const ModificationsDB* mdb = ModificationsDB::getInstance();
+        for (FD::GapMod& m : tmp)
+        {
+          const ResidueModification* rm = nullptr;
+          try { rm = mdb->getModification(m.site); }
+          catch (const Exception::BaseException&) { rm = nullptr; }
+          if (!rm)
+          {
+            err = "OpenMS does not know the modification '" + m.site + "'";
+            tmp.clear();
+            break;
+          }
+          m.mass = rm->getDiffMonoMass();
+        }
+      }
+      if (err.empty()) compose_mods = std::move(tmp);
+      else
+        OPENMS_LOG_WARN << "-delta_out: " << err << "; the composition and family columns stay empty." << std::endl;
+    }
+    std::string err;
+    compose_sites = FASTag::ShiftCompose::shownSites("CHEMISTRY/unimod.xml", &err);
+    if (!err.empty())
+      OPENMS_LOG_WARN << "-delta_out: Unimod sites not read (" << err << "); the sited counts stay 0." << std::endl;
   }
   // #5: the protease models the hand-off check scores the tag ends with
   // (-digest_out's table when that report is on, so both agree; else the
@@ -3923,6 +3975,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     int pos = 0, region_lo = 0, region_hi = -1, charge = 2, prec_iso = 0;
     int loc_score = 0, loc_ties = 0, loc_excluded = 0, null_evidence = 0;
     int n_placements = 0, n_exact = 0, n_gapped = 0, n_peptides = 0, tag_support = 0, tags_placed = 0;
+    // 1.22 (-delta_out): the residues the gap may sit on and the termini it
+    // reaches (ShiftCompose::Region; bits 1 N-term, 2 C-term, 4 protein
+    // N-term, 8 protein C-term), for the families' sited counts.
+    std::string gap_residues;
+    std::uint8_t gap_ends = 0;
   };
   // Per-thread accumulators, summed after the loop. One cache-line-aligned
   // struct per thread, so neighbouring threads' counters never share a line.
@@ -4868,6 +4925,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           }
           delta_sample.obs_class = static_cast<std::uint8_t>(
               SS::observationClass(ob, survey_unimod, survey_fixed, delta_per_spectrum ? &delta_sample.obs_detail : nullptr));
+          // 1.22: the region (or, for a gap with no residue between the tag
+          // and the terminus, that terminal residue) for the sited counts.
+          if (!chosen.peptide.empty())
+          {
+            const bool nside = delta_sample.gap_side == 'N';
+            if (delta_sample.gap)
+            {
+              delta_sample.gap_residues = ob.region;
+              if (nside && chosen.region_lo == 0) delta_sample.gap_ends |= chosen.protein_nterm ? 5 : 1;
+              if (!nside && chosen.region_hi == static_cast<int>(L) - 1) delta_sample.gap_ends |= chosen.protein_cterm ? 10 : 2;
+            }
+            else
+            {
+              delta_sample.gap_residues = std::string(1, nside ? chosen.peptide.front() : chosen.peptide.back());
+              delta_sample.gap_ends = nside ? (chosen.protein_nterm ? 5 : 1) : (chosen.protein_cterm ? 10 : 2);
+            }
+          }
         }
         if (delta_per_spectrum)
         {
@@ -6339,7 +6413,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           return CANNOT_WRITE_OUTPUT_FILE;
         }
         dtsv << "delta\tspectra\ttop_interps\tlocalized\tresidues\tunlocalized\tunimod\tpsimod\tisotope_error"
-                "\tfragment_localized\tsequence_constrained\tambiguous\tprecursor_flank\tcharge_assumed\tclass\tisobars\n";
+                "\tfragment_localized\tsequence_constrained\tambiguous\tprecursor_flank\tcharge_assumed\tclass\tisobars"
+                // 1.22 (#314-#316), appended: the columns before them are 1.21's, byte for byte.
+                "\tcomposition\tcomposition_error\tfamily\tisotope_of\tisotope_spectra\n";
       }
       // Rows (ShiftSurvey::groupBins): -delta_group > 0 groups the bins
       // around the most populated ones, every bin in one row; 0 keeps the
@@ -6351,6 +6427,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       std::map<int64_t, int64_t> row_of;  // bin -> its row's center (-delta_spectra_out)
       size_t n_rows = 0;
       uint64_t rows_sum = 0, rows_zero_gap = 0;
+      // 1.22: the rows are written after ShiftCompose has read all of them:
+      // each row's 1.21 columns, its delta as printed, its median peptide
+      // mass (the ppm scale) and what compose() reads; bin -> row index.
+      namespace SC = FASTag::ShiftCompose;
+      std::vector<std::string> d_lines, d_keys;
+      std::vector<double> d_ref;
+      std::vector<SC::RowIn> d_in;
+      std::map<int64_t, size_t> bin_row;
       for (const SS::BinGroup& g : groups)
       {
         const auto& kv = *bins.find(g.center);
@@ -6363,6 +6447,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           count += b.first;
           for (const auto& ip : b.second) interps[ip.first] += ip.second;
           if (delta_per_spectrum) row_of[key] = g.center;
+          if (write_delta) bin_row[key] = d_lines.size();
           if (!delta_sites) continue;
           const auto it = site_bins.find(key);
           if (it == site_bins.end()) continue;
@@ -6401,13 +6486,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           gap_keys.push_back(key);
         }
         if (!write_delta) continue;
-        dtsv << dnum;
+        std::ostringstream dline;
+        dline << dnum;
         for (size_t r = 0; r < ranked.size() && r < 3; ++r)
         {
-          if (r) dtsv << ';';
-          dtsv << ranked[r].second << ':' << ranked[r].first;
+          if (r) dline << ';';
+          dline << ranked[r].second << ':' << ranked[r].first;
         }
-        if (ranked.empty()) dtsv << '-';
+        if (ranked.empty()) dline << '-';
         {
           // 1.16 survey columns. Names only for a localized site; the
           // tolerance in ppm is of the row's median peptide mass.
@@ -6442,9 +6528,30 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           // (Acetyl+Oxidation on a protein N-terminal Met, not Carboxymethyl@N-term).
           const std::string combo = SS::siteCombination(row_delta, um, sites, &support, survey_unimod, survey_fixed,
                                                         delta_isobar_tol, survey_ppm ? ref : 0.0);
+          // 1.22: what ShiftCompose reads of the row (the isotope veto's names
+          // as isotopeError() reads them: uncapped, residue-specific, no labels).
+          {
+            SC::RowIn in;
+            in.delta = row_delta;
+            in.spectra = count;
+            in.tol_da = tol_da;
+            in.gapped = row_sites.nonzero;
+            in.prec_flank = row_sites.prec_flank;
+            for (const char* c : {"extension", "truncation"})
+            {
+              const auto it = row_sites.classes.find(c);
+              if (it != row_sites.classes.end()) in.ext_trunc += it->second;
+            }
+            in.localized = nloc;
+            for (const SS::Match& m : um)
+              if (m.entry && !m.entry->label && m.entry->origin != 'X') in.names.push_back({m.error, m.support});
+            d_in.push_back(std::move(in));
+            d_ref.push_back(ref);
+            d_keys.emplace_back(dnum, std::strchr(dnum, '\t'));
+          }
           if (um.size() > NAME_CAP) um.resize(NAME_CAP);
           const auto pm = SS::match(survey_psimod, row_delta, tol_da, sites, survey_fixed, NAME_CAP, &support);
-          dtsv << '\t' << nloc << '\t' << SS::formatSites(row_sites.sites) << '\t' << row_sites.unloc << '\t'
+          dline << '\t' << nloc << '\t' << SS::formatSites(row_sites.sites) << '\t' << row_sites.unloc << '\t'
                << (combo.empty() ? SS::format(um, false, survey_ppm ? ref : 0.0)
                                  : um.empty() ? combo : combo + ";" + SS::format(um, false, survey_ppm ? ref : 0.0))
                << '\t'
@@ -6458,11 +6565,108 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           std::string ccell;
           for (size_t i = 0; i < cls.size() && i < 3; ++i)
             ccell += (i ? "," : "") + cls[i].second + ":" + std::to_string(cls[i].first);
-          dtsv << '\t' << row_sites.frag << '\t' << row_sites.seq << '\t' << row_sites.ambiguous << '\t'
-               << row_sites.prec_flank << '\t' << row_sites.charge_assumed << '\t' << (ccell.empty() ? "-" : ccell)
-               << '\t' << isobars;
+          dline << '\t' << row_sites.frag << '\t' << row_sites.seq << '\t' << row_sites.ambiguous << '\t'
+                << row_sites.prec_flank << '\t' << row_sites.charge_assumed << '\t' << (ccell.empty() ? "-" : ccell)
+                << '\t' << isobars;
         }
-        dtsv << '\n';
+        d_lines.push_back(dline.str());
+      }
+      // ---- 1.22 (#314-#316): isotope variants, compositions, families ----
+      SC::Result comp;
+      // Families and credits (by modification index): spectra, sited spectra, and by units.
+      std::map<int, uint64_t> fam_n, fam_sited, cred_n, cred_sited;
+      std::map<int, std::map<int, uint64_t>> fam_units;
+      uint64_t comp_rows = 0, comp_spectra = 0, amb_rows = 0, amb_spectra = 0, iso_rows = 0, iso_spectra = 0,
+               iso_sum = 0, fam_rows_sum = 0;
+      if (write_delta)
+      {
+        SC::Settings cs;
+        cs.max_members = FASTag::Cli::Fixed::MASSGAP_MAX_MODS;
+        cs.seen_min = std::max<uint64_t>(static_cast<uint64_t>(FASTag::Cli::Fixed::MASSGAP_MIN_SPECTRA),
+                                         static_cast<uint64_t>(std::ceil(FASTag::Cli::Fixed::MASSGAP_MIN_SHARE *
+                                                                         static_cast<double>(samples))));
+        cs.label_share = FASTag::Cli::Fixed::DELTA_LABEL_SHARE;
+        cs.parent_min = static_cast<uint64_t>(FASTag::Cli::Fixed::DELTA_ISO_PARENT_MIN);
+        cs.iso_cap = FASTag::Cli::Fixed::DELTA_ISO_CAP;
+        cs.shift_min = FASTag::Cli::Fixed::DELTA_SHIFT_MIN;
+        std::vector<bool> is_label;
+        for (const FD::GapMod& m : compose_mods)
+          is_label.push_back(m.name == "TMT6plex" || m.name == "TMTpro" || m.name == "iTRAQ4plex");
+        comp = SC::compose(d_in, compose_mods, is_label, cs);
+        const size_t nr = d_lines.size();
+        for (size_t i = 0; i < nr; ++i)
+        {
+          const SC::RowOut& o = comp.rows[i];
+          if (o.parent >= 0) { ++iso_rows; iso_spectra += d_in[i].spectra; }
+          iso_sum += o.isotope_spectra;
+          if (o.family >= 0) fam_rows_sum += d_in[i].spectra;
+          if (o.parent >= 0 || o.readings.empty()) continue;
+          if (o.readings.size() == 1) { ++comp_rows; comp_spectra += d_in[i].spectra + o.isotope_spectra; }
+          else { ++amb_rows; amb_spectra += d_in[i].spectra + o.isotope_spectra; }
+        }
+        // Per sample: its row, the row's parent's single reading, and whether
+        // the sample's gap region can carry every unit of it.
+        for (const PerThread& pt : per_thread)
+          for (const auto& d : pt.delta)
+          {
+            const auto br = bin_row.find(static_cast<int64_t>(std::llround(d.delta / 0.0005)));
+            if (br == bin_row.end()) continue;
+            const SC::RowOut& o = comp.rows[br->second];
+            const size_t root = o.parent >= 0 ? static_cast<size_t>(o.parent) : br->second;
+            const std::vector<SC::Reading>& rd = comp.rows[root].readings;
+            if (rd.size() != 1) continue;
+            std::vector<int> units = rd[0].members;
+            for (int u = 0; u < rd[0].label_units; ++u) units.push_back(comp.label);
+            std::vector<const std::vector<SC::SiteSpec>*> specs;
+            for (int m : units)
+            {
+              const auto it = compose_sites.find(compose_mods[static_cast<size_t>(m)].name);
+              specs.push_back(it == compose_sites.end() ? nullptr : &it->second);
+            }
+            SC::Region reg;
+            reg.residues = d.gap_residues;
+            reg.nterm = d.gap_ends & 1;
+            reg.cterm = d.gap_ends & 2;
+            reg.prot_nterm = d.gap_ends & 4;
+            reg.prot_cterm = d.gap_ends & 8;
+            const bool sited = !reg.residues.empty() && SC::carries(reg, specs);
+            std::vector<int> distinct = units;
+            std::sort(distinct.begin(), distinct.end());
+            distinct.erase(std::unique(distinct.begin(), distinct.end()), distinct.end());
+            for (int m : distinct)
+            {
+              ++cred_n[m];
+              if (sited) ++cred_sited[m];
+            }
+            if (o.family >= 0)
+            {
+              ++fam_n[o.family];
+              if (sited) ++fam_sited[o.family];
+              ++fam_units[o.family][o.family_units];
+            }
+          }
+        // The rows: 1.21's columns, then the five 1.22 cells.
+        for (size_t i = 0; i < nr; ++i)
+        {
+          const SC::RowOut& o = comp.rows[i];
+          dtsv << d_lines[i] << '\t';
+          if (o.parent >= 0 || o.readings.empty()) dtsv << "-\t-";
+          else
+          {
+            for (size_t k = 0; k < o.readings.size(); ++k)
+              dtsv << (k ? ";" : "") << SC::formatReading(o.readings[k], comp.label, compose_mods);
+            char num[48];
+            const double e = o.readings[0].error;
+            if (d_ref[i] > 0) std::snprintf(num, sizeof num, "%+.1fppm", e / d_ref[i] * 1e6);
+            else std::snprintf(num, sizeof num, "%+.1fmDa", e * 1e3);
+            dtsv << '\t' << num;
+          }
+          dtsv << '\t' << (o.family >= 0 ? SC::modName(compose_mods[static_cast<size_t>(o.family)]) : std::string("-"))
+               << '\t';
+          if (o.parent >= 0) dtsv << d_keys[static_cast<size_t>(o.parent)] << ":13C+" << o.step;
+          else dtsv << '-';
+          dtsv << '\t' << o.isotope_spectra << '\n';
+        }
       }
       if (delta_per_spectrum)
       {
@@ -6565,6 +6769,56 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
              << "check_samples_eq_exact_region_terminal\t" << ok(samples == c_exact + c_region + c_terminal) << "\n"
              << "check_region_eq_classes\t" << ok(c_region == c_frag + c_seq + c_amb + c_unloc) << "\n"
              << "check_rows_sum_eq_samples\t" << ok(rows_sum == samples) << "\n";
+        // 1.22 (#314-#316), appended: 1.21's file is a prefix of this one.
+        // Counts of spectra, not fractions of the sample: a shift is seen only
+        // where the placed tag leaves the modified residues in the gap.
+        ctsv << "shifted_samples\t" << comp.shifted << "\n"
+             << "labels\t" << (comp.label >= 0 ? SC::modName(compose_mods[static_cast<size_t>(comp.label)]) : "-")
+             << "\n"
+             << "composition_rows\t" << comp_rows << "\n"
+             << "composition_spectra\t" << comp_spectra << "\n"
+             << "composition_ambiguous_rows\t" << amb_rows << "\n"
+             << "composition_ambiguous_spectra\t" << amb_spectra << "\n"
+             << "isotope_variant_rows\t" << iso_rows << "\n"
+             << "isotope_variant_spectra\t" << iso_spectra << "\n";
+        // Families and credits by spectra (most first), then name.
+        const auto by_count = [&](const std::map<int, uint64_t>& m) {
+          std::vector<std::pair<uint64_t, std::string>> v;
+          for (const auto& kv : m) v.emplace_back(kv.second, SC::modName(compose_mods[static_cast<size_t>(kv.first)]));
+          std::vector<int> idx;
+          for (const auto& kv : m) idx.push_back(kv.first);
+          std::vector<size_t> o(v.size());
+          std::iota(o.begin(), o.end(), size_t{0});
+          std::sort(o.begin(), o.end(), [&](size_t a, size_t b) {
+            return v[a].first != v[b].first ? v[a].first > v[b].first : v[a].second < v[b].second;
+          });
+          std::vector<std::pair<int, std::string>> out;
+          for (size_t k : o) out.emplace_back(idx[k], v[k].second);
+          return out;
+        };
+        uint64_t fam_total = 0, sited_bad = 0;
+        for (const auto& [m, name] : by_count(fam_n))
+        {
+          fam_total += fam_n[m];
+          if (fam_sited[m] > fam_n[m]) ++sited_bad;
+          ctsv << "family_" << name << "_spectra\t" << fam_n[m] << "\n"
+               << "family_" << name << "_sited\t" << fam_sited[m] << "\n";
+          for (const auto& u : fam_units[m]) ctsv << "family_" << name << "_n" << u.first << "\t" << u.second << "\n";
+        }
+        for (const auto& [m, name] : by_count(cred_n))
+        {
+          if (cred_sited[m] > cred_n[m]) ++sited_bad;
+          ctsv << "credit_" << name << "_spectra\t" << cred_n[m] << "\n"
+               << "credit_" << name << "_sited\t" << cred_sited[m] << "\n";
+        }
+        bool parents_ok = true;
+        for (const SC::RowOut& o : comp.rows)
+          if (o.parent >= 0 && comp.rows[static_cast<size_t>(o.parent)].parent >= 0) parents_ok = false;
+        ctsv << "check_isotope_parents_are_roots\t" << ok(parents_ok) << "\n"
+             << "check_isotope_sum\t" << ok(iso_sum == iso_spectra) << "\n"
+             << "check_family_sum_eq_rows\t" << ok(fam_total == fam_rows_sum) << "\n"
+             << "check_family_sum_le_samples\t" << ok(fam_total <= samples) << "\n"
+             << "check_sited_le_spectra\t" << ok(sited_bad == 0) << "\n";
         ctsv.close();
         if (ctsv.fail())
         {
@@ -6588,6 +6842,24 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         OPENMS_LOG_INFO << "Delta histogram: " << samples << " spectra sampled"
                         << (clamped ? ", " + std::to_string(clamped) + " excluded (clamped flank)" : std::string())
                         << " -> " << delta_out << std::endl;
+        {
+          std::string fams;
+          size_t shown = 0;
+          std::vector<std::pair<uint64_t, int>> fv;
+          for (const auto& kv : fam_n) fv.emplace_back(kv.second, kv.first);
+          std::sort(fv.begin(), fv.end(), [](const auto& a, const auto& b) {
+            return a.first != b.first ? a.first > b.first : a.second < b.second;
+          });
+          for (const auto& [cnt, m] : fv)
+          {
+            if (shown++ == 5) break;
+            fams += (fams.empty() ? "" : ", ") + SC::modName(compose_mods[static_cast<size_t>(m)]) + " " +
+                    std::to_string(cnt);
+          }
+          OPENMS_LOG_INFO << "Delta compositions: " << comp_rows << " rows named (" << comp_spectra << " spectra), "
+                          << amb_rows << " ambiguous; isotope variants: " << iso_rows << " rows (" << iso_spectra
+                          << " spectra); families: " << (fams.empty() ? std::string("none") : fams) << std::endl;
+        }
         OPENMS_LOG_INFO << "Delta sites: " << survey_loc << " gaps localized, " << survey_unloc
                         << " unlocalized; names from " << survey_unimod.size() << " Unimod and "
                         << survey_psimod.size() << " PSI-MOD entries" << std::endl;

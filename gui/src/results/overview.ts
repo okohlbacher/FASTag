@@ -18,7 +18,7 @@ import { electronReadAsBy, noActivationMeta } from '../inspector/checks'
 import { alkylationExtension, alkylationTagOnly, alkylationShipped, alkylationShort, alkylationTarget } from '../setup/products'
 import { longestSeed, reportOn } from '../paramLayout'
 import { noOrganismReason, speciesLowEvidence, suggestedOrganism } from './speciesRule'
-import { bestShiftName } from './shiftName'
+import { bestShiftNames } from './shiftName'
 import { profileLine, shortTime, type SpectrumTypes } from './qcModel'
 import { keyRows, qcKit } from './qcReport'
 import { runQcTiles, type RunQcTile } from './runQcTiles'
@@ -270,17 +270,24 @@ export function topShift(text: string | null | undefined): { delta: string; spec
   if (!text) return null
   const lines = text.split(/\r?\n/).filter((l) => l !== '' && !l.startsWith('#'))
   const head = (lines[0] ?? '').split('\t').map((h) => h.trim())
-  const [d, sp, un, ti, pm, iso] = ['delta', 'spectra', 'unimod', 'top_interps', 'psimod', 'isotope_error'].map((c) => head.indexOf(c))
+  const [d, sp, un, ti, pm, iso, co, io] = ['delta', 'spectra', 'unimod', 'top_interps', 'psimod', 'isotope_error', 'composition', 'isotope_of'].map((c) =>
+    head.indexOf(c)
+  )
   if (d < 0 || sp < 0) return null
+  const body = lines.slice(1).map((l) => l.split('\t'))
+  const at = (f: string[], j: number): string | undefined => (j >= 0 ? f[j] : undefined)
+  // Every row's name first: an isotope variant (CLI 1.22) is named after its parent row.
+  const names = bestShiftNames(
+    body.map((f) => ({ key: f[d] ?? '', delta: Number(f[d]), unimod: at(f, un), psimod: at(f, pm), isotope: at(f, iso), composition: at(f, co), isotopeOf: at(f, io) }))
+  )
   let best: { delta: string; spectra: number; name: string | null } | null = null
-  for (const l of lines.slice(1)) {
-    const f = l.split('\t')
+  for (let i = 0; i < body.length; i++) {
+    const f = body[i]
     const delta = Number(f[d])
     const n = Number(f[sp])
     if (!Number.isFinite(delta) || !Number.isFinite(n) || Math.abs(delta) < SHIFT_MIN_DA) continue
     if (best && n <= best.spectra) continue
-    const at = (j: number): string | undefined => (j >= 0 ? f[j] : undefined)
-    const named = bestShiftName({ delta, unimod: at(un), psimod: at(pm), isotope: at(iso) })
+    const named = names[i]
     const interp = (ti >= 0 ? f[ti] : '')?.trim().split(/[;,]/)[0]?.replace(/:\d+$/, '').trim()
     const none = (x: string | undefined): boolean => !x || x === '-' || x === '?'
     const name = !none(named) ? named! : !none(interp) ? interp! : null

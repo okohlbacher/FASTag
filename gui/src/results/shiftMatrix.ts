@@ -13,7 +13,7 @@
 
 import type { DeltaTable } from './tables'
 import { SHIFT_MIN_DA } from './overview'
-import { bestShiftName } from './shiftName'
+import { bestShiftNames } from './shiftName'
 
 /// The 20 amino acids, in the order of the matrix.
 export const AMINO_ACIDS = ['A', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'M', 'N', 'P', 'Q', 'R', 'S', 'T', 'V', 'W', 'Y'] as const
@@ -174,6 +174,19 @@ export function sourceOf(t: DeltaTable): MatrixSource | null {
   const unimod = col('unimod')
   const psimod = col('psimod')
   const iso = col('isotope_error')
+  const comp = col('composition')
+  const isoOf = col('isotope_of')
+  const best = bestShiftNames(
+    Array.from({ length: t.rows }, (_, i) => ({
+      key: t.keys[i],
+      delta: t.delta[i],
+      unimod: unimod?.[i],
+      psimod: psimod?.[i],
+      isotope: iso?.[i],
+      composition: comp?.[i],
+      isotopeOf: isoOf?.[i]
+    }))
+  )
   const count = (v: string[] | undefined, i: number): number | null => {
     const x = v ? Number(v[i]) : NaN
     return Number.isFinite(x) ? x : null
@@ -184,7 +197,7 @@ export function sourceOf(t: DeltaTable): MatrixSource | null {
     const sites = parseSites(res[i] ?? '', bad)
     // Without a localized column, the sites are all there is.
     const localized = count(loc, i) ?? sites.reduce((n, s) => n + s.n, 0)
-    const name = bestShiftName({ delta: t.delta[i], unimod: unimod?.[i], psimod: psimod?.[i], isotope: iso?.[i] })
+    const name = best[i]
     const names = [unimod?.[i], psimod?.[i], iso?.[i]]
       .map((v) => (v ?? '').trim())
       .filter((v) => v !== '' && v !== '-')

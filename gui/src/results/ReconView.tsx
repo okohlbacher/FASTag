@@ -23,7 +23,7 @@ import ReportHeader from './ReportHeader'
 import ProductFiles, { type ProductFile } from './ProductFiles'
 import ResidueMatrix from './ResidueMatrix'
 import { UnshiftedLine, listedGap } from './unshifted'
-import { bestShiftName } from './shiftName'
+import { bestShiftNames } from './shiftName'
 import { nearestMark } from './unimod'
 import { EVALUE_TITLE, evalueText } from '../ResultsTable'
 import { exportName } from './exportRows'
@@ -515,7 +515,16 @@ const DELTA_EXTRA: { id: string; label: string; title: string; num?: true }[] = 
   { id: 'unimod', label: 'Unimod match', title: 'Unimod entries within the naming tolerance on a site of the row' },
   { id: 'isotope_error', label: 'Isotope error', title: 'A precursor isotope error, when the shift is one' },
   { id: 'isobars', label: 'Isobars', title: 'Exact isobars of the best name: mass cannot choose among them' },
-  { id: 'class', label: 'Observation class', title: 'The observation classes of the row, most frequent first' }
+  { id: 'class', label: 'Observation class', title: 'The observation classes of the row, most frequent first' },
+  // CLI 1.22 (#314-#316)
+  {
+    id: 'composition',
+    label: 'Composition',
+    title: 'The modifications (with the run’s label) whose summed mass fits the shift, mass only; readings separated by ; are ambiguous'
+  },
+  { id: 'family', label: 'Family', title: 'The family total the row’s spectra count in: n × one modification, with label units' },
+  { id: 'isotope_of', label: 'Isotope of', title: 'A 13C isotope variant: its parent shift and the number of 13C' },
+  { id: 'isotope_spectra', label: 'Isotope variants', title: 'Spectra of this shift’s 13C isotope variants (counted with it)', num: true }
 ]
 
 /// An interpretation as the tables show it: the CLI's "?" (none) in words.
@@ -540,9 +549,19 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
   // The best name of each row, as By residue and the Overview give it
   // (bestShiftName); only for a table with the survey columns.
   const names = useMemo(() => {
-    const [un, pm, iso] = ['unimod', 'psimod', 'isotope_error'].map((c) => t.extra[c])
+    const [un, pm, iso, comp, isoOf] = ['unimod', 'psimod', 'isotope_error', 'composition', 'isotope_of'].map((c) => t.extra[c])
     if (!un && !pm && !iso) return null
-    return Array.from({ length: t.rows }, (_, i) => bestShiftName({ delta: t.delta[i], unimod: un?.[i], psimod: pm?.[i], isotope: iso?.[i] }))
+    return bestShiftNames(
+      Array.from({ length: t.rows }, (_, i) => ({
+        key: t.keys[i],
+        delta: t.delta[i],
+        unimod: un?.[i],
+        psimod: pm?.[i],
+        isotope: iso?.[i],
+        composition: comp?.[i],
+        isotopeOf: isoOf?.[i]
+      }))
+    )
   }, [t])
   const cols: Column[] = [
     { id: 'delta', label: 'Gap (Da)', num: true, text: (i) => t.keys[i], key: (i) => t.delta[i] },

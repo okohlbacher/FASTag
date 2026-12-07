@@ -318,6 +318,10 @@ run_case() { # case threads
     elif [ "$f" = qc.tsv ] && n=$(qc_up "$d/b/$f.canon" "$d/c/$f.canon"); then
       read -r qn qb qcv <<< "$n"
       rec "$c" "$t" "$f" "PREFIX (the baseline's qc_version $qb rows as $qcv, then the $qn rows of the later versions)"
+    elif [ "$f" = delta.tsv ] && bc_delta122 "$d/b/$f.canon" "$d/c/$f.canon"; then
+      rec "$c" "$t" "$f" "PREFIX (columns: the baseline's 16 are the candidate's first of 21, 1.22 appended composition, composition_error, family, isotope_of, isotope_spectra)"
+    elif [ "$f" = delta_counts.tsv ] && bc_delta_counts122 "$d/b/$f.canon" "$d/c/$f.canon"; then
+      rec "$c" "$t" "$f" "PREFIX (the baseline's keys, then 1.22's composition, isotope, family and credit keys)"
     elif [ "$f" = delta.tsv ] && [ "$CAND_ARGS" = auto ] && bc_legacy && n=$(bc_columns "$d/b/$f.canon" "$d/c/$f.canon"); then
       rec "$c" "$t" "$f" "PREFIX (columns: the baseline's ${n% *} are the candidate's first of ${n#* }, 1.15.2 appended the rest)"
     elif [ "$f" = glyco.tsv ] && [ "$CAND_ARGS" = auto ] && bc_legacy; then

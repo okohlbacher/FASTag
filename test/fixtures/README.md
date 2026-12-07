@@ -241,6 +241,14 @@ Carbamidomethyl, Acetyl on the peptide N-terminus, Dehydrated on S). For
 `delta_sites_cli_test`. Derived from the OpenMS example FASTA, so
 BSD-3-Clause.
 
+`delta_compose.mgf` (1.22) — written by `make_delta_compose_fixture.py`
+(standard library, seed 20261207): 60 in-silico b/y spectra of
+`TLTLSGMLAEAIR` with an unsearched TMT6plex on the N-terminus (24), TMT6plex +
+Phospho on T3 (24), 2 x Phospho without the label (6), and TMT6plex + Phospho
+with the precursor on the 13C peak (6). For `delta_sites_cli_test`'s
+compositions, isotope variants and families. Derived from the OpenMS example
+FASTA, so BSD-3-Clause.
+
 ## Bruker timsTOF fixture (1.16)
 
 `bruker/PXD040281_SA_02_trim.d/` — 44 consecutive frames (source frames
