@@ -7,7 +7,8 @@
 // compiled in. TOPPBase refuses an unknown option or value with a generic
 // message and has no hook before its parse, so FASTag's main() looks for the
 // removed ones in argv and in the -ini file first and stops with exit code 6
-// and a message that names the replacement.
+// and a message that names the replacement. 1.22: a row marked ini_at_default
+// "ignore" is only a warning for an XML -ini item at its old default.
 #pragma once
 
 #include <string>
@@ -24,7 +25,12 @@ namespace FASTag::Removed
     std::string removed_in;   ///< the release that removed it
     std::string reason;       ///< why
     std::string app;          ///< the app's mapping rule (not used by the CLI)
-    std::string old_default;  ///< the default in the last release that had it (not used by the CLI)
+    std::string old_default;  ///< the default in the last release that had it (the CLI: ini_ignore_at_default)
+    /// Column ini_at_default "ignore" (1.22, owner 2026-12-07): an item of an XML -ini file (INI or CTD) that holds
+    /// old_default is ignored with a warning instead of stopping the run; any other value, the command line and a
+    /// JSON -ini still stop it, and so do a UTF-16 file and an ITEM with an end tag (fail closed: only a
+    /// self-closing item of a single-byte or UTF-8 file is cut from the copy main() gives TOPPBase).
+    bool ini_ignore_at_default = false;
   };
 
   /**
@@ -81,4 +87,16 @@ namespace FASTag::Removed
     @return Whether anything removed was found.
   */
   bool check(const std::vector<std::string>& args, std::vector<std::string>& messages);
+
+  /**
+    @brief As check(), and the items an XML -ini file may hold at their old default (Row::ini_ignore_at_default).
+    @param[in] args argv without the program name.
+    @param[out] messages One line per removed name or value that stops the run.
+    @param[out] warnings One line per ignored -ini item.
+    @param[out] filtered_ini When @p warnings is not empty and @p messages is: the -ini file's text without the
+                ignored items (main() gives TOPPBase that copy: it refuses any name it does not know); else empty.
+    @return Whether anything that stops the run was found.
+  */
+  bool check(const std::vector<std::string>& args, std::vector<std::string>& messages,
+             std::vector<std::string>& warnings, std::string& filtered_ini);
 }

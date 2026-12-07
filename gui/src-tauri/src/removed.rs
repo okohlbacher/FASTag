@@ -55,6 +55,9 @@ pub(crate) struct Row {
     /// The default in the last release that had the option ("" for none or
     /// for a value row): a saved value equal to it goes without being named.
     pub old_default: String,
+    /// "ignore" (1.22, owner 2026-12-07): the CLI ignores an -ini item at
+    /// old_default with a warning; the app names the dropped value even then.
+    pub ini_at_default: String,
 }
 
 pub(crate) static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| rows_of(MANIFEST));
@@ -73,6 +76,7 @@ fn rows_of(json: &str) -> Vec<Row> {
             removed_in: s(r, "removedIn"),
             app: s(r, "app"),
             old_default: s(r, "oldDefault"),
+            ini_at_default: s(r, "iniAtDefault"),
         })
         .filter(|r| !r.name.is_empty())
         .collect()
@@ -398,7 +402,7 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
             to: None,
             to_value: None,
             cleared: Vec::new(),
-            reported: !unset(v) && !at_old_default(&text(v), &row.old_default),
+            reported: !unset(v) && (row.ini_at_default == "ignore" || !at_old_default(&text(v), &row.old_default)),
             removed_in: row.removed_in.clone(),
         };
         out.remove(name);
@@ -592,7 +596,7 @@ mod tests {
     use serde_json::json;
 
     fn row(name: &str, value: &str, app: &str) -> Row {
-        Row { name: name.into(), value: value.into(), removed_in: "1.21".into(), app: app.into(), old_default: String::new() }
+        Row { name: name.into(), value: value.into(), removed_in: "1.21".into(), app: app.into(), old_default: String::new(), ini_at_default: String::new() }
     }
 
     fn obj(v: Value) -> Map<String, Value> {
@@ -618,6 +622,20 @@ mod tests {
             summary(&c),
             "Settings from an older FASTag: -old_name renamed to -new_name; -mode is now -uniform; -old_flag is now -new_flag; dropped (removed in 1.21): -gone, -odd, -series ax."
         );
+    }
+
+    #[test]
+    fn ini_at_default_ignore_is_named_at_the_old_default() {
+        // 1.22 (owner 2026-12-07): the CLI warns for such an -ini item at its old default, so the app names it too.
+        let r = Row { name: "budget".into(), value: String::new(), removed_in: "1.22".into(), app: "drop".into(), old_default: "0.0".into(), ini_at_default: "ignore".into() };
+        for v in ["0.0", "0", "0.5"] {
+            let (out, c) = map_removed(&obj(json!({ "budget": v, "kept": "x" })), Some("1.21.2"), std::slice::from_ref(&r));
+            assert_eq!(Value::Object(out), json!({ "kept": "x" }));
+            assert_eq!(summary(&c), "Settings from an older FASTag: dropped (removed in 1.22): -budget.");
+        }
+        let plain = Row { ini_at_default: String::new(), ..r };
+        let (_, c) = map_removed(&obj(json!({ "budget": "0.0" })), Some("1.21.2"), &[plain]);
+        assert!(!c[0].reported);
     }
 
     #[test]
