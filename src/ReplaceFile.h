@@ -40,11 +40,13 @@
 //     only), std::ifstream (FASTA, mzQC, the SHA-1 of an MGF input), libzip
 //     (mzPeak members), the vendor readers. Upstream; documented, not fixable
 //     here.
-//   - A mapped .taxdb/.ftz (TaxIndex maps with FILE_SHARE_DELETE): whether a
-//     POSIX-semantics rename replaces a target mapped by another process is
-//     printed by replace_file_test ("mapped target") in windows.yml's
-//     "Windows replace probes" step.
 //   - Other programs (a spreadsheet, an editor, a sync client).
+// Not a holder: a mapped .taxdb/.ftz (TaxIndex maps with FILE_SHARE_DELETE).
+// The POSIX-semantics rename replaces a mapped target and the mapping keeps
+// the old bytes (replace_file_test "mapped target: replaced" on the hosted
+// Windows Server 2022 runner, PR #320; windows.yml's "Windows replace
+// probes" step prints it on every run). The MoveFileExW fallback (FAT, some
+// shares) would refuse it.
 // The GUI is no such holder: Rust's std opens with READ | WRITE | DELETE
 // sharing, the results browser with READ | DELETE (browser.rs open_read), the
 // WebView reads no files, and the CLI's log reaches the GUI through pipes.
