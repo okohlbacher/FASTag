@@ -50,9 +50,15 @@ interface RunCall {
   workflow?: string
 }
 
-/// Page paths to and from one folder of this machine: both page folders
-/// map to @p dir (the inputs are linked there).
-const toLocal = (s: string, dir: string): string => s.split(EX_DIR).join(dir).split(PXD_DIR).join(dir)
+/// Page paths to and from one folder of this machine: a file of either page
+/// folder maps into @p dir (the inputs are linked there). Any other absolute
+/// path is refused: nothing the page names reaches the CLI or the disk
+/// outside MANUAL_WORK. Other values (not a path) pass as they are.
+function toLocal(s: string, dir: string): string {
+  for (const pd of [EX_DIR, PXD_DIR]) if (s.startsWith(`${pd}/`) && !s.slice(pd.length).includes('/..')) return `${dir}${s.slice(pd.length)}`
+  if (s.startsWith('/') || s.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(s)) throw new Error(`not under ${EX_DIR} or ${PXD_DIR}: ${s}`)
+  return s
+}
 const toPage = (s: string, dir: string, pageDir: string): string => s.split(dir).join(pageDir)
 
 // Each page input's last run: its folder and argv (the Spectrum tab's dumps).
@@ -174,6 +180,9 @@ async function wire(page: Page): Promise<void> {
   })
   await page.exposeFunction('__manualDump', async (input: string, nativeId: string) => {
     const run = runOf.get(input)
+    // spectrum.rs dump_args: a native ID that could pass as an option is refused.
+    if (!nativeId || nativeId.startsWith('-') || /[\n\r\0]/.test(nativeId))
+      return { ok: false, code: null, timedOut: false, missing: false, stdout: '', reason: `not a native ID: ${JSON.stringify(nativeId)}`, cached: false }
     if (!run) return { ok: false, code: null, timedOut: false, missing: true, stdout: '', reason: `no run of ${input}`, cached: false }
     // spectrum.rs dump_args: the run's kept options through build_args, its
     // -out, -progress_events and -params_out left out, then -dump_spectrum.
@@ -254,6 +263,11 @@ async function wire(page: Page): Promise<void> {
             event(id, { kind: 'phase', label: 'Tagging spectra' })
             event(id, { kind: 'log', lines: l.lines })
             done({ runId: id, ok: l.ok, code: l.code })
+            w.__manualRuns = (w.__manualRuns ?? 0) + 1
+          }, (err: unknown) => {
+            // The run could not be started on the CLI: a failed run at once, not a 40-minute wait.
+            event(id, { kind: 'log', lines: [[`manual-shots: ${String(err)}`, true]] })
+            done({ runId: id, ok: false, code: null, message: String(err) })
             w.__manualRuns = (w.__manualRuns ?? 0) + 1
           })
           return started

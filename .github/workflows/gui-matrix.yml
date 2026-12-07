@@ -593,6 +593,10 @@ jobs:
     if: needs.plan.outputs.screens_linux == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    # The token only where the CLI is fetched (gh), not in npm, cargo or
+    # Playwright (on the studio too).
+    env:
+      GH_TOKEN: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -606,6 +610,8 @@ jobs:
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev
       - name: The CLI (portable linux-x64) with the taxonomy index
         id: cli
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash tools/fetch_test_cli.sh linux-x64 "$RUNNER_TEMP/cli"
       - name: PXD000001 from the cache
         id: pxd
@@ -645,7 +651,7 @@ jobs:
             ${{ runner.temp }}/manual-work
             !${{ runner.temp }}/manual-work/**/*.mzML
             !${{ runner.temp }}/manual-work/**/*.fasta
-            !${{ runner.temp }}/manual-work/pxd000001-characterize/*.tags.tsv
+            !${{ runner.temp }}/manual-work/pxd000001-*/*.tags.tsv
             gui/e2e-real/playwright-report-shots
             gui/e2e-real/test-results-shots
           if-no-files-found: warn
@@ -660,6 +666,10 @@ jobs:
     # Read-only cache token, as gui-replay: on the studio a job could
     # otherwise plant a cache entry.
     cache-mode: read
+    # The token only where the CLI is fetched (gh), not in npm, cargo or
+    # Playwright (on the studio too).
+    env:
+      GH_TOKEN: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -669,6 +679,8 @@ jobs:
           node-version: 24
       - name: The CLI (macOS bundle) with the taxonomy index
         id: cli
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
       - name: PXD000001 from the cache (screens-linux saves it)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -707,7 +719,7 @@ jobs:
             ${{ runner.temp }}/manual-work
             !${{ runner.temp }}/manual-work/**/*.mzML
             !${{ runner.temp }}/manual-work/**/*.fasta
-            !${{ runner.temp }}/manual-work/pxd000001-characterize/*.tags.tsv
+            !${{ runner.temp }}/manual-work/pxd000001-*/*.tags.tsv
             gui/e2e-real/playwright-report-shots
             gui/e2e-real/test-results-shots
           if-no-files-found: warn
