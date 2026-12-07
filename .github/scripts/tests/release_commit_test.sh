@@ -129,13 +129,19 @@ for name, job, step_id in (("ci.yml", "version", "changes"), ("windows.yml", "ve
                for b in before)
     print(("ok" if good else "FAIL") + " %s: no repository code runs before relpr on a pull request" % name)
     after = [b for b in j["steps"][ids.index("relpr") + 1:] if "GH_TOKEN" in b.get("env", {}) and "github.token" in str(b["env"]["GH_TOKEN"])]
-    gate = [b for b in after if "github.event_name != 'pull_request'" not in str(b.get("if", "")) and "github.event_name == 'push'" not in str(b.get("if", ""))]
+    def pr_excluded(c):  # the step's if cannot be true on a pull_request event
+        c = str(c or "")
+        return c.strip() == "github.event_name != 'pull_request'" or (
+            "pull_request" not in c and "||" not in c and ("github.event_name == 'push'" in c or "github.event_name == 'workflow_dispatch'" in c))
+    gate = [b for b in after if not pr_excluded(b.get("if"))]
     print(("ok" if not gate else "FAIL") + " %s: no later step of job %s has the token on a pull request (%s)" % (name, job, ", ".join(b.get("id") or b.get("name", "?") for b in gate) or "none"))
     # The path checks are the base's copies, fetched before repository code runs.
     pc = [b for b in j["steps"] if b.get("name") == "The base's path checks"]
     good = (len(pc) == 1 and j["steps"].index(pc[0]) < ids.index(step_id) and 'git show "$BASE:.github/scripts/$f"' in pc[0]["run"]
             and ".github/scripts/docs-only.sh" not in run and ".github/scripts/gui-paths.sh" not in run
-            and '"$RUNNER_TEMP/base-scripts/docs-only.sh"' in run and "GH_TOKEN" not in pc[0].get("env", {}))
+            and 'bash "$RUNNER_TEMP/base-scripts/docs-only.sh" "$BASE" "$GITHUB_SHA"' in run and "GH_TOKEN" not in pc[0].get("env", {})
+            and (name != "gui-matrix.yml" or ('gp=$(bash "$RUNNER_TEMP/base-scripts/gui-paths.sh" "$BASE" "$GITHUB_SHA")' in run
+                                              and "gp='gui=true'" in run and "gui-paths.sh" in pc[0]["run"].replace("docs-only.sh", ""))))
     print(("ok" if good else "FAIL") + " %s: docs-only.sh (and gui-paths.sh) run from the base's copies" % name)
     if job == "version":
         rcs = [b for b in j["steps"] if b.get("id") == "rc"][0]
