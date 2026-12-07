@@ -1069,7 +1069,13 @@ Two workflows take a release from green candidates to a verified release without
 
 1. **Tap**: `okohlbacher/homebrew-fastag` Casks/fastag.rb and fastag-cli.rb name X.Y.Z and the sha256 digests of
    `FASTag-X.Y.Z-gui-macos-arm64.dmg` and `FASTag-X.Y.Z-macos-arm64.dmg`; waits up to 20 min for update-casks'
-   commit; a wrong sha256 fails at once; a newer version in the tap (rehearsal) is skipped.
+   commit; a wrong sha256 fails at once; a newer version in the tap (rehearsal) is skipped. Since 1.21.4 the tap
+   commits from an ubuntu-latest job (sha256 of the downloaded images against the assets' digests, only the
+   `version` and `sha256` lines rewritten), usually within a minute or two of the dispatch; its macOS audit and
+   install smoke run after the commit and do not hold it back. They used to run first, on macos-15, and on 1.21.4
+   that runner was not assigned for 15 min (tap run 47893913071). A failed, timed-out or cancelled macOS check
+   opens (or comments on) the issue "cask check failed for X.Y.Z" in okohlbacher/homebrew-fastag, mentioning the
+   owner; post-release does not see it.
 2. **Website**: gh-pages index.html cites "Version X.Y.Z, YEAR." and `swh:1:rel:<annotated tag object sha>` (as
    by hand since 1.19.0). A page that cites a newer version is left alone (never backwards). If not, branch `pages/X.Y.Z`, a PR into gh-pages, merged with `--match-head-commit`,
    all with `RELEASE_TOKEN` (this repository does not let GITHUB_TOKEN open PRs; without the token the branch is
