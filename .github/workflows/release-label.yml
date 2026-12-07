@@ -47,13 +47,16 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          if [[ "$BRANCH" =~ ^release/([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then v=${BASH_REMATCH[1]} dry=false
-          elif [[ "$BRANCH" =~ ^release/rehearsal-([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then v=${BASH_REMATCH[1]} dry=true
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::odd PR number '$PR'"; exit 1; }
+          # The labelled PR goes along (a branch may have PRs into other bases);
+          # a rehearsal looks up release/X.Y.Z's own PR.
+          if [[ "$BRANCH" =~ ^release/([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then v=${BASH_REMATCH[1]} dry=false pr=$PR
+          elif [[ "$BRANCH" =~ ^release/rehearsal-([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then v=${BASH_REMATCH[1]} dry=true pr=''
           else echo "::error::PR #$PR: '$BRANCH' is not release/X.Y.Z (or release/rehearsal-X.Y.Z): nothing to start"; exit 1
           fi
           ok=""
           for i in 1 2 3; do
-            if gh workflow run release-finish.yml -R "$REPO" --ref main -f "version=$v" -f "dry_run=$dry"; then ok=1; break; fi
+            if gh workflow run release-finish.yml -R "$REPO" --ref main -f "version=$v" -f "dry_run=$dry" -f "pr=$pr"; then ok=1; break; fi
             [ "$i" = 3 ] || sleep $((10 * i))
           done
           [ -n "$ok" ] || { echo "::error::could not start release-finish.yml for $v (3 tries)"; exit 1; }

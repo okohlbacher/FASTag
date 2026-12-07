@@ -47,6 +47,9 @@ on:
       tag:
         description: 'Dry run only: evaluate this tag name instead of vX.Y.Z (a rehearsal on a finished release)'
         default: ''
+      pr:
+        description: 'The release PR (release-label.yml passes the labelled one; empty: the newest PR of release/X.Y.Z)'
+        default: ''
 
 permissions: {}
 
@@ -95,6 +98,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRIGGER: ${{ github.event_name == 'workflow_run' && 'gate' || 'dispatch' }}
           VERSION: ${{ github.event.workflow_run.head_branch || inputs.version }}
+          PR: ${{ inputs.pr }}
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
           TAG_OVERRIDE: ${{ inputs.tag }}
           RELEASE_OWNER: ${{ vars.RELEASE_OWNER || github.repository_owner }}

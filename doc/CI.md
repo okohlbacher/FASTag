@@ -726,8 +726,20 @@ output/release-process-review/DECISIONS.md).
   repos/okohlbacher/FASTag/branches/main/protection`). A labelled (`gui-full-test`) run (mode full) runs no Linux
   replay (gui-replay on macOS replaces it); a labelled documentation-only pull request runs nothing (plan reads
   `docs-only.sh` too).
-- **No heavy CI on the release pull request.** A pull request whose head is a `release/*` branch of this
-  repository runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
+- **No heavy CI on the release pull request, only at a version-bump commit.** A pull request whose head is a
+  `release/*` branch of this repository and whose head commit is a version-bump commit
+  (`.github/scripts/release-commit.sh`: exactly one parent, on main; only CMakeLists.txt, gui/package.json,
+  gui/package-lock.json, gui/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}, gui/src/params.generated.json,
+  CITATION.cff, codemeta.json and CHANGELOG.md, each modified; outside CHANGELOG.md only the release version and
+  dates change: with N.N.N and YYYY-MM-DD as placeholders the removed and added lines are the same, one version
+  removed, one added, and that one is the head's CMakeLists.txt version) runs no build or test job. Any other
+  `release/*` head (a fix on the release branch, a dependency change, a branch pushed at a code commit) runs every
+  check like any pull request; an API error counts as "not a release commit". Why: check runs attach to the
+  commit, not the branch. On 2026-12-07 a rehearsal branch `release/rehearsal-1.21.3` pushed at #295's code commit
+  made #295's three merge gates green without a build. On the skip path each merge gate also runs the base's
+  `release-commit.sh` (checked out at the PR's base sha, never the PR's own copy) in check mode and fails unless
+  the head is a version-bump commit, so a `release/*` branch can never contribute green gates to a code commit.
+  The release pull request then runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
   a documentation-only change; the job summary says "Release pull request"), and gui-matrix's job `plan` sets mode
   `none`, with or without the `gui-full-test` label (a new event no longer cancels the running run there, so the
   label leaves no cancelled run; GitHub still replaces a pending run when a third event comes). The branch name
@@ -904,10 +916,15 @@ B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decis
   and the decision, no merge, tag or comment; `-f tag=vX.Y.Z-rehearsal` evaluates another tag name, dry runs only).
 - **The label arrives through a relay**, `release-label.yml`: on `pull_request` (labeled), if the label is
   release-approved, the PR open, from this repository's `release/*` into main, and the sender `RELEASE_OWNER`, it
-  runs `gh workflow run release-finish.yml --ref main -f version=X.Y.Z -f dry_run=false` with GITHUB_TOKEN (a
-  dispatch is one of the two events such a token may start). Only `actions: write`, no checkout, no action, no
-  secret; the branch must match `release/X.Y.Z`. `release/rehearsal-X.Y.Z` dispatches a dry run of X.Y.Z (a
-  rehearsal of the relay). release-finish decides everything again (label by the owner after the last push,
+  runs `gh workflow run release-finish.yml --ref main -f version=X.Y.Z -f dry_run=false -f pr=N` with GITHUB_TOKEN
+  (a dispatch is one of the two events such a token may start; the labelled PR goes along, since a branch may have
+  PRs into other bases). Only `actions: write`, no checkout, no action, no secret; the branch must match
+  `release/X.Y.Z`. `release/rehearsal-X.Y.Z` dispatches a dry run of X.Y.Z (a rehearsal of the relay; give the
+  rehearsal branch a commit of its own, see "Release pull requests"). A `pull_request` workflow runs the PR's
+  merge-ref copy of its file, so its inline shell is the branch's: only collaborators can push a same-repository
+  branch, and they can dispatch workflows anyway, so `actions: write` there grants nothing new; forks get no
+  write token. GitHub runs no `pull_request` workflow on a PR with merge conflicts: label such a PR, and nothing
+  happens; resolve the conflict or dispatch by hand. release-finish decides everything again (label by the owner after the last push,
   candidates, tag); the relay only rings. Why not `pull_request_target`: GitHub restricts it on public
   repositories by default; the label run ended in startup_failure (run 47773751350, 1.21.3), and the owner keeps
   that Actions policy. A failed relay shows as a red check on the release PR.
@@ -957,8 +974,8 @@ B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decis
 **A red tag run is reported on GitHub** (`release-notify.yml`, job tag-run, `.github/scripts/tag-run-alarm.sh`).
 On 1.21.3 the ci.yml tag run sat red for 40 minutes: post-release ends quietly ("not published") on a red tag run,
 and the session's local wake-up never came. Now, when the push run of a `vX.Y.Z` tag of ci.yml or windows.yml ends
-failure, timed_out or startup_failure, the job comments on the merged release PR (head `release/X.Y.Z` of this
-repository; without one, on the open issue "Release vX.Y.Z: tag run failed", or opens it), mentioning
+failure, timed_out, startup_failure or cancelled, the job comments on the merged release PR (head `release/X.Y.Z` of this
+repository, preferably the one whose head is the tag's commit; without one, on the open issue "Release vX.Y.Z: tag run failed", or opens it), mentioning
 `RELEASE_OWNER`, with the failed jobs, their failed steps and the run link; once per run and attempt (a marker). If
 it cannot post anywhere, the job is red (GitHub's failed-run mail is then the last resort).
 
@@ -968,11 +985,14 @@ passed in 110 s. Two parts:
 - fetch-artifact.sh gets shorter, more tries on the tag path: ci.yml promote-assets 4 x 300 s per artifact (in
   parallel, budget 1500 s; the largest, 830 MB, takes about 80 s), the promoted smoke jobs 4 x 300 s, windows.yml
   4 x 240 s (its 686 MB installer took 8 s). A stall now costs 5 minutes, not 15.
-- If the first attempt of a ci.yml tag run still fails only in artifact downloads (the steps "Download the
-  candidate's files" of promote-assets, now apart from "Check the manifest and every byte", "Fetch the .deb and the
-  tarball", "Fetch the promoted images"; release-complete's "Every job of this release passed" may fail after
-  them), the job calls `rerun-failed-jobs` once (attempt 2) and says so on the PR, without a mention. Not when any
-  other step or job failed, a job timed out, the attempt is 2 or later, the run is already re-running, or the
+- promote-assets is four steps: "Download the candidate's manifest", "Check the manifest" (digest, metadata, and the
+  artifact names it lists, before any becomes a path), "Download the candidate's files", "Check every byte".
+- If the first attempt of a ci.yml tag run ends failure only in artifact downloads (job/step pairs: promote-assets'
+  two download steps, "promoted .deb on ..." / "Fetch the .deb and the tarball", "promoted macOS images" / "Fetch
+  the promoted images", each step itself failed; release-complete's "Every job of this release passed" may fail
+  after them), the job calls `rerun-failed-jobs` once (one POST; an unclear answer is settled by reading the run's
+  attempt) and says so on the PR, without a mention. Not when any other step or job failed, a step was cancelled, a
+  job timed out, the run was cancelled, the attempt is 2 or later, the run is already re-running, or the
   repository variable `RELEASE_AUTO_RERUN` is `false`; then it is the alarm above. The rerun is what the
   coordinator did by hand on 1.21.3: job version is not re-run, so the draft id and the Windows receipt still
   match. Every job a promoted tag re-runs is GitHub-hosted, so the Studio hook (which refuses the bot as triggering
@@ -1009,8 +1029,9 @@ all; with an App token the actor is the bot and every macOS job is refused (kill
 bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry run, apply with and without the
 token) and `post_release_test.sh` (tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
 token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
-that only alarms, PR/issue/fallback, once per attempt; the relay's step as written in release-label.yml: which
-dispatch each branch name starts) and `studio_runner_test.sh` (no `pull_request_target` anywhere; the relay's and
+that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads; the
+relay's step as written in release-label.yml: which dispatch each branch name starts), `release_commit_test.sh`
+(version-bump commit or not; every skip path asks it, every merge gate re-checks it with the base's copy) and `studio_runner_test.sh` (no `pull_request_target` anywhere; the relay's and
 the tag-run job's triggers, conditions and permissions).
 
 # CI: One conda solve per run

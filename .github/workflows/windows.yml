@@ -196,6 +196,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       # 'false': a documentation-only change (step changes); build and test skip
       code: ${{ steps.changes.outputs.code }}
+      release_pr: ${{ steps.changes.outputs.release_pr }}
       publish: ${{ steps.rc.outputs.publish }}
       release_id: ${{ steps.rc.outputs.release_id }}
       candidate_attempt: ${{ steps.rc.outputs.run_attempt }}
@@ -252,24 +253,35 @@ jobs:
       # a change to the allowlist or to .github/ is never documentation).
       # Tags, dispatches and anything else: code=true.
       # The release pull request (head release/*, this repository) skips them
-      # too: its candidates (dispatches on the release branch, a superset of
-      # this run) are its CI and its merge gate (doc/CI.md, "Release pull
-      # requests"); a fork's branch of that name runs everything.
+      # too, when its head is a version-bump commit (.github/scripts/
+      # release-commit.sh: one parent on main, only the version-bump files,
+      # only versions and dates): its candidates (dispatches on the release
+      # branch, a superset of this run) are its CI and its merge gate (doc/CI.md,
+      # "Release pull requests"). Any other head (a release/* branch pushed at a
+      # code commit, a fix on the release branch) and a fork's branch of that
+      # name run everything; check runs attach to the commit, so a skip there
+      # would make every pull request of that commit green.
       - name: Documentation-only change?
         id: changes
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           code=true
+          echo "release_pr=false" >> "$GITHUB_OUTPUT"
           # Case-sensitive, as the release dispatcher's origin/release/VERSION.
           if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
-            echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            if [ "$(bash .github/scripts/release-commit.sh "$HEAD_SHA" | sed -n 's/^release=//p')" = true ]; then
+              { echo "code=false"; echo "release_pr=true"; } >> "$GITHUB_OUTPUT"
+              echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "### $HEAD_REF: the head is not a version-bump commit, so every check runs" >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; }; then
             code=$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')
@@ -2051,8 +2063,25 @@ jobs:
     needs: [version, windows-x64-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     steps:
+      # On the release skip path only: the base's release-commit.sh (never the
+      # pull request's own copy) confirms the head is a version-bump commit,
+      # so a release/* branch pushed at a code commit cannot pass this gate
+      # (check runs attach to the commit; doc/CI.md "Release pull requests").
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.version.outputs.release_pr == 'true'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: The release pull request's head is a version-bump commit
+        if: needs.version.outputs.release_pr == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/release-commit.sh "$HEAD_SHA" check
       - env:
           VERSION_RESULT: ${{ needs.version.result }}
           CODE: ${{ needs.version.outputs.code }}

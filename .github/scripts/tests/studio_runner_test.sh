@@ -104,6 +104,7 @@ for name in sorted(os.listdir(wfdir)):
         check(wf.get("permissions") == {}, "%s: no default permissions" % name)
         check(str(j.get("runs-on", "")).startswith("ubuntu"), "%s: relay is GitHub-hosted" % name)
         check(all("uses" not in st for st in j.get("steps") or []) and "secrets." not in jt, "%s: relay checks out nothing, uses no action, names no secret" % name)
+        check(len(j.get("steps") or []) == 1, "%s: relay has exactly one step" % name)
         runs = [st.get("run") or "" for st in j.get("steps") or []]
         check(all("${{" not in r for r in runs), "%s: relay passes event values through env, never ${{ }} in run" % name)
         allr = "\n".join(runs)
@@ -111,7 +112,8 @@ for name in sorted(os.listdir(wfdir)):
               "%s: relay only dispatches release-finish.yml on main" % name)
         continue
     if name == "release-notify.yml":
-        check(events == {"workflow_run"}, "%s: workflow_run only" % name)
+        check(events == {"workflow_run"} and on["workflow_run"] == {"workflows": ["build", "windows", "gui-matrix"], "types": ["completed"]},
+              "%s: workflow_run completed of build, windows, gui-matrix only" % name)
         check(set(wf["jobs"]) == {"comment", "tag-run"}, "%s: jobs comment and tag-run" % name)
         for jn, j in wf["jobs"].items():
             cond = str(j.get("if", "")); jt = json.dumps(j)
@@ -132,6 +134,12 @@ for name in sorted(os.listdir(wfdir)):
                 for x in ("github.event.workflow_run.event == 'push'", "startsWith(github.event.workflow_run.head_branch, 'v')",
                           "github.event.workflow_run.path == '.github/workflows/ci.yml' || github.event.workflow_run.path == '.github/workflows/windows.yml'"):
                     check(x in cond, "%s: job %s requires %s" % (name, jn, x))
+                for x in ("github.event.workflow_run.conclusion == 'failure'", "github.event.workflow_run.conclusion == 'cancelled'"):
+                    check(x in cond, "%s: job %s requires %s" % (name, jn, x))
+                steps = j.get("steps") or []
+                check(len(steps) == 2 and str(steps[0].get("uses", "")).startswith("actions/checkout@")
+                      and (steps[1].get("run") or "").strip() == "bash .github/scripts/tag-run-alarm.sh",
+                      "%s: job %s is the checkout and tag-run-alarm.sh, nothing else" % (name, jn))
                 check(j.get("permissions") == {"contents": "read", "actions": "write", "pull-requests": "write", "issues": "write"},
                       "%s: job %s: contents read; actions, pull-requests, issues write" % (name, jn))
                 for st in j.get("steps") or []:

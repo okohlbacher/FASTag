@@ -40,7 +40,7 @@ DL="Download the candidate's files"
 world() {
   F="$W/f$((++n))"; mkdir -p "$F"; export GH_FIXTURES="$F"
   echo '[{"number": 5, "merged_at": "2026-12-07T08:00:00Z", "head": {"repo": {"full_name": "o/r"}}}]' \
-    > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=10")"
+    > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=100")"
   echo '[]' > "$(fx "repos/o/r/issues/5/comments?per_page=100")"
   echo '{"run_attempt": 1, "status": "completed"}' > "$(fx repos/o/r/actions/runs/77)"
 }
@@ -48,7 +48,7 @@ world() {
 jobs() {
   local a=$1 j='{"jobs": [' sep=""; shift
   for x in "$@"; do IFS=: read -r jn jc js <<< "$x"
-    st='[]'; [ -n "$js" ] && st="[{\"name\": \"Set up job\", \"conclusion\": \"success\"}, {\"name\": \"$js\", \"conclusion\": \"failure\"}]"
+    st='[]'; [ -n "$js" ] && st="[{\"name\": \"Set up job\", \"conclusion\": \"success\"}, {\"name\": \"$js\", \"conclusion\": \"${SC:-failure}\"}]"
     j="$j$sep{\"name\": \"$jn\", \"conclusion\": \"$jc\", \"steps\": $st}"; sep=,
   done
   echo "$j]}" > "$(fx "repos/o/r/actions/runs/77/attempts/$a/jobs?per_page=100")"
@@ -75,7 +75,24 @@ grep -q "Re-ran" "$F/sum" && ok "rerun: recorded in the job summary" || bad "rer
 world; jobs 1 "promoted .deb on ubuntu-22.04:failure:Fetch the .deb and the tarball" "promoted macOS images:failure:Fetch the promoted images" "release-complete:failure:Every job of this release passed"
 alarm 0 "smoke jobs' downloads failed: re-run"
 [ -s "$F/reruns" ] && ok "rerun: download steps of the smoke jobs count" || bad "rerun: smoke downloads" "$F/log"
+world; jobs 1 "promote-assets:failure:Download the candidate's manifest" "release-complete:failure:Every job of this release passed"
+alarm 0 "the manifest download failed: re-run"
+[ -s "$F/reruns" ] && ok "rerun: the manifest download counts" || bad "rerun: manifest download" "$F/log"
+world; touch "$F/rerun.fail"; jobs 1 "promote-assets:failure:$DL"
+echo '{"run_attempt": 1, "status": "completed"}' > "$(fx repos/o/r/actions/runs/77)"
+echo '{"run_attempt": 2, "status": "queued"}' > "$(fx repos/o/r/actions/runs/77 | sed 's/\.json$/.then.json/')"
+alarm 0 "the rerun POST errs but attempt 2 exists: counted as started, no second POST"
+[ "$(wc -l < "$F/reruns")" -eq 1 ] && grep -q "Re-ran its failed jobs" "$F/comments" && ok "rerun: one POST, settled by reading the run" || bad "rerun: reconcile" "$F/log"
 # Not re-run:
+world; jobs 1 "gui-linux .deb on ubuntu-22.04:failure:Fetch the .deb and the tarball" "release-complete:failure:Every job of this release passed"
+alarm 0 "the candidate-run smoke job's download (forced rebuild): alarm, no rerun"
+[ ! -e "$F/reruns" ] && grep -q "not a download" "$F/comments" && ok "alarm: only the promoted jobs' download steps count" || bad "alarm: rebuild smoke" "$F/comments"
+world; SC=cancelled jobs 1 "promote-assets:failure:$DL"
+alarm 0 "a failed job whose download step was cancelled: alarm, no rerun"
+[ ! -e "$F/reruns" ] && grep -q "cancelled" "$F/comments" && ok "alarm: a cancelled step is no download failure" || bad "alarm: cancelled step" "$F/comments"
+world; jobs 1 "promote-assets:failure:$DL"
+alarm 0 "a cancelled tag run: alarm with a mention, no rerun" CONCLUSION=cancelled
+[ ! -e "$F/reruns" ] && grep -q "@owner" "$F/comments" && grep -q "the run ended cancelled" "$F/comments" && ok "alarm: cancelled runs are reported" || bad "alarm: cancelled run" "$F/comments"
 world; jobs 1 "promote-assets:failure:Check the manifest and every byte" "release-complete:failure:Every job of this release passed"
 alarm 0 "a byte check failed: alarm, no rerun"
 [ ! -e "$F/reruns" ] && grep -q "@owner tag run of ci.yml (build) for \`v1.2.3\` \*\*failure\*\*" "$F/comments" \
@@ -114,17 +131,27 @@ alarm 0 "jobs unreadable: alarm anyway, no rerun"
 world; jobs 1 "promote-assets:failure:$DL"; echo '[{"user": {"login": "github-actions[bot]"}, "body": "x <!-- tag-run-alarm 77/1 -->"}]' > "$(fx "repos/o/r/issues/5/comments?per_page=100")"
 alarm 0 "the alarm of this run and attempt is there already: no second comment" AUTO_RERUN=false
 [ ! -e "$F/comments" ] && ok "alarm: once per run and attempt" || bad "alarm: duplicate" "$F/comments"
-world; jobs 1 "promote-assets:failure:$DL"; echo '[]' > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=10")"
+world; jobs 1 "promote-assets:failure:$DL"; echo '[]' > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=100")"
 echo '[]' > "$(fx "repos/o/r/issues?state=open&per_page=100")"
 alarm 0 "no merged release PR: opens an issue" AUTO_RERUN=false
 grep -q "title=Release v1.2.3: tag run failed" "$F/issues" && grep -q "@owner" "$F/issues" && [ ! -e "$F/comments" ] && ok "alarm: issue with the mention" || bad "alarm: issue" "$F/issues"
 world; jobs 1 "promote-assets:failure:$DL"
 echo '[{"number": 5, "merged_at": null, "head": {"repo": {"full_name": "o/r"}}}, {"number": 6, "merged_at": "2026-12-07T08:00:00Z", "head": {"repo": {"full_name": "fork/r"}}}]' \
-  > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=10")"
+  > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=100")"
 echo '[{"number": 9, "title": "Release v1.2.3: tag run failed"}, {"number": 8, "title": "Release v1.2.3: tag run failed", "pull_request": {}}]' > "$(fx "repos/o/r/issues?state=open&per_page=100")"
 echo '[]' > "$(fx "repos/o/r/issues/9/comments?per_page=100")"
 alarm 0 "an unmerged PR or a fork's does not count; the open issue gets the comment" AUTO_RERUN=false
 grep -q "issues/9/comments" "$F/comments" && [ ! -e "$F/issues" ] && ok "alarm: comments on the open issue" || bad "alarm: open issue" "$F/log"
+world; jobs 1 "promote-assets:failure:$DL"; echo '[]' > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=100")"
+echo '[{"number": 9, "title": "Release v1.2.3: tag run failed"}]' > "$(fx "repos/o/r/issues?state=open&per_page=100")"
+echo '{"body": "x <!-- tag-run-alarm 77/1 -->"}' > "$(fx repos/o/r/issues/9)"; echo '[]' > "$(fx "repos/o/r/issues/9/comments?per_page=100")"
+alarm 0 "the issue opened by this run's alarm: no second report" AUTO_RERUN=false
+[ ! -e "$F/comments" ] && [ ! -e "$F/issues" ] && ok "alarm: the marker in the issue body counts" || bad "alarm: issue body marker" "$F/log"
+world; jobs 1 "promote-assets:failure:$DL"
+echo '[{"number": 4, "merged_at": "2026-12-06T08:00:00Z", "head": {"repo": {"full_name": "o/r"}, "sha": "old"}}, {"number": 5, "merged_at": "2026-12-07T08:00:00Z", "head": {"repo": {"full_name": "o/r"}, "sha": "tagsha"}}]' \
+  > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=100")"
+alarm 0 "two merged PRs of the branch: the one whose head is the tag's commit" AUTO_RERUN=false HEAD_SHA=tagsha
+grep -q "issues/5/comments" "$F/comments" && ok "alarm: PR chosen by the tag's commit" || bad "alarm: PR by sha" "$F/comments"
 world; jobs 1 "promote-assets:failure:$DL"; touch "$F/comment.fail"; echo '[]' > "$(fx "repos/o/r/issues?state=open&per_page=100")"
 alarm 0 "PR comment refused: falls back to an issue" AUTO_RERUN=false
 [ -s "$F/issues" ] && ok "alarm: issue after a refused PR comment" || bad "alarm: fallback" "$F/log"
@@ -140,12 +167,30 @@ world; alarm 0 "not a release tag: nothing" TAG=v1.2.3-rc1
 [ ! -e "$F/comments" ] && [ ! -e "$F/issues" ] && ok "alarm: a non-release tag says nothing" || bad "alarm: odd tag"
 world; alarm 0 "another workflow: nothing" WF=.github/workflows/ui.yml
 [ ! -e "$F/comments" ] && ok "alarm: only ci.yml and windows.yml" || bad "alarm: other workflow"
-# The download steps named in the script exist in ci.yml (a rename would
-# silently turn every download failure into an alarm without rerun).
-for st in "Download the candidate's files" "Fetch the .deb and the tarball" "Fetch the promoted images" "Every job of this release passed"; do
-  grep -qF -- "- name: $st" "$ROOT/.github/workflows/ci.yml" && grep -qF "\"$st\"" "$S/tag-run-alarm.sh" \
-    && ok "ci.yml has the step '$st' the script names" || bad "step '$st' missing in ci.yml or the script"
-done
+# The job/step pairs the script names exist in ci.yml, and each such step
+# only downloads (a rename would silently turn every download failure into an
+# alarm without rerun; another command in the step would be re-run blindly).
+if python3 -c 'import yaml' 2>/dev/null; then
+  python3 - "$ROOT/.github/workflows/ci.yml" "$S/tag-run-alarm.sh" > "$W/pairs" <<'PY'
+import re, sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]; src = open(sys.argv[2]).read()
+for job, disp, step in (("promote-assets", "promote-assets", "Download the candidate's manifest"),
+                        ("promote-assets", "promote-assets", "Download the candidate's files"),
+                        ("promoted-smoke-deb", "promoted .deb on ", "Fetch the .deb and the tarball"),
+                        ("promoted-smoke-macos", "promoted macOS images", "Fetch the promoted images"),
+                        ("release-complete", "release-complete", "Every job of this release passed")):
+    j = jobs[job]; name = j.get("name", job)
+    st = [s for s in j["steps"] if s.get("name") == step]
+    ok = len(st) == 1 and (name == disp or name.startswith(disp)) and step in src
+    if ok and job != "release-complete":
+        cmds = [l.strip() for l in st[0]["run"].splitlines() if l.strip() and not l.strip().startswith("#")]
+        allowed = re.compile(r"^(set -euo pipefail|export FETCH_BUDGET=\d+|pids=\(\)|while read -r a; do|done < .*|"
+                             r"bash \.github/scripts/fetch-artifact\.sh .*|ls -l .*|rc=0; for p in .*|exit \"\$rc\")$")
+        ok = all(allowed.match(c) for c in cmds)
+    print(("ok  " if ok else "FAIL") + " ci.yml %s (%s): step '%s' exists%s" % (job, name, step, "" if job == "release-complete" else " and only downloads"))
+PY
+  while read -r st rest; do [ "$st" = ok ] && ok "$rest" || bad "$rest"; done < "$W/pairs"
+else bad "no PyYAML: cannot check the download steps"; fi
 
 # ------------------------------------------------- release-label.yml (relay)
 if python3 -c 'import yaml' 2>/dev/null; then
@@ -161,10 +206,10 @@ PY
     [ "$rc" = "$want" ] && ok "relay: $name" || bad "relay: $name (rc $rc)" "$F/log"
   }
   relay 0 "release/1.2.3 starts release-finish on main, not a dry run" release/1.2.3
-  [ "$(cat "$F/dispatches")" = "workflow run release-finish.yml -R o/r --ref main -f version=1.2.3 -f dry_run=false" ] \
+  [ "$(cat "$F/dispatches")" = "workflow run release-finish.yml -R o/r --ref main -f version=1.2.3 -f dry_run=false -f pr=5" ] \
     && ok "relay: the exact dispatch" || bad "relay: dispatch" "$F/dispatches"
   relay 0 "release/rehearsal-1.2.3 starts a dry run" release/rehearsal-1.2.3
-  grep -q -- "-f version=1.2.3 -f dry_run=true" "$F/dispatches" && ok "relay: rehearsal is a dry run" || bad "relay: rehearsal" "$F/dispatches"
+  grep -q -- "-f version=1.2.3 -f dry_run=true -f pr=$" "$F/dispatches" && ok "relay: rehearsal is a dry run" || bad "relay: rehearsal" "$F/dispatches"
   for b in release/1.2 'release/1.2.3;id' 'release/1.2.3 -f dry_run=false' release/rehearsal-x release/1.2.3-rc1; do
     relay 1 "'$b' is refused" "$b"
     [ ! -e "$F/dispatches" ] && ok "relay: nothing started for '$b'" || bad "relay: dispatched '$b'" "$F/dispatches"

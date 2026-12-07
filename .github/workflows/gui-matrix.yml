@@ -136,6 +136,7 @@ jobs:
       macos: ${{ steps.p.outputs.macos }}
       linux: ${{ steps.p.outputs.linux }}
       windows: ${{ steps.p.outputs.windows }}
+      release_pr: ${{ steps.p.outputs.release_pr }}
     steps:
       # Only the path checks (docs-only.sh, gui-paths.sh), on a pull request;
       # their git diff fetches the two revisions itself.
@@ -160,19 +161,26 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          run=false mode='none'
+          run=false mode='none' release_pr=false
           case "$EVENT" in
             workflow_dispatch) run=true ;;
             pull_request)
-              # The release pull request (head release/* of this repository):
+              # The release pull request (head release/* of this repository
+              # at a version-bump commit, .github/scripts/release-commit.sh):
               # nothing, labelled or not. Its candidate run (dispatch,
-              # candidate=true) is the superset that gates the release.
+              # candidate=true) is the superset that gates the release. A
+              # release/* head that is no version-bump commit is planned like
+              # any pull request (check runs attach to the commit).
               # Case-sensitive, as the release dispatcher's origin/release/VERSION
               # (the expressions' startsWith ignores case; it only decides
               # cancel-in-progress above).
-              if [ "$HEAD_REPO" = "$REPO" ] && [[ "$HEAD_REF" == release/* ]]; then
+              if [ "$HEAD_REPO" = "$REPO" ] && [[ "$HEAD_REF" == release/* ]] \
+                 && [ "$(bash .github/scripts/release-commit.sh "$HEAD_SHA" | sed -n 's/^release=//p')" = true ]; then
+                release_pr=true
                 echo "release pull request: the GUI release gate (candidate=true) on $HEAD_REF is its matrix" >> "$GITHUB_STEP_SUMMARY"
               # Documentation only (ci.yml builds nothing): nothing, labelled
               # or not (a labelled run would wait for a CLI never built).
@@ -188,6 +196,7 @@ jobs:
           esac
           [ "$run" = false ] || mode='full'
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "release_pr=$release_pr" >> "$GITHUB_OUTPUT"
           for p in macos linux windows; do
             on=false
             if [ "$run" = true ] && { [ "$PLATFORMS" = all ] || [ "$PLATFORMS" = "$p" ]; }; then on=true; fi
@@ -638,8 +647,25 @@ jobs:
     needs: [plan, gui-linux, gui-replay-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions: {}
+    permissions:
+      contents: read
     steps:
+      # On the release skip path only: the base's release-commit.sh (never the
+      # pull request's own copy) confirms the head is a version-bump commit,
+      # so a release/* branch pushed at a code commit cannot pass this gate
+      # (check runs attach to the commit; doc/CI.md "Release pull requests").
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.plan.outputs.release_pr == 'true'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: The release pull request's head is a version-bump commit
+        if: needs.plan.outputs.release_pr == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/release-commit.sh "$HEAD_SHA" check
       - env:
           PLAN: ${{ needs.plan.result }}
           LINUX: ${{ needs.plan.outputs.linux }}

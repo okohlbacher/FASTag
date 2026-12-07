@@ -14,7 +14,7 @@ name: release-notify
 # a run without that job (not a candidate) or a cancelled one says nothing.
 #
 # Job tag-run: a tag run (push of vX.Y.Z) of ci.yml or windows.yml that ended
-# red is reported on the merged release PR (else an issue), mentioning the
+# red or cancelled is reported on the merged release PR (else an issue), mentioning the
 # owner, with the failed jobs and steps (.github/scripts/tag-run-alarm.sh). A
 # ci.yml tag run whose first attempt failed only in artifact downloads is
 # re-run once instead (its failed jobs), and the comment says so.
@@ -93,7 +93,7 @@ jobs:
       && startsWith(github.event.workflow_run.head_branch, 'v')
       && github.event.workflow_run.head_repository.full_name == github.repository
       && (github.event.workflow_run.path == '.github/workflows/ci.yml' || github.event.workflow_run.path == '.github/workflows/windows.yml')
-      && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'startup_failure')
+      && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out' || github.event.workflow_run.conclusion == 'startup_failure' || github.event.workflow_run.conclusion == 'cancelled')
     # One report per run and attempt at a time, never cancelled.
     concurrency:
       group: tag-run-alarm-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
@@ -119,6 +119,7 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           TAG: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           WF: ${{ github.event.workflow_run.path }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           CONCLUSION: ${{ github.event.workflow_run.conclusion }}

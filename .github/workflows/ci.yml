@@ -220,6 +220,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       # 'false': a documentation-only change (step changes); build and test skip
       code: ${{ steps.changes.outputs.code }}
+      release_pr: ${{ steps.changes.outputs.release_pr }}
       # 'true' only on a v* tag push: the one run that publishes.
       publish: ${{ steps.rc.outputs.publish }}
       # the draft's id; every writer uses it, never the tag name
@@ -276,24 +277,35 @@ jobs:
       # a change to the allowlist or to .github/ is never documentation).
       # Tags, dispatches and anything else: code=true.
       # The release pull request (head release/*, this repository) skips them
-      # too: its candidates (dispatches on the release branch, a superset of
-      # this run) are its CI and its merge gate (doc/CI.md, "Release pull
-      # requests"); a fork's branch of that name runs everything.
+      # too, when its head is a version-bump commit (.github/scripts/
+      # release-commit.sh: one parent on main, only the version-bump files,
+      # only versions and dates): its candidates (dispatches on the release
+      # branch, a superset of this run) are its CI and its merge gate (doc/CI.md,
+      # "Release pull requests"). Any other head (a release/* branch pushed at a
+      # code commit, a fix on the release branch) and a fork's branch of that
+      # name run everything; check runs attach to the commit, so a skip there
+      # would make every pull request of that commit green.
       - name: Documentation-only change?
         id: changes
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_REF: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           code=true
+          echo "release_pr=false" >> "$GITHUB_OUTPUT"
           # Case-sensitive, as the release dispatcher's origin/release/VERSION.
           if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
-            echo "code=false" >> "$GITHUB_OUTPUT"
-            echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            if [ "$(bash .github/scripts/release-commit.sh "$HEAD_SHA" | sed -n 's/^release=//p')" = true ]; then
+              { echo "code=false"; echo "release_pr=true"; } >> "$GITHUB_OUTPUT"
+              echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "### $HEAD_REF: the head is not a version-bump commit, so every check runs" >> "$GITHUB_STEP_SUMMARY"
           fi
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; }; then
             code=$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')
@@ -2742,7 +2754,24 @@ jobs:
     timeout-minutes: 10
     permissions:
       actions: read
+      contents: read
     steps:
+      # On the release skip path only: the base's release-commit.sh (never the
+      # pull request's own copy) confirms the head is a version-bump commit,
+      # so a release/* branch pushed at a code commit cannot pass this gate
+      # (check runs attach to the commit; doc/CI.md "Release pull requests").
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.version.outputs.release_pr == 'true'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: The release pull request's head is a version-bump commit
+        if: needs.version.outputs.release_pr == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/release-commit.sh "$HEAD_SHA" check
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION_RESULT: ${{ needs.version.result }}
@@ -2853,6 +2882,7 @@ jobs:
           bash .github/scripts/tests/release_finish_test.sh
           bash .github/scripts/tests/post_release_test.sh
           bash .github/scripts/tests/tag_run_alarm_test.sh
+          bash .github/scripts/tests/release_commit_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
@@ -4510,25 +4540,17 @@ jobs:
             .github/scripts
             tools/release_assets.sh
           sparse-checkout-cone-mode: false
-      # Downloads only, in a step of their own: a red tag run whose only
-      # failures are this step (and release-complete after it) is re-run once
-      # by release-notify.yml (job tag-run; doc/CI.md "Release finish and
-      # post-release"). 4 tries of 300 s each per artifact, all in parallel:
-      # the largest (830 MB) takes about 80 s; on 1.21.3 one stalled 900 s and
-      # then 590 s (run 47779196988).
-      - name: Download the candidate's files
-        run: |
-          set -euo pipefail
-          export FETCH_BUDGET=1500
-          bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 4 120
-          pids=()
-          for a in $(python3 .github/scripts/rc-manifest.py list "$RUNNER_TEMP/m/manifest.json" | cut -f1 | sort -u); do
-            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 4 300 & pids+=($!)
-          done
-          # Every download ends (and says why) before the step fails.
-          rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
-          exit "$rc"
-      - name: Check the manifest and every byte
+      # Fetch the manifest, check it, fetch the files it names, check every
+      # byte: the two downloads are steps of their own, so a red tag run whose
+      # only failures are those steps (and release-complete after them) is
+      # re-run once by release-notify.yml (job tag-run; doc/CI.md "Release
+      # finish and post-release"). Nothing the manifest says is used before
+      # its digest and metadata are checked. 4 tries of 300 s each per
+      # artifact, all in parallel: the largest (830 MB) takes about 80 s; on
+      # 1.21.3 one stalled 900 s and then 590 s (run 47779196988).
+      - name: Download the candidate's manifest
+        run: bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 4 120
+      - name: Check the manifest
         env:
           MSHA: ${{ needs.version.outputs.manifest_sha256 }}
           ATTEMPT: ${{ needs.version.outputs.candidate_attempt }}
@@ -4543,7 +4565,30 @@ jobs:
           python3 .github/scripts/rc-manifest.py verify "$M" --tree "$tree" --version "$V" --run-id "$RUN" \
             --workflow-id "$wid" --meta "run_attempt=$ATTEMPT" --meta macos_signed=true
           echo "MANIFEST=$M" >> "$GITHUB_ENV"
-          python3 .github/scripts/rc-manifest.py check "$M" --dir "$RUNNER_TEMP/a" --out promoted
+          # The artifact names, checked before any becomes a path.
+          python3 .github/scripts/rc-manifest.py list "$M" > "$RUNNER_TEMP/list.tsv"
+          cut -f1 "$RUNNER_TEMP/list.tsv" | sort -u > "$RUNNER_TEMP/artifacts.txt"
+          [ -s "$RUNNER_TEMP/artifacts.txt" ] || { echo "::error::the manifest names no artifact"; exit 1; }
+          if grep -vqE '^[A-Za-z0-9][A-Za-z0-9._-]*$' "$RUNNER_TEMP/artifacts.txt"; then
+            echo "::error::odd artifact name in the manifest: $(grep -vE '^[A-Za-z0-9][A-Za-z0-9._-]*$' "$RUNNER_TEMP/artifacts.txt" | head -1)"; exit 1
+          fi
+      - name: Download the candidate's files
+        run: |
+          set -euo pipefail
+          export FETCH_BUDGET=1500
+          pids=()
+          while read -r a; do
+            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 4 300 & pids+=($!)
+          done < "$RUNNER_TEMP/artifacts.txt"
+          # Every download ends (and says why) before the step fails.
+          rc=0; for p in "${pids[@]}"; do wait "$p" || rc=1; done
+          exit "$rc"
+      - name: Check every byte
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/rc-manifest.py check "$MANIFEST" --dir "$RUNNER_TEMP/a" --out promoted
           rm -rf "$RUNNER_TEMP/a"
           find promoted -type f -exec basename {} \; | tools/release_assets.sh check "$V"
       - name: Attach them to the draft by id and check its digests
