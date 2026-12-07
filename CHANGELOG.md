@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased (1.21.3)
+## 1.21.3 (2026-12-07)
+
+One change of output: the `-alkylation_out` report calls Carbamidomethyl and Propionamide from the tags by default
+(the alias budget, below; off with `-alkylation_alias_needs_database`). **Every other output is byte-identical to
+1.21.2.** `-alkylation_alias_budget` is removed; old INI files that hold it at its default keep working.
 
 ### Changed default
 
@@ -43,7 +47,15 @@ to use instead.
   goes through one helper that renames with POSIX semantics (the target is replaced while readers that allow it
   keep reading the old file), falls back to `MoveFileExW`, and retries about 1.5 s while the target is held open;
   the files FASTag reads for hashing and mapping now allow such a replace. Two `buildtaxdb --pack` runs onto one
-  output failed intermittently ("cannot rename ... to two.ftz"); the message now says why. No output changes.
+  output failed intermittently ("cannot rename ... to two.ftz"); the message now says why. No output changes (#290).
+- CI and release process: a release is merged, tagged and published by the server once the owner's label
+  `release-approved` is on the release pull request and every candidate passed; the tap, the website citation and
+  the Software Heritage request follow automatically (#281). Release waits fail fast and the tag fails closed
+  instead of rebuilding untested bytes; `codesign --timestamp` retries (#280). The preflight requires a green main;
+  release pull requests run no duplicate builds; candidates report on the pull request; always-reporting merge
+  gates on main (#283). macOS: one conda solve per run, shared by build and test (#288); notarization with an App
+  Store Connect API key, the Apple ID as fallback (#289). The removed-option row, messages and docs of the alias
+  budget name 1.21.3 (#285, #287).
 
 ## 1.21.2 (2026-12-06)
 
