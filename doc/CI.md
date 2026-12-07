@@ -484,28 +484,36 @@ checks the images as a user gets them:
    room, PATH only the system's, no `FASTAG_BIN`): the app's self-test must
    report `ok`, `source: bundled` and the CLI path inside the copy, so an
    older FASTag on the machine cannot stand in for it. A quarantined,
-   notarized app started this way runs at once (no first-launch prompt; on
-   the Studio in 2 s).
+   notarized app started this way runs at once (on the Studio in 2 s). It
+   is started by its executable, not through LaunchServices: a user's first
+   double-click (Gatekeeper's "downloaded from the Internet" dialog, App
+   Translocation when the app was not moved by Finder) is not exercised; that
+   dialog needs a click, which a headless runner cannot give.
 4. **Nothing of it left** (step "Remove the clean room, nothing left",
    `always()`, with `set +e`: every command runs): processes started from
-   the clean room are killed, every image mounted under it detached, the
-   app copy unregistered from LaunchServices, the clean room removed. Then
-   the step fails if the clean room, a mount or attached image from it, a
-   process from it, or a file of the app (`de.openms.fastag*`, `FASTag*`)
-   under the account's or the runner's `Library` written since the clean
-   room was made is still there. The job never calls `security` and signs
-   nothing (`codesign --verify` only); `studio_runner_test.sh` holds it to
-   that, with read access and the token only in the download step. The
-   hooks detach an image a hard-killed job left mounted.
+   the clean room are killed (its path as a literal pattern), every image
+   mounted under it detached, the app copy unregistered from LaunchServices,
+   the clean room removed. Then the step fails if the clean room, a mount or
+   attached image from it, a process from it, or a file of the app
+   (`de.openms.fastag*`, `FASTag*`) under the account's or the runner's
+   `Library` written since the clean room was made is still there, and also
+   when one of these probes itself fails (never read as "nothing left"). The
+   clean room is named before anything is made, so a failed first step is
+   cleaned up too. The job never calls `security` and signs nothing
+   (`codesign --verify` only); `studio_runner_test.sh` holds it to that,
+   with read access; the token is passed (`GH_TOKEN`) only to the download
+   step (checkout gets the default read-only token, `persist-credentials:
+   false`). The hooks detach an image a hard-killed job left mounted.
 
 **What remains outside the clean room.** WebKit keeps an app's website data
 under the account's home whatever `HOME` says (its networking process is
 started by launchd, not by the job): `~/Library/WebKit/de.openms.fastag` and
 `~/Library/Caches/de.openms.fastag/WebKit`. Found while testing this job on
 the laptop; the build job's own self-test of the app writes the same store
-on the Studio. A store that this job created is removed; one that existed
-before is updated by WebKit and reported as a notice (restoring it under a
-live WebKit process could corrupt its database). syspolicyd's record of the
+on the Studio, under the same user. It is reported as a notice and left in
+place, never removed: on the Studio a store that appears during the smoke
+may be the sibling runner's (review finding), and restoring one under a
+live WebKit process could corrupt its database. syspolicyd's record of the
 Gatekeeper verdict for the app's code is the system's, out of reach without
 root, and harmless.
 

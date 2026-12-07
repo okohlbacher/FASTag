@@ -4781,17 +4781,13 @@ jobs:
           # Symlink-free: the app refuses to find its resources through a
           # symlinked path (Tauri's current_exe; /tmp is one on macOS).
           C="$(cd "$RUNNER_TEMP" && pwd -P)/cleanroom"
+          stamp="$RUNNER_TEMP/cleanroom.stamp"
+          # Named before anything is made: the always() step removes it even when this step fails.
+          { echo "CR=$C"; echo "CR_STAMP=$stamp"; } >> "$GITHUB_ENV"
           rm -rf "$C"; mkdir -p "$C/home" "$C/tmp" "$C/dl" "$C/Applications" "$C/cli" "$C/mnt"
-          stamp="$RUNNER_TEMP/cleanroom.stamp"; : > "$stamp"
+          : > "$stamp"
           acct=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')
-          # WebKit keeps an app's website data under the account's home whatever HOME says (its
-          # networking process does not get the job's environment): which of its stores existed before.
-          pre=""
-          for h in "$acct" "$HOME"; do
-            for w in "$h/Library/WebKit/de.openms.fastag" "$h/Library/Caches/de.openms.fastag"; do [ ! -e "$w" ] || pre="$pre:$w"; done
-          done
-          { echo "CR=$C"; echo "CR_STAMP=$stamp"; echo "CR_HOMES=$acct:$HOME"; echo "CR_WEBKIT_PRE=${pre#:}"
-            echo "HOME=$C/home"; echo "TMPDIR=$C/tmp/"; } >> "$GITHUB_ENV"
+          { echo "CR_HOMES=$acct:$HOME"; echo "HOME=$C/home"; echo "TMPDIR=$C/tmp/"; } >> "$GITHUB_ENV"
           # What this job runs, from where: nothing taken silently from an image.
           for t in gh jq python3 xcrun hdiutil spctl ditto xattr codesign perl uuidgen dscl; do
             p=$(command -v "$t") || { echo "::error::$t is not on this runner's PATH"; exit 1; }; echo "$t: $p"
@@ -4872,55 +4868,61 @@ jobs:
         if: always()
         shell: bash
         run: |
-          # Every command runs, whatever the one before it did (the runner's bash has -e).
+          # Every command runs, whatever the one before it did (the runner's bash has -e). A probe
+          # that fails (mount, hdiutil info, pgrep, find) is a failure, never "nothing left".
           set +e -uo pipefail
           C=${CR:-}
           [ -n "$C" ] || { echo "no clean room was made"; exit 0; }
-          mounts() { /sbin/mount | sed -n 's|^.* on \(/.*\) ([^()]*)$|\1|p' | grep -F -- "$C/"; }
-          pkill -9 -f -- "$C/" 2>/dev/null
-          while IFS= read -r m; do [ -z "$m" ] || hdiutil detach "$m" -force > /dev/null 2>&1; done <<< "$(mounts)"
+          left=""
+          oneline() { tr '\n' ' '; }
+          # The clean room as a literal pattern: pgrep and pkill take a regular expression.
+          re=$(printf '%s/' "$C" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+          mounts() {  # mount points under the clean room: 0 some, 1 none, 2 mount failed
+            local t; t=$(/sbin/mount) || return 2
+            printf '%s\n' "$t" | sed -n 's|^.* on \(/.*\) ([^()]*)$|\1|p' | grep -F -- "$C/"
+          }
+          pkill -9 -f -- "$re" 2>/dev/null
+          m=$(mounts); [ $? != 2 ] || left="$left; mounts could not be listed"
+          while IFS= read -r x; do [ -z "$x" ] || hdiutil detach "$x" -force > /dev/null 2>&1; done <<< "$m"
           LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
           for a in "$C"/Applications/*.app; do [ ! -d "$a" ] || "$LSR" -u "$a" > /dev/null 2>&1; done
           rm -rf "$C" "$RUNNER_TEMP/d"
-          left=""
           [ ! -e "$C" ] || left="$left; the clean room $C"
-          oneline() { tr '\n' ' '; }
-          m=$(mounts | oneline) && [ -n "$m" ] && left="$left; mounted: $m"
-          i=$(hdiutil info | grep -F -- "$C/" | oneline) && [ -n "$i" ] && left="$left; attached: $i"
-          p=$(pgrep -fl -- "$C/" | oneline) && [ -n "$p" ] && left="$left; running: $p"
+          m=$(mounts); case $? in 0) left="$left; mounted: $(printf '%s\n' "$m" | oneline)" ;; 1) ;; *) left="$left; mounts could not be listed" ;; esac
+          if i=$(hdiutil info); then
+            i=$(printf '%s\n' "$i" | grep -F -- "$C/" | oneline); [ -z "$i" ] || left="$left; attached: $i"
+          else left="$left; attached images could not be listed"; fi
+          p=$(pgrep -fl -- "$re"); case $? in 0) left="$left; running: $(printf '%s\n' "$p" | oneline)" ;; 1) ;; *) left="$left; processes could not be listed" ;; esac
           # Files of the app outside the clean room, written since it was made: only entries
-          # named after it are opened (other apps' data stays unread). WebKit's store of the app
-          # (Library/WebKit/de.openms.fastag, Library/Caches/de.openms.fastag/WebKit) is written
-          # by WebKit's networking process under the account's home whatever HOME says: removed
-          # when this job made it; one that existed before (the build job's self-test of the app
-          # writes the same store) is only reported. Anything else fails the job.
-          IFS=: read -r -a homes <<< "${CR_HOMES:-}"
-          shopt -s nullglob nocaseglob
-          seen=":" wk=""; out=()
-          for h in "${homes[@]}"; do
-            case "$seen" in *":$h:"*) continue ;; esac; seen="$seen$h:"
-            for d in "Application Support" Caches Preferences "Saved Application State" WebKit HTTPStorages Logs; do
-              for e in "$h/Library/$d"/de.openms.fastag* "$h/Library/$d"/fastag*; do
-                while IFS= read -r f; do
-                  case "$f" in
-                    "") ;;
-                    "$h/Library/WebKit/de.openms.fastag"|"$h/Library/WebKit/de.openms.fastag/"*) wk="$wk $h" ;;
-                    "$h/Library/Caches/de.openms.fastag"|"$h/Library/Caches/de.openms.fastag/WebKit"|"$h/Library/Caches/de.openms.fastag/WebKit/"*) wk="$wk $h" ;;
-                    *) out+=("$f") ;;
-                  esac
-                done < <(find "$e" -newer "$CR_STAMP" 2>/dev/null)
+          # named after it are opened (other apps' data stays unread). Anything there fails the
+          # job, except WebKit's store of the app (Library/WebKit/de.openms.fastag,
+          # Library/Caches/de.openms.fastag/WebKit): WebKit's networking process writes it under
+          # the account's home whatever HOME says, and on the Studio the sibling runner's build
+          # (the app's self-test) shares it under the same user, so it is reported, never removed.
+          if [ -e "${CR_STAMP:-}" ]; then
+            IFS=: read -r -a homes <<< "${CR_HOMES:-}"
+            shopt -s nullglob nocaseglob
+            seen=":"; wk=(); out=()
+            for h in "${homes[@]}"; do
+              case "$seen" in *":$h:"*) continue ;; esac; seen="$seen$h:"
+              for d in "Application Support" Caches Preferences "Saved Application State" WebKit HTTPStorages Logs; do
+                for e in "$h/Library/$d"/de.openms.fastag* "$h/Library/$d"/fastag*; do
+                  fl=$(find "$e" -newer "$CR_STAMP" 2>/dev/null) || { left="$left; could not read $e"; continue; }
+                  while IFS= read -r f; do
+                    case "$f" in
+                      "") ;;
+                      "$h/Library/WebKit/de.openms.fastag"|"$h/Library/WebKit/de.openms.fastag/"*) wk+=("$h/Library/WebKit/de.openms.fastag") ;;
+                      "$h/Library/Caches/de.openms.fastag"|"$h/Library/Caches/de.openms.fastag/WebKit"|"$h/Library/Caches/de.openms.fastag/WebKit/"*) wk+=("$h/Library/Caches/de.openms.fastag") ;;
+                      *) out+=("$f") ;;
+                    esac
+                  done <<< "$fl"
+                done
               done
             done
-            for w in "$h/Library/WebKit/de.openms.fastag" "$h/Library/Caches/de.openms.fastag"; do
-              [ -e "$w" ] || continue
-              case ":${CR_WEBKIT_PRE:-}:" in
-                *":$w:"*) [[ "$wk" != *" $h"* ]] || echo "::notice title=WebKit's store of the app::$w existed before this job; WebKit updated it (the account's home, not the job's HOME)" ;;
-                *) rm -rf "$w"; if [ -e "$w" ]; then left="$left; could not remove $w"; else echo "WebKit's store of the app, made by this job, removed: $w"; fi ;;
-              esac
-            done
-          done
-          [ "${#out[@]}" = 0 ] || left="$left; written outside the clean room: $(printf '%s\n' "${out[@]}" | head -10 | oneline)"
-          rm -f "$CR_STAMP"
+            [ "${#wk[@]}" = 0 ] || echo "::notice title=WebKit's store of the app::written during this job under the account's home (WebKit ignores the job's HOME; shared with the build job's self-test), left in place: $(printf '%s\n' "${wk[@]}" | sort -u | oneline)"
+            [ "${#out[@]}" = 0 ] || left="$left; written outside the clean room: $(printf '%s\n' "${out[@]}" | head -10 | oneline)"
+          fi
+          rm -f "${CR_STAMP:-}"
           if [ -n "$left" ]; then echo "::error title=promoted macOS smoke left something behind::${left#; }"; exit 1; fi
           echo "### clean room removed: no copy, mount, image, process or app file left" >> "$GITHUB_STEP_SUMMARY"
 
