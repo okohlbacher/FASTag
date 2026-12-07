@@ -3,8 +3,8 @@
 The desktop app runs the FASTag command-line tool for you and shows its results: tags, spectra,
 species, digestion and labels. Everything it does can also be done on the command line
 ([TUTORIAL.md](TUTORIAL.md)); **Export INI…** and **Copy command line** give the exact command.
-Screenshots are from FASTag 1.16.2 on macOS (the first two from 1.16.4); Windows and Linux look the
-same apart from the window frame.
+Screenshots are from FASTag 1.21.3 on macOS (the window's content, without its frame), taken in CI on the
+real command-line tool; Windows and Linux look the same apart from the window frame and the fonts.
 
 Install: see the [README](../README.md#install) (macOS disk image or Homebrew cask, Windows
 installer, Linux `.deb`, tarball or AppImage).
@@ -40,7 +40,7 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
    file's spectra are marked `ITMS`, so at the defaults its tags are read at 0.5 Da whatever the preset; choose
    **Ion trap CID 0.5 Da**, which also clears the warning and gives the reports of the other
    tasks a Da tolerance.
-4. **Settings** keeps the task's values (tag length 3, extension 3).
+4. **Settings** keeps the task's values (Seed length 3, Extension 3).
 5. **Outputs & run**: by default the tags TSV is written beside the input, named after the run.
 6. Click **Run**.
 
@@ -91,7 +91,7 @@ The **Alkylation report** (step 4, on by default) needs no protein database and 
 proteome: it reads the cysteine forms in the tags. Its votes need a cysteine inside a tag, so a
 larger Extension gives more; with Spectra to read set to 10 % at Extension 2 it often says "no call"
 with the counts. On all of PXD000001 at Extension 2 it calls Methylthio (MMTS): the Overview tile
-reads "75.36% of 69 tag votes (57 for a form, 1 conflicted, 11 abstained)", that is 52 of the 69
+reads "75.36 % of 69 tag votes (63 for a form, 1 conflicted, 5 abstained)", that is 52 of the 69
 votes for Methylthio.
 
 ![Characterize a run, step Outputs & run: the five reports it writes](images/manual-05-setup-characterize.png)

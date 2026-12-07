@@ -378,7 +378,16 @@ test('section 1-2: the example run (manual-01 to 04)', async ({ page }) => {
     await page.keyboard.press('Enter')
   }
   await expect.soft(page.locator('.sp-svg')).toBeVisible({ timeout: 60_000 })
-  await expect.soft(page.getByText('Alignment on the database')).toBeVisible()
+  const align = page.getByText('Alignment on the database')
+  await expect.soft(align).toHaveCount(1)
+  // The alignment in view below the plot (manual section 2): its scrolling
+  // pane moved until the heading sits at y 470 of the 800 px window.
+  if ((await align.count()) > 0)
+    await align.evaluate((h) => {
+      let e: HTMLElement | null = h.parentElement
+      while (e && !(e.scrollHeight > e.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(e).overflowY))) e = e.parentElement
+      ;(e ?? document.scrollingElement)?.scrollBy(0, h.getBoundingClientRect().top - 470)
+    })
   await page.waitForTimeout(800)
   await shot(page, 'manual-04-spectrum')
 })
