@@ -255,7 +255,7 @@ done
 # Every other 1.12 floating-point option: NaN is refused (exit 6, the
 # option named, -out not written), as setMin/MaxFloat_ cannot refuse it.
 # (1.21: charge_infer_margin, species_pi0, digest_min_confidence, alkylation_min_share and alkylation_window
-# were removed from this list: constants or removed options since 1.21; 1.22: alkylation_alias_budget, removed,
+# were removed from this list: constants or removed options since 1.21; 1.21.3: alkylation_alias_budget, removed,
 # its kappa a constant.)
 for o in shortlist_max_evalue search_precursor_tolerance census_ids_fdr census_triage_evalue; do
   "$BIN" -in "$IN" -out "$TMP/nan_$o.tsv" -$o nan "${ARGS[@]}" >"$TMP/nan_$o.log" 2>&1

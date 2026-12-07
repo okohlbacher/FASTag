@@ -51,6 +51,8 @@ describe('removed options', () => {
     expect(mapRemoved({ gone: '3' }, '1.21.0', rows).changes).toEqual([])
     expect(mapRemoved({ gone: '3' }, '1.20.0', rows).changes).toHaveLength(1)
     expect([olderThan(undefined, '1.21'), olderThan('1.9.3', '1.21'), olderThan('1.22', '1.21')]).toEqual([true, true, false])
+    // 1.21.3 (a patch release removed -alkylation_alias_budget): patch levels count, settings of 1.21.2 are older, 1.21.3's not
+    expect([olderThan('1.21.2', '1.21.3'), olderThan('1.21', '1.21.3'), olderThan('1.21.3', '1.21.3'), olderThan('1.21.10', '1.21.3')]).toEqual([true, true, false, false])
   })
 
   it('drops a value equal to the old default without naming it (numbers compared as numbers)', () => {
@@ -59,13 +61,13 @@ describe('removed options', () => {
     expect(mapRemoved({ knob: '0.01' }, null, rows).changes[0].reported).toBe(true)
   })
 
-  it('iniAtDefault ignore (1.22): the old default is dropped and named, as the CLI warns for it in an INI', () => {
-    const rows: RemovedRow[] = [{ name: 'budget', value: '', replacement: '', removedIn: '1.22', reason: 'r', app: 'drop', oldDefault: '0.0', iniAtDefault: 'ignore' }]
+  it('iniAtDefault ignore (1.21.3): the old default is dropped and named, as the CLI warns for it in an INI', () => {
+    const rows: RemovedRow[] = [{ name: 'budget', value: '', replacement: '', removedIn: '1.21.3', reason: 'r', app: 'drop', oldDefault: '0.0', iniAtDefault: 'ignore' }]
     for (const v of ['0.0', '0', '0.5']) {
       const m = mapRemoved({ budget: v, kept: 'x' }, '1.21.2', rows)
       expect(m.values).toEqual({ kept: 'x' })
       expect(m.changes[0].reported).toBe(true)
-      expect(removedSummary(m.changes)).toBe('Settings from an older FASTag: dropped (removed in 1.22): -budget.')
+      expect(removedSummary(m.changes)).toBe('Settings from an older FASTag: dropped (removed in 1.21.3): -budget.')
     }
     expect(mapRemoved({ budget: '' }, '1.21.2', rows).changes[0].reported).toBe(false)
     expect(REMOVED.find((r) => r.name === 'alkylation_alias_budget')).toMatchObject({ oldDefault: '0.0', iniAtDefault: 'ignore', app: 'drop' })

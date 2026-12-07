@@ -134,7 +134,7 @@ const removed = []
       process.exit(1)
     }
     const cell = (s) => (s === '-' ? '' : s)
-    // 1.22: iniAtDefault "ignore": the CLI ignores an INI item at oldDefault with a warning; the app names it too.
+    // 1.21.3: iniAtDefault "ignore": the CLI ignores an INI item at oldDefault with a warning; the app names it too.
     removed.push({ name: c[0], value: cell(c[1]), replacement: cell(c[2]), removedIn: c[3], reason: c[4], app: c[5], oldDefault: cell(c[6]), ...(c[7] === 'ignore' ? { iniAtDefault: 'ignore' } : {}) })
   }
 }

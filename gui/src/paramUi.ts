@@ -752,11 +752,11 @@ export const PARAM_UI: Record<string, ParamUi> = {
     }
   },
   alkylation_alias_needs_database: {
-    // 1.22: the alias budget of the database-free alkylation call (wave 2026-12-02; opt-in
+    // 1.21.3: the alias budget of the database-free alkylation call (wave 2026-12-02; opt-in
     // -alkylation_alias_budget until 1.21) is the default; this flag is its command-line off-switch.
-    hidden: 'command-line off-switch of the alias budget of the database-free alkylation call (default since 1.22)',
+    hidden: 'command-line off-switch of the alias budget of the database-free alkylation call (default since 1.21.3)',
     help: {
-      text: 'Leaves Carbamidomethyl and Propionamide to a database in the alkylation call from the tags, as FASTag 1.21 and earlier did. Without it (the default since 1.22) the call names them without a database when their readings exceed a budget set by the unmodified-cysteine votes; its preregistered held-out test passed (47 of 49 calls right).'
+      text: 'Leaves Carbamidomethyl and Propionamide to a database in the alkylation call from the tags, as FASTag 1.21 and earlier did. Without it (the default since 1.21.3) the call names them without a database when their readings exceed a budget set by the unmodified-cysteine votes; its preregistered held-out test passed (47 of 49 calls right).'
     }
   },
   alkylation_immonium_gate: {
