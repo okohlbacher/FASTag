@@ -100,3 +100,4 @@ Enter/Escape events, not synthetic DOM key events.
 - Existing Vite bundle-size warnings remain. No dependencies were added or
   upgraded.
 - No release, tag or merge is part of this review.
+
