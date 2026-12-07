@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.21.4 (2026-12-07)
+
+Maintenance release. **Output is byte-identical to 1.21.3**; defaults and options are unchanged.
+
+### Fixed
+
+- Faster runs. The complement-window probe and the ion-trap tolerance probe now share one parallel pass over their
+  candidate spectra instead of two serial ones (raw diaPASEF, PXD028735, 128 threads: 10.7 s to 4.7 s). On Linux a
+  large tag table is written back to disk while the run writes it, so closing it no longer stalls (PXD047793, 4.1 GB
+  of tags: 6.9 s to 5.7 s). The probes make the same decisions and the output does not change (#307).
+- App: the Tags table's column headings wrap onto two lines, so Tag, E-value and the full Database hit fit a
+  1200 px window; the Overview's Species card reads "q < 10⁻³⁰⁰" (was "q = < 10⁻³⁰⁰"); protease names such as
+  Lys-C no longer break across lines; the labels in Settings › Extra columns no longer break inside a word on
+  Linux (#306).
+- App and docs: texts that still described Tolerance by analyser as a setting now name the 1.21 control, One
+  tolerance for every analyser (off by default) (#305).
+
+### Documentation
+
+- The manual's screenshots are retaken from the current app (#308, #309); the project page's DirecTag comparison is
+  re-measured with 1.21.3 (#303); docs and data-file comments are tidied (#299).
+- CI and release checks: the release preflight warns when a patch release would change defaults, options or output
+  (#300); the identity baselines are 1.21.3 (#301); macOS tests run on their own runner (#302); the release finish
+  is more robust (#295, #298).
+
 ## 1.21.3 (2026-12-07)
 
 One change of output: the `-alkylation_out` report calls Carbamidomethyl and Propionamide from the tags by default
