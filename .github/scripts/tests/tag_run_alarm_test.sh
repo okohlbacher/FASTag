@@ -20,7 +20,8 @@ if [ "$1 $2" = "workflow run" ]; then
   echo "$*" >> "$F/dispatches"; [ -f "$F/dispatch.fail" ] && { echo "HTTP 500" >&2; exit 1; }; exit 0
 fi
 case " $* " in
-  *" -X POST repos/"*"/rerun-failed-jobs "*) echo "$*" >> "$F/reruns"; [ -f "$F/rerun.fail" ] && { echo "gh: HTTP 403" >&2; exit 1; }; exit 0;;
+  *" -X POST repos/"*"/rerun-failed-jobs "*) echo "$*" >> "$F/reruns"; [ -f "$F/rerun.fail" ] && { echo "gh: HTTP 403" >&2; exit 1; }
+    [ -f "$F/rerun.fail5" ] && { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }; exit 0;;
   *" -X POST repos/"*"/comments "*) [ -f "$F/comment.fail" ] && { echo "HTTP 403" >&2; exit 1; }
     printf '%s\n---\n' "$*" >> "$F/comments"; echo https://c; exit 0;;
   *" -X POST repos/"*"/issues "*) printf '%s\n---\n' "$*" >> "$F/issues"; echo https://i; exit 0;;
@@ -124,6 +125,11 @@ alarm 0 "someone re-ran it already: no second rerun"
 world; jobs 1 "promote-assets:failure:$DL"; touch "$F/rerun.fail"
 alarm 0 "rerun refused: alarm with a mention"
 grep -q "@owner" "$F/comments" && grep -q "automatic rerun was refused" "$F/comments" && ok "alarm: a refused rerun is reported" || bad "alarm: refused" "$F/comments"
+# A 502 on the POST, and the run still reads attempt 1: not known whether the rerun started (not "refused").
+world; jobs 1 "promote-assets:failure:$DL"; touch "$F/rerun.fail5"
+alarm 0 "rerun POST answered 502, the run still at attempt 1: unknown"
+[ "$(wc -l < "$F/reruns")" -eq 1 ] && grep -q "unknown whether the automatic rerun started" "$F/comments" && ! grep -q "was refused" "$F/comments" \
+  && ok "alarm: an unclear rerun POST is reported as unknown, never as refused, and not repeated" || bad "alarm: unclear POST" "$F/comments"
 world; touch "$(fx "repos/o/r/actions/runs/77/attempts/1/jobs?per_page=100" | sed 's/\.json$/.fail/')"
 alarm 0 "jobs unreadable: alarm anyway, no rerun"
 [ ! -e "$F/reruns" ] && grep -q "@owner" "$F/comments" && grep -q "could not be read" "$F/comments" && ok "alarm: an API error still alarms" || bad "alarm: unreadable" "$F/comments"

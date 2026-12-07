@@ -52,13 +52,32 @@ for p in python3 python; do
 done
 [ -n "$PY" ] || { echo "::error::no Python 3"; exit 1; }
 pin_of() { awk -v k="$1" '$2 == k { print $1; exit }' "$PIN_FILE" 2>/dev/null; }
-# asset NAME: "ok <id>", "broken <id>" or "none" (all pages, one array).
+PB_ERR=$(mktemp); trap 'rm -f "$PB_ERR"' EXIT
+# ghr ARGS...: a gh api read, three tries (PREBUILT_API_SLEEP*i s apart, default 5). rc 0 (the answer on stdout),
+# 4 (HTTP 404: absent) or 1 (unknown: gh's last line in $PB_ERR). An API error is never "absent": that built
+# OpenMS from source for an hour, and in a release candidate the build then differs from the test's install.
+ghr() {
+  local i o
+  for i in 1 2 3; do
+    if o=$(gh api "$@" 2> "$PB_ERR"); then printf '%s\n' "$o"; return 0; fi
+    grep -q 'HTTP 404' "$PB_ERR" && return 4
+    [ "$i" = 3 ] || sleep $((i * ${PREBUILT_API_SLEEP:-5}))
+  done
+  return 1
+}
+unknown() { echo "::error::prebuilt OpenMS: $1: unknown (GitHub API: $(tail -1 "$PB_ERR" 2>/dev/null)), not absent; re-run this job"; exit 1; }
+# asset NAME: "ok <id>", "broken <id>", "none" or "unknown" (the API failed; all pages, one array).
 asset() {
-  local rid a
-  rid=$(gh api "repos/$REPO/releases/tags/$REL" --jq .id 2>/dev/null) || { echo none; return; }
-  a=$(gh api "repos/$REPO/releases/$rid/assets?per_page=100" --paginate 2>/dev/null | jq -rs --arg n "$1" \
-      '[add // [] | .[] | select(.name == $n)][0] // empty | "\(if .state == "uploaded" and .size > 0 then "ok" else "broken" end) \(.id)"')
-  echo "${a:-none}"
+  local rid a rc=0
+  rid=$(ghr "repos/$REPO/releases/tags/$REL" --jq .id) || rc=$?
+  [ "$rc" = 4 ] && { echo none; return; }
+  [ "$rc" = 0 ] && [[ "$rid" =~ ^[0-9]+$ ]] || { echo unknown; return; }
+  a=$(ghr "repos/$REPO/releases/$rid/assets?per_page=100" --paginate) || { echo unknown; return; }
+  a=$(jq -ers --arg n "$1" 'if length == 0 or any(.[]; type != "array") then error("not an asset list") else
+        [add | .[] | select(.name == $n)][0] | if . == null then "none"
+          else "\(if .state == "uploaded" and .size > 0 then "ok" else "broken" end) \(.id)" end end' <<< "$a") \
+    || { echo "not an asset list" > "$PB_ERR"; echo unknown; return; }
+  echo "$a"
 }
 has_asset() { [ "$(asset "$1" | cut -d' ' -f1)" = ok ]; }
 # Removes ./openms-install and makes sure it is gone: a source build installs
@@ -89,18 +108,31 @@ fetch)
   [[ "$pin" =~ ^[0-9a-f]{64}$ ]] || miss "$KEY is not pinned in $PIN_FILE"
   [[ "$REL" =~ ^deps-openms-[0-9a-f]{8}$ ]] || miss "odd deps release name $REL"
   # releases/tags/ never returns a draft; it must be a prerelease of that tag.
-  st=$(gh api "repos/$REPO/releases/tags/$REL" --jq '"\(.prerelease) \(.draft) \(.tag_name)"' 2>/dev/null) \
-    || miss "no release $REL"
+  rc=0; st=$(ghr "repos/$REPO/releases/tags/$REL" --jq '"\(.prerelease) \(.draft) \(.tag_name)"') || rc=$?
+  [ "$rc" != 4 ] || miss "no release $REL"
+  [ "$rc" = 0 ] || unknown "the release $REL could not be read"
   [ "$st" = "true false $REL" ] || miss "$REL is not a published prerelease ($st)"
   d="${RUNNER_TEMP:-/tmp}/openms-prebuilt"
   start=$(date +%s)
   for n in "$KEY" ${LEGACY:+"$LEGACY"}; do
-    has_asset "$n.tar.gz" || continue
-    rm -rf "$d"; mkdir -p "$d"
-    # perl's alarm outlives the exec: a stalled download is killed.
-    perl -e 'alarm shift; exec @ARGV' "${PREBUILT_TIMEOUT:-900}" \
-      gh release download "$REL" --repo "$REPO" -p "$n.tar.gz" -D "$d" 2>/dev/null || continue
-    [ -s "$d/$n.tar.gz" ] || continue
+    a=$(asset "$n.tar.gz")
+    case "${a%% *}" in
+      ok) ;;
+      unknown) unknown "the assets of $REL could not be listed" ;;
+      *) continue ;;
+    esac
+    # Two tries; perl's alarm outlives the exec: a stalled download is killed. A listed, complete asset that cannot
+    # be downloaded is an error (re-run), not a source build.
+    got_it=""
+    for t in 1 2; do
+      rm -rf "$d"; mkdir -p "$d"
+      if perl -e 'alarm shift; exec @ARGV' "${PREBUILT_TIMEOUT:-900}" \
+           gh release download "$REL" --repo "$REPO" -p "$n.tar.gz" -D "$d" 2> "$PB_ERR" && [ -s "$d/$n.tar.gz" ]; then
+        got_it=1; break
+      fi
+      echo "::warning::$REL: download of $n.tar.gz failed (try $t of 2): $(tail -1 "$PB_ERR" 2>/dev/null)"
+    done
+    [ -n "$got_it" ] || unknown "$n.tar.gz is listed in $REL but could not be downloaded"
     drop_install
     if "$PY" "$DET" extract "$d/$n.tar.gz" . openms-install "$pin"; then
       rm -rf "$d"
@@ -137,7 +169,9 @@ upload)
   files=("${2:?usage: upload DIR}"/*.tar.gz)
   [ ${#files[@]} -gt 0 ] || { echo "nothing staged: the deps release has every pinned install"; exit 0; }
   [[ "$REL" =~ ^deps-openms-[0-9a-f]{8}$ ]] || { echo "::error::odd deps release name $REL"; exit 1; }
-  if ! gh api "repos/$REPO/releases/tags/$REL" > /dev/null 2>&1; then
+  rc=0; ghr "repos/$REPO/releases/tags/$REL" > /dev/null || rc=$?
+  [ "$rc" = 0 ] || [ "$rc" = 4 ] || unknown "the release $REL could not be read (not creating it)"
+  if [ "$rc" = 4 ]; then
     gh release create "$REL" --repo "$REPO" --prerelease --latest=false --target "${GITHUB_SHA:?}" --title "$REL" \
       --notes "OpenMS $OPENMS_REF, built for FASTag's CI: one install per platform, toolchain and recipe, the actions/cache key as the file name. CI uses an archive only when its tree digest is pinned in .github/env/openms-prebuilt.sha256. Not a FASTag release." \
       || echo "release create failed (a concurrent job may have made it); checking"
@@ -148,6 +182,7 @@ upload)
     n=$(basename "$f"); k=${n%.tar.gz}
     [ -n "$(pin_of "$k")" ] || { echo "::warning::$n is not pinned: not uploaded"; continue; }
     read -r state aid <<< "$(asset "$n")"
+    [ "$state" != unknown ] || unknown "the assets of $REL could not be listed"
     if [ "$state" = ok ]; then echo "$REL has $n"; continue; fi
     if [ "$state" = broken ]; then
       echo "::warning::$REL: $n is an incomplete asset ($aid): deleting it and uploading again"
@@ -165,12 +200,17 @@ saved)
   end=$(( $(date +%s) + ${SAVED_WAIT:-1200} ))
   while :; do
     n=$(gh api -X GET "repos/$REPO/actions/caches" -f key="$KEY" -f ref=refs/heads/main -F per_page=100 \
-        --jq "[.actions_caches[] | select(.key == \"$KEY\" and .size_in_bytes > 0)] | length" 2>/dev/null) || n=""
+        --jq "[.actions_caches[] | select(.key == \"$KEY\" and .size_in_bytes > 0)] | length" 2> "$PB_ERR") || n=""
+    if [[ "$n" =~ ^[0-9]+$ ]]; then lasterr=""; else lasterr=$(tail -1 "$PB_ERR" 2>/dev/null); lasterr=${lasterr:-odd answer}; fi
     if [ "${n:-0}" -ge 1 ] 2>/dev/null; then echo "main's cache holds $KEY"; exit 0; fi
     [ "$(date +%s)" -lt "$end" ] || break
     echo "no cache entry $KEY on main yet (${n:-API error}); asking again in 30 s"
     sleep 30
   done
+  if [ -n "${lasterr:-}" ]; then
+    echo "::error title=OpenMS cache: unknown::main's cache list could not be read at the end of ${SAVED_WAIT:-1200} s (GitHub API: $lasterr): not known whether $KEY was saved; re-run this job"
+    exit 1
+  fi
   echo "::error title=OpenMS cache not saved::main's cache has no entry $KEY after ${SAVED_WAIT:-1200} s: step \"Save OpenMS\" failed (its log says why: a missing zstd or zstdmt on the runner, the cache full, a network error). Every later job would build OpenMS from source; fix the runner and re-run this job."
   exit 1
   ;;

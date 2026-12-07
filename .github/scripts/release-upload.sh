@@ -17,8 +17,21 @@ REPO="${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY}}"
 API="${GH_UPLOAD_URL:-https://uploads.github.com}"
 # From stdin: a path with a backslash makes sha256sum/shasum prefix their line with "\".
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1" | cut -d' ' -f1; else shasum -a 256 < "$1" | cut -d' ' -f1; fi; }
-# Every page as ONE array (--paginate prints one array per page).
-assets() { gh api "repos/$REPO/releases/$ID/assets?per_page=100" --paginate | jq -s 'add // []'; }
+# Every page as ONE array (--paginate prints one array per page); three tries (RELEASE_API_SLEEP*i s apart), every
+# page must be an array: an empty or odd answer is "not readable", never "no asset" (a failed listing once skipped
+# the delete of an old asset, and the upload then failed three times on its name).
+assets() {
+  local i o
+  for i in 1 2 3; do
+    if o=$(gh api "repos/$REPO/releases/$ID/assets?per_page=100" --paginate) \
+       && o=$(jq -es 'if length == 0 or any(.[]; type != "array") then error("not an asset list") else add end' <<< "$o"); then
+      printf '%s\n' "$o"; return 0
+    fi
+    [ "$i" = 3 ] || sleep $((i * ${RELEASE_API_SLEEP:-5}))
+  done
+  echo "::error::the assets of release $ID could not be listed (GitHub API, three tries)" >&2
+  return 1
+}
 draft() { bash "$(dirname "$0")/release-draft.sh" is-draft "$ID" || exit 1; }
 for f in "$@"; do
   [ -f "$f" ] || { echo "::error::release-upload.sh: no file $f" >&2; exit 1; }
@@ -26,7 +39,8 @@ for f in "$@"; do
   ok=0
   for i in 1 2 3; do
     # The same name, from an earlier attempt or a failed upload: replaced.
-    for old in $(assets | jq -r --arg n "$name" '.[] | select(.name == $n) | .id'); do
+    olds=$(assets | jq -r --arg n "$name" '.[] | select(.name == $n) | .id') || exit 1
+    for old in $olds; do
       draft
       gh api -X DELETE "repos/$REPO/releases/assets/$old" > /dev/null
     done

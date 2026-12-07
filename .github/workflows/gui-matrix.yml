@@ -536,6 +536,10 @@ jobs:
         id: cli
         env:
           CLI_WAIT: artifact
+          # A pull request's build (CLI_SHA) is waited for at most 75 minutes, so
+          # that this 120-minute job ends with fetch_test_cli.sh's named error,
+          # not its own timeout (the default, 280, is for the 330-minute jobs).
+          CLI_RUN_WAIT: 75
         run: bash tools/fetch_test_cli.sh linux-x64 "$RUNNER_TEMP/cli"
       - name: Real outputs of every workflow (the fast spec tier, with replay)
         env:
@@ -612,6 +616,10 @@ jobs:
         id: cli
         env:
           GH_TOKEN: ${{ github.token }}
+          # A pull request's build (CLI_SHA) is waited for at most 75 minutes, so
+          # that this 120-minute job ends with fetch_test_cli.sh's named error,
+          # not its own timeout (the default, 280, is for the 330-minute jobs).
+          CLI_RUN_WAIT: 75
         run: bash tools/fetch_test_cli.sh linux-x64 "$RUNNER_TEMP/cli"
       - name: PXD000001 from the cache
         id: pxd
@@ -681,6 +689,10 @@ jobs:
         id: cli
         env:
           GH_TOKEN: ${{ github.token }}
+          # A pull request's build (CLI_SHA) is waited for at most 75 minutes, so
+          # that this 120-minute job ends with fetch_test_cli.sh's named error,
+          # not its own timeout (the default, 280, is for the 330-minute jobs).
+          CLI_RUN_WAIT: 75
         run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
       - name: PXD000001 from the cache (screens-linux saves it)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

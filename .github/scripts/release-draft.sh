@@ -28,11 +28,28 @@
 set -euo pipefail
 MODE="${1:?create|find|is-draft}"; TAG="${2:?tag}"
 REPO="${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY}}"
+# ghread <check-regex> <gh api args...>: a read, up to three tries (RELEASE_API_SLEEP*i s apart, default 5); the
+# whole answer must match <check-regex> (an empty or odd 200 body is no answer). rc 1 with gh's last line on
+# stderr. One HTTP 502 used to fail job version of a tag run, or a publish (every writer asks is-draft first).
+ghread() {
+  local re=$1 i o e; shift
+  for i in 1 2 3; do
+    if o=$(gh api "$@" 2> "${TMPDIR:-/tmp}/release-draft.$$.err") && [[ "$o" =~ $re ]]; then
+      rm -f "${TMPDIR:-/tmp}/release-draft.$$.err"; printf '%s\n' "$o"; return 0
+    fi
+    e=$(tail -1 "${TMPDIR:-/tmp}/release-draft.$$.err" 2>/dev/null); [ -n "$e" ] || e="odd answer '${o:0:120}'"
+    [ "$i" = 3 ] || sleep $((i * ${RELEASE_API_SLEEP:-5}))
+  done
+  rm -f "${TMPDIR:-/tmp}/release-draft.$$.err"
+  echo "gh api $1: $e" >&2
+  return 1
+}
 case "$MODE" in
   create|find) ;;
   is-draft)
     [[ "$TAG" =~ ^[0-9]+$ ]] || { echo "::error::release-draft.sh is-draft: '$TAG' is not a release id" >&2; exit 2; }
-    d=$(gh api "repos/$REPO/releases/$TAG" --jq .draft) || { echo "::error::release $TAG: not readable" >&2; exit 1; }
+    # Exactly true or false: an empty or odd answer is "not readable", never "published".
+    d=$(ghread '^(true|false)$' "repos/$REPO/releases/$TAG" --jq .draft) || { echo "::error::release $TAG: not readable (GitHub API, three tries)" >&2; exit 1; }
     [ "$d" = true ] || { echo "::error::release $TAG is not a draft (published): not writing to it" >&2; exit 1; }
     exit 0 ;;
   *) echo "::error::release-draft.sh: unknown mode $MODE" >&2; exit 2 ;;
@@ -51,10 +68,16 @@ WAIT=${RELEASE_WAIT:-0}
 # (seconds after its POST); ci.yml's concurrency keeps one tag run at a time,
 # and a re-run comes minutes later. ponytail: no lock across runs; record the
 # id in an artifact of the run if that window ever bites.
+# Every page must be a JSON array of releases: an empty or odd 200 body is "not readable" (three tries, then the
+# run fails), never "no release" -- that would POST a second draft.
 list() {
-  gh api "repos/$REPO/releases?per_page=100" --paginate \
-    | jq -r --arg t "$TAG" '.[] | select(.tag_name == $t or (.draft == true and .name == $t and (.tag_name | startswith("untagged-"))))
-                                 | "\(.id) \(.draft) \(.assets | length)"'
+  local pages
+  pages=$(ghread '^[[:space:]]*\[' "repos/$REPO/releases?per_page=100" --paginate) \
+    || { echo "::error::the releases of $REPO could not be listed (GitHub API, three tries): not creating or finding a draft" >&2; return 1; }
+  jq -ers --arg t "$TAG" 'if length == 0 or any(.[]; type != "array") then error("not a release list") else
+      [.[][] | select(.tag_name == $t or (.draft == true and .name == $t and (.tag_name | startswith("untagged-"))))
+             | "\(.id) \(.draft) \(.assets | length)"] | join("\n") end' <<< "$pages" \
+    || { echo "::error::the releases of $REPO: not a release list: not creating or finding a draft" >&2; return 1; }
 }
 check() {  # one acceptable release: its id, rc 0; none: rc 1; refused: rc 3
   local rels=$1 n
