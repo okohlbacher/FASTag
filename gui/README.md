@@ -30,8 +30,8 @@ backend has to satisfy.
    the fragment tolerance: 20 ppm for high-resolution MS2, 0.5 Da for ion-trap MS2. MS2
    spectra that the file marks as ion-trap (Thermo filter string `ITMS`, or the spectrum's
    instrument configuration) are tagged at the ion-trap tolerance (0.5 Da by default) regardless of
-   the preset while **Tolerance by analyser** is on (the default; Advanced › **Fragment tolerance by
-   analyser**); turned off, the preset applies to every spectrum. The placement and mass-shift
+   the preset while **One tolerance for every analyser** is off (the default; Advanced › **Fragment tolerance by
+   analyser**); turned on, the preset applies to every spectrum. The placement and mass-shift
    reports always use the preset's tolerance, as do all spectra not tagged at the ion-trap tolerance, so it must match the analyser that measured the MS2
    fragments. A hybrid instrument's name alone may not identify its MS2 analyser. A detected
    instrument is marked in the list and applied only when you choose it; **Custom** shows the
@@ -539,7 +539,7 @@ first (1.16.4: the probe's `ms2_filter_itms` and `ms2_filter_ftms`): when
 most probed MS2 say `ITMS` the run is ion trap, when most say `FTMS` it is
 high-resolution and gets no ion-trap warning, whatever the instrument
 configurations name. An ion-trap run by its filter strings at a ppm tolerance
-gets a warning, not a red flag, while Tolerance by analyser is on: FASTag tags
+gets a warning, not a red flag, while One tolerance for every analyser is off: FASTag tags
 those MS2 at `-fragment_tolerance_itms` anyway. Otherwise the instrument family is the CLI's
 `ms2_analyzer` where it names one; by name only an instrument without a
 second analyser (LTQ XL, LTQ Velos) is an ion trap, while the hybrids (LTQ
@@ -558,7 +558,7 @@ chosen. After a run, the digest report's `meta instrument` rows and FASTag's
 low-resolution warning flag an ion-trap run at ppm, with "Re-run with
 0.5 Da". FASTag warns only when ion-trap spectra were tagged at the ppm
 tolerance: those the file does not mark as ion-trap, or all of them with
-`-tolerance_by_analyzer off`. A run FASTag refuses as raw DIA (exit 11, `FASTAG_REFUSED
+`-uniform_tolerance` (One tolerance for every analyser). A run FASTag refuses as raw DIA (exit 11, `FASTAG_REFUSED
 reason=raw_dia`) shows that reason and the DIAspeXtract command instead of a
 generic failure.
 

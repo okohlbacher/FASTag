@@ -464,7 +464,7 @@ export function preStartChecks(o: {
       id: 'iontrap-ppm-tagged',
       level: 'warn',
       title: `Ion-trap MS2 with a ${tolOf(values)} ppm tolerance: tagged at ${itmsTol} Da`,
-      detail: `The filter strings of ${facts.ms2FilterItms} probed MS2 of ${instrumentText(facts) ?? 'this instrument'} say ITMS (read in the ion trap). Tolerance by analyser is on, so FASTag tags them at ${itmsTol} Da; the placement and mass-shift reports use the ${tolOf(values)} ppm fragment tolerance. ${presetText(IONTRAP)} is the preset for them.`,
+      detail: `The filter strings of ${facts.ms2FilterItms} probed MS2 of ${instrumentText(facts) ?? 'this instrument'} say ITMS (read in the ion trap). One tolerance for every analyser is off (the default), so FASTag tags them at ${itmsTol} Da; the placement and mass-shift reports use the ${tolOf(values)} ppm fragment tolerance. ${presetText(IONTRAP)} is the preset for them.`,
       faq: 'faq-tolerance-warning',
       source: 'the input check',
       fix: { label: `Use ${presetText(IONTRAP)}`, instrument: IONTRAP.id }
