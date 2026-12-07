@@ -89,6 +89,17 @@ for round in 1 2 3 4 5; do
   cmp -s "$TMP/two.ftz" "$TMP/toy.ftz" || fail "three concurrent packs left a wrong output (round $round)"
 done
 [ -z "$(ls "$TMP" | grep 'buildtaxdb-[0-9]')" ] || fail "a staging file was left behind"
+# The plain build is staged and renamed into place too (never written into
+# the final name, which a running FASTag may have mapped): a rebuild onto an
+# existing output gives the same bytes as the first build, and a hard link
+# of the old file keeps the old bytes (the name was replaced, the file not
+# rewritten).
+printf 'not an index\n' > "$TMP/rebuilt.taxdb"
+ln -f "$TMP/rebuilt.taxdb" "$TMP/rebuilt-old.taxdb"
+"$BUILDTAXDB" "$TMP/prot" "$TMP/rebuilt.taxdb" 5 > "$TMP/rebuild.log" 2>&1 || { cat "$TMP/rebuild.log" >&2; fail "a rebuild onto an existing output"; }
+cmp -s "$TMP/rebuilt.taxdb" "$TMP/toy.taxdb" || fail "a rebuild onto an existing output differs from the first build"
+[ "$(cat "$TMP/rebuilt-old.taxdb")" = "not an index" ] || fail "the rebuild wrote into the existing file instead of replacing its name"
+[ -z "$(ls "$TMP" | grep 'buildtaxdb-[0-9]')" ] || fail "the plain build left a staging file behind"
 cp "$TMP/toy.ftz" "$TMP/alias.ftz"
 "$BUILDTAXDB" --unpack "$TMP/alias.ftz" "$TMP/alias.ftz" > /dev/null 2>&1 && fail "--unpack onto its own input was not refused"
 cmp -s "$TMP/alias.ftz" "$TMP/toy.ftz" || fail "--unpack onto itself damaged the input"

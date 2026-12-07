@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `buildtaxdb <proteomes> <out.taxdb>` writes the index beside the output and renames it into place, as `--pack` and
+  `--unpack` do: a FASTag run that has the old index open no longer sees it truncated (Linux, macOS) or makes the
+  build fail at the very end (Windows), and a full disk no longer leaves a half-written index.
+- Windows: when an output cannot replace the earlier file because another program keeps that file open, the error
+  now says so and what to do, after the operating system's reason.
+
 ## 1.21.4 (2026-12-07)
 
 Maintenance release. **Output is byte-identical to 1.21.3**; defaults and options are unchanged.

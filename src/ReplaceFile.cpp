@@ -12,8 +12,12 @@
 #endif
 #include <windows.h>
 #else
+#include <cerrno>
 #include <cstdio>
+#include <cstring>
 #endif
+
+#include <system_error>
 
 namespace FASTag
 {
@@ -81,10 +85,28 @@ namespace FASTag
     SetLastError(e);
     return false;
   }
+
+  std::string replaceFileFailure(const std::filesystem::path& to)
+  {
+    const DWORD e = GetLastError();
+    std::string why = std::system_category().message(static_cast<int>(e));
+    if (transient(e))
+    {
+      // A name the ANSI code page cannot spell (a process without FASTag's
+      // UTF-8 manifest) throws: then "the file".
+      std::string name = "the file";
+      try { name = to.filename().string(); } catch (const std::exception&) {}
+      why += " (if another program, such as a spreadsheet, an editor, a sync client or a virus scanner, has " + name +
+             " open, close it and run again)";
+    }
+    return why;
+  }
 #else
   bool replaceFileAtomic(const std::filesystem::path& from, const std::filesystem::path& to, bool) noexcept
   {
     return std::rename(from.c_str(), to.c_str()) == 0;
   }
+
+  std::string replaceFileFailure(const std::filesystem::path&) { return std::strerror(errno); }
 #endif
 }

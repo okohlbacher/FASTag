@@ -120,13 +120,8 @@ namespace
     {
       if (!FASTag::replaceFileAtomic(tmp, out))
       {
-#ifdef _WIN32
-        const int code = static_cast<int>(GetLastError());
-#else
-        const int code = errno;
-#endif
-        std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << ": "
-                  << std::system_category().message(code) << "\n";
+        const std::string why = FASTag::replaceFileFailure(out);
+        std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << ": " << why << "\n";
         return false;
       }
       tmp.clear();
@@ -283,8 +278,15 @@ int main(int argc, char** argv)
     idx.build(entries, taxids, k);
     std::cerr << "  " << idx.nKmers() << " distinct k-mers, " << idx.taxa().size() << " taxa\n";
 
+    // Staged and renamed into place, as --pack and --unpack: never written
+    // into the final name, which a running FASTag may have mapped (POSIX: a
+    // truncation under its map; Windows: refused) and which a full disk
+    // would leave half written.
     std::string err;
-    if (!idx.save(out, &err)) { std::cerr << "save failed: " << err << "\n"; return 1; }
+    Staged st(out.c_str(), dir.c_str());
+    if (!st.err.empty()) { std::cerr << st.err << "\n"; return 1; }
+    if (!idx.save(st.tmp.string(), &err)) { std::cerr << "save failed: " << err << "\n"; return 1; }
+    if (!st.publish()) return 1;
     std::cerr << "wrote " << out << "\n";
     return 0;
   }
