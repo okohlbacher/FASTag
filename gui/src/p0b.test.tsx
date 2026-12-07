@@ -438,7 +438,8 @@ describe('D5: file order first, ranked order swapped in', () => {
 
   it('scrollTopFor centres a row in plain and capped-spacer tables', () => {
     expect(scrollTopFor(0, 100, 600)).toBe(0)
-    expect(scrollTopFor(50, 100, 560)).toBe(50 * 28 - 280 + 28)
+    // Header 40 px, rows 28: the row's middle at the middle of the 520 px below the header.
+    expect(scrollTopFor(50, 100, 560)).toBe(50 * 28 - 280 + (40 + 28) / 2)
     const big = scrollTopFor(5_000_000, 10_000_000, 600)
     expect(big).toBeGreaterThan(7_000_000)
     expect(big).toBeLessThan(8_000_000)

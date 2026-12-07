@@ -266,9 +266,13 @@ function growWidths(
 
 // Middle ellipsis: spectrum IDs differ at the end (`… scan=N`), so an
 // end-truncated cell hides exactly the part that tells rows apart.
-function fitMiddle(text: string, width: number, cw = CHAR_W): string {
-  const cap = Math.floor((width - CELL_PAD) / cw)
-  if (text.length <= cap || cap < 5) return text
+// Measured as autoWidths measures (textW of column @p c), so a cell that
+// sized its column is never cut: masses and Residue conf. at a digit's width.
+export function fitMiddle(text: string, width: number, c = ''): string {
+  const w = textW(c, text)
+  if (w <= width - CELL_PAD || w === 0) return text
+  const cap = Math.floor(((width - CELL_PAD) / w) * text.length)
+  if (cap < 5) return text
   const keep = cap - 1
   const head = Math.floor(keep * 0.4)
   return `${text.slice(0, head)}…${text.slice(text.length - (keep - head))}`
@@ -433,7 +437,8 @@ function jobStartText(job: ExportJob): string {
 /// (the same mapping the virtualization reads back, capped spacer included).
 export function scrollTopFor(pos: number, matched: number, viewH: number): number {
   const contentH = matched * ROW_H
-  if (contentH <= SPACER_CAP) return Math.max(0, pos * ROW_H - Math.floor(viewH / 2) + ROW_H)
+  // The row's middle at the middle of the rows in view, below the sticky header.
+  if (contentH <= SPACER_CAP) return Math.max(0, pos * ROW_H - Math.floor(viewH / 2) + (HEAD_H + ROW_H) / 2)
   const visible = Math.min(MAX_DOM_ROWS, Math.ceil(viewH / ROW_H) + OVERSCAN)
   const maxScroll = Math.max(1, SPACER_CAP + HEAD_H - viewH)
   return Math.round((Math.max(0, pos - Math.floor(visible / 2)) / Math.max(1, matched - visible)) * maxScroll)
@@ -1203,9 +1208,9 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                     {fitMiddle(spectrumHint(c) || c, width(name) - (specIcon ? SPEC_ICON_W : 0))}
                   </>
                 ) : CONF_PCT.has(name) ? (
-                  fitMiddle(confPct(c), width(name), charW(name))
+                  fitMiddle(confPct(c), width(name), name)
                 ) : (
-                  fitMiddle(c, width(name), charW(name))
+                  fitMiddle(c, width(name), name)
                 )}
               </div>
             )

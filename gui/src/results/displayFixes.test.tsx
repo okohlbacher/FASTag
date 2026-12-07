@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs'
 import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { autoWidths, headChars } from '../ResultsTable'
+import { autoWidths, fitMiddle, headChars } from '../ResultsTable'
 import { eqText, fmtQ, splitNames } from '../digestReport'
 import KeepNames from './KeepNames'
 import ParamField from '../ParamField'
@@ -53,6 +53,20 @@ describe('1: the Tags table keeps Tag, E-value and Database hit in a 1200 px win
     expect(w.res_conf).toBeGreaterThanOrEqual(Math.ceil(18 * 8.3 + 8 * 4 + 20))
     // 9.7 × 10⁻¹⁶ as drawn (the exponent at 12 px).
     expect(w.evalue).toBeGreaterThanOrEqual(Math.ceil(6 * 8.3 + 2 * 9 + 3 * 4 + 20))
+  })
+})
+
+describe('1b: a cell is cut only when it does not fit the width it sized', () => {
+  it('fitMiddle measures as autoWidths does', () => {
+    const w = autoWidths(COLS, ROWS)
+    for (const r of ROWS)
+      for (const c of ['nterm_mass', 'cterm_mass', 'res_conf', 'tag', 'length']) {
+        const v = r[COLS.indexOf(c)]
+        expect(fitMiddle(v, w[c], c), c).toBe(v)
+      }
+    // Too narrow: the middle goes, the ends stay.
+    expect(fitMiddle('64 91 88 95 90 82 87 93 84', 120, 'res_conf')).toMatch(/^64 .*….* 84$/)
+    expect(fitMiddle('controllerType=0 controllerNumber=1 scan=11482', 150)).toBe('contr…an=11482')
   })
 })
 
