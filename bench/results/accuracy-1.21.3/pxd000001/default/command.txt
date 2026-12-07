@@ -1,0 +1,1 @@
+/scratch/kohlbach/bench-1.21.3/opt/FASTag/FASTag -in /scratch/kohlbach/bench-1.21.3/data/PXD000001/TMT_Erwinia_1uLSike_Top10HCD_isol2_45stepped_60min_01-20141210.mzML -out /scratch/kohlbach/bench-1.21.3/acc/pxd000001/default/tags.tsv -threads 32 

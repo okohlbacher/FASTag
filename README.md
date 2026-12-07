@@ -2601,25 +2601,32 @@ walks through it and through PXD000001 with the expected results.
 
 ## Performance
 
-**FASTag 1.15.0 against DirecTag 1.4.21142**, measured on 2026-11-18 on one
-AMD EPYC 7763 (128 hardware threads, node-local NVMe, load per core below
+**FASTag 1.21.3 against DirecTag 1.4.21142**, both measured on 2026-12-07 on one
+node with two AMD EPYC 9654 (384 hardware threads, node-local NVMe, load per core below
 0.25 before every run), 128 threads, DirecTag's settings (tag length 3, 50
 tags, 100 peaks, no gaps, no deisotoping, 0.02 Da), warm page cache, one
 uncounted warm-up, median of 3 runs, wall time and peak RSS from
 `/usr/bin/time -v`, end to end including reading the input and writing the
 tags:
 
-| data set | FASTag 1.15.0 | DirecTag 1.4.21142 |
+| data set | FASTag 1.21.3 | DirecTag 1.4.21142 |
 |---|---|---|
-| [PXD047793](https://www.ebi.ac.uk/pride/archive/projects/PXD047793) timsTOF, diaTracer pseudo-DDA mzML, 24.7 GB | **7.13 s, 544 MB**, 62,347,705 tags | 732.69 s, 70.3 GB |
-| [PXD028735](https://www.ebi.ac.uk/pride/archive/projects/PXD028735) raw diaPASEF mzML, 32.3 GB (`-acquisition_check warn`) | **7.70 s, 1.3 GB**, 864,815 tags | 479.90 s, reads 0 spectra |
+| [PXD047793](https://www.ebi.ac.uk/pride/archive/projects/PXD047793) timsTOF, diaTracer pseudo-DDA mzML, 24.7 GB | **6.82 s, 479 MB**, 62,347,705 tags | 626.56 s, 70.0 GB |
+| [PXD028735](https://www.ebi.ac.uk/pride/archive/projects/PXD028735) raw diaPASEF mzML, 32.3 GB (`-acquisition_check warn`) | **10.76 s, 1.5 GB**, 864,815 tags | 388.60 s, reads 0 spectra |
 
-That is 103 times faster with 129 times less memory on PXD047793. DirecTag's
-numbers come from the 1.14.0 run of 2026-11-15 on the same node, inputs and
-settings; FASTag 1.15.0 writes byte-identical tags to 1.14.0 on both files.
-Harnesses, per-run rows, input sha256 and the release digest:
-[bench/results/site-why-1.15.0](bench/results/site-why-1.15.0/RESULT.md) and
-[bench/results/site-why-1.14.0](bench/results/site-why-1.14.0/RESULT.md).
+That is 92 times faster with 146 times less memory on PXD047793. FASTag 1.21.3
+writes byte-identical tags to 1.14.0 and 1.15.0 on both files. On the same node
+the 1.15.0 release takes 5.07 s on PXD047793 and 4.68 s on PXD028735: the run
+probes added in 1.15.5 (the measured complement window under a Da tolerance and
+the per-analyser tolerance) cost about 6 s on PXD028735's raw diaPASEF frames and
+0.3 s on PXD047793, and `-uniform_tolerance -complement_window 0.02Da` gives
+1.15.0's time back; the rest of the PXD047793 difference (about 1.3 s) is not yet
+explained. Harnesses, per-run rows, the control runs, input sha256 and the release
+digest: [bench/results/site-why-1.21.3](bench/results/site-why-1.21.3/RESULT.md);
+the earlier records on another node (one AMD EPYC 7763, FASTag 1.15.0 7.13 s
+against DirecTag 732.69 s on PXD047793):
+[site-why-1.15.0](bench/results/site-why-1.15.0/RESULT.md) and
+[site-why-1.14.0](bench/results/site-why-1.14.0/RESULT.md).
 Accuracy at these settings and at the defaults: see [Validation](#validation).
 
 History: thread scaling at default parameters was last measured with FASTag
@@ -2656,8 +2663,8 @@ grows with the thread count. Measured at the default settings with a build of co
 7c08642 (released in 1.13.2) on BinAC2 (AMD EPYC 7543): on PXD028735 (diaPASEF frames,
 median 24,000 peaks per MS2) about 13 MB per thread, 2.1 GB at 128 threads; on
 centroided data with at most a few hundred peaks per spectrum (PXD047793) about 1 MB
-per thread. About a third of the growth is glibc allocator overhead. (The 1.3 GB in the
-table above is FASTag 1.15.0 at DirecTag-matched settings, 100 peaks per spectrum, on
+per thread. About a third of the growth is glibc allocator overhead. (The 1.5 GB in the
+table above is FASTag 1.21.3 at DirecTag-matched settings, 100 peaks per spectrum, on
 another node.) Where memory is the limit, these glibc settings return freed memory
 sooner and lowered PXD028735 peak memory by 18 / 14 / 9 % at 128 / 64 / 16 threads, at
 10 / 7 / 6 % more run time (same build and node; no change on PXD047793; tags
@@ -2686,7 +2693,7 @@ match a tool with no equivalent of these, turn them off:
 
 ## Validation
 
-**Tag accuracy of FASTag 1.15.0** (2026-11-18), at DirecTag's published
+**Tag accuracy of FASTag 1.21.3** (2026-12-07), at DirecTag's published
 settings (`matched`: tag length 3, 100 peaks, 50 tags, no gaps, no
 deisotoping, 0.02 Da) and at FASTag's defaults (`default`: no options; tag
 length 3, one gap with `-gap_penalty 100`, deisotoping, 400 peaks with 10 per
@@ -2700,12 +2707,12 @@ identified spectra.
 |---|---|---|---|---|---|
 | [PXD000001](https://www.ebi.ac.uk/pride/archive/projects/PXD000001) LTQ Orbitrap Velos HCD, TMT6 (deposited Mascot search, 2,254 PSMs at 1% FDR) | matched | 90.91% | 97.91% | 98.62% | 98.62% |
 | | default | **93.12%** | 97.96% | 98.71% | 98.71% |
-| [PXD054073](https://www.ebi.ac.uk/pride/archive/projects/PXD054073) timsTOF Pro ddaPASEF, HeLa (Sage 0.14.7, 72,067 PSMs at 1% FDR) | matched | 64.70% | 80.68% | 85.89% | 84.95% |
+| [PXD054073](https://www.ebi.ac.uk/pride/archive/projects/PXD054073) timsTOF Pro ddaPASEF, HeLa (Sage 0.14.7, 72,067 PSMs at 1% FDR) | matched | 64.85% | 80.73% | 85.90% | 84.96% |
 | | default | **67.34%** | 83.07% | 90.13% | 90.09% |
 | [PXD076528](https://www.ebi.ac.uk/pride/archive/projects/PXD076528) Orbitrap Astral DDA, human (Sage 0.14.7, 44,015 PSMs at 1% FDR) | matched | 47.97% | 60.87% | 67.09% | 66.50% |
 | | default | **53.84%** | 67.39% | 79.65% | 79.63% |
 
-The defaults rank a valid tag first more often on all three runs (+2.2, +2.6
+The defaults rank a valid tag first more often on all three runs (+2.2, +2.5
 and +5.9 points) and give more identified spectra a valid tag (+0.1, +5.1 and
 +13.1 points). At the matched settings PXD000001 reaches the same 98.62%
 ceiling as DirecTag 1.4.21142, with a valid tag first on 90.91% against
@@ -2714,7 +2721,10 @@ PXD000001 is scored with `tools/pxd000001_truth.py`, the two Sage runs with
 the `bench/fastag-bench` accuracy harness, whose flank rule is slightly more
 lenient (either flank, modifications decoded). Commands, truth settings,
 input sha256 and the full tables:
-[bench/results/accuracy-1.15.0](bench/results/accuracy-1.15.0/RESULT.md).
+[bench/results/accuracy-1.21.3](bench/results/accuracy-1.21.3/RESULT.md). Against
+1.15.0 ([accuracy-1.15.0](bench/results/accuracy-1.15.0/RESULT.md)) only one of the
+nine tag files changed: PXD054073 at the matched settings (rank-1 64.70% then),
+where the complement window measured since 1.15.5 is 0.024 Da instead of 0.02 Da.
 
 Measured with FASTag releases before 1.4 (not re-measured): on PXD000001 with
 `-gaps 1` at tag length 4, raising `-gap_penalty` from 1 to 100 raises rank-1
