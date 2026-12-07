@@ -3,7 +3,7 @@
 ## Unreleased (1.22.0)
 
 Minor release: only the opt-in `-delta_out` and `-delta_counts_out` reports change; the tag output and every other
-report are byte-identical to 1.21.4, and no option changes.
+report are unchanged, and no option changes.
 
 ### Added
 
