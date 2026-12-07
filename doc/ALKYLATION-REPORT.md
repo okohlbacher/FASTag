@@ -860,10 +860,10 @@ neighbours are G and 11 to 12 % are A in six UniProt proteomes.
 
 0.5 is the value tried in both held-out tests (above the largest ratio seen
 without alkylation, 0.39), and the fixed kappa since 1.22. The budget changes
-only the alkylation report; the tag TSV and the other reports do not change.
-With `-alkylation_alias_needs_database` every output is byte-identical to 1.21
-(apart from the parameter list an `-out_spectra` mzML records, which names the
-flag as any option not at its default). With
+only the alkylation report (and the log line that states its call); the tag
+TSV and the other reports do not change. With `-alkylation_alias_needs_database`
+every output is byte-identical to 1.21 (apart from the parameter lists of an
+`-out_spectra` mzML and of `-params_out`, which name the flag). With
 the budget on, the count rows (`alkt_form <form>`, `alkt_run spectra`,
 `alkt_form alias_unconfirmed`) are those after the budget, so the share's
 denominator is still votes + conflicts + `alias_unconfirmed`; the raw readings

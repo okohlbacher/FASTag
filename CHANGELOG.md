@@ -11,12 +11,14 @@
   held-out test (`prereg/alkdbfree3`, 2026-12-05, 104 runs of fresh public projects: right CAM + Propionamide
   calls 0 -> 30, 47 of 49 calls right, Wilson lower bound 0.863; doc/ALKYLATION-REPORT.md). **Only the
   `-alkylation_out` report changes**: its budget rows (`alkt_form alias_budget`, `budget.*`, `counted.*`,
-  `abstained.*`, `immonium.*`), the count rows after the budget and, where the budget allows, the call. Every
-  other output (tags, every other report, the `-out_spectra` export) is byte-identical to 1.21.2; the app's
-  Characterize workflow writes that report and changes the same way.
+  `abstained.*`, `immonium.*`), the count rows after the budget and, where the budget allows, the call (and the
+  run log's `Alkylation:` line, which states the call). Every other output (tags, every other report, the
+  `-out_spectra` export) is byte-identical to 1.21.2; the app's Characterize workflow writes that report and
+  changes the same way. The option lists (`--help`, `-write_ini`, `-write_ctd`, and the `-params_out` INI, which
+  records every option) name the new flag in place of the removed option.
 - **Off-switch: `-alkylation_alias_needs_database`** (a flag, advanced) restores the 1.21 call; with it every
   output is that of 1.21.2, except that an `-out_spectra` mzML lists the flag among its parameters (as any option
-  not at its default). Without `-alkylation_out` the flag is ignored with a warning.
+  not at its default) and the `-params_out` INI records it. Without `-alkylation_out` the flag is ignored with a warning.
 
 ### Removed
 

@@ -112,9 +112,9 @@ EOF
   return 0
 }
 
-bc_gives() {  # bc_gives OPT ARGS...: ARGS give -OPT
+bc_gives() {  # bc_gives OPT ARGS...: ARGS give -OPT (or --OPT: OpenMS takes both)
   local o=$1 a; shift
-  for a in "$@"; do [ "$a" = "-$o" ] && return 0; done
+  for a in "$@"; do [ "$a" = "-$o" ] || [ "$a" = "--$o" ] && return 0; done
   return 1
 }
 

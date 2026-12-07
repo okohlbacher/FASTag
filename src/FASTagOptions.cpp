@@ -749,7 +749,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "2026-12-05: 47 of 49 calls right) the alias budget lets the call name them: an alias needs "
                 "unmodified cysteines, which vote for themselves, so only the form's readings above 0.5 times the "
                 "unmodified-C votes (over the background of the other forms) count; a run without unmodified-C "
-                "votes gets a budget of 1. Only the -alkylation_out report changes",
+                "votes gets a budget of 1. Only the -alkylation_out report and its log line change",
                 true);
   // Wave 2026-12-02 phase 2: two more opt-in rules of the database-free call.
   registerDoubleOption_("alkylation_immonium_gate", "<rho>", 0.0,

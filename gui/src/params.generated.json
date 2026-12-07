@@ -26,7 +26,7 @@
       "name": "alkylation_alias_needs_database",
       "type": "bool",
       "default": "false",
-      "description": "Leave Carbamidomethyl and Propionamide to a database in the database-free alkylation call, as before 1.22: a C edge that an unmodified C plus G or A reads exactly abstains, and such a form is no_call alias_needs_database. Without it (the default since 1.22; held-out test passed 2026-12-05: 47 of 49 calls right) the alias budget lets the call name them: an alias needs unmodified cysteines, which vote for themselves, so only the form's readings above 0.5 times the unmodified-C votes (over the background of the other forms) count; a run without unmodified-C votes gets a budget of 1. Only the -alkylation_out report changes",
+      "description": "Leave Carbamidomethyl and Propionamide to a database in the database-free alkylation call, as before 1.22: a C edge that an unmodified C plus G or A reads exactly abstains, and such a form is no_call alias_needs_database. Without it (the default since 1.22; held-out test passed 2026-12-05: 47 of 49 calls right) the alias budget lets the call name them: an alias needs unmodified cysteines, which vote for themselves, so only the form's readings above 0.5 times the unmodified-C votes (over the background of the other forms) count; a run without unmodified-C votes gets a budget of 1. Only the -alkylation_out report and its log line change",
       "required": false,
       "toppAdvanced": true
     },
