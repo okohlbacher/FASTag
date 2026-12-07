@@ -37,6 +37,8 @@ e2e-real/test-results
 e2e-real/playwright-report
 e2e-real/results
 e2e-real/replay-results.json
+e2e-real/test-results-shots
+e2e-real/playwright-report-shots
 # ...but its fixtures are source
 !e2e-web/fixtures/*.tsv
 # ...and the real-CLI fixtures (gui/src/fixtures/cli/<case>/): their .tsv and
