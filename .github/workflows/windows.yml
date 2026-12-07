@@ -508,13 +508,25 @@ jobs:
           LEGACY: ${{ steps.openms-key.outputs.legacy }}
         run: bash fastag/.github/scripts/openms-prebuilt.sh fetch
 
-      - &w06
-        name: Install the dependencies
+      - name: Install the dependencies
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
         with:
           environment-file: fastag/.github/env/openms.yml
           init-shell: bash
           cache-environment: true
+
+      # One conda solve per run (ci.yml's step of that name; doc/CI.md "One
+      # conda solve per run"): the solved environment as an explicit list,
+      # which the ctest job (windows-x64) installs as it is. Build job only.
+      - name: Export the conda environment (the test job installs this list)
+        shell: bash -el {0}
+        run: bash fastag/.github/scripts/conda-explicit.sh export "$RUNNER_TEMP/conda-explicit/conda-explicit.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: conda-explicit-windows-x64
+          path: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
+          retention-days: 30
+          if-no-files-found: error
 
       - &w07
         name: Check out OpenMS at the pinned commit
@@ -1845,7 +1857,32 @@ jobs:
       - *w05
       - *w05c
       - *w05b
-      - *w06
+      # The build job's environment from its explicit list, without a solve,
+      # whenever this run has the build job (its `if:`, less what both
+      # share): the release gates compare build and test (openms-identity.sh).
+      # A pull request or a flake proof (ctest_repeat) has no build job: the
+      # environment is solved here, as before.
+      - name: The build job's conda environment list
+        if: github.event_name != 'pull_request' && inputs.ctest_repeat == ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash fastag/.github/scripts/conda-explicit.sh fetch windows-x64 "$RUNNER_TEMP/conda-explicit"
+      - name: Install the dependencies (the build job's list, no solve)
+        if: github.event_name != 'pull_request' && inputs.ctest_repeat == ''
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
+        with:
+          environment-file: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
+          environment-name: fastag
+          init-shell: bash
+          cache-environment: true
+      - name: Install the dependencies (no build job in this run)
+        if: github.event_name == 'pull_request' || inputs.ctest_repeat != ''
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
+        with:
+          environment-file: fastag/.github/env/openms.yml
+          init-shell: bash
+          cache-environment: true
       - *w07
       - *w08
       - *w09
