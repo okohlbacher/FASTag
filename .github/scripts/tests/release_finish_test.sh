@@ -70,7 +70,7 @@ pr() {  # state merged_at labels [head-repo head-ref]
   j="{\"number\": 5, \"state\": \"$1\", \"merged_at\": $([ -n "$2" ] && echo "\"$2\"" || echo null), \"labels\": $3,
      \"head\": {\"repo\": {\"full_name\": \"${4:-o/r}\"}, \"ref\": \"${5:-$BR}\", \"sha\": \"$SHA\"}, \"base\": {\"ref\": \"main\"}}"
   echo "$j" > "$(fx repos/o/r/pulls/5)"
-  echo "[$j]" > "$(fx "repos/o/r/pulls?head=o:$BR&state=all&per_page=10")"
+  echo "[$j]" > "$(fx "repos/o/r/pulls?head=o:$BR&base=main&state=all&per_page=10")"
 }
 runs() {  # wf id:status:conclusion:tree ... (also the promotion window: the newest 50, and live manifests)
   local wf=$1 j='{"workflow_runs": [' w='{"workflow_runs": [' sep=""; shift
@@ -118,7 +118,7 @@ fixtures; pr open "" '[{"name": "release-approved"}]' evil/fork; decide 1 "" "a 
 grep -q "comes from .evil/fork." "$F/msg" && ok "decide: the fork is named" || bad "decide: fork msg" "$F/msg"
 fixtures; pr open "" '[{"name": "release-approved"}]' o/r release/9.9.9; decide 1 "" "PR #5 with another head branch (PR given)" PR=5
 fixtures; pr closed "" '[{"name": "release-approved"}]'; decide 1 "" "closed without a merge"
-fixtures; rm "$(fx "repos/o/r/pulls?head=o:$BR&state=all&per_page=10")"; echo '[]' > "$(fx "repos/o/r/pulls?head=o:$BR&state=all&per_page=10")"
+fixtures; rm "$(fx "repos/o/r/pulls?head=o:$BR&base=main&state=all&per_page=10")"; echo '[]' > "$(fx "repos/o/r/pulls?head=o:$BR&base=main&state=all&per_page=10")"
 decide 1 "" "no PR from the release branch"
 fixtures; touch "$F/$(key repos/o/r/pulls/5).fail"; decide 1 "" "PR unreadable (API error) fails" PR=5
 # 2. version

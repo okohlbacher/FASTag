@@ -145,6 +145,24 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
+      # A release pull request runs no GUI job only at a version-bump
+      # commit, decided by the BASE's release-commit.sh (never the pull
+      # request's own copy), in a step of its own before any repository code
+      # runs here. No script at the base, or an error: planned like any PR.
+      - name: Release pull request at a version-bump commit?
+        id: relpr
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'main' && startsWith(github.head_ref, 'release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          r=false
+          if git fetch -q --no-tags --depth=1 origin "$BASE" && git show "$BASE:.github/scripts/release-commit.sh" > "$RUNNER_TEMP/release-commit.sh"; then
+            r=$(bash "$RUNNER_TEMP/release-commit.sh" "$HEAD_SHA" | sed -n 's/^release=//p')
+          else echo "::notice::no release-commit.sh at the base ${BASE:0:12}: every check runs"; fi
+          echo "release=${r:-false}" >> "$GITHUB_OUTPUT"
       - id: p
         env:
           EVENT: ${{ github.event_name }}
@@ -161,16 +179,16 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           HEAD_REF: ${{ github.head_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.base_ref }}
+          RELEASE_COMMIT: ${{ steps.relpr.outputs.release }}
         run: |
           set -euo pipefail
           run=false mode='none' release_pr=false
           case "$EVENT" in
             workflow_dispatch) run=true ;;
             pull_request)
-              # The release pull request (head release/* of this repository
-              # at a version-bump commit, .github/scripts/release-commit.sh):
+              # The release pull request (head release/* of this repository into
+              # main, at a version-bump commit: step relpr):
               # nothing, labelled or not. Its candidate run (dispatch,
               # candidate=true) is the superset that gates the release. A
               # release/* head that is no version-bump commit is planned like
@@ -178,8 +196,7 @@ jobs:
               # Case-sensitive, as the release dispatcher's origin/release/VERSION
               # (the expressions' startsWith ignores case; it only decides
               # cancel-in-progress above).
-              if [ "$HEAD_REPO" = "$REPO" ] && [[ "$HEAD_REF" == release/* ]] \
-                 && [ "$(bash .github/scripts/release-commit.sh "$HEAD_SHA" | sed -n 's/^release=//p')" = true ]; then
+              if [ "$HEAD_REPO" = "$REPO" ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == release/* ]] && [ "$RELEASE_COMMIT" = true ]; then
                 release_pr=true
                 echo "release pull request: the GUI release gate (candidate=true) on $HEAD_REF is its matrix" >> "$GITHUB_STEP_SUMMARY"
               # Documentation only (ci.yml builds nothing): nothing, labelled

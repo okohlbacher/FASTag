@@ -726,19 +726,27 @@ output/release-process-review/DECISIONS.md).
   repos/okohlbacher/FASTag/branches/main/protection`). A labelled (`gui-full-test`) run (mode full) runs no Linux
   replay (gui-replay on macOS replaces it); a labelled documentation-only pull request runs nothing (plan reads
   `docs-only.sh` too).
-- **No heavy CI on the release pull request, only at a version-bump commit.** A pull request whose head is a
-  `release/*` branch of this repository and whose head commit is a version-bump commit
-  (`.github/scripts/release-commit.sh`: exactly one parent, on main; only CMakeLists.txt, gui/package.json,
-  gui/package-lock.json, gui/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json}, gui/src/params.generated.json,
-  CITATION.cff, codemeta.json and CHANGELOG.md, each modified; outside CHANGELOG.md only the release version and
-  dates change: with N.N.N and YYYY-MM-DD as placeholders the removed and added lines are the same, one version
-  removed, one added, and that one is the head's CMakeLists.txt version) runs no build or test job. Any other
-  `release/*` head (a fix on the release branch, a dependency change, a branch pushed at a code commit) runs every
-  check like any pull request; an API error counts as "not a release commit". Why: check runs attach to the
-  commit, not the branch. On 2026-12-07 a rehearsal branch `release/rehearsal-1.21.3` pushed at #295's code commit
-  made #295's three merge gates green without a build. On the skip path each merge gate also runs the base's
-  `release-commit.sh` (checked out at the PR's base sha, never the PR's own copy) in check mode and fails unless
-  the head is a version-bump commit, so a `release/*` branch can never contribute green gates to a code commit.
+- **No heavy CI on the release pull request, only at a version-bump commit.** A pull request from a `release/*`
+  branch of this repository into main skips its build and test jobs only when its head commit is a version-bump
+  commit (`.github/scripts/release-commit.sh`): exactly one parent, on main; only the version-bump files
+  (CMakeLists.txt, gui/package.json, gui/package-lock.json, gui/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json},
+  gui/src/params.generated.json, CITATION.cff, codemeta.json, CHANGELOG.md), each modified; CMakeLists.txt's
+  `project(FASTag VERSION OLD ...)` becomes NEW, and every other changed line (CHANGELOG.md is free text) is one of
+  the known release fields of its file (fields, not values: CITATION version/date-released, codemeta's version,
+  dates and two release URLs, the package's own version in package.json, package-lock.json after `"name":
+  "fastag-gui"`, tauri.conf.json, Cargo.toml, Cargo.lock after `name = "fastag..."`, the default of the parameter
+  `version` in params.generated.json), paired in order with the same line carrying NEW or another date. A
+  `removedIn` that moves with the version, a dependency that happens to have the release's version, a moved line,
+  a fix on the release branch, a branch pushed at a code commit: every check runs, like any pull request; so does
+  an API error. The planners ask the **base's** copy of the script (step `relpr` of ci.yml's and windows.yml's job
+  version and gui-matrix's job plan, before any repository code runs there and the only step with the token; never
+  the pull request's copy). Why: check runs attach to the commit, not the branch. On 2026-12-07 a rehearsal branch
+  `release/rehearsal-1.21.3` pushed at #295's code commit made #295's three merge gates green without a build. On
+  the skip path each merge gate also runs the base's `release-commit.sh` in check mode and fails unless the head is
+  a version-bump commit. What remains: a `pull_request` workflow runs the pull request's own copy of its YAML, gates
+  included, so a pull request that edits the workflows can make any required check pass; that is GitHub's model for
+  every required check of this kind (a ruleset's required workflow from a protected ref would close it; owner's
+  decision). Review workflow changes as code.
   The release pull request then runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
   a documentation-only change; the job summary says "Release pull request"), and gui-matrix's job `plan` sets mode
   `none`, with or without the `gui-full-test` label (a new event no longer cancels the running run there, so the

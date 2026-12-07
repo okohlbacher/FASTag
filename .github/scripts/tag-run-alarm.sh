@@ -154,7 +154,8 @@ if p=$(api "repos/$R/pulls?head=${R%%/*}:release/$V&base=main&state=all&per_page
     --jq "[.[] | select(.merged_at != null and .head.repo.full_name == \"$R\")] | (map(select(.head.sha == \"${HEAD_SHA:-none}\")) + .)[0].number // empty"); then pr=$p; fi
 post() {  # post ISSUE-OR-PR-NUMBER: comment once per run and attempt
   local n=$1 mine
-  if mine=$(api "repos/$R/issues/$n" --jq .body) && [[ "$mine" == *"$marker"* ]]; then
+  # The body counts only for the issue this alarm opened (the bot's).
+  if mine=$(api "repos/$R/issues/$n" --jq 'select(.user.login == "github-actions[bot]") | .body') && [[ "$mine" == *"$marker"* ]]; then
     echo "#$n already has the alarm for run $RUN_ID attempt $ATTEMPT (its body)"; return 0
   fi
   if mine=$(api --paginate "repos/$R/issues/$n/comments?per_page=100" --jq '.[] | select(.user.login == "github-actions[bot]") | .body') \

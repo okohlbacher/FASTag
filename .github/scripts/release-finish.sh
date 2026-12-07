@@ -127,7 +127,7 @@ if [ "$MODE" = decide ]; then
     [[ "$PR" =~ ^[0-9]+$ ]] || fail "odd PR number '$PR'"
     pj=$(api "repos/$R/pulls/$PR") || fail "cannot read PR #$PR"
   else
-    pj=$(api "repos/$R/pulls?head=${R%%/*}:$BR&state=all&per_page=10" '.[0] // empty') || fail "cannot list the PRs of $BR"
+    pj=$(api "repos/$R/pulls?head=${R%%/*}:$BR&base=${BASE:-main}&state=all&per_page=10" '.[0] // empty') || fail "cannot list the PRs of $BR"
     [ -n "$pj" ] || fail "no pull request from $BR"
   fi
   # A non-blank separator: empty fields (merged_at) keep their place.

@@ -252,31 +252,51 @@ jobs:
       # commit), judged by the allowlist of the base (.github/scripts/docs-only.sh:
       # a change to the allowlist or to .github/ is never documentation).
       # Tags, dispatches and anything else: code=true.
-      # The release pull request (head release/*, this repository) skips them
-      # too, when its head is a version-bump commit (.github/scripts/
-      # release-commit.sh: one parent on main, only the version-bump files,
-      # only versions and dates): its candidates (dispatches on the release
+      # The release pull request (head release/* of this repository, into
+      # main) skips them too, when its head is a version-bump commit (step
+      # relpr, the base's release-commit.sh: one parent on main, only the
+      # release fields of the version-bump files): its candidates (dispatches on the release
       # branch, a superset of this run) are its CI and its merge gate (doc/CI.md,
       # "Release pull requests"). Any other head (a release/* branch pushed at a
       # code commit, a fix on the release branch) and a fork's branch of that
       # name run everything; check runs attach to the commit, so a skip there
       # would make every pull request of that commit green.
+      # A release pull request skips its build and test jobs only at a
+      # version-bump commit, decided by the BASE's release-commit.sh (never
+      # the pull request's own copy), in a step of its own before any
+      # repository code runs here: the only step of this job that gets the
+      # token (contents: write in this job). No script at the base, or an
+      # error: every check runs.
+      - name: Release pull request at a version-bump commit?
+        id: relpr
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'main' && startsWith(github.head_ref, 'release/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          r=false
+          if git fetch -q --no-tags --depth=1 origin "$BASE" && git show "$BASE:.github/scripts/release-commit.sh" > "$RUNNER_TEMP/release-commit.sh"; then
+            r=$(bash "$RUNNER_TEMP/release-commit.sh" "$HEAD_SHA" | sed -n 's/^release=//p')
+          else echo "::notice::no release-commit.sh at the base ${BASE:0:12}: every check runs"; fi
+          echo "release=${r:-false}" >> "$GITHUB_OUTPUT"
       - name: Documentation-only change?
         id: changes
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           HEAD_REF: ${{ github.head_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.base_ref }}
+          RELEASE_COMMIT: ${{ steps.relpr.outputs.release }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -uo pipefail
           code=true
           echo "release_pr=false" >> "$GITHUB_OUTPUT"
           # Case-sensitive, as the release dispatcher's origin/release/VERSION.
-          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
-            if [ "$(bash .github/scripts/release-commit.sh "$HEAD_SHA" | sed -n 's/^release=//p')" = true ]; then
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == release/* ]]; then
+            if [ "$RELEASE_COMMIT" = true ]; then
               { echo "code=false"; echo "release_pr=true"; } >> "$GITHUB_OUTPUT"
               echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
               exit 0

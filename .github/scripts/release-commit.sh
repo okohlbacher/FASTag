@@ -13,13 +13,19 @@
 #     CMakeLists.txt, gui/package.json, gui/package-lock.json,
 #     gui/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json},
 #     gui/src/params.generated.json, CITATION.cff, codemeta.json, CHANGELOG.md;
-#   - in every one of them but CHANGELOG.md, only the release version and
-#     dates change: with versions (N.N.N) and dates (YYYY-MM-DD) replaced by
-#     placeholders, the removed and the added lines are the same lines, and
-#     every version on a removed line is one version (the previous release),
-#     every version on an added line another one: this release, the
-#     version CMakeLists.txt names at the head. So a dependency bump, a build
-#     option or any other edit is a code commit.
+#   - CMakeLists.txt's project(FASTag VERSION OLD ...) becomes NEW, and every
+#     other changed line (CHANGELOG.md aside, free text) is one of the known
+#     release fields of its file, paired in order with its replacement: the
+#     same line with OLD -> NEW and a date (YYYY-MM-DD) -> another date, and
+#     nothing else. The fields: CITATION.cff version/date-released; codemeta.json
+#     version, softwareVersion, dateModified, datePublished, downloadUrl
+#     (.../releases/tag/vX), releaseNotes (.../blob/vX/CHANGELOG.md); the
+#     top-level "version" of gui/package.json and tauri.conf.json; "version"
+#     after "name": "fastag-gui" in gui/package-lock.json; version after
+#     name = "fastag..." in Cargo.lock; version = in Cargo.toml; "default"
+#     of the parameter "version" in gui/src/params.generated.json. So a
+#     moved line, a dependency, a build option or another field is a code
+#     commit, whatever its value.
 # Prints release=true or release=false (the reason on stderr). An API error
 # or anything unexpected is release=false: the pull request then runs every
 # check. With "check", exit 1 unless release=true (the merge gates on the
@@ -54,48 +60,92 @@ P=${ps[0]}
 [[ "$P" =~ ^[0-9a-f]{40}$ ]] || no "odd parent '$P'"
 st=$(api "repos/$R/compare/$P...$BASE_BRANCH" --jq .status) || no "cannot compare the parent with $BASE_BRANCH"
 case "$st" in ahead|identical) ;; *) no "parent ${P:0:12} is not on $BASE_BRANCH (compare: $st)" ;; esac
-python3 -I - "$T/c.json" <<'PY' >&2 || no "$(tail -1 "$T/why" 2>/dev/null || echo "changes more than versions and dates")"
-import collections, json, re, sys, os
+python3 -I - "$T/c.json" <<'PY' >&2 || no "$(tail -1 "$T/why" 2>/dev/null || echo "changes more than the release fields")"
+import json, os, re, sys
 c = json.load(open(sys.argv[1]))
 why = os.path.join(os.path.dirname(sys.argv[1]), "why")
 def bad(msg):
     open(why, "w").write(msg + "\n"); print(msg); sys.exit(1)
-BUMP = {"CMakeLists.txt", "gui/package.json", "gui/package-lock.json", "gui/src-tauri/Cargo.toml",
-        "gui/src-tauri/Cargo.lock", "gui/src-tauri/tauri.conf.json", "gui/src/params.generated.json",
-        "CITATION.cff", "codemeta.json", "CHANGELOG.md"}
+V = r"[0-9]+\.[0-9]+\.[0-9]+"; D = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+# file -> [(field regex on the removed line with {V} = OLD, context regex that
+# one of the 3 lines before it in the hunk must match, or None)]
+F = {
+    "CMakeLists.txt": [(r"project\(FASTag VERSION {V} LANGUAGES CXX\)", None)],
+    "CITATION.cff": [(r"version: \"?{V}\"?", None), (r"date-released: \"?{D}\"?", None)],
+    "codemeta.json": [(r'  "(version|softwareVersion)": "{V}",?', None), (r'  "(dateModified|datePublished)": "{D}",?', None),
+                      (r'  "downloadUrl": "https://github\.com/[A-Za-z0-9-]+/FASTag/releases/tag/v{V}",?', None),
+                      (r'  "releaseNotes": "https://github\.com/[A-Za-z0-9-]+/FASTag/blob/v{V}/CHANGELOG\.md",?', None)],
+    "gui/package.json": [(r'  "version": "{V}",?', None)],
+    "gui/src-tauri/tauri.conf.json": [(r'  "version": "{V}",?', None)],
+    "gui/package-lock.json": [(r'( {2}| {6})"version": "{V}",?', r'\s*"name": "fastag-gui",')],
+    "gui/src-tauri/Cargo.toml": [(r'version = "{V}"', None)],
+    "gui/src-tauri/Cargo.lock": [(r'version = "{V}"', r'name = "fastag[a-z_-]*"')],
+    "gui/src/params.generated.json": [(r'\s*"default": "{V}",?', r'\s*"name": "version",')],
+}
 files = c.get("files")
 if not isinstance(files, list) or not files:
     bad("no changed file listed")
 if len(files) >= 300:
     bad("%d files (the API lists at most 300)" % len(files))
-VER = r"\d+\.\d+\.\d+"
-olds, news = set(), set()
-def norm(line):
-    line = re.sub(r"\d{4}-\d{2}-\d{2}", "<date>", line)
-    return re.sub(r"\d+\.\d+\.\d+", "<version>", line)
+def hunks(patch):  # [(context-before, removed, added)] per change block
+    out, ctx, rem, add = [], [], [], []
+    for l in patch.split("\n"):
+        if l.startswith("@@"):
+            if rem or add: out.append((ctx[-3:], rem, add))
+            ctx, rem, add = [], [], []
+        elif l.startswith("-"):
+            if add: out.append((ctx[-3:], rem, add)); ctx, rem, add = [], [], []
+            rem.append(l[1:])
+        elif l.startswith("+"):
+            add.append(l[1:])
+        elif l.startswith("\\"):
+            continue
+        else:
+            if rem or add: out.append((ctx[-3:], rem, add)); ctx, rem, add = [], [], []
+            ctx.append(l[1:])
+    if rem or add: out.append((ctx[-3:], rem, add))
+    return out
+byname = {}
 for f in files:
     name = f.get("filename")
-    if name not in BUMP:
+    if name not in F and name != "CHANGELOG.md":
         bad("%s is not a version-bump file" % name)
     if f.get("status") != "modified":
         bad("%s: %s, not modified" % (name, f.get("status")))
-    if name == "CHANGELOG.md":
-        continue
-    patch = f.get("patch")
-    if not isinstance(patch, str) or not patch:
-        bad("%s: no patch to check" % name)
-    old, new = collections.Counter(), collections.Counter()
-    for l in patch.split("\n"):
-        if l.startswith("-"):
-            old[norm(l[1:])] += 1; olds.update(re.findall(VER, re.sub(r"\d{4}-\d{2}-\d{2}", "", l)))
-        elif l.startswith("+"):
-            new[norm(l[1:])] += 1; news.update(re.findall(VER, re.sub(r"\d{4}-\d{2}-\d{2}", "", l)))
-    if old != new or not old:
-        bad("%s: changes more than versions and dates" % name)
-if len(olds) > 1 or len(news) > 1 or (olds and olds == news):
-    bad("more than the release version changes (removed %s, added %s)" % (sorted(olds), sorted(news)))
-open(os.path.join(os.path.dirname(sys.argv[1]), "new"), "w").write("".join(news))
-print("%d version-bump file(s), only the version (%s -> %s) and dates (CHANGELOG.md free)" % (len(files), "".join(olds) or "-", "".join(news) or "-"))
+    if name != "CHANGELOG.md":
+        if not isinstance(f.get("patch"), str) or not f["patch"]:
+            bad("%s: no patch to check" % name)
+        byname[name] = f["patch"]
+cm = hunks(byname.get("CMakeLists.txt", ""))
+pv = re.compile(r"project\(FASTag VERSION (" + V + r") LANGUAGES CXX\)")
+if len(cm) != 1 or len(cm[0][1]) != 1 or len(cm[0][2]) != 1 or not pv.fullmatch(cm[0][1][0]) or not pv.fullmatch(cm[0][2][0]):
+    bad("CMakeLists.txt: no single change of project(FASTag VERSION ...)")
+OLD, NEW = pv.fullmatch(cm[0][1][0])[1], pv.fullmatch(cm[0][2][0])[1]
+if OLD == NEW:
+    bad("CMakeLists.txt: the version does not change")
+for name, patch in byname.items():
+    for ctx, rem, add in hunks(patch):
+        if len(rem) != len(add):
+            bad("%s: %d removed, %d added lines in one block" % (name, len(rem), len(add)))
+        for i, (r, a) in enumerate(zip(rem, add)):
+            ok = False
+            for field, cre in F[name]:
+                fre = re.compile(field.replace("{V}", re.escape(OLD)).replace("{D}", D))
+                if not fre.fullmatch(r):
+                    continue
+                before = ctx + rem[:i]
+                if cre and not any(re.fullmatch(cre, x) for x in before[-3:]):
+                    continue
+                if "{V}" in field:
+                    good = OLD in r and re.sub(D, "<d>", r.replace(OLD, NEW)) == re.sub(D, "<d>", a)
+                else:  # a date field
+                    good = re.sub(D, "<d>", r) == re.sub(D, "<d>", a)
+                if good:
+                    ok = True; break
+            if not ok:
+                bad("%s: '%s' -> '%s' is not a release field change %s -> %s" % (name, r.strip(), a.strip(), OLD, NEW))
+open(os.path.join(os.path.dirname(sys.argv[1]), "new"), "w").write(NEW)
+print("%d file(s): only the release fields, %s -> %s" % (len(files), OLD, NEW))
 PY
 new=$(cat "$T/new" 2>/dev/null)
 if [ -n "$new" ]; then
