@@ -148,7 +148,7 @@ count is never mistaken for signal:
 **[okohlbacher.github.io/FASTag](https://okohlbacher.github.io/FASTag/)** offers
 the right build for whatever you are reading this on. Everything is also on the
 [latest release](https://github.com/okohlbacher/FASTag/releases/latest); each file name carries the release version
-(`<version>` below, e.g. `1.15.0`; releases up to 1.14.0 named the files
+(`<version>` below, e.g. `1.21.3`; releases up to 1.14.0 named the files
 without it):
 
 | platform | desktop app | command line |
@@ -2508,7 +2508,7 @@ the species report works out of the box; only a source build needs the download:
 
 | bundle | NCBI dumps (`nodes.dmp`, `names.dmp`) | k-mer index `tax_k7.taxdb` (~1.06 GB), or packed `tax_k7.ftz` (219 MB) | `MANIFEST.json` |
 |---|---|---|---|
-| CLI: Linux x64/arm64 `.tar.gz`, macOS arm64/x64 `.dmg`, Windows x64 `.zip` (`share-FASTag-taxonomy/`) | yes | **yes** | yes |
+| CLI: Linux x64/arm64 `.tar.gz`, macOS arm64 `.dmg`, Windows x64 `.zip` (`share-FASTag-taxonomy/`) | yes | **yes** | yes |
 | Desktop app: macOS `.dmg`, Linux `.deb`, `.tar.gz` and `.AppImage` (x64, arm64), Windows installer (`resources/fastag/share/FASTag/taxonomy/`) | yes | **yes** | yes |
 | Homebrew casks `fastag`, `fastag-cli` (the two macOS `.dmg`) | yes | **yes** | yes |
 | Index-only asset `FASTag-<version>-taxonomy-k7.tar.gz` / `.tar.xz` (+ `.sha256`) on every release | yes | **yes** | yes |
@@ -2855,7 +2855,7 @@ tags fill the slots (hence the small change in total recall):
 ## Support and contributing
 
 - **Questions and bug reports:** [GitHub issues](https://github.com/okohlbacher/FASTag/issues/new/choose).
-  For a bug, give the FASTag version (`FASTag --help | grep Version`), the platform,
+  For a bug, give the FASTag version (`FASTag --version`), the platform,
   the command line, the input format and the log; the issue form asks for them.
 - **Security problems:** do not open a public issue; see [SECURITY.md](SECURITY.md).
 - **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md) (setup, tests, pull requests,

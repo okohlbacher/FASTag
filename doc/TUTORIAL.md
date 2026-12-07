@@ -7,11 +7,11 @@ Part 1 takes about ten minutes: tags, a protein filter and a placement report on
 You need the FASTag command line (README, Install). Check the version:
 
 ```bash
-FASTag --help | grep Version
-# Version: 1.21.1 (OpenMS 3.7.0-pre-HEAD-2026-12-03); RawFileReader ...
+FASTag --version
+# FASTag 1.21.3 (OpenMS 3.7.0-pre-HEAD-2026-12-03)
 ```
 
-The numbers below were produced with FASTag 1.21.1. Another version can give other counts.
+The numbers below were produced with FASTag 1.21.3. Another version can give other counts.
 
 ## Part 1: a small *E. coli* run
 

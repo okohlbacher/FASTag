@@ -8,11 +8,11 @@ One change of output: the `-alkylation_out` report calls Carbamidomethyl and Pro
 
 ### Changed default
 
-- **The alkylation alias budget is the default** (owner decision 2026-12-07). The database-free call of
+- **The alkylation alias budget is the default.** The database-free call of
   `-alkylation_out` now names Carbamidomethyl and Propionamide from the tags when their readings exceed what the
   run's unmodified cysteines can give as exact aliases (C + G, A + C), at kappa 0.5. Until 1.21 such a form was
-  only a candidate (`no_call` `alias_needs_database`) unless a database confirmed it. It passed its preregistered
-  held-out test (`prereg/alkdbfree3`, 2026-12-05, 104 runs of fresh public projects: right CAM + Propionamide
+  only a candidate (`no_call` `alias_needs_database`) unless a database confirmed it. It passed a preregistered
+  held-out test (2026-12-05, 104 runs of fresh public projects: right CAM + Propionamide
   calls 0 -> 30, 47 of 49 calls right, Wilson lower bound 0.863; doc/ALKYLATION-REPORT.md). **Only the
   `-alkylation_out` report changes**: its budget rows (`alkt_form alias_budget`, `budget.*`, `counted.*`,
   `abstained.*`, `immonium.*`), the count rows after the budget and, where the budget allows, the call (and the
@@ -34,11 +34,11 @@ to use instead.
   CTD written by FASTag 1.18 to 1.21 (`-write_ini`, `-params_out`) holds the item at its default `0.0`; such an item
   is ignored with one warning line, `Warning: -alkylation_alias_budget is removed in 1.21.3: the alias budget is now
   the default; use -alkylation_alias_needs_database to turn it off (ignored in <file>, which holds its old default
-  0.0)`, and the run goes on with the new default (owner decision 2026-12-07; the file is not changed). Any other
+  0.0)`, and the run goes on with the new default (the file is not changed). Any other
   value in an INI, the item in a JSON `-ini` (or in a UTF-16 INI, or as an ITEM with an end tag: forms `-write_ini`
-  never writes) still stop with exit code 6. The table marks such a row with its
-  new column `ini_at_default` (`ignore`). The app drops the saved value from settings, presets, imported INIs and
-  History re-runs and names it in its one summary line, also at `0.0`.
+  never writes) still stop with exit code 6. The list of removed options (`data/cli/removed-options.tsv`) marks
+  such a row with its new column `ini_at_default` (`ignore`). The app drops the saved value from settings, presets,
+  imported INIs and History re-runs and names it in its one summary line, also at `0.0`.
 
 ### Fixed
 
@@ -48,14 +48,12 @@ to use instead.
   keep reading the old file), falls back to `MoveFileExW`, and retries about 1.5 s while the target is held open;
   the files FASTag reads for hashing and mapping now allow such a replace. Two `buildtaxdb --pack` runs onto one
   output failed intermittently ("cannot rename ... to two.ftz"); the message now says why. No output changes (#290).
-- CI and release process: a release is merged, tagged and published by the server once the owner's label
-  `release-approved` is on the release pull request and every candidate passed; the tap, the website citation and
-  the Software Heritage request follow automatically (#281). Release waits fail fast and the tag fails closed
-  instead of rebuilding untested bytes; `codesign --timestamp` retries (#280). The preflight requires a green main;
-  release pull requests run no duplicate builds; candidates report on the pull request; always-reporting merge
-  gates on main (#283). macOS: one conda solve per run, shared by build and test (#288); notarization with an App
-  Store Connect API key, the Apple ID as fallback (#289). The removed-option row, messages and docs of the alias
-  budget name 1.21.3 (#285, #287).
+- CI and release process: a release is tagged and published by CI once every release candidate has passed; the
+  Homebrew tap and the website citation follow automatically, and a Software Heritage save request at most weekly
+  (#281). Release waits fail fast, and the tag fails closed instead of rebuilding untested bytes;
+  `codesign --timestamp` retries (#280). A release starts only from a green main (#283). macOS: one conda solve per
+  run, shared by build and test (#288); notarization with an App Store Connect API key, the Apple ID as fallback
+  (#289). The removed-option row, messages and docs of the alias budget name 1.21.3 (#285, #287).
 
 ## 1.21.2 (2026-12-06)
 

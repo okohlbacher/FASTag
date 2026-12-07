@@ -42,8 +42,8 @@ share of 0.45, not 0.625. The two readings have one mass, so in format 3 such a
 vote counted for the reagent with nothing to tell it from the unmodified
 reading.
 
-**Format 4, aliases that need a database (codex7 review n1; format 4 is not
-released, so its definition is amended, not bumped).** The immonium rule above
+**Format 4, aliases that need a database (amended before format 4 was
+released, so its number is unchanged).** The immonium rule above
 cannot separate an *exact* alias: C[Carbamidomethyl] = C + G and
 C[Propionamide] = A + C to the last digit, the pair's internal a-type ion has
 the reagent's immonium m/z, and the absence of the unmodified C immonium
@@ -265,8 +265,8 @@ A reader that only wants the call reads `alkylation_call status`, `reagent`,
 
 - Format 4 (release-gate reviews n1) changed from format 3: the rows
   `alkt_form needs_database.<form>` after the `twin.<form>` rows and the reason
-  `alias_needs_database` with its row `candidate` after `reason` (codex7
-  review n1, before format 4 was released); the row
+  `alias_needs_database` with its row `candidate` after `reason` (added
+  before format 4 was released); the row
   `alkt_form alias_unconfirmed` after `unresolved`; votes it counts are no
   longer in `spectra` or the form rows, but they are in the tag call's share
   denominator (`share` n and `voted` of `alkylation_tags_call`, and of
@@ -570,8 +570,8 @@ vote against `C[Carbamidomethyl]+13C` then always abstains), and no ion only
 the alias reading gives is there (`AlkylationTags::immoniumConfirms`,
 `aliasIons`).
 
-For a two-residue alias X + Y the form's immonium ion says nothing by itself
-(review codex6 n1): the internal a-type ion of the pair, X + Y - CO + H+, has
+For a two-residue alias X + Y the form's immonium ion says nothing by itself:
+the internal a-type ion of the pair, X + Y - CO + H+, has
 the pair's mass less CO, which is the form's mass less CO, so an unmodified GC
 or CG gives 133.0430 just as C[Carbamidomethyl] does (and AC/CA the
 Propionamide immonium, 147.059). What only the pair reading gives are the
@@ -641,7 +641,7 @@ dropped the unchecked vote calls Carbamidomethyl (24 of 24) and Propionamide
 (23 of 24); the checked one sets all 24 aside (`alias_unconfirmed`) and makes
 no call; CAM spectra without their immonium ion abstain, with it they call CAM.
 The synthetic spectra of a C form carry its immonium ion and declare a scan
-window from 50 m/z. Review codex6 n1, two more final-call controls: the GC/CG
+window from 50 m/z. Two more final-call controls: the GC/CG
 and AC/CA spectra with both middle peaks lost, the pair's internal a-type ion
 added (133.043 and 147.059, the reagent immonium m/z) and acquired from
 100 m/z, vote the reagent in the first format 4 rule (24 of 24) and all
@@ -808,7 +808,7 @@ the rows of `alkylation_call`, with the votes in place of the binned spectra:
 |---|---|---|
 | `-alkylation_tags_out <tsv>` | off | the report; refused with `-stream`, guarded against overwriting inputs and other outputs |
 | `-alkylation_min_spectra`, `-alkylation_min_share` | 10, 0.6 | shared with `-alkylation_out` |
-| `-alkylation_alias_needs_database` | off | the run-level alias budget below is the default since 1.21.3 (held-out test passed 2026-12-05; owner decision 2026-12-07); this flag turns it off, as 1.21 and earlier. `-alkylation_alias_budget <kappa>` (opt-in until 1.21; 0 off) was removed in 1.21.3 |
+| `-alkylation_alias_needs_database` | off | the run-level alias budget below is the default since 1.21.3 (held-out test passed 2026-12-05); this flag turns it off, as 1.21 and earlier. `-alkylation_alias_budget <kappa>` (opt-in until 1.21; 0 off) was removed in 1.21.3 |
 | `-alkylation_resolved_alias <on\|off>`, `-alkylation_immonium_gate <rho>` | off, 0 | opt-in, experimental: the last section |
 
 ## The alias budget (default since 1.21.3; opt-in `-alkylation_alias_budget` until 1.21; held-out results at the end of the next section)
@@ -992,7 +992,7 @@ projects FASTag had not seen; truth from the PRIDE record; `-tag_length 4
   call, kept all 13 right MMTS calls and removed one wrong call (the MMTS run:
   CAM immonium ion in 0 of 36 readings).
 
-The owner made the alias budget the default in 1.21.3 (decision 2026-12-07; until
-1.21 it was the opt-in `-alkylation_alias_budget`), with
+The alias budget is the default from 1.21.3 (until 1.21 it was the opt-in
+`-alkylation_alias_budget`), with
 `-alkylation_alias_needs_database` as its off-switch. The resolved alias was
 removed in 1.21; the immonium gate stays opt-in and experimental.

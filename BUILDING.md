@@ -165,7 +165,7 @@ Running the binary needs the OpenMS data directory:
 
 ```bash
 export OPENMS_DATA_PATH="$PWD/openms-install/share/OpenMS"
-install/bin/FASTag --help | grep Version          # Version: 1.15.0 (OpenMS 3.7.0-...)
+install/bin/FASTag --version                      # FASTag 1.21.3 (OpenMS 3.7.0-...)
 ```
 
 `build/FASTag`, run from the build tree, finds the shipped data too: the build links

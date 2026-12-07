@@ -421,7 +421,7 @@ ran the tested configuration (`-shortlist_gapped` on, `-shortlist_max_evalue 10`
 `-recon_missed_cleavages 2`) by default, and from 1.15.4, with `-tag_length 4 -extension 6
 -shortlist_min_spectra 1`, every tryptic shortlist run (`-shortlist_out`, `-fasta_out` or
 `-search_config_out`, any engine) did, unless `-shortlist_defaults plain` was given. 1.21 removed that implicit
-recipe (owner decision Q20): a run uses each option's own default unless it gives `-preset db_reduction`, which
+recipe: a run uses each option's own default unless it gives `-preset db_reduction`, which
 sets the recipe with `-shortlist_max_evalue 100` (the value of the metaproteome test below) for every option the
 run does not give (on the command line, or in an INI with a value other than the default). The app's Database
 reduction workflow sends these values itself. Their only held-out test with Sage is the metaproteome test
