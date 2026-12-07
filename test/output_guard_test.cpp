@@ -12,6 +12,8 @@
 // SPDX-License-Identifier: MIT
 #include "OutputGuard.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -19,6 +21,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef _WIN32
@@ -597,6 +600,38 @@ int main(int argc, char** argv)
     check(slurp(dir + "/ign.tsv") == "still here\n", "ignored-SIGTERM content");
   }
 #endif
+
+  // ---- Outputs::WriteBehind --------------------------------------------------
+  // The bytes of a file written while its write-back runs are the bytes
+  // written; an empty path, a missing file and a second stop() do nothing.
+  {
+    const std::string wb = dir + "/write-behind.tsv";
+    std::string want;
+    {
+      std::ofstream o(wb, std::ios::binary);
+      Outputs::WriteBehind behind(wb);
+      const std::string line(1000, 'x');
+      // A step and a part: the thread starts the write-back of the whole step.
+      const long long total = Outputs::WriteBehind::WRITE_BEHIND_STEP + 12345;
+      want.reserve(static_cast<size_t>(total));
+      for (long long n = 0; n < total; n += static_cast<long long>(line.size()))
+      {
+        const size_t k = static_cast<size_t>(std::min<long long>(static_cast<long long>(line.size()), total - n));
+        o.write(line.data(), static_cast<std::streamsize>(k));
+        want.append(line, 0, k);
+        if (n % (8ll << 20) == 0) o.flush();
+      }
+      o.flush();
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));  // a few of the thread's rounds
+      behind.stop();
+      behind.stop();
+    }
+    check(slurp(wb) == want, "WriteBehind: the file holds exactly the bytes written");
+    { Outputs::WriteBehind none(""); }
+    { Outputs::WriteBehind missing(dir + "/no-such-file.tsv"); }
+    check(true, "WriteBehind: an empty path and a missing file do nothing");
+    fs::remove(wb);
+  }
 
   fs::remove_all(root);
   if (failures)

@@ -3653,12 +3653,16 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // 1.16.6: every output goes to a temporary file beside it, renamed onto
   // its name when the run has succeeded (FASTag::Outputs, OutputGuard.h);
   // -out, the tag table, is renamed last.
-  std::ofstream tsv(FASTag::Outputs::stage(out, /*last=*/true).c_str());
+  const std::string tsv_path = FASTag::Outputs::stage(out, /*last=*/true);
+  std::ofstream tsv(tsv_path.c_str());
   if (!tsv)
   {
     OPENMS_LOG_ERROR << "Cannot open output file " << out << " for writing." << std::endl;
     return CANNOT_WRITE_OUTPUT_FILE;
   }
+  // The staged tag table goes to the disk while the loop writes it, so the
+  // end of the run (close, commit) does not wait for all of it (Linux).
+  FASTag::Outputs::WriteBehind tsv_behind(tsv_path != out ? tsv_path : std::string());
   const bool want_proforma = column_("proforma");
   tsv << tagHeader_(want_proforma, p.per_residue_conf, !usi_prefix.empty(), hyp_on, ion_column, terminus_on,
                     fasta_proteins > 0);
@@ -5501,6 +5505,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // write= is only what the loop waits for; write_busy= is the writer's own.
   writer.join();
   t_write = secs(t_write_a, Clock::now());
+  tsv_behind.stop();
   // The writer's failure is the cause when both are set: it aborts the
   // mzPeak stream, and a worker blocked in take() then fails with
   // "mzPeak read stopped", which would otherwise be reported instead.

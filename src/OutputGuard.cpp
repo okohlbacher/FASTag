@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cctype>
 #include <cerrno>
 #include <csignal>
@@ -24,6 +26,7 @@
 #include <random>
 #include <set>
 #include <system_error>
+#include <thread>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -1584,5 +1587,79 @@ namespace FASTag
     }
     write_ = tmp;
     return true;
+  }
+
+  // ---- Outputs::WriteBehind ------------------------------------------------
+
+  struct Outputs::WriteBehind::Impl
+  {
+#ifdef __linux__
+    int fd = -1;
+    std::thread thread;
+    std::mutex mu;
+    std::condition_variable cv;
+    bool stopping = false;
+#endif
+  };
+
+  Outputs::WriteBehind::WriteBehind(const std::string& path) : impl_(std::make_unique<Impl>())
+  {
+#ifdef __linux__
+    if (path.empty()) return;
+    impl_->fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (impl_->fd < 0) return;
+    struct stat st;
+    if (::fstat(impl_->fd, &st) != 0 || !S_ISREG(st.st_mode))
+    {
+      ::close(impl_->fd);
+      impl_->fd = -1;
+      return;
+    }
+    Impl* const im = impl_.get();
+    try
+    {
+      im->thread = std::thread([im] {
+        off_t done = 0;
+        std::unique_lock<std::mutex> lock(im->mu);
+        while (!im->cv.wait_for(lock, std::chrono::milliseconds(50), [im] { return im->stopping; }))
+        {
+          struct stat now;
+          if (::fstat(im->fd, &now) != 0) return;
+          // Whole steps only, behind the end being written.
+          const off_t upto = now.st_size - now.st_size % static_cast<off_t>(WRITE_BEHIND_STEP);
+          if (upto <= done) continue;
+          lock.unlock();
+          const int rc = ::sync_file_range(im->fd, done, upto - done, SYNC_FILE_RANGE_WRITE);
+          lock.lock();
+          if (rc != 0) return;
+          done = upto;
+        }
+      });
+    }
+    catch (...)
+    {
+      ::close(impl_->fd);  // no thread: nothing written back early
+      impl_->fd = -1;
+    }
+#else
+    static_cast<void>(path);
+#endif
+  }
+
+  Outputs::WriteBehind::~WriteBehind() { stop(); }
+
+  void Outputs::WriteBehind::stop()
+  {
+#ifdef __linux__
+    if (!impl_) return;
+    {
+      std::lock_guard<std::mutex> lock(impl_->mu);
+      impl_->stopping = true;
+    }
+    impl_->cv.notify_all();
+    if (impl_->thread.joinable()) impl_->thread.join();
+    if (impl_->fd >= 0) ::close(impl_->fd);
+    impl_->fd = -1;
+#endif
   }
 }
