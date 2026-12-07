@@ -289,8 +289,8 @@ jobs:
         run: |
           set -uo pipefail
           code=true
-          # Lowercased: GitHub's startsWith (gui-matrix.yml) ignores case.
-          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "${HEAD_REF,,}" == release/* ]]; then
+          # Case-sensitive, as the release dispatcher's origin/release/VERSION.
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
             echo "code=false" >> "$GITHUB_OUTPUT"
             echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
             exit 0

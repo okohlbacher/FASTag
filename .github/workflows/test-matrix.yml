@@ -185,7 +185,7 @@ jobs:
           # the raw status kept as reconciled_from). Any other XPASS or FAIL
           # keeps rc.
           if [ "$rc" = 1 ] && [ "$SPEC_DIR" != "$GITHUB_WORKSPACE" ]; then
-            python - "spec-${{ matrix.platform }}.json" test/spec/matrix.json <<'EOF' && rc=0
+            python - "spec-${{ matrix.platform }}.json" test/spec/matrix.json "spec-${{ matrix.platform }}.xml" <<'EOF' && rc=0
           import json, sys
           res = json.load(open(sys.argv[1], encoding="utf-8"))["cases"]
           here = {c["id"]: c for c in json.load(open(sys.argv[2], encoding="utf-8"))["cases"] if "id" in c}
@@ -198,10 +198,16 @@ jobs:
           for c in d["cases"]:
               if c["id"] in fixed:
                   c["reconciled_from"], c["status"] = c["status"], "pass"
+          d["counts"]["xpass"] -= len(fixed)
+          d["counts"]["pass"] += len(fixed)
           json.dump(d, open(sys.argv[1], "w", encoding="utf-8"), indent=1)
+          sys.path.insert(0, "test/spec")
+          import specrun
+          specrun.junit(d["cases"], sys.argv[3])
           EOF
           fi
-          { echo "### CLI spec cases, ${{ matrix.platform }} ($CLI_DESC)"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### CLI spec cases, ${{ matrix.platform }} ($CLI_DESC)"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'
+            [ "$rc" != 0 ] || [ "$SPEC_DIR" = "$GITHUB_WORKSPACE" ] || ! grep -q '^XPASS' spec.log || echo "XPASS above: a defect this ref no longer marks (fixed since the release), counted as passed"; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Keep the failed cases' folders
         if: failure()

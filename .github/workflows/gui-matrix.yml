@@ -137,10 +137,10 @@ jobs:
       linux: ${{ steps.p.outputs.linux }}
       windows: ${{ steps.p.outputs.windows }}
     steps:
-      # Only the path check, and only on an unlabelled pull request; its git
-      # diff fetches the two revisions itself (docs-only.sh's way).
+      # Only the path checks (docs-only.sh, gui-paths.sh), on a pull request;
+      # their git diff fetches the two revisions itself.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'gui-full-test') && !(startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)
+        if: github.event_name == 'pull_request'
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
@@ -169,9 +169,15 @@ jobs:
               # The release pull request (head release/* of this repository):
               # nothing, labelled or not. Its candidate run (dispatch,
               # candidate=true) is the superset that gates the release.
-              # Lowercased: the expressions' startsWith ignores case.
-              if [ "$HEAD_REPO" = "$REPO" ] && [[ "${HEAD_REF,,}" == release/* ]]; then
+              # Case-sensitive, as the release dispatcher's origin/release/VERSION
+              # (the expressions' startsWith ignores case; it only decides
+              # cancel-in-progress above).
+              if [ "$HEAD_REPO" = "$REPO" ] && [[ "$HEAD_REF" == release/* ]]; then
                 echo "release pull request: the GUI release gate (candidate=true) on $HEAD_REF is its matrix" >> "$GITHUB_STEP_SUMMARY"
+              # Documentation only (ci.yml builds nothing): nothing, labelled
+              # or not (a labelled run would wait for a CLI never built).
+              elif [ "$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')" = false ]; then
+                echo "documentation only: nothing to test" >> "$GITHUB_STEP_SUMMARY"
               elif [ "$LABELLED" = true ]; then run=true
               else
                 gp=$(bash .github/scripts/gui-paths.sh "$BASE" "$GITHUB_SHA")
@@ -621,24 +627,34 @@ jobs:
   # job gui-gates accepts before a release is published
   # (.github/scripts/wait-release-gates.sh gui).
   # The required check of main for this workflow (owner 2026-12-07, doc/CI.md
-  # "Release pull requests"). A job skipped because plan FAILED would read as
-  # passed; this one always reports: plan succeeded, and every job it chose
-  # passed (a skipped one was not chosen, or its own condition skipped it).
+  # "Release pull requests"): the Linux GUI checks of a pull request. A job
+  # skipped because plan FAILED would read as passed; this one always
+  # reports: plan succeeded, and gui-linux and gui-replay-linux passed when
+  # plan chose them (linux=true; mode pr or replay) and were skipped when it
+  # did not. The macOS and Windows jobs of a labelled run are not required.
   merge-gate:
     name: merge gate (gui)
     if: ${{ always() && github.event_name == 'pull_request' }}
-    needs: [plan, cli-ready, gui-replay, gui-linux, gui-webkit, gui-replay-linux, gui-windows, coverage]
+    needs: [plan, gui-linux, gui-replay-linux]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
     steps:
       - env:
-          NEEDS: ${{ toJSON(needs) }}
+          PLAN: ${{ needs.plan.result }}
+          LINUX: ${{ needs.plan.outputs.linux }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          GUI_LINUX: ${{ needs.gui-linux.result }}
+          REPLAY_LINUX: ${{ needs.gui-replay-linux.result }}
         run: |
-          set -euo pipefail
-          printf '%s' "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          bad=$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select((.key == "plan" and .value.result != "success") or (.value.result != "success" and .value.result != "skipped")) | "\(.key): \(.value.result)"')
-          [ -z "$bad" ] || { echo "::error::$(echo "$bad" | paste -sd ';' -)"; exit 1; }
+          set -uo pipefail
+          echo "plan $PLAN (mode ${MODE:-?}, linux ${LINUX:-?}); gui-linux $GUI_LINUX; gui-replay-linux $REPLAY_LINUX"
+          [ "$PLAN" = success ] || { echo "::error::job plan: $PLAN"; exit 1; }
+          want() { [ "$1" = true ] && echo success || echo skipped; }
+          w1=$(want "$LINUX"); case "$MODE" in pr|replay) w2=success ;; *) w2=skipped ;; esac
+          [ "$GUI_LINUX" = "$w1" ] || { echo "::error::gui-linux: $GUI_LINUX, expected $w1"; exit 1; }
+          [ "$REPLAY_LINUX" = "$w2" ] || { echo "::error::gui-replay-linux: $REPLAY_LINUX, expected $w2"; exit 1; }
+          echo "passed"
 
   release-gate:
     name: gui release gate
