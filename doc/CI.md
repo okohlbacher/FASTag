@@ -771,57 +771,63 @@ B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decis
   (`pull_request_target`), or by hand: `gh workflow run release-finish.yml -f version=X.Y.Z -f dry_run=false`
   (`dry_run` defaults to true: every check and the decision, no merge, tag or comment; `-f tag=vX.Y.Z-rehearsal`
   evaluates another tag name, dry runs only).
-- decide (read-only token, no secret): the release PR (head `release/X.Y.Z` in this repository, base main, open or
+- decide (read token plus pull-requests: write for its comments, no secret): the release PR (head `release/X.Y.Z` in this repository, base main, open or
   merged); `CMakeLists.txt` at its head names X.Y.Z; the three candidates of the head's tree, as
   `tools/release-preflight.sh --candidates` (a `workflow_dispatch` run on the branch whose "release candidate" /
   "gui release gate" job passed; an API error is retried, then fails, never "absent"; candidates still running are
-  waited for up to 45 min on the gate trigger, a red one with nothing green or running fails at once); the tag
-  (absent, on the head commit, or elsewhere: fail, never moved); the label (above). Merged and tagged on the same
+  waited for up to 45 min on the gate trigger, a red one with nothing green or running fails at once; any green
+  run of the tree counts, as in the preflight); for ci.yml and windows.yml also that the tag run can promote the
+  candidate (among the newest 50 completed dispatch runs, `release-candidate-manifest` unexpired); the tag
+  (absent, or annotated on the head commit; elsewhere or lightweight: fail, never moved); the label (above). Merged and tagged on the same
   commit: no-op. Missing label: "not ready", no comment; a stale label: "not ready" and a comment.
-- apply (job in Environment `release`, the only job that sees `RELEASE_TOKEN`): `gh pr merge --merge
-  --match-head-commit <head>` and an annotated tag `vX.Y.Z` ("FASTag X.Y.Z") on the head commit, i.e. the
+- apply (job in Environment `release`, the only job that sees `RELEASE_TOKEN`): first decides again, so a label
+  withdrawn, a head, base or tag moved, or a release finished meanwhile by another run stops it (or makes it a
+  no-op); then `gh pr merge --merge --match-head-commit <head>`, a check that the PR is merged into main with
+  that head, and an annotated tag `vX.Y.Z` ("FASTag X.Y.Z") on the head commit, i.e. the
   candidates' commit, not the merge commit (promotion matches the tree; HANDOFF, 1.19.0), pushed with the PAT
   (passed through the environment, never argv). The tag run of ci.yml and windows.yml then promotes and publishes.
   Without `RELEASE_TOKEN` it comments "gates green ... set RELEASE_TOKEN or tag by hand" with the exact commands
-  and succeeds. Failures comment on the PR, mentioning the owner. One run per version at a time, never cancelled.
+  (one `&&` chain, also in the job summary) and succeeds; if the comment cannot be posted, the job fails. Failures comment on the PR, mentioning the owner. One run per version at a time, never cancelled.
 - Security: `pull_request_target` runs with this repository's rights, so nothing here checks out or runs pull
-  request code. The scripts come from the default branch (a dispatch: its own ref, which needs write access),
+  request code. The scripts come from the default branch, also on a dispatch from another ref (whose workflow
+  file is that ref's, hence the Environment restricted to main below),
   the PR is read through the API only, every event value reaches the shell through `env` and is validated
   (`release/X.Y.Z`, 40-hex shas), and the label counts only from `RELEASE_OWNER`, after the head's push. Between
   decide and apply the head cannot change what is merged (`--match-head-commit`) or tagged (the decided sha).
 
-**post-release.yml** (`.github/scripts/post-release.sh`), on the green tag run of ci.yml (`workflow_run` of
-"build": ci.yml publishes with GITHUB_TOKEN, which sends no `release` event), on `release: published`, or by hand
+**post-release.yml** (`.github/scripts/post-release.sh`), on the completed tag run of ci.yml (`workflow_run` of
+"build", green or red: a job after the publish may fail; ci.yml publishes with GITHUB_TOKEN, which sends no
+`release` event; a draft is skipped), on `release: published`, or by hand
 (`gh workflow run post-release.yml -f tag=vX.Y.Z`; idempotent):
 
 1. **Tap**: `okohlbacher/homebrew-fastag` Casks/fastag.rb and fastag-cli.rb name X.Y.Z and the sha256 digests of
    `FASTag-X.Y.Z-gui-macos-arm64.dmg` and `FASTag-X.Y.Z-macos-arm64.dmg`; waits up to 20 min for update-casks'
    commit; a wrong sha256 fails at once; a newer version in the tap (rehearsal) is skipped.
 2. **Website**: gh-pages index.html cites "Version X.Y.Z, YEAR." and `swh:1:rel:<annotated tag object sha>` (as
-   by hand since 1.19.0). If not, branch `pages/X.Y.Z`, a PR into gh-pages, merged with `--match-head-commit`,
+   by hand since 1.19.0). A page that cites a newer version is left alone (never backwards). If not, branch `pages/X.Y.Z`, a PR into gh-pages, merged with `--match-head-commit`,
    all with `RELEASE_TOKEN` (this repository does not let GITHUB_TOKEN open PRs; without the token the branch is
    pushed and the commands are reported). Then the live page must show both within 10 min.
-3. **Software Heritage**: a save request only if the newest accepted one is 7 days old or older (SWH answered
-   every save with HTTP 400, empty body, from 2026-12-04 on, after ~8 saves in 5 days). Never fails the job; says
-   whether the swh:1:rel id resolves yet. ci.yml's own "Request a Software Heritage save" step (release-notes
-   job, continue-on-error) still saves on every tag; it should go, so that the weekly rule holds.
+3. **Software Heritage**: a save request only if no request (any status) is younger than 7 days and the
+   history is readable (SWH answered every save with HTTP 400, empty body, from 2026-12-04 on, after ~8 saves
+   in 5 days). Never fails the job; says whether the swh:1:rel id resolves yet. ci.yml's per-tag save step is
+   gone: this is the only save.
 4. **Report**: a comment on the release PR (mentioning the owner on failure) and the job summary. Tap or website
-   failed: the job fails. The laptop's `brew upgrade` is not part of it.
+   failed or did not finish: the job fails. The laptop's `brew upgrade` is not part of it.
 
 **Owner's one-time setup.**
 
 1. A fine-grained PAT of the owner: resource owner okohlbacher, repository access only okohlbacher/FASTag,
    permissions Contents: Read and write, Pull requests: Read and write (a release branch that changes
    `.github/workflows/` would also need Workflows: Read and write to be merged by the token; release branches
-   carry only the version bump, so merge such a PR by hand). Store it as
-   `RELEASE_TOKEN`: `gh secret set RELEASE_TOKEN -R okohlbacher/FASTag` (or in the Environment `release`:
-   `gh secret set RELEASE_TOKEN -R okohlbacher/FASTag --env release`). Not a GitHub App token: the Studio's
+   carry only the version bump, so merge such a PR by hand). Store it in the Environment `release`, not as a
+   repository secret: `gh secret set RELEASE_TOKEN -R okohlbacher/FASTag --env release`. Not a GitHub App token: the Studio's
    job-started hook refuses every run whose actor, triggering actor or sender is not okohlbacher, so a tag pushed
    by an App's bot would leave the tag run's macOS jobs unrunnable.
 2. `gh variable set RELEASE_OWNER -R okohlbacher/FASTag --body okohlbacher` (the workflows fall back to the
    repository owner).
-3. Optional: in Settings, Environments, `release`, restrict deployments to the branch main and tags `v*`
-   (post-release's `release` event runs on the tag ref).
+3. In Settings, Environments, `release` (created by the first run, or by hand): Deployment branches and tags,
+   "Selected branches and tags": `main` and the tag pattern `v*` (post-release's `release` event runs on the tag
+   ref). Then a dispatch of either workflow from any other ref cannot read the PAT, whatever its workflow file says.
 4. The label: `gh label create release-approved -R okohlbacher/FASTag --description "Owner's OK: merge and tag when every gate is green"`.
 
 **Studio runner.** `tools/studio-runner/job-started.sh` accepts only events push, pull_request and

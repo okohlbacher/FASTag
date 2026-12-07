@@ -4248,17 +4248,8 @@ jobs:
           # By id: the draft job version made, and only while it is a draft.
           bash .github/scripts/release-draft.sh is-draft "$ID"
           gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F "body=@$RUNNER_TEMP/notes.md" --jq .body | head -3
-      # Ask Software Heritage to archive the repository with this tag. Not
-      # blocking: the archive's queue or rate limit must not fail a release.
-      - name: Request a Software Heritage save
-        if: needs.version.outputs.publish == 'true'
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          curl -fsS --max-time 60 -X POST \
-            "https://archive.softwareheritage.org/api/1/origin/save/git/url/https://github.com/okohlbacher/FASTag/" \
-            | tee "$RUNNER_TEMP/swh-save.json"
-          echo "- Software Heritage save requested: $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d.get("save_request_status"), d.get("save_task_status"))' "$RUNNER_TEMP/swh-save.json")" >> "$GITHUB_STEP_SUMMARY"
+      # The Software Heritage save is post-release.yml's, at most weekly
+      # (owner decision 2026-12-07; saves on every tag were refused from 12-04 on).
 
   # ------------------------------------------------------ release candidate
   # A gui_dry_run + gui_full_payload dispatch is a release CANDIDATE (see

@@ -21,16 +21,18 @@
 # pages: the gh-pages index.html cites "Version VERSION, YEAR." and
 #   swh:1:rel:<the annotated tag object's sha> (the Software Heritage release
 #   id; deterministic, resolves after SWH's next visit), as the releases since
-#   1.19.0 did by hand. Already so: nothing to change. Otherwise a branch
+#   1.19.0 did by hand. Already so, or the page cites a newer version (a
+#   rehearsal of an old release): nothing to change. Otherwise a branch
 #   pages/VERSION from gh-pages with the edit, a PR into gh-pages, merged with
 #   --match-head-commit, all with RELEASE_TOKEN (GITHUB_TOKEN may not open
 #   pull requests here). Without RELEASE_TOKEN: the branch is pushed with
 #   GITHUB_TOKEN and the commands to open and merge the PR are reported
 #   (manual). Then the live page must show both within PAGES_WAIT_S (600).
-# swh: GET the origin's save requests; the newest accepted one younger than
-#   7 days -> skip (SWH answered every save with HTTP 400 and an empty body
-#   from 2026-12-04 on, after about 8 saves in 5 days). Otherwise POST one.
-#   Never fails. Also says whether the swh:1:rel id resolves yet.
+# swh: GET the origin's save requests; any request (accepted, rejected or
+#   pending) younger than 7 days, or a history that cannot be read -> skip
+#   (SWH answered every save with HTTP 400 and an empty body from 2026-12-04
+#   on, after about 8 saves in 5 days). Otherwise POST one. Never fails. Also
+#   says whether the swh:1:rel id resolves yet.
 #
 # Needs gh, jq, curl, python3, base64; GITHUB_REPOSITORY, GH_TOKEN; RESULTS (a dir).
 set -uo pipefail
@@ -82,9 +84,10 @@ result() {  # result PHASE STATE TEXT
   case "$2" in fail) echo "::error title=post-release $1::$3" ;; manual) echo "::warning title=post-release $1::$3" ;; *) echo "$1 $2: $3" ;; esac
 }
 api() {  # api ENDPOINT [JQ] -> 0, 4 (404), 1 (unknown after 3 tries)
-  local i
+  local i o
   for i in 1 2 3; do
-    if gh api "$1" ${2:+--jq "$2"} 2> "$T/err"; then return 0; fi
+    # Each try's answer apart: gh prints an error body on stdout too.
+    if o=$(gh api "$1" ${2:+--jq "$2"} 2> "$T/err"); then printf '%s\n' "$o"; return 0; fi
     grep -q 'HTTP 404' "$T/err" && return 4
     [ "$i" = 3 ] || sleep $((RETRY_S * i))
   done
@@ -96,7 +99,7 @@ case "$MODE" in
 published)
   d=$(api "repos/$R/releases/tags/$TAG" .draft); rc=$?
   if [ $rc = 0 ] && [ "$d" = false ]; then echo "published=true" >> "$OUT"; echo "$TAG is published"
-  elif [ $rc = 4 ]; then echo "published=false" >> "$OUT"; echo "- $TAG is not published (a draft or no release): nothing to follow up" >> "$SUM"; echo "$TAG not published"
+  elif [ $rc = 4 ] || { [ $rc = 0 ] && [ "$d" = true ]; }; then echo "published=false" >> "$OUT"; echo "- $TAG is not published (a draft or no release): nothing to follow up" >> "$SUM"; echo "$TAG not published"
   else echo "::error::cannot read the release $TAG"; exit 1; fi
   ;;
 
@@ -141,6 +144,11 @@ pages)
   [ -n "$url" ] || url="https://${R%%/*}.github.io/${R#*/}/"
   idx=$(api "repos/$R/contents/index.html?ref=gh-pages") || { result pages fail "cannot read gh-pages index.html"; exit 0; }
   jq -r .content <<< "$idx" | b64d > "$T/index.html"
+  # Never backwards: a rehearsal of an old release leaves a newer citation.
+  cur=$(sed -n 's/.*Version \([0-9][0-9.]*[0-9]\), [0-9]\{4\}\..*/\1/p' "$T/index.html" | head -1)
+  if [ -n "$cur" ] && [ "$cur" != "$V" ] && [ "$(printf '%s\n%s\n' "$cur" "$V" | sort -V | tail -1)" = "$cur" ]; then
+    result pages skip "gh-pages cites $cur, newer than $V: left as it is"; exit 0
+  fi
   bash "$HERE/post-release.sh" pages-edit "$T/index.html" "$V" "$swh" "$year" > "$T/new.html" 2> "$T/e"; rc=$?
   what="cites $V, swh:1:rel:$swh"
   if [ $rc = 3 ]; then
@@ -151,7 +159,8 @@ pages)
   else
     base=$(api "repos/$R/git/ref/heads/gh-pages" .object.sha) || { result pages fail "cannot read gh-pages"; exit 0; }
     br=pages/$V
-    api "repos/$R/git/ref/heads/$br" .object.sha > /dev/null 2>&1; [ $? = 4 ] || br="pages/$V-${GITHUB_RUN_ID:-$$}"
+    api "repos/$R/git/ref/heads/$br" .object.sha > /dev/null 2>&1; rc=$?
+    case $rc in 4) ;; 0) br="pages/$V-${GITHUB_RUN_ID:-$$}" ;; *) result pages fail "cannot tell whether branch $br exists (API error)"; exit 0 ;; esac
     tok=${RELEASE_TOKEN:-$GH_TOKEN}
     GH_TOKEN=$tok gh api -X POST "repos/$R/git/refs" -f "ref=refs/heads/$br" -f "sha=$base" > /dev/null 2> "$T/e" \
       || { result pages fail "cannot create branch $br: $(tail -1 "$T/e")"; exit 0; }
@@ -175,7 +184,7 @@ pages)
   WAIT=${PAGES_WAIT_S:-600}; POLL=${PAGES_POLL_S:-30}; waited=0
   while :; do
     pg=$("$CURL" -fsSL --max-time 30 "$url?post-release=${GITHUB_RUN_ID:-0}-$waited" 2> /dev/null) || pg=""
-    if grep -q "Version $V, $year\." <<< "$pg" && grep -q "swh:1:rel:$swh" <<< "$pg"; then
+    if grep -qF "Version $V, $year." <<< "$pg" && grep -qF "swh:1:rel:$swh" <<< "$pg"; then
       result pages ok "${changed}$url $what"; exit 0
     fi
     [ "$waited" -ge "$WAIT" ] && { result pages fail "${changed}$url does not show Version $V and swh:1:rel:${swh:0:12}… after ${waited}s (gh run list --workflow pages-build-deployment)"; exit 0; }
@@ -194,19 +203,30 @@ swh)
   if ! "$CURL" -fsS --max-time 60 "$SWH/origin/save/git/url/$ORIGIN" > "$T/list.json" 2> "$T/e"; then
     result swh skip "cannot read the save requests ($(tail -1 "$T/e")): no save requested; $res"; exit 0
   fi
-  last=$(jq -r '[.[] | select(.save_request_status == "accepted") | .save_request_date] | sort | last // ""' "$T/list.json" 2> /dev/null) || last=""
-  age=$(python3 - "$last" "${NOW:-}" <<'PY'
-import datetime as dt, sys
-last, now = sys.argv[1], sys.argv[2]
-if not last: print(10**9); sys.exit()
-t = dt.datetime.fromisoformat(last.replace("Z", "+00:00"))
-n = dt.datetime.fromisoformat(now.replace("Z", "+00:00")) if now else dt.datetime.now(dt.timezone.utc)
-print(int((n - t).total_seconds()))
+  # Any request in the last 7 days (accepted, rejected or pending) counts;
+  # a history that cannot be read means no save.
+  why=$(python3 - "$T/list.json" "${NOW:-}" <<'PY'
+import datetime as dt, json, sys
+try:
+    reqs = json.load(open(sys.argv[1]))
+    now = dt.datetime.fromisoformat(sys.argv[2].replace("Z", "+00:00")) if sys.argv[2] else dt.datetime.now(dt.timezone.utc)
+    dates = [dt.datetime.fromisoformat(r["save_request_date"].replace("Z", "+00:00")) for r in reqs]
+    if any(d.tzinfo is None for d in dates): raise ValueError("a date without a time zone")
+except Exception as e:
+    print("skip the save request history is unreadable (%s)" % e); sys.exit()
+if not dates:
+    print("post no save request so far"); sys.exit()
+last = max(dates); age = now - last
+if age < dt.timedelta(days=7):
+    print("skip last save request %s (%s), %.1f d ago: at most one per 7 days" % (last.strftime("%Y-%m-%dT%H:%MZ"), next(r["save_request_status"] for r in reqs if dt.datetime.fromisoformat(r["save_request_date"].replace("Z", "+00:00")) == last), age.total_seconds() / 86400))
+else:
+    print("post last save request %s, %d d ago" % (last.strftime("%Y-%m-%dT%H:%MZ"), age.days))
 PY
-)
-  if [ "$age" -lt $((7 * 86400)) ]; then
-    result swh skip "last accepted save ${last:0:16}Z, $((age / 86400)) d ago: at most one per 7 days; $res"; exit 0
-  fi
+) || why="skip the history check failed"
+  case "$why" in
+    post*) echo "${why#post }" ;;
+    *) result swh skip "${why#skip }; $res"; exit 0 ;;
+  esac
   code=$("$CURL" -s -o "$T/save.json" -w '%{http_code}' --max-time 60 -X POST "$SWH/origin/save/git/url/$ORIGIN") || code=000
   if [ "$code" = 200 ]; then
     result swh ok "save requested: $(jq -r '"\(.save_request_status) \(.save_task_status)"' "$T/save.json" 2> /dev/null); $res"
@@ -218,17 +238,19 @@ PY
 report)
   lines=""; failed=""
   for p in tap pages swh; do
-    l=$(cat "$RES/$p" 2> /dev/null) || l="not run"
+    l=$(cat "$RES/$p" 2> /dev/null) || l="fail: did not finish (see the run)"
+    [ "$p" = swh ] && [[ "$l" == fail:* ]] && l="skip: ${l#fail: }"
     lines="$lines"$'\n'"- $p: $l"
-    case "$l" in fail:*) [ "$p" = swh ] || failed="$failed $p" ;; esac
+    case "$l" in fail:*) failed="$failed $p" ;; esac
   done
   url="${GITHUB_SERVER_URL:-https://github.com}/$R/actions/runs/${GITHUB_RUN_ID:-0}"
-  pr=$(api "repos/$R/pulls?head=${R%%/*}:release/$V&state=all&per_page=10" '.[0].number // empty') || pr=""
+  pr=$(api "repos/$R/pulls?head=${R%%/*}:release/$V&state=all&per_page=10" '.[0].number // empty') || pr=unknown
   at=""; [ -n "$failed" ] && at="${RELEASE_OWNER:+@$RELEASE_OWNER }"
   body="${at}post-release $TAG: $([ -n "$failed" ] && echo "FAILED:$failed" || echo "done")$lines"$'\n'"$url"
   { echo "### post-release $TAG"; echo "$lines"; } >> "$SUM"
   if [[ "$pr" =~ ^[0-9]+$ ]]; then
     gh api -X POST "repos/$R/issues/$pr/comments" -f "body=$body" --jq .html_url 2> "$T/e" || echo "::warning::cannot comment on #$pr: $(tail -1 "$T/e")"
+  elif [ "$pr" = unknown ]; then echo "::warning::could not look up the release PR (API error): the outcome is in the job summary only"
   else echo "no release PR for release/$V: the outcome is in the job summary only"; fi
   echo "$body"
   [ -z "$failed" ]

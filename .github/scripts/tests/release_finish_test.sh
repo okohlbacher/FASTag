@@ -13,7 +13,10 @@ cat > "$W/bin/gh" <<'SH'
 #!/usr/bin/env bash
 F=${GH_FIXTURES:?}
 case "$1 $2" in
-  "pr merge") echo "$* token=$GH_TOKEN" >> "$F/merges"; [ -f "$F/merge.fail" ] && { echo "merge conflict" >&2; exit 1; }; exit 0;;
+  "pr merge") echo "$* token=$GH_TOKEN" >> "$F/merges"; [ -f "$F/merge.fail" ] && { echo "merge conflict" >&2; exit 1; }
+    # The PR is merged (with the head in $F/merged.head, if any: gh reports success for an already merged PR).
+    p="$F/repos_o_r_pulls_5.json"; h=$(cat "$F/merged.head" 2>/dev/null || jq -r .head.sha "$p")
+    jq --arg h "$h" '.state = "closed" | .merged_at = "2026-12-07T01:00:00Z" | .head.sha = $h' "$p" > "$p.t" && mv "$p.t" "$p"; exit 0;;
 esac
 case " $* " in
   *" -X POST repos/"*"/comments "*) shift 3; echo "$* token=$GH_TOKEN" >> "$F/comments"; echo https://c; exit 0;;
@@ -69,12 +72,15 @@ pr() {  # state merged_at labels [head-repo head-ref]
   echo "$j" > "$(fx repos/o/r/pulls/5)"
   echo "[$j]" > "$(fx "repos/o/r/pulls?head=o:$BR&state=all&per_page=10")"
 }
-runs() {  # wf id:status:conclusion:tree ...
-  local wf=$1 j='{"workflow_runs": [' sep=""; shift
+runs() {  # wf id:status:conclusion:tree ... (also the promotion window: the newest 50, and live manifests)
+  local wf=$1 j='{"workflow_runs": [' w='{"workflow_runs": [' sep=""; shift
   for r in "$@"; do IFS=: read -r id st co tr <<< "$r"
-    j="$j$sep{\"id\": $id, \"status\": \"$st\", \"conclusion\": \"$co\", \"head_commit\": {\"tree_id\": \"$tr\"}}"; sep=,; done
+    j="$j$sep{\"id\": $id, \"status\": \"$st\", \"conclusion\": \"$co\", \"head_commit\": {\"tree_id\": \"$tr\"}}"; w="$w$sep{\"id\": $id}"; sep=,
+    manifest "$id" false; done
   echo "$j]}" > "$(fx "repos/o/r/actions/workflows/$wf/runs?event=workflow_dispatch&branch=$BR&per_page=100")"
+  echo "$w]}" > "$(fx "repos/o/r/actions/workflows/$wf/runs?event=workflow_dispatch&status=completed&per_page=50")"
 }
+manifest() { echo "{\"artifacts\": [{\"name\": \"release-candidate-manifest\", \"expired\": $2}]}" > "$(fx "repos/o/r/actions/runs/$1/artifacts?per_page=100&name=release-candidate-manifest")"; }
 jobs() { echo "{\"jobs\": [{\"name\": \"$2\", \"conclusion\": \"$3\"}]}" > "$(fx "repos/o/r/actions/runs/$1/jobs?per_page=100&filter=latest")"; }
 events() {  # labelers of release-approved, oldest first, as login[@time] (default 11:00Z)
   local j='[' sep="" a t
@@ -139,9 +145,11 @@ decide 0 apply "gate trigger: ci.yml finishes green during the wait: apply" WAIT
 wait
 fixtures; runs ci.yml "11:in_progress::$TREE"; decide 0 not-ready "dispatch: a candidate still running: not ready, no wait" TRIGGER=dispatch WAIT_S=100
 fixtures; touch "$F/$(key "repos/o/r/actions/workflows/windows.yml/runs?event=workflow_dispatch&branch=$BR&per_page=100").fail"
-decide 1 "" "candidates: API error is unknown, never absent: fail"
+decide 1 "" "candidates: API error is unknown, never absent: fail" TRIGGER=label
+grep -q "did not answer (unknown, not absent)" "$F/msg" && ok "decide: the API error is named as unknown (a label trigger would say not-ready for absent)" || bad "decide: unknown msg" "$F/msg"
 fixtures; touch "$F/$(key "repos/o/r/actions/runs/13/jobs?per_page=100&filter=latest").fail"
-decide 1 "" "jobs list API error: fail"
+decide 1 "" "jobs list API error: fail" TRIGGER=label
+grep -q "unknown, not absent" "$F/msg" && ok "decide: jobs API error is unknown" || bad "decide: jobs unknown msg" "$F/msg"
 # 4. tag state, idempotency
 fixtures; tagon v$V "$SHA"; decide 0 apply "tag already on the commit, PR open: merge only"
 o merge=true && o tagit=false && ok "decide: merge only" || bad "decide: merge only" "$F/out"
@@ -152,12 +160,12 @@ fixtures; tagon v$V "$SHA2"; decide 1 "" "tag on another commit: fail, never mov
 grep -q 'never moved' "$F/msg" && ok "decide: says the tag is never moved" || bad "decide: never moved msg" "$F/msg"
 fixtures; touch "$F/$(key repos/o/r/git/ref/tags/v$V).fail"; decide 1 "" "tag lookup API error: fail (not absent)"
 fixtures; echo "{\"object\": {\"type\": \"commit\", \"sha\": \"$SHA\"}}" > "$(fx repos/o/r/git/ref/tags/v$V)"
-pr closed 2026-12-07T00:00:00Z '[]'; decide 0 noop "a lightweight tag on the commit counts as the commit"
+pr closed 2026-12-07T00:00:00Z '[]'; decide 1 "" "a lightweight tag on the commit: fail (the citation needs an annotated tag)"
 # 5. label
 fixtures; pr open "" '[]'; decide 0 not-ready "no release-approved label: waits for the owner"
 fixtures; events mallory; decide 0 not-ready "label added by someone else: does not count"
-fixtures; events owner mallory; decide 0 not-ready "re-added by someone else last: does not count"
-fixtures; events mallory owner; decide 0 apply "re-added by the owner last: counts"
+fixtures; events owner@2026-12-06T11:00:00Z mallory@2026-12-06T11:30:00Z; decide 0 not-ready "re-added by someone else last: does not count"
+fixtures; events mallory@2026-12-06T11:00:00Z owner@2026-12-06T11:30:00Z; decide 0 apply "re-added by the owner last: counts"
 fixtures; touch "$F/$(key "repos/o/r/issues/5/events?per_page=100").fail"; decide 1 "" "events API error: fail"
 fixtures; pushes "$SHA@2026-12-06T11:30:00Z" "$SHA2@2026-12-06T10:00:00Z"
 decide 0 not-ready "OK given before the head was pushed (tree changed after it): not ready"
@@ -176,35 +184,63 @@ fixtures; pr closed 2026-12-07T00:00:00Z '[]'; tagon v$V "$SHA"
 decide 0 dry-run "dry run with a tag override on a finished release: would tag" DRY_RUN=true TAG_OVERRIDE=v$V-rehearsal
 grep -q "would tag v$V-rehearsal" "$F/log" && grep -q 'would stop here: label' "$F/log" && ok "decide: dry run names the tag and the missing label" || bad "decide: dry-run text" "$F/log"
 fixtures; decide 1 "" "tag override outside a dry run: refused" TAG_OVERRIDE=v9
-[ ! -s "$F/comments" ] && [ ! -s "$F/merges" ] && ok "decide never merges (and comments only on a stale label)" || bad "decide wrote"
+# candidates the tag run could not promote
+fixtures; manifest 11 true; decide 1 "" "ci.yml candidate whose manifest expired: unpromotable, fail"
+grep -q unpromotable "$F/msg" && ok "decide: says why (unpromotable)" || bad "decide: unpromotable msg" "$F/msg"
+fixtures; echo '{"workflow_runs": [{"id": 99}]}' > "$(fx "repos/o/r/actions/workflows/windows.yml/runs?event=workflow_dispatch&status=completed&per_page=50")"
+decide 1 "" "windows candidate outside the newest 50 dispatch runs: fail"
+fixtures; jq '.labels = [{"name": "hold,release-approved,manual"}]' "$(fx repos/o/r/pulls/5)" > "$F/p" && mv "$F/p" "$(fx repos/o/r/pulls/5)"
+decide 0 not-ready "a label merely containing release-approved does not count" PR=5
+fixtures; events owner@2026-12-06T11:00:00Z mallory@2026-12-06T12:00:00Z
+jq 'reverse' "$(fx "repos/o/r/issues/5/events?per_page=100")" > "$F/e" && mv "$F/e" "$(fx "repos/o/r/issues/5/events?per_page=100")"
+decide 0 not-ready "events newest-first: still the newest labeler (by time) decides"
+n_dec=$n
+w=0; for d in "$W"/f*; do [ -s "$d/merges" ] && w=1; [ -s "$d/git" ] && w=1; done
+[ $w = 0 ] && ok "decide never merges or tags (any of $n_dec fixtures)" || bad "decide wrote"
 
 # ------------------------------------------------------------------ apply
 apply() {  # expect-exit case-name [env...]
   local want_rc=$1 name=$2; shift 2
-  env GITHUB_REPOSITORY=o/r GITHUB_STEP_SUMMARY=/dev/null FINISH_MSG="$F/msg" GH_TOKEN=ro RELEASE_OWNER=owner GIT=fakegit RETRY_S=0 \
-    PR=5 SHA=$SHA TAG=v$V VERSION=$V MERGE=true TAGIT=true "$@" bash "$S/release-finish.sh" apply > "$F/log" 2>&1
+  env GITHUB_REPOSITORY=o/r GITHUB_STEP_SUMMARY="$F/sum" FINISH_MSG="$F/msg" GH_TOKEN=ro RELEASE_OWNER=owner GIT=fakegit RETRY_S=0 \
+    PR=5 SHA=$SHA TAG=v$V VERSION=$V "$@" bash "$S/release-finish.sh" apply > "$F/log" 2>&1
   local rc=$?
   [ "$rc" = "$want_rc" ] && ok "apply: $name" || bad "apply: $name (rc $rc)" "$F/log"
 }
 fixtures; apply 0 "no RELEASE_TOKEN: comments the commands, exits 0" RELEASE_TOKEN=
-grep -q "set RELEASE_TOKEN or tag by hand" "$F/comments" && grep -q "gh pr merge 5 -R o/r --merge --match-head-commit $SHA" "$F/comments" \
-  && grep -q "git tag -a v$V -m \"FASTag $V\" $SHA && git push origin v$V" "$F/comments" && grep -q "@owner" "$F/comments" \
-  && [ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ok "apply: exact commands, nothing merged or pushed" || bad "apply: no-token comment" "$F/comments"
+grep -q "set RELEASE_TOKEN or tag by hand" "$F/comments" && grep -q "@owner" "$F/comments" \
+  && grep -qF "gh pr merge 5 -R o/r --merge --match-head-commit $SHA && git fetch origin && git tag -a v$V -m \"FASTag $V\" $SHA && git push origin v$V" "$F/comments" \
+  && [ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ok "apply: one chained command line, nothing merged or pushed" || bad "apply: no-token comment" "$F/comments"
+grep -qF "git push origin v$V" "$F/sum" && ok "apply: the commands are in the job summary too" || bad "apply: summary" "$F/sum"
+fixtures; mkdir -p "$W/nocomment"; cat > "$W/nocomment/gh" <<'SH'
+#!/usr/bin/env bash
+case " $* " in *" -X POST repos/"*"/comments "*) echo "HTTP 403" >&2; exit 1;; esac
+exec "$(dirname "$0")/../bin/gh" "$@"
+SH
+chmod +x "$W/nocomment/gh"
+PATH="$W/nocomment:$PATH" apply 1 "no RELEASE_TOKEN and the comment fails: red (the owner would hear nothing)" RELEASE_TOKEN=
 fixtures; apply 0 "merge and tag with RELEASE_TOKEN" RELEASE_TOKEN=pat
 grep -q "pr merge 5 -R o/r --merge --match-head-commit $SHA token=pat" "$F/merges" && ok "apply: merged with the PAT and --match-head-commit" || bad "apply: merge call" "$F/merges"
 grep -q "tag -a v$V -m FASTag $V $SHA" "$F/git" && grep -q "push -q https://github.com/o/r.git refs/tags/v$V" "$F/git" \
   && ok "apply: annotated tag on the commit, pushed" || bad "apply: git calls" "$F/git"
-! grep -q 'pat' <(grep -v 'auth=' "$F/git"; grep -o 'https://[^ ]*' "$F/git") && grep -q "auth=AUTHORIZATION: basic $(printf 'x-access-token:pat' | base64)" "$F/git" \
+sed 's/ auth=.*$//' "$F/git" > "$F/argv"
+! grep -q pat "$F/argv" && ! grep -q "$(printf 'x-access-token:pat' | base64)" "$F/argv" && grep -q "auth=AUTHORIZATION: basic $(printf 'x-access-token:pat' | base64)" "$F/git" \
   && ok "apply: the PAT goes through the environment, never argv or a URL" || bad "apply: token placement" "$F/git"
 grep -q "tag v$V on" "$F/comments" && grep -q "token=ro" "$F/comments" && ok "apply: success comment with the workflow's token" || bad "apply: success comment" "$F/comments"
 fixtures; touch "$F/merge.fail"; apply 1 "merge refused (head moved, conflict): fail, no tag" RELEASE_TOKEN=pat
 [ ! -e "$F/git" ] && ok "apply: no tag after a failed merge" || bad "apply: tagged after failed merge" "$F/git"
-fixtures; apply 0 "tag only" RELEASE_TOKEN=pat MERGE=false
-[ ! -e "$F/merges" ] && ok "apply: tag only does not merge" || bad "apply: merged"
-fixtures; tagon v$V "$SHA"; apply 0 "tag appeared meanwhile on the same commit: no push" RELEASE_TOKEN=pat MERGE=false
-[ ! -e "$F/git" ] && ok "apply: no second push" || bad "apply: pushed again" "$F/git"
-fixtures; tagon v$V "$SHA2"; apply 1 "tag appeared meanwhile on another commit: fail" RELEASE_TOKEN=pat MERGE=false
-fixtures; touch "$F/push.fail"; apply 1 "push refused: fail" RELEASE_TOKEN=pat MERGE=false
+fixtures; echo "$SHA2" > "$F/merged.head"; apply 1 "gh merge 'succeeds' but the PR was merged with another head: fail, no tag" RELEASE_TOKEN=pat
+[ ! -e "$F/git" ] && grep -q "after the merge" "$F/msg" && ok "apply: verifies what was merged before tagging" || bad "apply: merged-head check" "$F/msg"
+fixtures; pr open "" '[]'; apply 0 "label withdrawn after decide: stops before merging" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && grep -q "stopped before merging" "$F/comments" && ok "apply: re-check stops on a withdrawn label, says so" || bad "apply: withdrawn" "$F/log"
+fixtures; jq '.base.ref = "other"' "$(fx repos/o/r/pulls/5)" > "$F/p" && mv "$F/p" "$(fx repos/o/r/pulls/5)"; apply 1 "PR retargeted to another base after decide: fail" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && ok "apply: no merge into another base" || bad "apply: merged into other base"
+fixtures; pr closed 2026-12-07T00:00:00Z '[{"name": "release-approved"}]'; apply 0 "merged meanwhile: tag only" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && grep -q "push -q" "$F/git" && ok "apply: tag only does not merge" || bad "apply: merged" "$F/log"
+fixtures; pr closed 2026-12-07T00:00:00Z '[{"name": "release-approved"}]'; tagon v$V "$SHA"; apply 0 "finished meanwhile by another run: no-op" RELEASE_TOKEN=pat
+[ ! -e "$F/git" ] && [ ! -e "$F/comments" ] && ok "apply: no second push, no comment" || bad "apply: pushed again" "$F/log"
+fixtures; tagon v$V "$SHA2"; apply 1 "tag appeared meanwhile on another commit: fail before merging" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && ok "apply: no merge when the tag is taken" || bad "apply: merged although tag conflict"
+fixtures; pr closed 2026-12-07T00:00:00Z '[{"name": "release-approved"}]'; touch "$F/push.fail"; apply 1 "push refused: fail" RELEASE_TOKEN=pat
 fixtures; apply 1 "apply refuses a tag that is not vVERSION" RELEASE_TOKEN=pat TAG=v9.9.9
 
 echo "release_finish_test: $pass passed, $fail failed"

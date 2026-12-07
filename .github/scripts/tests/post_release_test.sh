@@ -79,8 +79,8 @@ fixtures() {  # a published 1.2.3 with digests; tap, page and live page at 1.2.2
   echo '{"html_url": "https://o.github.io/r/"}' > "$(fx repos/o/r/pages)"
   page 1.2.2 $OLD > "$F/live.html"
   echo '[{"number": 7}]' > "$(fx "repos/o/r/pulls?head=o:release/$V&state=all&per_page=10")"
-  echo '[{"save_request_date": "2026-11-20T10:00:00+00:00", "save_request_status": "accepted"},
-         {"save_request_date": "2026-12-05T10:00:00+00:00", "save_request_status": "rejected"}]' > "$F/swh-list.json"
+  echo '[{"save_request_date": "2026-11-20T10:00:00.123456+00:00", "save_request_status": "accepted"},
+         {"save_request_date": "2026-11-19T10:00:00+00:00", "save_request_status": "rejected"}]' > "$F/swh-list.json"
 }
 tap() {  # fastag-version sha cli-version sha
   printf '{"content": "%s"}' "$(cask fastag "$1" "$2")" > "$(fx repos/okohlbacher/homebrew-fastag/contents/Casks/fastag.rb)"
@@ -125,7 +125,13 @@ sed 's/Version 1.2.2, 2026\.//' "$W/p.html" > "$W/r.html"
 bash "$S/post-release.sh" pages-edit "$W/r.html" "$V" "$SWHID" 2026 > /dev/null 2>&1; [ $? = 1 ] && ok "pages-edit: a changed page layout is refused" || bad "pages-edit: layout"
 
 # pages
-fixtures; page "$V" "$SWHID" > "$F/live.html"; run pages RELEASE_TOKEN=pat; chk pages ok "page and live page current: nothing changed"
+fixtures; echo '{"draft": true}' > "$(fx repos/o/r/releases/tags/$TAG)"; run published
+grep -qx published=false "$F/out" && ok "published: a visible draft (200, draft true): false" || bad "published: visible draft" "$F/log"
+fixtures; printf '{"sha": "blob1", "content": "%s"}' "$(page 1.3.0 "$OLD" | b64)" > "$(fx "repos/o/r/contents/index.html?ref=gh-pages")"
+run pages RELEASE_TOKEN=pat; chk pages skip "the page cites a newer version (rehearsal of an old release): never backwards"
+[ ! -e "$F/refs" ] && [ ! -e "$F/prs" ] && ok "pages: no branch, no PR for an older release" || bad "pages: rolled back" "$F/log"
+fixtures; touch "$F/$(key repos/o/r/git/ref/heads/pages/$V).fail"; run pages RELEASE_TOKEN=pat; chk pages fail "branch lookup API error: fail, no suffixed branch"
+[ ! -e "$F/refs" ] && ok "pages: nothing created on an unknown branch state" || bad "pages: created on unknown" "$F/refs"
 fixtures; printf '{"sha": "blob1", "content": "%s"}' "$(page "$V" "$SWHID" | b64)" > "$(fx "repos/o/r/contents/index.html?ref=gh-pages")"; page "$V" "$SWHID" > "$F/live.html"
 run pages RELEASE_TOKEN=pat; chk pages ok "already cited: no branch, no PR"
 [ ! -e "$F/refs" ] && [ ! -e "$F/prs" ] && ok "pages: idempotent (no branch, no PR)" || bad "pages: wrote although current"
@@ -146,10 +152,14 @@ chk pages fail "a lightweight tag has no release id: fail"
 fixtures; touch "$F/prcreate.fail"; run pages RELEASE_TOKEN=pat; chk pages fail "PR creation refused: fail"
 
 # swh
-fixtures; run swh; chk swh ok "last accepted save 17 days ago: save requested"
+fixtures; run swh; chk swh ok "last save request 17 days ago: save requested"
 grep -q POST "$F/swh-posts" && ok "swh: one POST" || bad "swh: no POST"
 fixtures; echo '[{"save_request_date": "2026-12-04T07:55:46+00:00", "save_request_status": "accepted"}]' > "$F/swh-list.json"
 run swh; chk swh skip "last accepted save 3 days ago: skip"; [ ! -e "$F/swh-posts" ] && ok "swh: no POST within 7 days" || bad "swh: posted"
+fixtures; echo '[{"save_request_date": "2026-11-01T07:55:46+00:00", "save_request_status": "accepted"}, {"save_request_date": "2026-12-05T01:00:00+02:00", "save_request_status": "rejected"}]' > "$F/swh-list.json"
+run swh; chk swh skip "a rejected request 2 days ago counts too (any request, offsets compared as instants)"
+fixtures; echo '<html>busy</html>' > "$F/swh-list.json"; run swh; chk swh skip "a history that is not JSON: no save"; [ ! -e "$F/swh-posts" ] && ok "swh: no POST on an unreadable history" || bad "swh: posted on html"
+fixtures; echo '[{"save_request_date": "2026-11-01T07:55:46", "save_request_status": "accepted"}]' > "$F/swh-list.json"; run swh; chk swh skip "a date without a time zone: no save"
 fixtures; echo 400 > "$F/swh-post.code"; run swh; rc=$?; chk swh skip "HTTP 400: reported, not a failure"; [ $rc = 0 ] && ok "swh: exit 0 on a refusal" || bad "swh: rc $rc"
 fixtures; rm "$F/swh-list.json"; run swh; chk swh skip "list unreadable: no blind POST"; [ ! -e "$F/swh-posts" ] && ok "swh: no POST without the list" || bad "swh: blind post"
 fixtures; echo '[]' > "$F/swh-list.json"; run swh; chk swh ok "never saved: save requested"
@@ -162,6 +172,8 @@ fixtures; echo "ok: t" > "$F/res/tap"; echo "ok: p" > "$F/res/pages"; echo "skip
 fixtures; echo "fail: t" > "$F/res/tap"; echo "ok: p" > "$F/res/pages"; run report; rc=$?
 [ $rc = 1 ] && grep -q "@owner post-release $TAG: FAILED: tap" "$F/comments" && ok "report: a tap failure fails the job and mentions the owner" || bad "report: fail" "$F/log"
 fixtures; echo "ok: t" > "$F/res/tap"; echo "manual: p" > "$F/res/pages"; echo "fail: s" > "$F/res/swh"; run report && ok "report: manual pages and swh never fail the job" || bad "report: manual" "$F/log"
+fixtures; echo "ok: t" > "$F/res/tap"; run report && bad "report: a phase that did not finish must fail" || ok "report: a missing pages result fails (not 'done')"
+grep -q "pages: fail: did not finish" "$F/comments" && ok "report: says the phase did not finish" || bad "report: missing phase text" "$F/comments"
 fixtures; echo '[]' > "$(fx "repos/o/r/pulls?head=o:release/$V&state=all&per_page=10")"; echo "ok: t" > "$F/res/tap"; echo "ok: p" > "$F/res/pages"
 run report && [ ! -e "$F/comments" ] && ok "report: no release PR: summary only" || bad "report: no pr" "$F/log"
 

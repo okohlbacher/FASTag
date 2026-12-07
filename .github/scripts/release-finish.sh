@@ -30,8 +30,11 @@
 #      is retried and then fails (never read as "absent"). Runs still going:
 #      on the gate trigger waited for up to WAIT_S, otherwise "not ready".
 #      A completed red run with no green or running one of the tree: fail.
-#   4. the tag: on another commit -> fail (never moved). PR merged and the tag
-#      on the head commit -> noop (with or without the label);
+#      For ci.yml and windows.yml the tag run must also be able to promote it
+#      (release-candidate.sh): among the newest 50 completed dispatch runs,
+#      its release-candidate-manifest unexpired; else "unpromotable": fail.
+#   4. the tag: on another commit, or lightweight -> fail (never moved). PR
+#      merged and the annotated tag on the head commit -> noop (label or not);
 #   5. the label release-approved is on the PR, its newest "labeled" event
 #      was made by RELEASE_OWNER, after the push that made the branch point at
 #      the head (repository activity API): a push after the OK needs the label
@@ -44,9 +47,12 @@
 # apply (GH_TOKEN: the workflow's token for comments; RELEASE_TOKEN: the owner's
 # fine-grained PAT, contents and pull-requests write; not an App token, whose
 # bot actor the Studio runner refuses for the tag run): PR, SHA, TAG, VERSION,
-# MERGE, TAGIT from decide. Without RELEASE_TOKEN it comments the exact
-# commands on the PR and exits 0. Otherwise it merges with
-# --match-head-commit SHA and pushes the annotated tag TAG on SHA, both with
+# MERGE, TAGIT from decide. It first runs decide again (no wait): a withdrawn
+# label, a moved head/base/tag stop it, a finished release is a noop. Without
+# RELEASE_TOKEN it comments the exact commands on the PR and exits 0 (1 if the
+# comment fails). Otherwise it merges with --match-head-commit SHA, checks
+# that the PR is merged into main with head SHA, and pushes the annotated tag
+# TAG on SHA, both with
 # RELEASE_TOKEN: a tag pushed with the workflow's own token starts no
 # workflow, and the tag run is what promotes and publishes. Then it comments.
 #
@@ -66,9 +72,10 @@ out() { echo "$1=$2" >> "$OUT"; }
 # api ENDPOINT [JQ]: prints the answer. Returns 0, 4 (HTTP 404: absent) or 1
 # (anything else after three tries: unknown).
 api() {
-  local i
+  local i o
   for i in 1 2 3; do
-    if gh api "$1" ${2:+--jq "$2"} 2> "$T/err"; then return 0; fi
+    # Each try's answer is kept apart: gh prints an error body on stdout too.
+    if o=$(gh api "$1" ${2:+--jq "$2"} 2> "$T/err"); then printf '%s\n' "$o"; return 0; fi
     grep -q 'HTTP 404' "$T/err" && return 4
     [ "$i" = 3 ] || sleep $((RETRY_S * i))
   done
@@ -76,19 +83,22 @@ api() {
   return 1
 }
 
-comment() {  # comment PR BODY (never fails the job)
+comment() {  # comment PR BODY: 1 when the comment could not be posted (warned)
   [ -n "${1:-}" ] || return 0
-  gh api -X POST "repos/$R/issues/$1/comments" -f "body=$2" --jq .html_url 2> "$T/cerr" \
-    || echo "::warning::could not comment on #$1: $(tail -1 "$T/cerr")"
+  gh api -X POST "repos/$R/issues/$1/comments" -f "body=$2" --jq .html_url 2> "$T/cerr" && return 0
+  echo "::warning::could not comment on #$1: $(tail -1 "$T/cerr")"; return 1
 }
 
-# tag_commit TAG: the commit the tag names ("" when absent); return 1 unknown.
+# tag_commit TAG: the commit the tag names ("" when absent), with the tag's
+# kind in $T/tagkind (annotated or lightweight); return 1 unknown.
 tag_commit() {
   local ref t s rc
+  : > "$T/tagkind"
   ref=$(api "repos/$R/git/ref/tags/$1" '"\(.object.type) \(.object.sha)"'); rc=$?
   [ $rc = 4 ] && { echo ""; return 0; }
   [ $rc = 0 ] || return 1
   read -r t s <<< "$ref"
+  if [ "$t" = tag ]; then echo annotated > "$T/tagkind"; else echo lightweight > "$T/tagkind"; fi
   while [ "$t" = tag ]; do   # annotated: peel
     ref=$(api "repos/$R/git/tags/$s" '"\(.object.type) \(.object.sha)"') || return 1
     read -r t s <<< "$ref"
@@ -151,7 +161,14 @@ if [ "$MODE" = decide ]; then
       any_done=1
       [ "$concl" = success ] || continue
       jc=$(api "repos/$R/actions/runs/$id/jobs?per_page=100&filter=latest" ".jobs[] | select(.name == \"$job\") | .conclusion") || { echo unknown; return; }
-      [ "$jc" = success ] && { echo "ok $id"; return; }
+      [ "$jc" = success ] || continue
+      [ "$wf" = gui-matrix.yml ] && { echo "ok $id"; return; }
+      # The tag run must be able to promote it (release-candidate.sh): among
+      # the workflow's newest 50 completed dispatch runs, manifest unexpired.
+      win=$(api "repos/$R/actions/workflows/$wf/runs?event=workflow_dispatch&status=completed&per_page=50" "[.workflow_runs[].id] | index($id) != null") || { echo unknown; return; }
+      man=$(api "repos/$R/actions/runs/$id/artifacts?per_page=100&name=release-candidate-manifest" '[.artifacts[] | select(.expired == false)] | length') || { echo unknown; return; }
+      if [ "$win" = true ] && [ "${man:-0}" -ge 1 ]; then echo "ok $id"; return; fi
+      echo "unpromotable $id"; return
     done <<< "$runs"
     if [ $any_pending = 1 ]; then echo pending
     elif [ $any_done = 1 ]; then echo red
@@ -166,7 +183,7 @@ if [ "$MODE" = decide ]; then
       case "$x" in
         ok*) ;;
         unknown) worst=unknown ;;
-        red) [ "$worst" = unknown ] || worst=red ;;
+        unpromotable*|red) [ "$worst" = unknown ] || worst=red ;;
         absent) [ -n "$worst" ] || worst=absent; notok=1 ;;
         pending) notok=1; [ -n "$worst" ] && [ "$worst" != absent ] || worst=pending ;;
       esac
@@ -174,7 +191,7 @@ if [ "$MODE" = decide ]; then
     [ "$worst" = unknown ] && fail "the candidates of tree ${TREE:0:12}: GitHub's API did not answer (unknown, not absent): rerun this workflow"
     if [ "$worst" = red ]; then
       for i in 0 1 2; do say "${SPECS[$i]%%:*} \"${SPECS[$i]#*:}\": ${states[$i]}"; done
-      fail "a candidate of tree ${TREE:0:12} failed and none of that workflow passed or is running: fix the release branch (new candidates) or rerun the failed jobs"
+      fail "a candidate of tree ${TREE:0:12} failed, or passed but the tag could not promote it (outside the newest 50 dispatch runs, or its release-candidate-manifest expired: unpromotable), and none of that workflow passed or is running: dispatch new candidates or rerun the failed jobs"
     fi
     [ $notok = 0 ] && break
     if [ "$TRIG" = gate ] && [ "$worst" = pending ] && [ "$waited" -lt "$WAIT_S" ]; then
@@ -194,6 +211,7 @@ if [ "$MODE" = decide ]; then
   # with or without the label
   tc=$(tag_commit "$TAG") || fail "cannot read tag $TAG (API error)"
   if [ -n "$tc" ] && [ "$tc" != "$SHA" ]; then fail "tag $TAG exists on ${tc:0:12}, not on the candidates' commit ${SHA:0:12}: never moved; decide by hand"; fi
+  if [ -n "$tc" ] && [ "$(cat "$T/tagkind")" != annotated ]; then fail "tag $TAG on ${SHA:0:12} is a lightweight tag: the citation needs an annotated one (swh:1:rel); decide by hand"; fi
   merge=false; tagit=false
   [ "$st" = open ] && merge=true
   [ -z "$tc" ] && tagit=true
@@ -208,14 +226,15 @@ if [ "$MODE" = decide ]; then
   # made the branch point at SHA (repository activity). One OK covers exactly
   # the tested tree; a later push needs the label re-applied (owner decision
   # 2026-12-07).
-  labels=$(jq -r '[.labels[].name] | join(",")' <<< "$pj")
+  has=$(jq -r 'any(.labels[]?; .name == "release-approved")' <<< "$pj")
   blocked=""; stale=""
-  if [[ ",$labels," != *",release-approved,"* ]]; then
+  if [ "$has" != true ]; then
     blocked="label release-approved is not on PR #$PR"
   else
-    ev=$(gh api --paginate "repos/$R/issues/$PR/events?per_page=100" --jq '.[] | select(.event == "labeled" and .label.name == "release-approved") | "\(.actor.login) \(.created_at)"' 2> "$T/err") \
+    # Newest by time, whatever the pages' order.
+    ev=$(gh api --paginate "repos/$R/issues/$PR/events?per_page=100" --jq '.[] | select(.event == "labeled" and .label.name == "release-approved") | "\(.created_at) \(.actor.login)"' 2> "$T/err") \
       || fail "cannot read PR #$PR's events: $(tail -1 "$T/err")"
-    read -r who lat <<< "$(tail -1 <<< "$ev")"
+    read -r lat who <<< "$(sort <<< "$ev" | tail -1)"
     if [ "$who" != "$OWNER" ]; then
       blocked="label release-approved on PR #$PR was added by '${who:-?}', not $OWNER"
     else
@@ -249,22 +268,47 @@ if [ "$MODE" = decide ]; then
 fi
 
 if [ "$MODE" = apply ]; then
-  PR=${PR:?}; SHA=${SHA:?}; TAG=${TAG:?}; V=${VERSION:?}; MERGE=${MERGE:-false}; TAGIT=${TAGIT:-false}
+  PR=${PR:?}; SHA=${SHA:?}; TAG=${TAG:?}; V=${VERSION:?}
   [[ "$PR" =~ ^[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ && "$TAG" = "v$V" && "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "apply: odd inputs PR=$PR SHA=$SHA TAG=$TAG"
   AT=${RELEASE_OWNER:+@$RELEASE_OWNER }
   RUNURL="${GITHUB_SERVER_URL:-https://github.com}/$R/actions/runs/${GITHUB_RUN_ID:-0}"
+  # Decide again, right before changing anything (one apply at a time per
+  # version): the label may have been withdrawn, the head, base or tag may
+  # have moved, or another run may have finished it meanwhile.
+  : > "$T/re"
+  GITHUB_OUTPUT="$T/re" FINISH_MSG="$T/remsg" TRIGGER=recheck DRY_RUN=false TAG_OVERRIDE="" VERSION="$V" PR="$PR" \
+    bash "$0" decide > "$T/relog" 2>&1 || fail "re-check before merging: $(cat "$T/remsg" 2>/dev/null || tail -1 "$T/relog")"
+  re() { sed -n "s/^$1=//p" "$T/re" | tail -1; }
+  case "$(re result)" in
+    apply) ;;
+    noop) say "re-check: nothing left to do (another run finished it)"; exit 0 ;;
+    *) say "re-check: $(re result): $(grep -v '^waiting' "$T/relog" | tail -1)"
+       comment "$PR" "${AT}release-finish stopped before merging: $(tail -1 "$T/relog") $RUNURL" || true
+       exit 0 ;;
+  esac
+  [ "$(re sha)" = "$SHA" ] || fail "re-check: the head is now $(re sha), not the decided ${SHA:0:12}"
+  MERGE=$(re merge); TAGIT=$(re tagit)
   if [ -z "${RELEASE_TOKEN:-}" ]; then
     cmds=""
-    [ "$MERGE" = true ] && cmds="gh pr merge $PR -R $R --merge --match-head-commit $SHA"$'\n'
+    [ "$MERGE" = true ] && cmds="gh pr merge $PR -R $R --merge --match-head-commit $SHA && "
     [ "$TAGIT" = true ] && cmds="${cmds}git fetch origin && git tag -a $TAG -m \"FASTag $V\" $SHA && git push origin $TAG"
-    comment "$PR" "${AT}gates green and release-approved for $V (tree checked: $RUNURL); set RELEASE_TOKEN or tag by hand:"$'\n\n```\n'"$cmds"$'\n```'
+    cmds=${cmds% && }
+    { echo "RELEASE_TOKEN is not set; by hand:"; echo '```'; echo "$cmds"; echo '```'; } >> "$SUM"
+    comment "$PR" "${AT}gates green and release-approved for $V (checked: $RUNURL); set RELEASE_TOKEN or tag by hand (one line: it stops at the first failure):"$'\n\n```\n'"$cmds"$'\n```' \
+      || fail "RELEASE_TOKEN is not set and the commands could not be commented on #$PR (they are in the job summary)"
     say "RELEASE_TOKEN is not set: commented the commands on PR #$PR"
     exit 0
   fi
   if [ "$MERGE" = true ]; then
     GH_TOKEN=$RELEASE_TOKEN gh pr merge "$PR" -R "$R" --merge --match-head-commit "$SHA" > "$T/m" 2>&1 \
       || fail "merging PR #$PR at ${SHA:0:12} failed: $(tail -2 "$T/m" | tr '\n' ' ')"
-    say "merged PR #$PR (head ${SHA:0:12})"
+    # gh reports success for a PR that is already merged, whatever head it
+    # merged: what was merged, where?
+    got=$(api "repos/$R/pulls/$PR" '"\(.merged_at // "") \(.base.ref) \(.head.sha)"') || fail "cannot read PR #$PR after merging"
+    read -r mat mbase mhead <<< "$got"
+    [ -n "$mat" ] && [ "$mat" != null ] && [ "$mbase" = "${BASE:-main}" ] && [ "$mhead" = "$SHA" ] \
+      || fail "PR #$PR after the merge: merged '${mat:-no}', base '$mbase', head '${mhead:0:12}', not ${SHA:0:12} into ${BASE:-main}: no tag"
+    say "merged PR #$PR (head ${SHA:0:12}) into ${BASE:-main}"
   fi
   if [ "$TAGIT" = true ]; then
     tc=$(tag_commit "$TAG") || fail "cannot read tag $TAG (API error)"
@@ -288,7 +332,7 @@ if [ "$MODE" = apply ]; then
     [ "$tc" = "$SHA" ] || fail "tag $TAG is on ${tc:0:12}, not ${SHA:0:12}"
     say "tag $TAG is on ${SHA:0:12}: its tag run promotes the candidates and publishes"
   fi
-  comment "$PR" "${AT}release-finish: $([ "$MERGE" = true ] && echo "merged #$PR, ")tag $TAG on ${SHA:0:12}. The tag run (build, windows) promotes and publishes; post-release.yml then checks the tap and updates the page. $RUNURL"
+  comment "$PR" "${AT}release-finish: $([ "$MERGE" = true ] && echo "merged #$PR, ")tag $TAG on ${SHA:0:12}. The tag run (build, windows) promotes and publishes; post-release.yml then checks the tap and updates the page. $RUNURL" || true
   exit 0
 fi
 echo "usage: release-finish.sh decide|apply" >&2; exit 2
