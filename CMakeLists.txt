@@ -1191,6 +1191,14 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/vendor_bundle.py)
   set_tests_properties(vendor_bundle_gatekeeper_test PROPERTIES SKIP_RETURN_CODE 77)
 
+  # ci.yml's "Why macOS killed a test process" (.github/scripts/macos_kill_reasons.py)
+  # on a synthetic ctest.log and crash reports: the CODESIGNING kill of 2026-12-07.
+  add_test(NAME macos_kill_reasons_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$0\" \"\$1\""
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/macos_kill_reasons_test.py
+                   ${CMAKE_CURRENT_SOURCE_DIR}/.github/scripts/macos_kill_reasons.py)
+  set_tests_properties(macos_kill_reasons_test PROPERTIES SKIP_RETURN_CODE 77)
+
   # mzPeak reader vs its own mzML twin. Needs a matched pair of real files, so
   # it SKIPs unless FASTAG_E2E_MZML and FASTAG_E2E_MZPEAK point at one.
   add_test(NAME mzpeak_e2e

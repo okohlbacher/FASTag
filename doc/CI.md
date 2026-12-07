@@ -875,6 +875,18 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   builds as the ctest job does and runs only those tests (step "Repeat one test (flake proof, ctest_repeat)";
   not "Test", so a tag never reuses it as its test run; the build job does not run, and no other dispatch input
   may be set). A selected test that skips (exit 77) fails the proof.
+- **A test killed by macOS ("Killed: 9").** After a failed Test step on macOS, the step "Why macOS killed a
+  test process" (`.github/scripts/macos_kill_reasons.py`) prints a warning per `<pid> Killed: 9` of ctest.log
+  with the crash report macOS wrote of that pid (read from the job account's own
+  `~/Library/Logs/DiagnosticReports`, not `$HOME`): signal, termination namespace and indicator, and the file
+  name of the faulting image, or that there is none (out of memory, a timeout or a kill by hand leave none).
+  It never changes the result. First case (mac-studio-test, 2026-12-07, ci.yml 47864155360 attempt 1):
+  nontryptic_cli_test's FASTag, `SIGKILL (Code Signature Invalid)`, `CODESIGNING "Invalid Page"` in `__TEXT`
+  of the job's conda `libxml2.16.dylib` at start-up, while dozens of FASTag starts before and after in the
+  same job loaded it fine. Not the test running beside it (vendor_bundle_gatekeeper_test writes only
+  synthetic files in a temporary folder and runs no codesign), not memory; no writer of that file was
+  found, and macOS kept no kernel line saying whether the page had changed on disk. A kill during a
+  script's first `--help` makes the test SKIP (77), so the step does not run then.
 - **The nightly (test-matrix.yml) runs a release CLI on its own tag's spec.** Its Windows leg (always a release:
   ci.yml keeps no runnable Windows bundle) ran main's cases against the latest release and failed every night on
   options and manifests main has and the release has not (1.16.10-1.21.0); with every other leg it also XPASSed

@@ -2717,11 +2717,14 @@ jobs:
           "$U" --version
           echo "FASTAG_UV=$U" >> "$GITHUB_ENV"
       - name: Test
+        id: ctest
         if: steps.test-reuse.outputs.reuse != 'true'
         shell: bash -el {0}
         run: |
           # pipefail, as in Configure: this shell has errexit but not pipefail.
           set -o pipefail
+          # The step's start, for "Why macOS killed a test process" below.
+          date +%s > "$RUNNER_TEMP/ctest-start"
           # One test per core: the tests are independent (their own temp
           # directories; fixtures, RUN_SERIAL and COST in CMakeLists.txt).
           # The required-test checks below read the per-test result lines,
@@ -2755,6 +2758,16 @@ jobs:
             grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
           done
+
+      # A test process killed with SIGKILL on macOS ("<pid> Killed: 9" in
+      # ctest.log): the crash report macOS wrote of that pid says why (on
+      # mac-studio-test, 2026-12-07: a CODESIGNING "Invalid Page" kill in a
+      # conda dylib). A warning per pid; read only, never changes the result
+      # (doc/CI.md "Flake proofs").
+      - name: Why macOS killed a test process
+        if: failure() && runner.os == 'macOS' && steps.ctest.outcome == 'failure'
+        shell: bash
+        run: python3 .github/scripts/macos_kill_reasons.py ctest.log --since "$(cat "$RUNNER_TEMP/ctest-start" 2>/dev/null || echo 0)" || true
 
       # ctest's mzpeak_validate reports (the round-trip archives), pass or fail.
       - name: Collect the ctest validator reports
