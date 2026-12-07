@@ -7,8 +7,16 @@
 #include "Sha256.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <vector>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace FASTag
 {
@@ -94,6 +102,28 @@ namespace FASTag
 
   std::string sha256File(const std::string& path)
   {
+#ifdef _WIN32
+    // With FILE_SHARE_DELETE (a C runtime stream has none): a writer that
+    // publishes a new file at this name (replaceFileAtomic) is not blocked
+    // while this reads it, and this keeps reading the file it opened.
+    std::vector<char> buf(1 << 16);   // before the handle: a throw leaks nothing
+    HANDLE f = CreateFileW(std::filesystem::path(path).c_str(), GENERIC_READ,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return std::string();
+    Sha256 h;
+    bool ok = true;
+    for (;;)
+    {
+      DWORD got = 0;
+      if (!ReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr)) { ok = false; break; }
+      if (got == 0) break;
+      h.update(buf.data(), static_cast<std::size_t>(got));
+    }
+    CloseHandle(f);
+    if (!ok) return std::string();
+    return h.hexDigest();
+#else
     std::ifstream in(path.c_str(), std::ios::binary);
     if (!in) return std::string();
     Sha256 h;
@@ -106,6 +136,7 @@ namespace FASTag
     }
     if (in.bad()) return std::string();
     return h.hexDigest();
+#endif
   }
 
   bool isSha256Hex(const std::string& s)

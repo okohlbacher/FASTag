@@ -36,6 +36,15 @@ to use instead.
   new column `ini_at_default` (`ignore`). The app drops the saved value from settings, presets, imported INIs and
   History re-runs and names it in its one summary line, also at `0.0`.
 
+### Fixed
+
+- Windows: replacing a file that another process is reading no longer fails at once. Every rename that publishes
+  a finished file (the run's outputs and their rollback, the taxonomy index cache, `buildtaxdb --pack/--unpack`)
+  goes through one helper that renames with POSIX semantics (the target is replaced while readers that allow it
+  keep reading the old file), falls back to `MoveFileExW`, and retries about 1.5 s while the target is held open;
+  the files FASTag reads for hashing and mapping now allow such a replace. Two `buildtaxdb --pack` runs onto one
+  output failed intermittently ("cannot rename ... to two.ftz"); the message now says why. No output changes.
+
 ## 1.21.2 (2026-12-06)
 
 Maintenance release. **Output is byte-identical to 1.21.1** (every output file and stdout, CLI defaults and the

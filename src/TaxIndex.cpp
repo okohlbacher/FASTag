@@ -4,6 +4,7 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "TaxIndex.h"
+#include "ReplaceFile.h"
 #include "Sha256.h"
 
 #include <zstd.h>
@@ -503,7 +504,7 @@ namespace FASTag
   bool TaxIndex::mapV2_(const std::filesystem::path& path, std::string* err)
   {
 #ifdef _WIN32
-    HANDLE fh = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+    HANDLE fh = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (fh == INVALID_HANDLE_VALUE) { if (err) *err = "cannot open " + path.string(); return false; }
     return mapOpened_(reinterpret_cast<std::intptr_t>(fh), path.string(), err);
@@ -696,7 +697,7 @@ namespace FASTag
       bool open(const std::filesystem::path& path)
       {
 #ifdef _WIN32
-        fh = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        fh = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (fh == INVALID_HANDLE_VALUE) return false;
         LARGE_INTEGER sz;
         if (GetFileSizeEx(fh, &sz) == 0 || sz.QuadPart <= 0) return false;
@@ -1413,7 +1414,7 @@ namespace FASTag
     void openChecked(const fs::path& p, OpenedFile& f)
     {
 #ifdef _WIN32
-      HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+      HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
       if (h == INVALID_HANDLE_VALUE)
       {
@@ -1483,14 +1484,7 @@ namespace FASTag
     }
 
     /// Replaces @p to by @p from atomically (an existing @p to included).
-    bool replaceFile(const fs::path& from, const fs::path& to)
-    {
-#ifdef _WIN32
-      return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
-#else
-      return std::rename(from.c_str(), to.c_str()) == 0;
-#endif
-    }
+    bool replaceFile(const fs::path& from, const fs::path& to) { return FASTag::replaceFileAtomic(from, to); }
 
     /// Writes @p n bytes to the NEW file @p p (0600, no link followed) and
     /// flushes them to the disk. @p created tells whether @p p is this call's

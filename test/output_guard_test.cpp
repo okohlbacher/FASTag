@@ -4,7 +4,7 @@
 // written directly, next/adopt), and the run's atomic outputs (Outputs):
 // nothing replaced before commit(), commit order, -out last, discard,
 // removeAtCommit, stageInFolder, rename over an existing file (Windows:
-// MoveFileExW), hard links of an earlier file keep it, a failed rename rolling
+// replaceFileAtomic), hard links of an earlier file keep it, a failed rename rolling
 // back every output renamed before it, no temporary or backup file left, and
 // SIGTERM/SIGINT removing the temporary files and still ending the process.
 //
@@ -413,7 +413,8 @@ int main(int argc, char** argv)
     // A failed rename itself (not a pre-check) of the last output, after
     // two have been renamed: the injected failure (FASTAG_TEST_FAIL_RENAME,
     // every platform) and, on Windows, a target held open without
-    // FILE_SHARE_DELETE (MoveFileExW cannot replace it).
+    // FILE_SHARE_DELETE for the whole commit (no rename can replace it;
+    // replaceFileAtomic gives up after its ~1.5 s of retries).
     for (int variant = 0; variant < 2; ++variant)
     {
 #ifndef _WIN32
