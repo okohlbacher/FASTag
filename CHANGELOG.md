@@ -31,7 +31,8 @@ to use instead.
   is ignored with one warning line, `Warning: -alkylation_alias_budget is removed in 1.22: the alias budget is now
   the default; use -alkylation_alias_needs_database to turn it off (ignored in <file>, which holds its old default
   0.0)`, and the run goes on with the new default (owner decision 2026-12-07; the file is not changed). Any other
-  value in an INI, and the item in a JSON `-ini`, still stop with exit code 6. The table marks such a row with its
+  value in an INI, the item in a JSON `-ini` (or in a UTF-16 INI, or as an ITEM with an end tag: forms `-write_ini`
+  never writes) still stop with exit code 6. The table marks such a row with its
   new column `ini_at_default` (`ignore`). The app drops the saved value from settings, presets, imported INIs and
   History re-runs and names it in its one summary line, also at `0.0`.
 

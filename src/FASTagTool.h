@@ -157,6 +157,11 @@ std::string taxonomyDir_();
 /// defaults (post-1.13.1, msfragger).
 inline std::set<std::string> g_cli_options;
 
+/// 1.22: the temporary copy of the -ini file without its ignored items (main(); removed-options.tsv
+/// ini_at_default), or empty. TOPPBase has read it once main_() runs, which removes it first, so that a
+/// signal or a stop request later in the run leaves no copy behind; main() removes it too (early exits).
+inline std::string g_temp_ini;
+
 /// FASTAG_FULL_PRECISION=1: the tag TSV writes nterm_mass, cterm_mass and
 /// evalue in shortest round-trip form, so a differential test reads the
 /// doubles -digest_out counted. Deliberately not an option.

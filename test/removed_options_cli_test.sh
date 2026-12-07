@@ -251,7 +251,8 @@ grep -q '<ITEM name="alkylation_alias_budget" value="0.0" ' "$G121" || fail "the
 WARN="Warning: -alkylation_alias_budget is removed in 1.22: the alias budget is now the default; use -alkylation_alias_needs_database to turn it off"
 mkdir -p "$TMP/t5" "$TMP/tmpdir"
 cp "$G121" "$TMP/t5/old121.ini"
-TMPDIR="$TMP/tmpdir" "$BIN" -in "$IN" -out "$TMP/t5/a.tsv" -ini "$TMP/t5/old121.ini" -threads 2 > /dev/null 2> "$TMP/t5/a.err" </dev/null \
+# the temporary directory: TMPDIR on POSIX, TMP / TEMP on Windows
+TMPDIR="$TMP/tmpdir" TMP="$TMP/tmpdir" TEMP="$TMP/tmpdir" "$BIN" -in "$IN" -out "$TMP/t5/a.tsv" -ini "$TMP/t5/old121.ini" -threads 2 > /dev/null 2> "$TMP/t5/a.err" </dev/null \
   || { cat "$TMP/t5/a.err" >&2; fail "a 1.21.2 INI (alkylation_alias_budget 0.0) does not load"; }
 [ "$(tr -d '\r' < "$TMP/t5/a.err" | grep -c '^Warning: -alkylation_alias_budget is removed in 1.22')" = 1 ] \
   || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: not one warning line"; }

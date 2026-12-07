@@ -28,7 +28,8 @@ namespace FASTag::Removed
     std::string old_default;  ///< the default in the last release that had it (the CLI: ini_ignore_at_default)
     /// Column ini_at_default "ignore" (1.22, owner 2026-12-07): an item of an XML -ini file (INI or CTD) that holds
     /// old_default is ignored with a warning instead of stopping the run; any other value, the command line and a
-    /// JSON -ini still stop it.
+    /// JSON -ini still stop it, and so do a UTF-16 file and an ITEM with an end tag (fail closed: only a
+    /// self-closing item of a single-byte or UTF-8 file is cut from the copy main() gives TOPPBase).
     bool ini_ignore_at_default = false;
   };
 

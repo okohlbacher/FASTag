@@ -511,6 +511,12 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
 
 TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 {
+  // TOPPBase has read the -ini copy (main(), 1.22 ini_at_default): remove it now, before anything long runs.
+  if (!g_temp_ini.empty())
+  {
+    std::error_code ec;
+    std::filesystem::remove(g_temp_ini, ec);
+  }
   // The phases of a run, in order; each starts at a "// ---- phase N" banner:
   //   (1) option checks, refusals and tagging parameters
   //   (2) report setup: digest, label and mass-gap tables, run rows
@@ -7586,22 +7592,35 @@ int main(int argc, const char** argv)
       size_t at = 0;
       for (size_t i = 1; i + 1 < args.size(); ++i)
         if (std::strcmp(args[i], "-ini") == 0 || std::strcmp(args[i], "--ini") == 0) at = i + 1;
+      // A new file (exclusive create: never an existing one), readable by the user only, with the original's
+      // extension (TOPPBase picks the parser by it).
       std::error_code ec;
       const std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
       std::random_device rd;
-      const std::filesystem::path tmp =
-          dir / ("FASTag-ini-" + std::to_string(rd()) + std::filesystem::path(args[at]).extension().string());
-      std::ofstream out(tmp, std::ios::binary);
-      out << filtered_ini;
-      out.close();
-      if (ec || at == 0 || !out)
+      std::filesystem::path tmp;
+      std::FILE* f = nullptr;
+      for (int attempt = 0; !ec && at != 0 && !f && attempt < 16; ++attempt)
       {
-        std::cerr << "Error: cannot write a copy of the -ini file without its ignored items to " << tmp.string()
+        tmp = dir / ("FASTag-ini-" + std::to_string(rd()) + "-" + std::to_string(rd()) +
+                     std::filesystem::path(args[at]).extension().string());
+        f = std::fopen(tmp.string().c_str(), "wbx");
+      }
+      bool ok = f != nullptr;
+      if (f)
+      {
+        temp_ini.path = tmp.string();
+        std::filesystem::permissions(tmp, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                                     ec);
+        ok = std::fwrite(filtered_ini.data(), 1, filtered_ini.size(), f) == filtered_ini.size();
+        ok = std::fclose(f) == 0 && ok;
+      }
+      if (!ok)
+      {
+        std::cerr << "Error: cannot write a copy of the -ini file without its ignored items to " << dir.string()
                   << std::endl;
-        std::filesystem::remove(tmp, ec);
         return TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
       }
-      temp_ini.path = tmp.string();
+      g_temp_ini = temp_ini.path;
       args[at] = temp_ini.path.c_str();
     }
   }
