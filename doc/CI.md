@@ -914,37 +914,23 @@ B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decis
 - Started by the green gui-matrix run of a `release/*` dispatch (the candidate's gate), or by a dispatch:
   `gh workflow run release-finish.yml -f version=X.Y.Z -f dry_run=false` (`dry_run` defaults to true: every check
   and the decision, no merge, tag or comment; `-f tag=vX.Y.Z-rehearsal` evaluates another tag name, dry runs only).
-- **The label arrives through a relay**, `release-label.yml`: on `pull_request` (labeled), if the label is
-  release-approved, the PR open, from this repository's `release/*` into main, and the sender `RELEASE_OWNER`, it
-  runs `gh workflow run release-finish.yml --ref main -f version=X.Y.Z -f dry_run=false -f pr=N` with GITHUB_TOKEN
-  (a dispatch is one of the two events such a token may start; the labelled PR goes along, since a branch may have
-  PRs into other bases). Only `actions: write`, no checkout, no action, no secret; the branch must match
-  `release/X.Y.Z`. `release/rehearsal-X.Y.Z` dispatches a dry run of X.Y.Z (a rehearsal of the relay; give the
-  rehearsal branch a commit of its own, see "Release pull requests"). A `pull_request` workflow runs the PR's
-  merge-ref copy of its file, so its inline shell is the branch's: only collaborators can push a same-repository
-  branch, and they can dispatch workflows anyway, so `actions: write` there grants nothing new; forks get no
-  write token. GitHub runs no `pull_request` workflow on a PR with merge conflicts: label such a PR, and nothing
-  happens; resolve the conflict or dispatch by hand. release-finish decides everything again (label by the owner after the last push,
-  candidates, tag); the relay only rings. Why not `pull_request_target`: GitHub restricts it on public
-  repositories by default; the label run ended in startup_failure (run 47773751350, 1.21.3), and the owner keeps
-  that Actions policy. A failed relay shows as a red check on the release PR.
-- decide (read token plus pull-requests: write for its comments, no secret): the release PR (head `release/X.Y.Z` in this repository, base main, open or
-  merged); `CMakeLists.txt` at its head names X.Y.Z; the three candidates of the head's tree, as
-  `tools/release-preflight.sh --candidates` (a `workflow_dispatch` run on the branch whose "release candidate" /
-  "gui release gate" job passed; an API error is retried, then fails, never "absent"; candidates still running are
-  waited for up to 45 min on the gate trigger, a red one with nothing green or running fails at once; any green
-  run of the tree counts, as in the preflight); for ci.yml and windows.yml also that the tag run can promote the
-  candidate (among the newest 50 completed dispatch runs, `release-candidate-manifest` unexpired); the tag
-  (absent, or annotated on the head commit; elsewhere or lightweight: fail, never moved); the label (above). Merged and tagged on the same
-  commit: no-op. Missing label: "not ready", no comment; a stale label: "not ready" and a comment.
-- apply (job in Environment `release`, the only job that sees `RELEASE_TOKEN`): first decides again, so a label
-  withdrawn, a head, base or tag moved, or a release finished meanwhile by another run stops it (or makes it a
-  no-op); then `gh pr merge --merge --match-head-commit <head>`, a check that the PR is merged into main with
-  that head, and an annotated tag `vX.Y.Z` ("FASTag X.Y.Z") on the head commit, i.e. the
-  candidates' commit, not the merge commit (promotion matches the tree; HANDOFF, 1.19.0), pushed with the PAT
-  (passed through the environment, never argv). The tag run of ci.yml and windows.yml then promotes and publishes.
-  Without `RELEASE_TOKEN` it comments "gates green ... set RELEASE_TOKEN or tag by hand" with the exact commands
-  (one `&&` chain, also in the job summary) and succeeds; if the comment cannot be posted, the job fails. Failures comment on the PR, mentioning the owner. One run per version at a time, never cancelled.
+- **The label arrives through a relay, in two hops.** `release-label.yml` runs on `pull_request` (labeled) with no
+  permissions at all and only succeeds (an echo) when the label is release-approved, the PR open, from this
+  repository's `release/*` into main, and the sender `RELEASE_OWNER`. `release-label-relay.yml` runs on its
+  completion (`workflow_run`, always main's file) and, for a successful `pull_request` run on this repository's
+  `release/*` branch whose actor and triggering actor are `RELEASE_OWNER`, runs `gh workflow run release-finish.yml
+  --ref main -f version=X.Y.Z -f dry_run=false -f pr=N` with GITHUB_TOKEN (a dispatch is one of the two events such
+  a token may start; the labelled PR goes along, since a branch may have PRs into other bases). Only `actions:
+  write`, no checkout, no action, no secret; the branch must match `release/X.Y.Z`. `release/rehearsal-X.Y.Z`
+  dispatches a dry run of X.Y.Z (a rehearsal; give the rehearsal branch a commit of its own, such as a CHANGELOG
+  whitespace change, see "Release pull requests"). Why two hops: a `pull_request` workflow runs the PR's merge-ref
+  copy of its file, so a branch could rewrite a one-hop relay's conditions and keep its write token (both reviews of
+  #295); the write now sits where no branch can change it. release-finish decides everything again (label by the
+  owner after the last push, candidates, tag); the relay only rings. Why not `pull_request_target`: GitHub restricts
+  it on public repositories by default; the label run ended in startup_failure (run 47773751350, 1.21.3), and the
+  owner keeps that Actions policy. GitHub runs no `pull_request` workflow on a PR with merge conflicts: label such a
+  PR and nothing happens; resolve the conflict or dispatch by hand. A failed hop shows as a red run (hop 1 as a
+  check on the PR).
 - Security: `workflow_run` runs with this repository's rights, so nothing here checks out or runs pull
   request code. The scripts come from the default branch, also on a dispatch from another ref (whose workflow
   file is that ref's, hence the Environment restricted to main below),
@@ -1000,7 +986,7 @@ passed in 110 s. Two parts:
   already, so both must be re-run together, by hand.
 
 **Every stage has a GitHub-side alarm** (no local watch is the mechanism): candidates and GUI gate:
-release-notify (job comment); the label: release-label (a red check on the PR) and release-finish (a comment
+release-notify (job comment); the label: release-label and release-label-relay (red runs) and release-finish (a comment
 when it stops); finish: release-finish; tag runs: release-notify (job tag-run); publication: post-release's report.
 
 **Owner's one-time setup.**
@@ -1030,9 +1016,9 @@ bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry 
 token) and `post_release_test.sh` (tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
 token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
 that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads; the
-relay's step as written in release-label.yml: which dispatch each branch name starts), `release_commit_test.sh`
-(version-bump commit or not; every skip path asks it, every merge gate re-checks it with the base's copy) and `studio_runner_test.sh` (no `pull_request_target` anywhere; the relay's and
-the tag-run job's triggers, conditions and permissions).
+relay's step as written in release-label-relay.yml: which dispatch each branch name starts), `release_commit_test.sh`
+(version-bump commit or not; every skip path asks it, every merge gate re-checks it with the base's copy) and `studio_runner_test.sh` (no `pull_request_target` anywhere; both label hops' and
+the tag-run job's exact triggers, conditions, steps and permissions).
 
 # CI: One conda solve per run
 

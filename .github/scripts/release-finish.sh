@@ -11,7 +11,7 @@
 #   PR        the release PR's number, if the event names it (else: the PR of
 #             head release/X.Y.Z, newest first)
 #   TRIGGER   gate (the GUI release gate's run completed green) or dispatch
-#             (by hand, or release-label.yml when the label was added)
+#             (by hand, or release-label-relay.yml when the label was added)
 #   DRY_RUN   true: every check is made and reported, nothing is changed; a
 #             missing label is reported but does not stop the report
 #   TAG       dry run only: evaluate this tag name instead of vX.Y.Z (a

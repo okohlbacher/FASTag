@@ -28,10 +28,11 @@
 #     release/*, no checkout, PR comments only; job tag-run for red v* push
 #     runs of ci.yml and windows.yml, the default branch's scripts, comments,
 #     issues and the one rerun; doc/CI.md "Release pull requests");
-#   - release-label.yml, the label's relay: pull_request labeled only, the
+#   - the label in two hops: release-label.yml (pull_request labeled, the
 #     owner's release-approved on this repository's release/* PR into main,
-#     no checkout, no action, no secret, actions: write only, and it only
-#     dispatches release-finish.yml on main;
+#     no permissions, an echo) and release-label-relay.yml (workflow_run of
+#     it, the owner's successful run; actions: write only, no checkout, no
+#     action, no secret; it only dispatches release-finish.yml on main);
 #   - every release-candidate part records its runner (rc-manifest.py
 #     --runner, self-hosted with the runner's name).
 # Needs python3 with PyYAML (installed with pip --user when missing).
@@ -63,6 +64,21 @@ def load(name):
 
 
 STUDIO = {"ci.yml", "test-matrix.yml", "gui-matrix.yml"}
+OWN = "(vars.RELEASE_OWNER || github.repository_owner)"
+LABEL_IF = ("github.event.label.name == 'release-approved' && github.event.pull_request.state == 'open'"
+            " && startsWith(github.event.pull_request.head.ref, 'release/')"
+            " && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'main'"
+            " && github.event.sender.login == " + OWN)
+RELAY_IF = ("github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'pull_request'"
+            " && github.event.workflow_run.head_repository.full_name == github.repository"
+            " && startsWith(github.event.workflow_run.head_branch, 'release/')"
+            " && github.event.workflow_run.actor.login == " + OWN +
+            " && github.event.workflow_run.triggering_actor.login == " + OWN)
+TAG_RUN_IF = ("github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v')"
+              " && github.event.workflow_run.head_repository.full_name == github.repository"
+              " && (github.event.workflow_run.path == '.github/workflows/ci.yml' || github.event.workflow_run.path == '.github/workflows/windows.yml')"
+              " && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out'"
+              " || github.event.workflow_run.conclusion == 'startup_failure' || github.event.workflow_run.conclusion == 'cancelled')")
 DECIDED = ("needs.version.outputs.macos_runner == 'studio'", "needs.plan.outputs.macos_runner == 'studio'",
            "github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && (vars.MACOS_RUNNER == '' || vars.MACOS_RUNNER == 'studio'))) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner")
 hook = open(os.path.join(root, "tools", "studio-runner", "job-started.sh")).read()
@@ -89,26 +105,36 @@ for name in sorted(os.listdir(wfdir)):
     check("pull_request_target" not in events, "%s: no pull_request_target (restricted on public repositories; release-label.yml relays the label)" % name)
     default_ref = "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}"
     if name == "release-label.yml":
-        # The label's relay (doc/CI.md "Release finish and post-release"):
-        # pull_request, not pull_request_target; it rings release-finish's
-        # bell and nothing else.
+        # Hop 1 of the label (doc/CI.md "Release finish and post-release"):
+        # pull_request, not pull_request_target; the PR's own copy of this
+        # file runs, so it holds no right and runs nothing but an echo.
         check(events == {"pull_request"} and on["pull_request"] == {"types": ["labeled"]}, "%s: pull_request labeled only" % name)
+        check(list(wf["jobs"]) == ["label"], "%s: one job" % name)
+        j = wf["jobs"]["label"]
+        check(" ".join(str(j.get("if", "")).split()) == LABEL_IF, "%s: the exact label condition (owner, release/*, this repository, into main)" % name)
+        check(wf.get("permissions") == {} and j.get("permissions") == {}, "%s: no permissions at all" % name)
+        st = j.get("steps") or []
+        check(len(st) == 1 and "uses" not in st[0] and "secrets." not in json.dumps(j) and "GH_TOKEN" not in json.dumps(j)
+              and re.fullmatch(r'echo "[^"$]*(\$\w+[^"$]*)*"', (st[0].get("run") or "").strip()) is not None,
+              "%s: one step, an echo, no token, no action" % name)
+        continue
+    if name == "release-label-relay.yml":
+        # Hop 2: workflow_run (the default branch's file) of release-label,
+        # the owner's successful pull_request run on release/*; it dispatches
+        # release-finish.yml on main and nothing else.
+        check(events == {"workflow_run"} and on["workflow_run"] == {"workflows": ["release-label"], "types": ["completed"]},
+              "%s: workflow_run completed of release-label only" % name)
         check(list(wf["jobs"]) == ["relay"], "%s: one job" % name)
-        j = wf["jobs"]["relay"]; cond = str(j.get("if", "")); jt = json.dumps(j)
-        for x in ("github.event.label.name == 'release-approved'", "github.event.pull_request.state == 'open'",
-                  "startsWith(github.event.pull_request.head.ref, 'release/')",
-                  "github.event.pull_request.head.repo.full_name == github.repository", "github.event.pull_request.base.ref == 'main'",
-                  "github.event.sender.login == (vars.RELEASE_OWNER || github.repository_owner)"):
-            check(x in cond and "||" not in cond.replace("(vars.RELEASE_OWNER || github.repository_owner)", ""), "%s: relay requires %s (and no alternative)" % (name, x))
-        check(j.get("permissions") == {"actions": "write"}, "%s: relay has actions: write only" % name)
-        check(wf.get("permissions") == {}, "%s: no default permissions" % name)
+        j = wf["jobs"]["relay"]; jt = json.dumps(j)
+        check(" ".join(str(j.get("if", "")).split()) == RELAY_IF, "%s: the exact relay condition" % name)
+        check(j.get("permissions") == {"actions": "write"} and wf.get("permissions") == {}, "%s: relay has actions: write only" % name)
         check(str(j.get("runs-on", "")).startswith("ubuntu"), "%s: relay is GitHub-hosted" % name)
-        check(all("uses" not in st for st in j.get("steps") or []) and "secrets." not in jt, "%s: relay checks out nothing, uses no action, names no secret" % name)
-        check(len(j.get("steps") or []) == 1, "%s: relay has exactly one step" % name)
-        runs = [st.get("run") or "" for st in j.get("steps") or []]
-        check(all("${{" not in r for r in runs), "%s: relay passes event values through env, never ${{ }} in run" % name)
-        allr = "\n".join(runs)
-        check(re.findall(r"\bgh\s+\S+(?:\s+\S+)?", allr) == ["gh workflow run"] and "release-finish.yml -R \"$REPO\" --ref main" in allr,
+        steps = j.get("steps") or []
+        check(len(steps) == 1 and "uses" not in steps[0] and "secrets." not in jt, "%s: relay is one run step: no checkout, no action, no secret" % name)
+        allr = "\n".join(st.get("run") or "" for st in steps)
+        check("${{" not in allr, "%s: relay passes event values through env, never ${{ }} in run" % name)
+        check(re.findall(r"\bgh\s+\S+(?:\s+\S+)?", allr) == ["gh workflow run"] and "release-finish.yml -R \"$REPO\" --ref main" in allr
+              and not re.search(r"\b(curl|wget|git|python3?|node|eval|source)\b", allr),
               "%s: relay only dispatches release-finish.yml on main" % name)
         continue
     if name == "release-notify.yml":
@@ -134,8 +160,7 @@ for name in sorted(os.listdir(wfdir)):
                 for x in ("github.event.workflow_run.event == 'push'", "startsWith(github.event.workflow_run.head_branch, 'v')",
                           "github.event.workflow_run.path == '.github/workflows/ci.yml' || github.event.workflow_run.path == '.github/workflows/windows.yml'"):
                     check(x in cond, "%s: job %s requires %s" % (name, jn, x))
-                for x in ("github.event.workflow_run.conclusion == 'failure'", "github.event.workflow_run.conclusion == 'cancelled'"):
-                    check(x in cond, "%s: job %s requires %s" % (name, jn, x))
+                check(" ".join(cond.split()) == TAG_RUN_IF, "%s: job %s has the exact tag-run condition" % (name, jn))
                 steps = j.get("steps") or []
                 check(len(steps) == 2 and str(steps[0].get("uses", "")).startswith("actions/checkout@")
                       and (steps[1].get("run") or "").strip() == "bash .github/scripts/tag-run-alarm.sh",

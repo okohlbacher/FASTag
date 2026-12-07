@@ -15,7 +15,7 @@ name: release-finish
 # - workflow_dispatch: version, dry_run (every check, no change; tag: a tag
 #   name to evaluate instead of vX.Y.Z, dry runs only). The label
 #   release-approved added by RELEASE_OWNER (the gate may already be green)
-#   arrives this way too: release-label.yml dispatches this workflow on main
+#   arrives this way too: release-label.yml and release-label-relay.yml dispatch this workflow on main
 #   (pull_request_target is restricted on public repositories by default and
 #   ended in startup_failure, run 47773751350).
 #
@@ -48,7 +48,7 @@ on:
         description: 'Dry run only: evaluate this tag name instead of vX.Y.Z (a rehearsal on a finished release)'
         default: ''
       pr:
-        description: 'The release PR (release-label.yml passes the labelled one; empty: the newest PR of release/X.Y.Z)'
+        description: 'The release PR (release-label-relay.yml passes the labelled one; empty: the newest PR of release/X.Y.Z)'
         default: ''
 
 permissions: {}
