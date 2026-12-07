@@ -178,7 +178,8 @@ qcd "$TMP/ndqc.tsv" psm_estimate | grep -q "calibration table could not be read 
 printf '\357\273\277# version: test-v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/cal.tsv"
 "$BIN" -in "$IN" -out "$TMP/bom.tsv" "${LOOSE[@]}" -qc_out "$TMP/bomqc.tsv" -qc_psm_calibration "$TMP/cal.tsv" > "$TMP/bom.log" 2>&1 \
   || { cat "$TMP/bom.log" >&2; fail "(j) a BOM table made the run fail"; }
-printf '# version: test-v1\nklass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/cal.tsv"
+# (the BOM hides the version line too: the BOM'd line is read as the header, so no version is read)
+printf 'klass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/cal.tsv"
 "$BIN" -in "$IN" -out "$TMP/kl.tsv" "${LOOSE[@]}" -qc_out "$TMP/klqc.tsv" -qc_psm_calibration "$TMP/cal.tsv" > "$TMP/kl.log" 2>&1 \
   || { cat "$TMP/kl.log" >&2; fail "(j) a table without class made the run fail"; }
 awk -F'\t' '$1 == "qc"' "$TMP/bomqc.tsv" > "$TMP/bomqc.rest"

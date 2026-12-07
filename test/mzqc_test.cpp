@@ -637,7 +637,8 @@ namespace
           "TSV mode: zero/NaN/negative/infinite/no-peak/unread MS2");
     CHECK(tsv.nativeIds().empty() && tsv.selectedIonKeys().empty() && et[7].tic == 0 && std::isnan(et[7].sn),
           "TSV mode: no native ids, selected ions, TIC or S/N");
-    CHECK(full.nativeIds().size() == run.size() && full.selectedIonKeys().size() == 6 && ef[7].tic == 6,
+    // Selected ions: every MS2 scanned (the unread one too), 501-504 and 511-513.
+    CHECK(full.nativeIds().size() == run.size() && full.selectedIonKeys().size() == 7 && ef[7].tic == 6,
           "full mode still collects them");
     // The seven qc_version 5 rows of a subsample: the run-wide four are n/a, the sample's medians stay.
     const auto get = [](const std::vector<Row>& rs, const std::string& k) -> std::string {
