@@ -80,6 +80,7 @@
 
 #include <fstream>
 #include <ios>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -288,6 +289,44 @@ namespace FASTag
     private:
       bool held_ = false;
 #endif
+    };
+
+    /**
+      @brief Writes a staged output back to the disk while it is still being written (Linux).
+
+      The commit flushes every temporary file to the disk before the renames
+      (fsync). A tag table of several GB written in a few seconds is then
+      written back only at its end: on ext4 at the close() after the loop
+      (truncating the staged file at its open makes close() start the
+      write-back, auto_da_alloc), on other file systems in the commit's
+      fsync; either way the run waited for the whole file (1.3 s for 4.1 GB
+      on dax). This starts the write-back of the part already written every
+      WRITE_BEHIND_STEP bytes from a thread of its own (sync_file_range,
+      SYNC_FILE_RANGE_WRITE: start, do not wait), so it overlaps the run and
+      the end waits only for the rest. Best effort: a file it cannot open,
+      or a failing call, only stops it; the commit's fsync stays the
+      guarantee. The file's bytes are not touched. Elsewhere it does nothing.
+    */
+    class WriteBehind
+    {
+    public:
+      /// Bytes written between two write-back requests.
+      static constexpr long long WRITE_BEHIND_STEP = 64ll << 20;
+      /**
+        @brief Starts the write-back thread for @p path (a staged temporary file; nothing for "").
+        @param[in] path The file another stream is writing.
+      */
+      explicit WriteBehind(const std::string& path);
+      /// @brief Stops the thread (stop()).
+      ~WriteBehind();
+      /// @brief Stops the thread and closes its handle; the data not yet written back stays to the close and the commit.
+      void stop();
+      WriteBehind(const WriteBehind&) = delete;
+      WriteBehind& operator=(const WriteBehind&) = delete;
+
+    private:
+      struct Impl;
+      std::unique_ptr<Impl> impl_;
     };
   }
 

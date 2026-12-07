@@ -12,6 +12,8 @@
 // SPDX-License-Identifier: MIT
 #include "OutputGuard.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -19,6 +21,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef _WIN32
@@ -597,6 +600,46 @@ int main(int argc, char** argv)
     check(slurp(dir + "/ign.tsv") == "still here\n", "ignored-SIGTERM content");
   }
 #endif
+
+  // ---- Outputs::WriteBehind --------------------------------------------------
+  // The bytes of a file written while its write-back runs are the bytes
+  // written (a step and a part, so the thread starts the write-back of a
+  // whole step; each 1000-byte chunk carries its own letter, so a lost or
+  // moved chunk shows); an empty path, a missing file and a second stop()
+  // do nothing.
+  {
+    const std::string wb = dir + "/write-behind.tsv";
+    const long long total = Outputs::WriteBehind::WRITE_BEHIND_STEP + 12345;
+    const auto letter = [](long long n) { return static_cast<char>('a' + (n / 1000) % 26); };
+    {
+      std::ofstream o(wb, std::ios::binary);
+      Outputs::WriteBehind behind(wb);
+      for (long long n = 0; n < total; n += 1000)
+      {
+        const std::string chunk(static_cast<size_t>(std::min<long long>(1000, total - n)), letter(n));
+        o.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+        if (n % (8ll << 20) == 0) o.flush();
+      }
+      o.flush();
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));  // a few of the thread's rounds
+      behind.stop();
+      behind.stop();
+    }
+    std::ifstream r(wb, std::ios::binary);
+    std::vector<char> buf(1000);
+    long long n = 0;
+    bool same = true;
+    while (same && (r.read(buf.data(), 1000), r.gcount() > 0))
+    {
+      for (std::streamsize i = 0; i < r.gcount(); ++i) same = same && buf[static_cast<size_t>(i)] == letter(n);
+      n += r.gcount();
+    }
+    check(same && n == total, "WriteBehind: the file holds exactly the bytes written");
+    r.close();
+    { Outputs::WriteBehind none(""); }
+    { Outputs::WriteBehind missing(dir + "/no-such-file.tsv"); }
+    fs::remove(wb);
+  }
 
   fs::remove_all(root);
   if (failures)
