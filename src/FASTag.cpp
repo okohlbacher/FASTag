@@ -3079,6 +3079,34 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       }
     if (n_direct == 0 && n_openms >= FASTag::IndexedMzMLReader::DIRECT_PROBE) fastmz->setDirectDecoding(false);
   };
+  // Thermo .raw: a picked scan is read in full (with its parent MS1 for the
+  // precursor intensity) only now, while the candidate pass read its
+  // metadata and peaks. As the probe read every picked scan in full before
+  // anything else used it, so does this, right after the pick (in parallel,
+  // the first failure in probe order rethrown): a scan whose full read fails
+  // stops the run here, as before, also when no measurement follows (a
+  // given complement window) and before the ion-trap checks. Other readers
+  // read a picked spectrum as the candidate pass did.
+  const auto check_picked = [&](const std::vector<Size>& picked) {
+    if (!vra) return;
+    const int team = read_threads;
+    static_cast<void>(team);  // used by the pragma only
+    std::vector<std::exception_ptr> failed(picked.size());
+#pragma omp parallel for schedule(dynamic, 1) num_threads(team)
+    for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(picked.size()); ++k)
+    {
+      try
+      {
+        static_cast<void>(thermo_probe_reader().getSpectrum(picked[static_cast<Size>(k)]));
+      }
+      catch (...)
+      {
+        failed[static_cast<Size>(k)] = std::current_exception();
+      }
+    }
+    for (const std::exception_ptr& e : failed)
+      if (e) std::rethrow_exception(e);
+  };
   // A probe's spectra, by index into the run: read (and sorted) by the
   // thread that tags each one, so no more than one spectrum per thread is
   // held at a time. mzPeak input: the copies its probe pass keeps (held).
@@ -3262,6 +3290,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     namespace CT = FASTag::ComplTol;
     const double window = CT::measurementWindow(p.frag_tol, p.tol_ppm);
     const std::vector<Size> probe_specs = CT::pickProbe(probe_cands.all, compl_probe_want, 0x50524F42u);
+    check_picked(probe_specs);
     const ComplProbe cp =
         measure_complement(probe_specs, len_params.front(), len_params_cz.empty() ? nullptr : &len_params_cz.front(),
                            window);
@@ -3343,6 +3372,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     namespace CT = FASTag::ComplTol;
     const std::vector<Size> it_specs = CT::pickProbe(probe_cands.itms, compl_probe_want, 0x50524F42u);
+    check_picked(it_specs);
     t_step = step_("itms_draw", t_step);
     // 1.20.1 (G3): -isotope_error's resolution check (Hyp::validate, phase 1)
     // saw -fragment_tolerance only; the run's ion-trap MS2 are tagged at

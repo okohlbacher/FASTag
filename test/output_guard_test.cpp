@@ -603,22 +603,21 @@ int main(int argc, char** argv)
 
   // ---- Outputs::WriteBehind --------------------------------------------------
   // The bytes of a file written while its write-back runs are the bytes
-  // written; an empty path, a missing file and a second stop() do nothing.
+  // written (a step and a part, so the thread starts the write-back of a
+  // whole step; each 1000-byte chunk carries its own letter, so a lost or
+  // moved chunk shows); an empty path, a missing file and a second stop()
+  // do nothing.
   {
     const std::string wb = dir + "/write-behind.tsv";
-    std::string want;
+    const long long total = Outputs::WriteBehind::WRITE_BEHIND_STEP + 12345;
+    const auto letter = [](long long n) { return static_cast<char>('a' + (n / 1000) % 26); };
     {
       std::ofstream o(wb, std::ios::binary);
       Outputs::WriteBehind behind(wb);
-      const std::string line(1000, 'x');
-      // A step and a part: the thread starts the write-back of the whole step.
-      const long long total = Outputs::WriteBehind::WRITE_BEHIND_STEP + 12345;
-      want.reserve(static_cast<size_t>(total));
-      for (long long n = 0; n < total; n += static_cast<long long>(line.size()))
+      for (long long n = 0; n < total; n += 1000)
       {
-        const size_t k = static_cast<size_t>(std::min<long long>(static_cast<long long>(line.size()), total - n));
-        o.write(line.data(), static_cast<std::streamsize>(k));
-        want.append(line, 0, k);
+        const std::string chunk(static_cast<size_t>(std::min<long long>(1000, total - n)), letter(n));
+        o.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
         if (n % (8ll << 20) == 0) o.flush();
       }
       o.flush();
@@ -626,10 +625,19 @@ int main(int argc, char** argv)
       behind.stop();
       behind.stop();
     }
-    check(slurp(wb) == want, "WriteBehind: the file holds exactly the bytes written");
+    std::ifstream r(wb, std::ios::binary);
+    std::vector<char> buf(1000);
+    long long n = 0;
+    bool same = true;
+    while (same && (r.read(buf.data(), 1000), r.gcount() > 0))
+    {
+      for (std::streamsize i = 0; i < r.gcount(); ++i) same = same && buf[static_cast<size_t>(i)] == letter(n);
+      n += r.gcount();
+    }
+    check(same && n == total, "WriteBehind: the file holds exactly the bytes written");
+    r.close();
     { Outputs::WriteBehind none(""); }
     { Outputs::WriteBehind missing(dir + "/no-such-file.tsv"); }
-    check(true, "WriteBehind: an empty path and a missing file do nothing");
     fs::remove(wb);
   }
 
