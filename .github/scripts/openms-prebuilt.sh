@@ -67,9 +67,12 @@ ghr() {
 }
 unknown() { echo "::error::prebuilt OpenMS: $1: unknown (GitHub API: $(tail -1 "$PB_ERR" 2>/dev/null)), not absent; re-run this job"; exit 1; }
 # asset NAME: "ok <id>", "broken <id>", "none" or "unknown" (the API failed; all pages, one array).
+# RID: the release's id once a read confirmed it (fetch, upload): then a later 404 of the tag (a lagging replica) is
+# not "no release".
+RID=""
 asset() {
-  local rid a rc=0
-  rid=$(ghr "repos/$REPO/releases/tags/$REL" --jq .id) || rc=$?
+  local rid=$RID a rc=0
+  [ -n "$rid" ] || rid=$(ghr "repos/$REPO/releases/tags/$REL" --jq .id) || rc=$?
   [ "$rc" = 4 ] && { echo none; return; }
   [ "$rc" = 0 ] && [[ "$rid" =~ ^[0-9]+$ ]] || { echo unknown; return; }
   a=$(ghr "repos/$REPO/releases/$rid/assets?per_page=100" --paginate) || { echo unknown; return; }
@@ -108,9 +111,12 @@ fetch)
   [[ "$pin" =~ ^[0-9a-f]{64}$ ]] || miss "$KEY is not pinned in $PIN_FILE"
   [[ "$REL" =~ ^deps-openms-[0-9a-f]{8}$ ]] || miss "odd deps release name $REL"
   # releases/tags/ never returns a draft; it must be a prerelease of that tag.
-  rc=0; st=$(ghr "repos/$REPO/releases/tags/$REL" --jq '"\(.prerelease) \(.draft) \(.tag_name)"') || rc=$?
+  rc=0; st=$(ghr "repos/$REPO/releases/tags/$REL" --jq '"\(.prerelease) \(.draft) \(.tag_name) \(.id)"') || rc=$?
   [ "$rc" != 4 ] || miss "no release $REL"
   [ "$rc" = 0 ] || unknown "the release $REL could not be read"
+  # An odd 200 body (no booleans, no id) is not "not a prerelease".
+  [[ "$st" =~ ^(true|false)\ (true|false)\ [^\ ]+\ [0-9]+$ ]] || { echo "odd answer: '$st'" > "$PB_ERR"; unknown "the release $REL gave an odd answer"; }
+  RID=${st##* }; st=${st% *}
   [ "$st" = "true false $REL" ] || miss "$REL is not a published prerelease ($st)"
   d="${RUNNER_TEMP:-/tmp}/openms-prebuilt"
   start=$(date +%s)
@@ -176,7 +182,9 @@ upload)
       --notes "OpenMS $OPENMS_REF, built for FASTag's CI: one install per platform, toolchain and recipe, the actions/cache key as the file name. CI uses an archive only when its tree digest is pinned in .github/env/openms-prebuilt.sha256. Not a FASTag release." \
       || echo "release create failed (a concurrent job may have made it); checking"
   fi
-  st=$(gh api "repos/$REPO/releases/tags/$REL" --jq '"\(.prerelease) \(.draft) \(.tag_name)"') || { echo "::error::no release $REL"; exit 1; }
+  st=$(ghr "repos/$REPO/releases/tags/$REL" --jq '"\(.prerelease) \(.draft) \(.tag_name) \(.id)"') || unknown "the release $REL could not be read"
+  [[ "$st" =~ ^(true|false)\ (true|false)\ [^\ ]+\ [0-9]+$ ]] || { echo "odd answer: '$st'" > "$PB_ERR"; unknown "the release $REL gave an odd answer"; }
+  RID=${st##* }; st=${st% *}
   [ "$st" = "true false $REL" ] || { echo "::error::$REL is not a published prerelease ($st)"; exit 1; }
   for f in "${files[@]}"; do
     n=$(basename "$f"); k=${n%.tar.gz}
@@ -188,11 +196,12 @@ upload)
       echo "::warning::$REL: $n is an incomplete asset ($aid): deleting it and uploading again"
       gh api -X DELETE "repos/$REPO/releases/assets/$aid" > /dev/null || true
     fi
-    if gh release upload "$REL" "$f" --repo "$REPO" && has_asset "$n"; then
-      echo "- uploaded $n to $REL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-    else
-      has_asset "$n" || { echo "::error::could not upload $n to $REL"; exit 1; }
-      echo "$REL has $n (uploaded concurrently)"
+    up=0; gh release upload "$REL" "$f" --repo "$REPO" || up=$?
+    a=$(asset "$n"); a=${a%% *}
+    [ "$a" != unknown ] || unknown "$n: whether the upload to $REL landed"
+    if [ "$a" = ok ] && [ "$up" = 0 ]; then echo "- uploaded $n to $REL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    elif [ "$a" = ok ]; then echo "$REL has $n (uploaded concurrently)"
+    else echo "::error::could not upload $n to $REL (the asset reads $a)"; exit 1
     fi
   done
   ;;

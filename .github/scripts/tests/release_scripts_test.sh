@@ -819,7 +819,8 @@ mkdir -p "$OM/x"; "$PY" "$S/det-tar.py" extract "$OM/evil.tar.gz" "$OM/x" openms
 # ------------------------------------------------------------------ API errors are "unknown" (2026-12-07)
 # A GitHub API error (or an empty or odd 200 body) is retried, then reported as unknown: never "absent", "no run",
 # "no longer passed" or "failed" (the 1.21.4 publish failed as "gui release gate no longer passed" on an HTTP 502).
-# Each case below fails against the scripts before this change.
+# Each case below fails against the scripts before this change, except those marked (control): unchanged answers
+# that must stay as they were.
 J950="repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100"
 rcfix() { fixtures; rrun 1 completed '"success"'; jobs release-complete x success > "$F/$J950.json"; }
 rcx3() { rcx; echo $? > "$F/rc"; }
@@ -835,7 +836,7 @@ rcfix; echo 2 > "$F/repos_o_r_actions_runs_950.failn"; rcx3
 rcfix; touch "$F/repos_o_r_actions_runs_950.fail"; rcx3
 [ "$(cat "$F/rc")" = 3 ] && grep -q 'unknown (the run could not be read' "$F/log" && ok "U: recheck: a run that cannot be read is 'unknown' (exit 3)" || bad "U: recheck run unknown" "$F/log"
 rcfix; jobs release-complete x failure > "$F/$J950.json"; rcx3
-[ "$(cat "$F/rc")" = 1 ] && grep -q 'no longer passed (failure)' "$F/log" && ok "U: recheck: a failed job is still 'no longer passed' (exit 1)" || bad "U: recheck failed job" "$F/log"
+[ "$(cat "$F/rc")" = 1 ] && grep -q 'no longer passed (failure)' "$F/log" && ok "U: recheck (control): a failed job is still 'no longer passed' (exit 1)" || bad "U: recheck failed job" "$F/log"
 # A re-run starting between the run read and the jobs read: the second run read sees it.
 rcfix; echo '{"run_attempt": 2, "status": "queued", "conclusion": null}' > "$F/repos_o_r_actions_runs_950.then.json"; rcx3
 [ "$(cat "$F/rc")" = 1 ] && grep -q "at attempt 2, not the gated attempt 1" "$F/log" && grep -q "Re-run the job 'windows.yml release gates'" "$F/log" && grep -q 'not --failed' "$F/log" \
@@ -846,6 +847,8 @@ echo '{"run_attempt": 1, "status": "completed", "conclusion": "success"}' > "$F/
 [ "$(cat "$F/rc")" = 0 ] && grep -q 'inconsistent answer' "$F/log" && ok "U: recheck: a lagging run read (attempt 0) is asked again" || bad "U: recheck lagging" "$F/log"
 rcfix; echo '{"jobs": [{"name": "release-complete", "conclusion": "success"}, {"name": "release-complete", "conclusion": "failure"}]}' > "$F/$J950.json"; rcx3
 [ "$(cat "$F/rc")" = 1 ] && ok "U: recheck: two jobs of the name, one failed, do not stand" || bad "U: recheck duplicate names" "$F/log"
+rcfix; rrun 1 in_progress '"failure"'; rcx3
+[ "$(cat "$F/rc")" = 3 ] && ok "U: recheck: an inconsistent run state (in_progress with a conclusion) is 'unknown', not 'stands'" || bad "U: recheck odd state" "$F/log"
 rcfix; echo '{"jobs": [{"name": "release-complete", "conclusion": null}]}' > "$F/$J950.json"; rcx3
 [ "$(cat "$F/rc")" = 3 ] && grep -q 'no consistent answer' "$F/log" && ok "U: recheck: a gated job without a conclusion is inconsistent: asked again, then 'unknown'" || bad "U: recheck null job" "$F/log"
 
@@ -925,6 +928,8 @@ pfx() {  # set up the fetch world (pinned, listed, downloadable)
   pstate uploaded "$SZ"; echo "$DG  k1" > "$F/pins"; }
 pfx; touch "$F/repos_o_r_releases_tags_$REL8.fail"; pbx fetch
 ! grep -q got= "$F/out" && grep -q 'unknown (GitHub API' "$F/log" && ok "U: openms-prebuilt fetch: an unreadable release is 'unknown' (the job fails), not a source build" || bad "U: prebuilt release unknown" "$F/log"
+pfx; echo '{}' > "$F/repos_o_r_releases_tags_$REL8.json"; pbx fetch
+! grep -q got= "$F/out" && grep -q 'odd answer' "$F/log" && ok "U: openms-prebuilt fetch: an odd 200 release body is 'unknown', not 'not a prerelease'" || bad "U: prebuilt odd body" "$F/log"
 pfx; echo 2 > "$F/repos_o_r_releases_tags_$REL8.failn"; pbx fetch
 grep -qx got=true "$F/out" && ok "U: openms-prebuilt fetch: a release read that fails twice, then answers, fetches the install" || bad "U: prebuilt release failn" "$F/log"
 pfx; touch "$F/repos_o_r_releases_77_assets_per_page_100.fail"; pbx fetch
@@ -932,7 +937,7 @@ pfx; touch "$F/repos_o_r_releases_77_assets_per_page_100.fail"; pbx fetch
 pfx; rm -f "$F/release-assets/$REL8/k1.tar.gz"; pbx fetch
 ! grep -q got= "$F/out" && grep -q 'listed in .* but could not be downloaded' "$F/log" && ok "U: openms-prebuilt fetch: a listed asset that cannot be downloaded fails the job, not a source build" || bad "U: prebuilt download" "$F/log"
 pfx; rm -f "$F/repos_o_r_releases_tags_$REL8.json"; pbx fetch
-grep -qx got=false "$F/out" && ok "U: openms-prebuilt fetch: no release (404) still builds from source" || bad "U: prebuilt 404" "$F/log"
+grep -qx got=false "$F/out" && ok "U: openms-prebuilt fetch (control): no release (404) still builds from source" || bad "U: prebuilt 404" "$F/log"
 fixtures; mkdir -p "$F/ws/prebuilt"; cp "$OM/k1.tar.gz" "$F/ws/prebuilt/"; echo "$DG  k1" > "$F/pins"; pstate starter 0
 touch "$F/repos_o_r_releases_tags_$REL8.fail"; pbx upload prebuilt
 ! grep -q '^release create' "$F/calls" && grep -q 'could not be read (not creating it)' "$F/log" && ok "U: openms-prebuilt upload: an unreadable release is not created anew" || bad "U: prebuilt upload create" "$F/log"

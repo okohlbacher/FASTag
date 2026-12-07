@@ -111,7 +111,8 @@ if [ "${1:-}" = recheck ]; then
     read_try st '^[0-9]+ [a-z_]+ ' run_state || unknown "the run could not be read"
     read -r latest status conclusion <<< "$st"
     [ "$latest" -le "$ATT" ] || superseded "$latest"
-    if [ "$latest" = "$ATT" ] && ! { [ "$status" = completed ] && [ "$conclusion" = null ]; }; then
+    # Consistent: completed with a conclusion, or not completed (queued, in_progress, waiting, ...) without one.
+    if [ "$latest" = "$ATT" ] && { { [ "$status" = completed ] && [ "$conclusion" != null ]; } || { [ "$status" != completed ] && [ "$conclusion" = null ]; }; }; then
       read_try js '^[a-z_]+$' jobs_state || unknown "the jobs of the attempt could not be read"
       read_try st2 '^[0-9]+ [a-z_]+ ' run_state || unknown "the run could not be read again"
       [ "${st2%% *}" -le "$ATT" ] || superseded "${st2%% *}"

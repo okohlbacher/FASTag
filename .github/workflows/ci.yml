@@ -5088,7 +5088,10 @@ jobs:
           # (untagged-...), which publishing alone keeps (v1.16.5).
           # An error answer is not "not published": the PATCH may have been applied (a 502 after the write).
           # Read the release back (three tries); published with this tag counts, anything else fails.
-          if ! gh api -X PATCH "repos/$GH_REPO/releases/$ID" -f tag_name="$REL" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"'; then
+          # An answer that does not say draft false (an odd 200 body) is read back the same way.
+          if ! pub=$(gh api -X PATCH "repos/$GH_REPO/releases/$ID" -f tag_name="$REL" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"') \
+             || [ "${pub% (draft false)}" = "$pub" ]; then
+            echo "the PATCH answered '${pub:-nothing}': reading the release back"
             for i in 1 2 3; do
               sleep $((i * 10))
               st=$(gh api "repos/$GH_REPO/releases/$ID" --jq '"\(.draft) \(.tag_name)"') || continue
@@ -5097,6 +5100,7 @@ jobs:
             done
             echo "::error::the publish PATCH failed and release $ID does not read as published (${st:-unreadable})"; exit 1
           fi
+          echo "$pub"
 
   # ------------------------------------------------- Homebrew tap (macOS)
   # okohlbacher/homebrew-fastag carries two casks (fastag = the desktop app,

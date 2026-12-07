@@ -113,7 +113,9 @@ bounded() {
   rm -f "$FTC_ERR.killed"
   "$@" & p=$!
   # The mark first, then the kill: the caller reads the mark only when the command failed.
-  ( sleep "$lim"; : > "$FTC_ERR.killed"; kill "$p" 2>/dev/null ) & w=$!
+  # The watcher kills its own sleep when it is stopped (no sleep left behind after a fast download).
+  ( trap 'kill "$s" 2>/dev/null; exit 0' TERM; sleep "$lim" & s=$!; wait "$s" || exit 0
+    : > "$FTC_ERR.killed"; kill "$p" 2>/dev/null ) & w=$!
   wait "$p"; rc=$?
   kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
   if [ "$rc" != 0 ] && [ -e "$FTC_ERR.killed" ]; then rc=124; fi
@@ -205,11 +207,12 @@ wait_run() {
   start=$(date +%s)
   echo "waiting for $WF run $1 of ${CLI_SHA:0:10} (at most $limit minutes)" >&2
   while :; do
-    if st=$(gh run view "$1" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) && [ -n "$st" ]; then
+    # A completed run without a conclusion yet is no verdict: counted like an unreadable status.
+    if st=$(gh run view "$1" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) && [ -n "$st" ] \
+       && [ "$st" != "completed null" ] && [ "$st" != "completed " ]; then
       errs=0
       case "$st" in
         "completed success") return 0 ;;
-        "completed null"|"completed ") errs=$((errs + 1)) ;;   # no conclusion yet: not a verdict
         completed\ *) echo "$WF run $1 of ${CLI_SHA:0:10} failed (${st#completed })" >&2; return 1 ;;
       esac
     else
@@ -274,7 +277,9 @@ find_run() {
       # attempt's artifact; the run is the unit here, as in the default path.
       while :; do
         st=$(gh run view "$id" -R "$REPO" --json status -q .status 2>/dev/null) || st=""
-        if arts=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" 2>/dev/null) && [ -n "$st" ]; then
+        if arts=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" 2>/dev/null \
+                    | jq -ers "if length == 0 or any(.[]; (.artifacts | type) != \"array\") then error(\"no artifact list\")
+                               else [.[].artifacts[] | select(.name == \"$ART\" and .expired != true) | .name] | join(\"\\n\") end") && [ -n "$st" ]; then
           errs=0
           if [ -n "$arts" ]; then echo "$id"; return 0; fi
           # Finished without it: ask twice more before giving up.
@@ -358,7 +363,7 @@ case "${CLI_RUN_ID:-}" in
   *)
     [[ "$CLI_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::odd CLI_RUN_ID '$CLI_RUN_ID'" >&2; exit 1; }
     [ -n "$ART" ] || { echo "::error::CLI_RUN_ID with $PLAT, which has no build artifact" >&2; exit 1; }
-    ok=$(run_read "$CLI_RUN_ID" "select(.path == \".github/workflows/$WF\" and .status == \"completed\" and .conclusion == \"success\" and ($TRUSTED or $SHA_OK)) | .id") \
+    ok=$(run_read "$CLI_RUN_ID" "if (.id | type) != \"number\" then error(\"no run in the answer\") else (select(.path == \".github/workflows/$WF\" and .status == \"completed\" and .conclusion == \"success\" and ($TRUSTED or $SHA_OK)) | .id) end") \
       || { echo "::error::$WF run $CLI_RUN_ID: unknown (GitHub API: $(tail -1 "$FTC_ERR")): not known whether it is a finished green run; re-run this job" >&2; exit 1; }
     [ "$ok" = "$CLI_RUN_ID" ] || { echo "::error::$WF run $CLI_RUN_ID is not a finished green run of a trusted producer${CLI_SHA:+ of $CLI_SHA}" >&2; exit 1; }
     check_candidate "$CLI_RUN_ID" || exit 1
@@ -373,7 +378,7 @@ fi
 # coming.
 has_art() {
   local i names live=""
-  [ "${2:-}" = live ] && live=' and .expired == false'
+  [ "${2:-}" = live ] && live=' and .expired != true'
   for i in 1 2 3 4 5; do
     if names=$(gh api --paginate "repos/$REPO/actions/runs/$1/artifacts?per_page=100" \
                  | jq -ers "if length == 0 or any(.[]; (.artifacts | type) != \"array\") then error(\"no artifact list\")
@@ -412,12 +417,12 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
     for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo $(( ${RELEASE_WAIT:-240} * 2 )))"); do
       # An API error is "not known yet" while waiting (15 in a row end it); the last answer is named if the wait
       # runs out.
-      if d=$(gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2> "$FTC_ERR") && [ -n "$d" ]; then
+      if d=$(gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2> "$FTC_ERR") && [[ "$d" =~ ^(true|false)$ ]]; then
         errs=0
         [ "$d" = false ] && { pub=1; break; }
         last="a draft ($d)"
       else
-        errs=$((errs + 1)); last="unknown (GitHub API: $(tail -1 "$FTC_ERR"))"
+        errs=$((errs + 1)); last="unknown (GitHub API: $(tail -1 "$FTC_ERR")${d:+; answer $d})"
         [ "$errs" -lt 15 ] || { echo "::error::the release ${CLI_RUN_BRANCH} could not be read 15 times in a row: $last" >&2; exit 1; }
       fi
       [ -n "${CLI_NO_WAIT:-}" ] || sleep "${FETCH_CLI_RELEASE_POLL:-30}"
