@@ -54,6 +54,7 @@ Check a binary against this set on data:
 
     GATE_REFS=<repo>/tools/gate-1.12/refs-1.12.0 /ceph/ibmi/abi/oliver/fastag-gate/gate.sh <FASTag> <outdir>
     GATE_NEW_REFS=<repo>/tools/gate-1.12/refs-1.12.0 \
+      GATE_IDENT_REFS=/ceph/ibmi/abi/oliver/fastag-gate/refs-1.10.0 \
       GATE_CASES="dia_refuse pseudo_pass etd_auto species_call chem_reports census_dda census_recon" \
       bash <repo>/tools/gate_new_cases.sh <FASTag> <outdir>
 
