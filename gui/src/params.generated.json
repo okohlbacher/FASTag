@@ -23,13 +23,12 @@
       "min": 1
     },
     {
-      "name": "alkylation_alias_budget",
-      "type": "double",
-      "default": "0.0",
-      "description": "Experimental, opt-in (preregistered held-out test passed 2026-12-05; not a default): let the database-free alkylation call name Carbamidomethyl or Propionamide, whose edges an unmodified C plus G or A reads exactly. Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above <kappa> times the unmodified-C votes (over the background of the other forms) count. Only aliases with an unmodified C are bounded (at ppm tolerances); a run without unmodified-C votes gets a budget of 1 (almost every reading counts). 0 = off (the form stays a candidate that needs a database); 0.5 is the value tried on development data",
+      "name": "alkylation_alias_needs_database",
+      "type": "bool",
+      "default": "false",
+      "description": "Leave Carbamidomethyl and Propionamide to a database in the database-free alkylation call, as before 1.22: a C edge that an unmodified C plus G or A reads exactly abstains, and such a form is no_call alias_needs_database. Without it (the default since 1.22; held-out test passed 2026-12-05: 47 of 49 calls right) the alias budget lets the call name them: an alias needs unmodified cysteines, which vote for themselves, so only the form's readings above 0.5 times the unmodified-C votes (over the background of the other forms) count; a run without unmodified-C votes gets a budget of 1. Only the -alkylation_out report changes",
       "required": false,
-      "toppAdvanced": true,
-      "min": 0
+      "toppAdvanced": true
     },
     {
       "name": "alkylation_immonium_gate",
@@ -45,7 +44,7 @@
       "name": "alkylation_out",
       "type": "output-file",
       "default": "",
-      "description": "Report which reagent alkylated the cysteines (or none). No database is needed: the call is read off the C residues in the tags (a second tagging pass with unmodified C and one C edge per reagent). With -recon_fasta, -fasta or -alkylation_proteome the placements of single-Cys peptides on that database are added. A reagent whose C has the mass of two residues (Carbamidomethyl = C + G, Propionamide = A + C) is only a candidate from the tags (no_call alias_needs_database) and is called when those placements agree. Votes per C form and the call; give -extension (tested with -tag_length 4 -extension 6), without it few spectra vote",
+      "description": "Report which reagent alkylated the cysteines (or none). No database is needed: the call is read off the C residues in the tags (a second tagging pass with unmodified C and one C edge per reagent). With -recon_fasta, -fasta or -alkylation_proteome the placements of single-Cys peptides on that database are added. A reagent whose C has the mass of two residues (Carbamidomethyl = C + G, Propionamide = A + C) is called from the tags when its readings exceed what the run's unmodified cysteines can give as aliases (the alias budget, the default since 1.22); otherwise, and always with -alkylation_alias_needs_database, it is only a candidate from the tags (no_call alias_needs_database) and is called when those placements agree. Votes per C form and the call; give -extension (tested with -tag_length 4 -extension 6), without it few spectra vote",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -2298,6 +2297,15 @@
       "reason": "a flag since 1.21",
       "app": "drop",
       "oldDefault": "off"
+    },
+    {
+      "name": "alkylation_alias_budget",
+      "value": "",
+      "replacement": "-alkylation_alias_needs_database (for 0, off)",
+      "removedIn": "1.22",
+      "reason": "the alias budget is the default since 1.22, at 0.5",
+      "app": "drop",
+      "oldDefault": "0.0"
     }
   ],
   "presets": {

@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased (1.22.0)
+
+### Changed default
+
+- **The alkylation alias budget is the default** (owner decision 2026-12-07). The database-free call of
+  `-alkylation_out` now names Carbamidomethyl and Propionamide from the tags when their readings exceed what the
+  run's unmodified cysteines can give as exact aliases (C + G, A + C), at kappa 0.5. Until 1.21 such a form was
+  only a candidate (`no_call` `alias_needs_database`) unless a database confirmed it. It passed its preregistered
+  held-out test (`prereg/alkdbfree3`, 2026-12-05, 104 runs of fresh public projects: right CAM + Propionamide
+  calls 0 -> 30, 47 of 49 calls right, Wilson lower bound 0.863; doc/ALKYLATION-REPORT.md). **Only the
+  `-alkylation_out` report changes**: its budget rows (`alkt_form alias_budget`, `budget.*`, `counted.*`,
+  `abstained.*`, `immonium.*`), the count rows after the budget and, where the budget allows, the call. Every
+  other output (tags, every other report, the `-out_spectra` export) is byte-identical to 1.21.2; the app's
+  Characterize workflow writes that report and changes the same way.
+- **Off-switch: `-alkylation_alias_needs_database`** (a flag, advanced) restores the 1.21 call; with it every
+  output is that of 1.21.2, except that an `-out_spectra` mzML lists the flag among its parameters (as any option
+  not at its default). Without `-alkylation_out` the flag is ignored with a warning.
+
+### Removed
+
+**Breaking:** a command line or INI file with this option stops with exit code 6 and says what to use instead.
+
+- `-alkylation_alias_budget` (`<kappa>`, opt-in since 1.18.0): the budget is the default and kappa is fixed at 0.5.
+  Use `-alkylation_alias_needs_database` for `-alkylation_alias_budget 0`. An INI written by FASTag 1.18 to 1.21
+  (`-write_ini`, `-params_out`) holds the item, at 0.0 unless set, so it stops too: remove the item or write a new
+  INI. The app maps saved settings, presets, imported INIs and History re-runs by dropping it (the new default
+  applies).
+
 ## 1.21.2 (2026-12-06)
 
 Maintenance release. **Output is byte-identical to 1.21.1** (every output file and stdout, CLI defaults and the

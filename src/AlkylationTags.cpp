@@ -1084,12 +1084,14 @@ namespace FASTag::AlkylationTags
         u(t.alias_unconfirmed) + " spectra would vote with a C edge that an alias also reads, with no trace of the alias "
                                  "and without an ion that tells the readings apart (the form's immonium, none of the alias's own immonium "
                                  "ions); they abstain, and count in the share's denominator.");
-    // -alkylation_alias_budget (opt-in): the budget rows; the count rows above are those of the budgeted tally.
+    // The alias budget (default since 1.22; off with -alkylation_alias_needs_database): the budget rows; the count
+    // rows above are those of the budgeted tally.
     if (budget && budget->on)
     {
       const Budget& b = *budget;
       add("alkt_form", "alias_budget", num(b.kappa), "-",
-          "Alias budget on (-alkylation_alias_budget " + num(b.kappa) + ", experimental, opt-in): an exact alias "
+          "Alias budget on (kappa " + num(b.kappa) + ", the default since 1.22; -alkylation_alias_needs_database turns "
+          "it off): an exact alias "
           "that pairs a residue with an unmodified C (budget.<form> rows) is bounded by " + num(b.kappa) +
           " times the unmodified-C votes above the background; only readings above that bound count, the form rows, "
           "spectra and alias_unconfirmed above are after the budget, and the call is made on them. Forms with another "

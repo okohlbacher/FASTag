@@ -16,6 +16,10 @@
 #   -keep_subsumed_tags          given (a flag)        1.16.0    always (-subsume_tags off until 1.20)
 #   -extension_da_stop           not given (a flag)    after 1.19.0  always (changes only -extension runs at a Da
 #                                                                tolerance; #151; -extension_da_stop off in 1.20)
+#   -alkylation_alias_needs_database  given (a flag)   1.22.0    with -alkylation_out (the alias budget, the default
+#                                                                since 1.22, changes only that report; until 1.21
+#                                                                -alkylation_alias_budget 0, its default; without
+#                                                                the report the flag would only add a warning)
 # A baseline "lacks" such an option when it lists neither its 1.21 name nor its 1.20 one; a 1.20 baseline gets the
 # 1.20 spelling of what the candidate's arguments give (bc_translate).
 # plus 1.15.5 change A: under -fragment_tolerance_unit Da with no complement option the window is measured
@@ -63,11 +67,13 @@
 # Arguments pass one word per line: a word with a newline, or a trailing empty word, does not survive (no test
 # compares such an argument). -ini is refused against a baseline that lacks a table option.
 # BC_TABLE columns: the option (1.21 name), its legacy value ("flag": the flag given; "unset": the flag not given),
-# its name until 1.20 ("-": the same), when it applies.
+# its name until 1.20 ("-": the same), when it applies (always; shortlist: with a shortlist output; alkylation: with
+# -alkylation_out).
 BC_TABLE='complement_window 0.02Da - always
 uniform_tolerance flag tolerance_by_analyzer always
 keep_subsumed_tags flag subsume_tags always
-extension_da_stop unset - always'
+extension_da_stop unset - always
+alkylation_alias_needs_database flag - alkylation'
 BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
 # The -preset table (1.21) of the source tree this file belongs to; FASTAG_PRESETS_TSV overrides it.
 BC_PRESETS=${FASTAG_PRESETS_TSV:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/data/cli/presets.tsv}
@@ -121,6 +127,7 @@ bc_extra() {
     if [ "$when" = shortlist ]; then
       bc_gives shortlist_out "$@" || bc_gives fasta_out "$@" || bc_gives search_config_out "$@" || continue
     fi
+    if [ "$when" = alkylation ]; then bc_gives alkylation_out "$@" || continue; fi
     case $val in
       flag) printf '%s\n' "-$opt" ;;
       unset) ;;
