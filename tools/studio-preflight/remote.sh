@@ -89,7 +89,7 @@ else
   [ -n "$tpid" ] && tlp=$(ps -E -ww -o command= -p "$tpid" | tr ' ' '\n' | sed -n 's/^PATH=//p' | head -1)
   [ -n "$tpid" ] && check "test runner: listener running" PASS "pid $tpid" \
     || check "test runner: listener running" FAIL "no Runner.Listener under $RT: test-macos waits in the queue"
-  tname=$(sed -n 's/^.*"agentName": *"\([^"]*\)".*$/\1/p' "$RT/.runner" 2>/dev/null | head -1)
+  tname=$(/usr/bin/jq -r '.agentName // ""' "$RT/.runner" 2>/dev/null)
   [ "$tname" = mac-studio-test ] && check "test runner: registered as mac-studio-test" PASS "" \
     || check "test runner: registered as mac-studio-test" FAIL "'${tname:-none}': its hooks refuse every job"
   tpf=$(cat "$RT/.path" 2>/dev/null)

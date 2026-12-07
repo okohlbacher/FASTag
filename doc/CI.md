@@ -1121,10 +1121,10 @@ conda-forge upload between the two solves failed the check (glog, 1.20.0). Now e
   installs exactly that list with setup-micromamba (`environment-file` = the list, `environment-name: fastag`):
   no solve, and micromamba checks every package's md5. On GitHub-hosted runners the environment cache is keyed
   on the list itself.
-- **macOS**: `test-macos` `needs: build-macos`. The Studio has one runner and runs one job at a time, so a test
-  job waiting there for a build job that cannot start would hold the runner until the wait ran out. Order on the
-  Studio is therefore build, then test (they ran one after the other before, in either order). With a second
-  runner instance for tests, drop `build-macos` from `needs`: the wait alone suffices.
+- **macOS**: `test-macos` `needs: build-macos`. Since 2026-12-07 the test job has its own runner on the Studio
+  (`mac-studio-test`, "Two runners"), but `needs` stays: build-macos can queue behind other jobs of `mac-studio`
+  (a second run, a candidate, the GUI replay) for longer than the 45-minute wait, and the test job would fail
+  after holding the test runner that long.
 - **Linux** (`test`, linux-x64 and linux-arm64): the wait (about a minute into the build job), no `needs`, so the
   merge gate's linux-x64 test does not wait for the whole build.
 - **Windows** (windows.yml): the ctest job `windows-x64` installs the list of `windows-x64 build` whenever the run

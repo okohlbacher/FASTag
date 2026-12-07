@@ -102,7 +102,7 @@ for nm, h in (("job-started", hook), ("job-completed", done_hook)):
           "%s: takes this runner's signing keychains out of the user's search list" % nm)
     check('T="$R/_work/_temp"' in h and h.count("-name 'asc-api-key.*'") >= 3 and "-exec rm -rf {} +" in h,
           "%s: removes asc-api-key.* from the runner's own temp (a fixed path)" % nm)
-    check('NAME=$(sed -n' in h and '"$R/.runner"' in h, "%s: knows its runner by the registered name (.runner)" % nm)
+    check("NAME=$(/usr/bin/jq -r '.agentName // \"\"' \"$R/.runner\"" in h, "%s: knows its runner by the registered name (.runner)" % nm)
     check('[ "$NAME" != mac-studio ] || rm -rf /tmp/ci-bruker.tsv' in h, "%s: only mac-studio removes the build steps' /tmp names" % nm)
 check('mac-studio-test)\n    [ "${WF%%@*}" = okohlbacher/FASTag/.github/workflows/ci.yml ] && [ "${GITHUB_JOB:-}" = test-macos ] \\\n      || deny' in hook,
       "the hook admits only ci.yml's test-macos on mac-studio-test")
@@ -274,6 +274,11 @@ check(json.dumps(jobs["build-macos"]["strategy"]["matrix"]) == json.dumps({"incl
       "ci.yml: build-macos runs on the macOS legs (label studio on the studio)")
 check(json.dumps(jobs["test-macos"]["strategy"]["matrix"]) == json.dumps({"include": "${{ fromJSON(needs.version.outputs.macos_legs_test) }}"}),
       "ci.yml: test-macos runs on the macOS test legs (label studio-test on the studio)")
+# What runs on mac-studio-test: the hook admits the job id test-macos, so the
+# job itself must stay ctest: no secret, no signing, no notarization, no GUI.
+tm = json.dumps(jobs["test-macos"]).lower()
+for x in ("secrets.", "codesign", "notar", "keychain", "security ", "playwright", "webkit", "tauri", "certificate"):
+    check(x not in tm, "ci.yml: test-macos (the test runner's only job) has no '%s'" % x)
 lr = v["legs"]["run"]
 check(lr.count('"studio-test"') == 1 and 'mact=$(jq -c \'map(select(.name | startswith("macos")) | .runner = ["self-hosted", "macOS", "ARM64", "studio-test"])\'' in lr
       and "mact=$mac" in lr and 'echo "macos_legs_test=$mact"' in lr,

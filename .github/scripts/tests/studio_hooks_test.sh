@@ -90,6 +90,18 @@ if hook "$d" job-started test-macos; then bad "an unknown runner name admits not
 else grep -q "DENIED: runner 'other-box'" "$d/_diag/hooks.log" && ok "an unknown runner name admits nothing" || bad "an unknown runner name admits nothing" "$d/_diag/hooks.log"; fi
 d=$(runner mac-studio); rm -f "$d/.runner"
 if hook "$d" job-started build-macos; then bad "no .runner: nothing admitted" "$W/out"; else ok "no .runner: nothing admitted"; fi
+d=$(runner mac-studio-test)
+printf '\357\273\277{\n  "agentName": "mac-studio",\n  "agentName": "mac-studio-test"\n}\n' > "$d/.runner"
+if hook "$d" job-started build-macos; then bad "a duplicated agentName is read as JSON reads it (the last: the test runner)" "$W/out"
+else ok "a duplicated agentName is read as JSON reads it (the last: the test runner)"; fi
+d=$(runner mac-studio-test); printf '{"agentName" : "mac-studio-test"}' > "$d/.runner"
+hook "$d" job-started test-macos && ok "any JSON layout of .runner" || bad "any JSON layout of .runner" "$W/out"
+if [ "$(id -u)" != 0 ]; then
+  d=$(runner mac-studio-test); chmod 000 "$d/_work/_temp"
+  hook "$d" job-completed test-macos; rc=$?; chmod 755 "$d/_work/_temp"
+  [ "$rc" = 0 ] && grep -q 'App Store Connect key material NOT CHECKED' "$d/_diag/hooks.log" \
+    && ok "an unsearchable temp is logged, never read as no key material" || bad "an unsearchable temp is logged" "$d/_diag/hooks.log"
+fi
 d=$(runner mac-studio)
 if hook "$d" job-started build-macos other.yml; then bad "the workflow gate still holds" "$W/out"; else ok "the workflow gate still holds (other.yml refused)"; fi
 

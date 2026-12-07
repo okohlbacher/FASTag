@@ -35,8 +35,9 @@ set -u
 R=$(cd "$(dirname "$0")/.." && pwd -P)   # the runner root: this script is <runner>/hooks/job-started.sh
 LOG="$R/_diag/hooks.log"
 mkdir -p "$R/_diag"
-# This runner's registered name (.runner is JSON with a byte-order mark; sed, not jq).
-NAME=$(sed -n 's/^.*"agentName": *"\([^"]*\)".*$/\1/p' "$R/.runner" 2>/dev/null | head -1) || NAME=
+# This runner's registered name: .runner, the JSON config.sh wrote (with a
+# byte-order mark, which /usr/bin/jq 1.7 reads). Unreadable: no name, every job refused.
+NAME=$(/usr/bin/jq -r '.agentName // ""' "$R/.runner" 2>/dev/null) || NAME=
 log() { printf '%s job-started run=%s job=%s %s\n' "$(date -u +%FT%TZ)" "${GITHUB_RUN_ID:-?}" "${GITHUB_JOB:-?}" "$*" >> "$LOG"; echo "${NAME:-mac-studio}: $*"; }
 deny() {
   log "DENIED: $*"
@@ -166,7 +167,8 @@ rm -f "$R/_work/_temp/cert.p12" 2>/dev/null || true
 # killed, the listener or the Studio down) never gets there. The fixed
 # path, never RUNNER_TEMP (a step can rewrite it). Names only, never contents.
 T="$R/_work/_temp"
-asc=$(find "$T" -maxdepth 1 -name 'asc-api-key.*' 2>/dev/null) || asc=
+# A temp folder that exists but cannot be searched is logged, never read as "none".
+asc=$(find "$T" -maxdepth 1 -name 'asc-api-key.*' 2>/dev/null) || { asc=; [ ! -d "$T" ] || log "App Store Connect key material NOT CHECKED: $T cannot be searched"; }
 if [ -n "$asc" ]; then
   find "$T" -maxdepth 1 -name 'asc-api-key.*' -exec rm -rf {} + 2>/dev/null || true
   left=$(find "$T" -maxdepth 1 -name 'asc-api-key.*' 2>/dev/null) || left=

@@ -4490,8 +4490,9 @@ jobs:
   # against the OpenMS and compiler its tests ran with (openms-identity.sh).
   # A v* tag of the same tree promotes exactly these files (job version,
   # promote-assets).
-  # Its macOS parts may come from the studio; rc-manifest.py and
-  # release-candidate.sh refuse any other self-hosted runner.
+  # Its macOS parts may come from the studio; rc-manifest.py refuses any
+  # other self-hosted runner, release-candidate.sh any but the studio's test
+  # runner (mac-studio-test, ctest only).
   release-candidate:
     name: release candidate
     if: ${{ !cancelled() && inputs.gui_dry_run && inputs.gui_full_payload }}
