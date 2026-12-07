@@ -531,6 +531,20 @@ export function fmtQ(q: number | null): string {
   return q.toFixed(3)
 }
 
+/// A formatted value after its symbol, as in "q = 0.012": "= " in front,
+/// unless the value already states its relation (fmtQ's "< 10⁻³⁰⁰"), which
+/// "q < 10⁻³⁰⁰" then reads, not "q = < 10⁻³⁰⁰".
+export function eqText(value: string): string {
+  return /^[<>≤≥≈~]/.test(value.trim()) ? value.trim() : `= ${value}`
+}
+
+/// A text in pieces, the protease names with a hyphen (Lys-C, Asp-N, Glu-C,
+/// Lys-C/P) apart, odd indices: these are drawn unbroken (KeepNames), so a
+/// line never ends in "Lys-" with "C." on the next.
+export function splitNames(text: string): string[] {
+  return text.split(/\b([A-Z][a-z]{2}-[A-Z](?:\/P)?)(?![\w-])/)
+}
+
 /// A share (0..1) as a percentage, up to two decimals (12.43%); a non-zero
 /// share too small for them keeps three significant digits (0.00181%), as
 /// fmt does, so it does not read as 0.

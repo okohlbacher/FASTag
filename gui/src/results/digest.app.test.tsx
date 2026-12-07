@@ -49,8 +49,11 @@ describe('digest tab', () => {
     const stat = (label: string): string | null | undefined => screen.getByText(label).nextElementSibling?.textContent
     expect(stat('Runner-up, other enzyme class')).toBe('Lys-C')
     expect(stat('Lead over runner-up (log-likelihood per tag end)')).toBe('1.4788')
-    const said = screen.getAllByText('Trypsin fits 1.48 log-likelihood per tag end better than Lys-C.')
+    const sentence = 'Trypsin fits 1.48 log-likelihood per tag end better than Lys-C.'
+    // In the sentence list Lys-C is a piece of its own, drawn unbroken (KeepNames).
+    const said = screen.getAllByText((_, e) => (e?.tagName === 'LI' || e?.tagName === 'TD') && e.textContent === sentence)
     expect(said.map((e) => e.tagName)).toEqual(['LI', 'TD']) // the sentence list, and the raw rows
+    expect(said[0].querySelector('span.nobr')?.textContent).toBe('Lys-C')
     const logos = screen.getAllByRole('img').filter((e) => e.tagName === 'svg')
     expect(logos.map((l) => l.getAttribute('aria-label')?.split(':')[0])).toEqual([
       'Observed',

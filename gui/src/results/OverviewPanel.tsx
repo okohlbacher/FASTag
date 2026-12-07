@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, type JSX, type MouseEvent } from 'react'
 import { baseName } from '../digestReport'
 import { IconChevron } from '../icons'
+import KeepNames from './KeepNames'
 import type { Tab } from '../app/viewStore'
 import { leadTiles, settingWords, shownRunQc, shownTiles, type Overview, type Tile, type TileAction } from './overview'
 import type { RunQcTile } from './runQcTiles'
@@ -102,7 +103,7 @@ function TileView({ t, busy, actionable, onAction, to, onOpen }: TileProps): JSX
         </p>
         {/* Two lines at most; the whole note is its tooltip. */}
         <p className="tile-note" title={t.note}>
-          {t.note}
+          <KeepNames text={t.note} />
         </p>
         {t.detail && (
           <details className="check-detail tile-detail">

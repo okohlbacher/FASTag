@@ -194,7 +194,7 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
     return (
       <div className={cls}>
         {label}
-        <div className="row tight" role="group" id={`p-${spec.name}`} aria-describedby={describedBy}>
+        <div className="row tight check-row" role="group" id={`p-${spec.name}`} aria-describedby={describedBy}>
           {choices.map((c) => (
             <label key={c} className="check-inline">
               <input
