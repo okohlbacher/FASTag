@@ -6,7 +6,9 @@
 #           in): sha256 of the tree digest of ./openms-install (det-tar.py
 #           digest), the compiler's version line COMPILER, the resolved conda
 #           environment (the sha256 of its explicit package list with md5s:
-#           "$MAMBA_EXE" list -p "$CONDA_PREFIX" --explicit --md5, sorted) and
+#           "$MAMBA_EXE" list -p "$CONDA_PREFIX" --explicit --md5, its package
+#           URL lines only, sorted: the header line names the environment's
+#           path, which differs between runners of one machine) and
 #           the pinned .NET runtime (DOTNET_RUNTIME_VERSION). Writes openms-identity/LEG-ROLE.txt and
 #           identity= to GITHUB_OUTPUT, and prints the install's pin line.
 #   check   every LEG has DIR/LEG-build.txt and DIR/LEG-test.txt with the
@@ -29,7 +31,7 @@ record)
   tree=$("$PY" "$(dirname "$0")/det-tar.py" digest openms-install)
   MAMBA_EXE=${MAMBA_EXE:-$(command -v micromamba || true)}
   [ -n "$MAMBA_EXE" ] && [ -n "${CONDA_PREFIX:-}" ] || { echo "::error::no micromamba/CONDA_PREFIX: not in the conda environment"; exit 1; }
-  envlist=$("$MAMBA_EXE" list -p "$CONDA_PREFIX" --explicit --md5 | tr -d '\r' | grep -v '^#' | grep -v '^@' | grep . | LC_ALL=C sort)
+  envlist=$("$MAMBA_EXE" list -p "$CONDA_PREFIX" --explicit --md5 | tr -d '\r' | grep -E '^[a-z][a-z0-9+.-]*://' | LC_ALL=C sort)
   [ -n "$envlist" ] || { echo "::error::the conda environment lists no packages"; exit 1; }
   envh=$(sha "$envlist")
   dn=${DOTNET_RUNTIME_VERSION:?DOTNET_RUNTIME_VERSION}
