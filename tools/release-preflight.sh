@@ -6,6 +6,7 @@
 #   tools/release-preflight.sh VERSION [REF]              # before dispatching (REF default HEAD)
 #   tools/release-preflight.sh --candidates VERSION [REF] # after: the candidates and the GUI gate of this tree?
 #   tools/release-preflight.sh --dispatch VERSION [REF]   # checks, then dispatches the three candidate runs
+#   ... --allow-red-main "REASON" ...                     # check (7) warns instead of failing; REASON is printed
 #
 # Before: (1) REF is pushed (origin/release/VERSION or the branch REF names
 # points at it) and contains origin/main, so the release PR's merge commit has
@@ -20,22 +21,38 @@
 # preflight of REF passed (tools/studio-preflight.sh; a warning if there is
 # none); (6) the Studio reaches Apple through NSURLSession now (studio-preflight.sh
 # netprobe: the candidates' codesign timestamp and notarytool; down on
-# 2026-12-05 while curl worked; a warning if ssh fails). After: both workflows have a dispatch run of REF's tree whose
+# 2026-12-05 while curl worked; a warning if ssh fails); (7) main is green: the
+# newest completed push run on main of ci.yml, windows.yml and ui.yml (a
+# cancelled one is passed over) and the newest scheduled test-matrix.yml run
+# (the nightly) succeeded; a red one, or an API error, fails naming the run,
+# unless --allow-red-main gives the reason (printed). After: both workflows have a dispatch run of REF's tree whose
 # "release candidate" job passed (windows.yml too: dispatched with
 # gui_full_payload, or the tag rebuilds Windows, 1.16.x-1.18.1), and
 # gui-matrix.yml a candidate run (candidate=true) of that tree whose "gui
 # release gate" job passed: without it ci.yml does not publish the tag (the
 # GUI release gate, doc/CI.md).
 #
-# Exit 0 all good, 1 a failure (listed). Needs git, python3 with PyYAML, node,
-# curl; gh for --candidates/--dispatch; ssh to the Studio for (5).
+# Exit 0 all good, 1 a failure (listed). Needs git, gh, python3 with PyYAML, node,
+# curl; ssh to the Studio for (5).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 MODE=check
-case "${1:-}" in --candidates) MODE=candidates; shift ;; --dispatch) MODE=dispatch; shift ;; esac
-V=${1:?usage: release-preflight.sh [--candidates|--dispatch] VERSION [REF]}
+ALLOW_RED_MAIN=''
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --candidates|--dispatch) [ "$MODE" = check ] || { echo "one of --candidates and --dispatch"; exit 2; }
+      MODE=${1#--}; shift ;;
+    --allow-red-main) [ -n "${2:-}" ] && [ "${2#-}" = "$2" ] || { echo "--allow-red-main needs a reason"; exit 2; }
+      ALLOW_RED_MAIN=$2; shift 2 ;;
+    --) shift; break ;;
+    -*) echo "unknown option $1"; exit 2 ;;
+    *) break ;;
+  esac
+done
+V=${1:?usage: release-preflight.sh [--candidates|--dispatch] [--allow-red-main REASON] VERSION [REF]}
 REF=${2:-HEAD}
+[ $# -le 2 ] || { echo "unexpected arguments after REF: ${*:3}"; exit 2; }
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "odd version $V"; exit 2; }
 cd "$ROOT" || exit 2
 SHA=$(git rev-parse --verify "$REF^{commit}") || exit 2
@@ -153,7 +170,32 @@ if np=$(bash "$HERE/studio-preflight.sh" netprobe 2>&1); then ok "the Studio rea
 elif echo "$np" | grep -q 'apple-netprobe:'; then bad "the Studio cannot reach Apple through NSURLSession: $(echo "$np" | grep -m1 -E 'apple-netprobe: .*(fail|not|did)')"
 else warn "the Studio network probe did not run (ssh?): $(echo "$np" | tail -1)"; fi
 
+# (7) main green on every platform, and the last nightly
+red_main() {
+  if [ -n "$ALLOW_RED_MAIN" ]; then warn "$* (OVERRIDE --allow-red-main: $ALLOW_RED_MAIN)"; else bad "$* (fix main first, or --allow-red-main \"<reason>\")"; fi
+}
+for spec in ci.yml:push windows.yml:push ui.yml:push test-matrix.yml:schedule; do
+  wf=${spec%%:*}; ev=${spec#*:}
+  # Three states: a run (with its conclusion), none, unknown (the API failed).
+  if ! runs=$(gh run list -R okohlbacher/FASTag --workflow "$wf" --branch main --event "$ev" --status completed -L 30 \
+        --json databaseId,conclusion,headSha,url -q '.[] | "\(.databaseId) \(.conclusion) \(.headSha) \(.url)"' 2>&1); then
+    red_main "main: the $ev runs of $wf could not be listed: $(echo "$runs" | tail -1)"; continue
+  fi
+  # A newer run still going: its verdict is not known yet (warn; wait for it if it tests code).
+  if [ "$ev" = push ] && newer=$(gh run list -R okohlbacher/FASTag --workflow "$wf" --branch main --event push -L 1 \
+        --json databaseId,status,headSha -q '.[0] | select(.status != "completed") | "\(.databaseId) \(.headSha[0:8])"' 2>/dev/null) && [ -n "$newer" ]; then
+    warn "main: the newest push run of $wf ($newer) is still running; the check below reads the one before it"
+  fi
+  # A run cancelled by a newer push (concurrency) says nothing about main.
+  line=$(printf '%s\n' "$runs" | awk '$2 != "cancelled" && $2 != "skipped" && NF' | head -1)
+  if [ -z "$line" ]; then red_main "main: no completed $ev run of $wf"; continue; fi
+  read -r id c sha url <<< "$line"
+  if [ "$c" = success ]; then ok "main: newest $ev run of $wf ($id, ${sha:0:8}) succeeded"
+  else red_main "main: newest $ev run of $wf is $c: $url"; fi
+done
+
 if [ "$fails" != 0 ]; then echo "RESULT: $fails failure(s): fix before dispatching"; exit 1; fi
+[ -z "$ALLOW_RED_MAIN" ] || echo "OVERRIDE: main-green check (7) passed over: $ALLOW_RED_MAIN"
 echo "RESULT: ready to dispatch the candidates of ${SHA:0:12} (tree ${TREE:0:12})"
 if [ "$MODE" = dispatch ]; then
   # The release branch, never main (both point at the commit once main is merged in).

@@ -275,14 +275,26 @@ jobs:
       # commit), judged by the allowlist of the base (.github/scripts/docs-only.sh:
       # a change to the allowlist or to .github/ is never documentation).
       # Tags, dispatches and anything else: code=true.
+      # The release pull request (head release/*, this repository) skips them
+      # too: its candidates (dispatches on the release branch, a superset of
+      # this run) are its CI and its merge gate (doc/CI.md, "Release pull
+      # requests"); a fork's branch of that name runs everything.
       - name: Documentation-only change?
         id: changes
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_REF: ${{ github.head_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           set -uo pipefail
           code=true
+          # Case-sensitive, as the release dispatcher's origin/release/VERSION.
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; }; then
             code=$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')
             [ "$code" = false ] || code=true
@@ -2625,6 +2637,44 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.version.outputs.macos_legs) }}
     steps: *test-steps
+
+  # ------------------------------------------------------------ merge gate
+  # The required check of main for this workflow (owner 2026-12-07, doc/CI.md
+  # "Release pull requests"): the linux-x64 build and its test passed. One
+  # job that always reports, because a skipped matrix job reports under its
+  # unexpanded name ("${{ matrix.name }} build"), never as "linux-x64 build".
+  # A pull request whose build and test are skipped on purpose (documentation
+  # only, or the release pull request: code=false) passes. The test matrix
+  # also has linux-arm64; only the linux-x64 leg is required (from the jobs
+  # API, latest attempt of each job).
+  merge-gate:
+    name: merge gate (linux-x64)
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: [version, build-linux-x64, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_RESULT: ${{ needs.version.result }}
+          CODE: ${{ needs.version.outputs.code }}
+          BUILD: ${{ needs.build-linux-x64.result }}
+        run: |
+          set -uo pipefail
+          [ "$VERSION_RESULT" = success ] || { echo "::error::job release version: $VERSION_RESULT"; exit 1; }
+          if [ "$CODE" = false ]; then echo "build and test skipped on purpose (documentation only or the release pull request): passed"; exit 0; fi
+          [ "$BUILD" = success ] || { echo "::error::linux-x64 build: $BUILD"; exit 1; }
+          # A conclusion, or retry: an API error, or a row not (yet) listed.
+          t=''
+          for i in 1 2 3 4; do
+            t=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
+                  --jq '.jobs[] | select(.name == "linux-x64") | .conclusion // "pending"') || t=''
+            case "$t" in ''|pending) [ "$i" = 4 ] || sleep $((10 * i)) ;; *) break ;; esac
+          done
+          [ "$t" = success ] || { echo "::error::linux-x64 test: ${t:-not found (or the GitHub API failed)}"; exit 1; }
+          echo "linux-x64 build and test passed"
 
   # ----------------------------------------------------------- OpenMS pins
   # Pull requests: every OpenMS install the build jobs use must be pinned in

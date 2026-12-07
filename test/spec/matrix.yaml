@@ -653,9 +653,12 @@ cases:
     args: [-qc_out, run.qc.tsv]
     expect: {exit: -15}
     invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
+  # D-03 (no cutoff and no cap ran 13 min on the fixture) no longer holds:
+  # since 1.16.10 at the latest this run takes about 3 s (186,000 rows; the
+  # subsumed-tag drop and the per-analyser tolerance), and the nightly read
+  # it as XPASS on all four platforms. The 120 s limit stays the check.
   - id: cli.x.unbounded
     covers: [CLI-X-19]
-    xfail: {id: D-03, match: '^timed out after 120 s$'}
     in: ecoli-mzml
     timeout: 120
     args: [-max_tags, "0", -max_evalue, "0", -tag_length, "5", -extension, "2", -unknown_charge, enumerate]
@@ -733,10 +736,10 @@ generators:
   # -max_evalue) and its row count must be the one on stdout.
   - id: cli.gen.pw-tagging
     mode: pairwise
-    # No E-value cutoff and no cap together report every candidate: 0.9 M rows
-    # in 31 s at seed 3 + 2, and no end in 10 min at seed 5 + 2 with
-    # -unknown_charge enumerate (output/test-spec/DEFECTS.md D-03). Run apart
-    # in cli.x.unbounded, with a time limit.
+    # No E-value cutoff and no cap together report every candidate (once 0.9 M
+    # rows in 31 s at seed 3 + 2, and no end in 10 min at seed 5 + 2 with
+    # -unknown_charge enumerate: output/test-spec/DEFECTS.md D-03, fixed since).
+    # Run apart in cli.x.unbounded, with a time limit.
     forbid: [["cap=all", "ev=ev0"]]
     covers: [CLI-X-14, CLI-P-tagging, CLI-P-tagging-advanced, CLI-P-common, CLI-P-peaks, CLI-P-charge, CLI-P-complement, CLI-P-tolerance-by-analyzer]
     tier: full
