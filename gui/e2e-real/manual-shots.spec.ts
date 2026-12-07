@@ -4,17 +4,17 @@
 // The app is the e2e build, but nothing it shows is a fixture: Setup is
 // driven as a user drives it; the input check (-probe_input) and the
 // Spectrum tab's peaks (-dump_spectrum) are answered live by the real CLI;
-// a run is the command line the app builds (Copy command line: the shipped
-// Rust build_args when BUILD_ARGS is set), started on the real CLI, and its
-// files are opened from History as the app opens any finished run (as
-// replay.spec.ts does). The page names the files under the neutral folders
-// the manual shows (/Users/Shared/...); here they are folders of MANUAL_WORK.
+// Run starts the command line the app builds (the shipped Rust build_args
+// when BUILD_ARGS is set) on the real CLI, whose log lines reach the app as
+// a run's log events and whose files are the run's outputs. The page names
+// the files under the neutral folders the manual shows (/Users/Shared/...);
+// here they are folders of MANUAL_WORK.
 //
 // FASTAG_BIN   the CLI (with its taxonomy index beside it: Characterize)
 // MANUAL_DATA  Ecoli_MS2_small.mzML and .fasta (examples/), and PXD000001's
 //              TMT_Erwinia_1uLSike_Top10HCD_isol2_45stepped_60min_01-20141210.mzML
 // MANUAL_WORK  an empty folder for the runs
-// SHOTS_DIR    where the PNGs go (manual-01-setup.png ...), with runs.json:
+// SHOTS_DIR    where the PNGs go (manual-01-setup.png ...), with run-<name>.json:
 //              each run's argv, exit code and log, for the manual's text
 // BUILD_ARGS   optional: src-tauri's example build_args
 //
@@ -26,7 +26,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseSpecies } from '../src/results/species'
-import { chooseTask, toStep } from '../e2e-web/specs/fixtures'
+import { chooseTask, goTo, toStep } from '../e2e-web/specs/fixtures'
 
 const BIN = process.env.FASTAG_BIN ?? ''
 const DATA = process.env.MANUAL_DATA ?? ''
@@ -55,10 +55,17 @@ interface RunCall {
 const toLocal = (s: string, dir: string): string => s.split(EX_DIR).join(dir).split(PXD_DIR).join(dir)
 const toPage = (s: string, dir: string, pageDir: string): string => s.split(dir).join(pageDir)
 
-// What the runs did, for runs.json.
-const log: Record<string, unknown>[] = []
 // Each page input's last run: its folder and argv (the Spectrum tab's dumps).
-const runOf = new Map<string, { dir: string; argv: string[]; pageDir: string }>()
+const runOf = new Map<string, { dir: string; call: RunCall; pageDir: string }>()
+
+// spectrum.rs kept_for_a_dump: a dump keeps the options that prepare the
+// peaks and build the tags; no file option, no report family, no subsampling.
+const manifest = JSON.parse(readFileSync(new URL('../src/params.generated.json', import.meta.url), 'utf8')) as { params: { name: string; type: string }[] }
+const TYPE = new Map(manifest.params.map((p) => [p.name, p.type]))
+const NOT_FOR_A_DUMP = ['species', 'glyco', 'recon_', 'massgap_', 'digest_', 'label_', 'delta_', 'subsample']
+const NOT_FOR_A_DUMP_EXACT = ['stream', 'log', 'test', 'progress_events', 'no_progress', 'dump_spectrum', 'probe_input']
+const keptForADump = (name: string): boolean =>
+  TYPE.get(name) !== 'input-file' && TYPE.get(name) !== 'output-file' && !NOT_FOR_A_DUMP_EXACT.includes(name) && !NOT_FOR_A_DUMP.some((p) => name.startsWith(p))
 
 /// A folder of MANUAL_WORK with every file of MANUAL_DATA linked into it.
 function runDir(name: string): string {
@@ -75,28 +82,14 @@ function lastLine(s: string): string | null {
 
 /// The argv the app starts for @p call, binary left out: the Rust build_args
 /// (BUILD_ARGS), else the e2e bridge's spelling of it.
-function argvOf(page: Page, call: RunCall): Promise<string[]> {
+function argvOf(page: Page | null, call: RunCall): Promise<string[]> {
   if (process.env.BUILD_ARGS) {
     const r = spawnSync(process.env.BUILD_ARGS, [], { input: JSON.stringify({ in: call.in, out: call.out, params: call.params }), encoding: 'utf8' })
     expect(r.status, `build_args: ${r.stderr}`).toBe(0)
     return Promise.resolve(JSON.parse(r.stdout) as string[])
   }
+  if (!page) throw new Error('BUILD_ARGS is not set')
   return page.evaluate((c) => window.__fastagE2E!.mock.commandOf(c as never).slice(1), call)
-}
-
-/// The run request Setup would start now, as Copy command line sends it.
-async function currentCall(page: Page): Promise<RunCall> {
-  const n = await page.evaluate(() => window.__fastagE2E!.mock.commandLineCalls.length)
-  await page.locator('.view-setup').getByRole('button', { name: 'Copy command line' }).click()
-  await expect.poll(() => page.evaluate(() => window.__fastagE2E!.mock.commandLineCalls.length)).toBeGreaterThan(n)
-  return page.evaluate(() => JSON.parse(JSON.stringify(window.__fastagE2E!.mock.commandLineCalls.at(-1))) as RunCall)
-}
-
-/// The lines of a run's log its History record keeps (history.rs
-/// summary_of_log), as replay.spec.ts.
-function keptLines(text: string): string[] {
-  const kept = text.split(/\r?\n/).filter((l) => !l.startsWith('Warning: spectrum ') && l.trim() !== '')
-  return kept.length <= 400 ? kept : [...kept.slice(0, 200), ...kept.slice(-200)]
 }
 
 function tsv(text: string): { columns: string[]; rows: string[][] } {
@@ -105,7 +98,6 @@ function tsv(text: string): { columns: string[]; rows: string[][] } {
 }
 
 interface Loaded {
-  record: Record<string, unknown>
   reports: Record<string, string>
   tables: Record<string, { columns: string[]; rows: string[][] }>
   species: Record<string, unknown>
@@ -113,6 +105,10 @@ interface Loaded {
   tagsText: string
   tagsPath: string
   fasta: Record<string, Record<string, string>>
+  // The run's log as the app reads it (text, on stderr), and its end.
+  lines: [string, boolean][]
+  ok: boolean
+  code: number | null
 }
 
 /// Run @p call on the real CLI in its own folder; what History needs to open it.
@@ -126,11 +122,10 @@ async function realRun(page: Page, name: string, call: RunCall, pageDir: string)
   const t1 = Date.now()
   const stdout = toPage(r.stdout ?? '', dir, pageDir)
   const stderr = toPage(r.stderr ?? '', dir, pageDir)
-  log.push({ name, argv: ['FASTag', ...argv], exit: r.status, seconds: (t1 - t0) / 1000, stdout, stderr })
-  expect(r.status, `${name}: FASTag exited ${r.status}: ${lastLine(stderr)}`).toBe(0)
-  runOf.set(call.in, { dir, argv: local, pageDir })
+  writeFileSync(join(SHOTS, `run-${name}.json`), JSON.stringify({ name, argv: ['FASTag', ...argv], exit: r.status, seconds: (t1 - t0) / 1000, stdout, stderr }, null, 2))
+  expect.soft(r.status, `${name}: FASTag exited ${r.status}: ${lastLine(stderr)}`).toBe(0)
+  runOf.set(call.in, { dir, call, pageDir })
 
-  const outputs: string[] = []
   const reports: Record<string, string> = {}
   const tables: Record<string, { columns: string[]; rows: string[][] }> = {}
   const species: Record<string, unknown> = {}
@@ -138,7 +133,6 @@ async function realRun(page: Page, name: string, call: RunCall, pageDir: string)
     const p = join(dir, f)
     if (lstatSync(p).isSymbolicLink() || statSync(p).isDirectory()) continue
     const pp = `${pageDir}/${f}`
-    outputs.push(pp)
     const text = readFileSync(p, 'utf8')
     // A large tags table only once (resultsRows): PXD000001's is ~20 MB.
     if (pp === call.out && text.length > 4_000_000) continue
@@ -148,34 +142,6 @@ async function realRun(page: Page, name: string, call: RunCall, pageDir: string)
   }
   const tagsText = reports[call.out] ?? ''
   const tags = tsv(tagsText)
-  // The input check the app records as a run starts (decision 18), from the real probe.
-  const probe = spawnSync(BIN, ['-probe_input', toLocal(call.in, dir)], { encoding: 'utf8', maxBuffer: 1 << 28 })
-  const lines = (probe.stdout ?? '').split('\n').filter((l) => l.trim().startsWith('{')).map((l) => JSON.parse(l) as Record<string, unknown>)
-  const sp = lines.find((o) => o.record === 'spectra') as Record<string, number> | undefined
-  const fileFormat = lines.find((o) => o.record === 'probe')?.file_format
-  const inputCheck =
-    sp && sp.ms2_probed > 0
-      ? { input: call.in, ...(fileFormat ? { format: fileFormat } : {}), probed: sp.ms2_probed, centroid: sp.ms2_centroid, profile: sp.ms2_profile, unknown: sp.ms2_type_unknown ?? 0 }
-      : null
-  const ntags = /^\d+ MS2 spectra, (\d+) tags/m.exec(stdout)
-  const record = {
-    id: `manual-${name}`,
-    input: call.in,
-    outputs,
-    cwd: pageDir,
-    argv: ['/Applications/FASTag.app/Contents/MacOS/FASTag', ...argv],
-    status: 'ok',
-    exitCode: 0,
-    message: null,
-    start: t0,
-    end: t1,
-    cleanup: { removed: [], renamed: [], failed: [] },
-    params: call.params,
-    tags: ntags ? Number(ntags[1]) : tags.rows.length,
-    workflow: call.workflow ?? null,
-    summary: keptLines(`${stderr}\n${stdout}`),
-    ...(inputCheck ? { inputCheck } : {})
-  }
   // The databases the run read, for the Spectrum tab's alignment (fasta.rs).
   const fasta: Record<string, Record<string, string>> = {}
   for (const key of ['fasta', 'recon_fasta', 'entrapment_fasta']) {
@@ -191,7 +157,9 @@ async function realRun(page: Page, name: string, call: RunCall, pageDir: string)
     }
     fasta[given] = db
   }
-  return { record, reports, tables, species, tags, tagsText, tagsPath: call.out, fasta }
+  const of = (text: string, err: boolean): [string, boolean][] => text.split(/\r?\n/).filter((l) => l.trim() !== '').map((l) => [l, err])
+  const lines = [...of(stderr, true), ...of(stdout, false)]
+  return { reports, tables, species, tags, tagsText, tagsPath: call.out, fasta, lines, ok: r.status === 0, code: r.status }
 }
 
 /// The live CLI behind the page's input check and Spectrum tab, and the
@@ -204,24 +172,35 @@ async function wire(page: Page): Promise<void> {
     const stdout = toPage(r.stdout ?? '', probeDir, input.startsWith(PXD_DIR) ? PXD_DIR : EX_DIR)
     return { supported: true, ok: r.status === 0, code: r.status, timed_out: false, stdout, reason: r.status === 0 ? null : lastLine(r.stderr ?? '') }
   })
-  await page.exposeFunction('__manualDump', (input: string, nativeId: string) => {
+  await page.exposeFunction('__manualDump', async (input: string, nativeId: string) => {
     const run = runOf.get(input)
     if (!run) return { ok: false, code: null, timedOut: false, missing: true, stdout: '', reason: `no run of ${input}`, cached: false }
-    // spectrum.rs: the run's argv without its outputs, then -dump_spectrum.
+    // spectrum.rs dump_args: the run's kept options through build_args, its
+    // -out, -progress_events and -params_out left out, then -dump_spectrum.
+    const params = Object.fromEntries(Object.entries(run.call.params).filter(([k]) => keptForADump(k)))
+    const built = await argvOf(process.env.BUILD_ARGS ? null : page, { in: run.call.in, out: '', params })
     const args: string[] = []
-    for (let i = 0; i < run.argv.length; i++) {
-      const a = run.argv[i]
-      if (a === '-out' || a === '-params_out' || /^-\w+_out$/.test(a)) i++
-      else args.push(a)
+    for (let i = 0; i < built.length; i++) {
+      const a = built[i]
+      if (a === '-progress_events') continue
+      if (a === '-out' || a === '-params_out' || a === '-dump_spectrum' || a === '-probe_input') i++
+      else args.push(toLocal(a, run.dir))
     }
     const r = spawnSync(BIN, [...args, '-dump_spectrum', nativeId], { cwd: run.dir, encoding: 'utf8', maxBuffer: 1 << 28 })
     return { ok: r.status === 0, code: r.status, timedOut: false, missing: false, stdout: toPage(r.stdout ?? '', run.dir, run.pageDir), reason: r.status === 0 ? null : lastLine(r.stderr ?? ''), cached: false }
+  })
+  let n = 0
+  await page.exposeFunction('__manualRun', (call: RunCall) => {
+    const dir = call.in.startsWith(PXD_DIR) ? PXD_DIR : EX_DIR
+    return realRun(page, `${dir === PXD_DIR ? 'pxd000001' : 'example'}-${++n}`, call, dir)
   })
   await page.addInitScript((exampleInput: string) => {
     type W = Window & {
       __manualProbe(i: string, f: string | null): Promise<unknown>
       __manualDump(i: string, id: string): Promise<unknown>
+      __manualRun(call: unknown): Promise<Loaded>
       __manualProbes?: number
+      __manualRuns?: number
     }
     const w = window as unknown as W
     let v: unknown
@@ -245,35 +224,43 @@ async function wire(page: Page): Promise<void> {
           m.spectrumCalls.push({ input, nativeId, params })
           return w.__manualDump(input, nativeId)
         }
+        // Run: the e2e bridge's run (the request recorded, the outputs
+        // resolved as fastag.rs does), its scripted log silenced; the real
+        // CLI's log and end instead, and its files as the run's outputs.
+        const e2eRun = m.run
+        const event = m.emitEvent
+        const done = m.emitDone
+        const live = new Set<number>()
+        m.emitEvent = (id: number, e: unknown) => {
+          if (!live.has(id)) event(id, e)
+        }
+        m.emitDone = (r: { runId?: number }) => {
+          if (!live.has(r.runId ?? m.lastRunId)) done(r)
+        }
+        m.run = async (params: unknown, onEvent: unknown) => {
+          const started = await e2eRun(params, onEvent)
+          if (!started.started) return started
+          const id: number = m.lastRunId
+          live.add(id)
+          void w.__manualRun(JSON.parse(JSON.stringify(params))).then((l) => {
+            m.reportFiles = { ...l.reports }
+            m.tables = { ...l.tables }
+            Object.assign(m.speciesFiles, l.species)
+            m.speciesResult = null
+            m.resultsColumns = l.tags.columns
+            m.resultsRows = l.tags.rows
+            m.tagsFiles[l.tagsPath] = l.tagsText
+            Object.assign(m.fastaFiles, l.fasta)
+            event(id, { kind: 'phase', label: 'Tagging spectra' })
+            event(id, { kind: 'log', lines: l.lines })
+            done({ runId: id, ok: l.ok, code: l.code })
+            w.__manualRuns = (w.__manualRuns ?? 0) + 1
+          })
+          return started
+        }
       }
     })
   }, EX_IN)
-}
-
-/// A fresh app with the run @p l in History, opened as a user opens it.
-async function openFromHistory(page: Page, l: Loaded): Promise<void> {
-  // workflows: the tags table served with the browser's filters and sorts
-  // over whatever resultsColumns/resultsRows hold (e2eBridge.ts).
-  await page.goto('/?fixture=workflows')
-  await expect(page.getByText('FASTag ready')).toBeVisible()
-  await page.evaluate((l) => {
-    const m = window.__fastagE2E!.mock as unknown as Record<string, any>
-    m.history = [l.record]
-    m.reportFiles = { ...l.reports }
-    m.tables = { ...l.tables }
-    Object.assign(m.speciesFiles, l.species)
-    m.speciesResult = null
-    m.resultsColumns = l.tags.columns
-    m.resultsRows = l.tags.rows
-    m.tagsFiles[l.tagsPath] = l.tagsText
-    Object.assign(m.fastaFiles, l.fasta)
-  }, l)
-  await page.locator('nav[aria-label="Views"] button[data-view="history"]').click()
-  const open = page.getByRole('table', { name: 'Run history' }).getByRole('button', { name: 'Open', exact: true })
-  await expect(open).toHaveCount(1)
-  await open.click()
-  await expect(page.locator('.view[data-view="results"]')).toBeVisible()
-  await expect(page.getByRole('tablist', { name: 'Results' })).toBeVisible()
 }
 
 async function waitProbes(page: Page, n: number): Promise<void> {
@@ -282,6 +269,33 @@ async function waitProbes(page: Page, n: number): Promise<void> {
     .toBeGreaterThanOrEqual(n)
   // The inspector's answer drawn.
   await page.waitForTimeout(600)
+}
+
+/// Run, as a user starts it (a red flag answered with Run anyway), until the
+/// real CLI ended and the app shows Results.
+async function run(page: Page): Promise<void> {
+  const before = await page.evaluate(() => (window as unknown as { __manualRuns?: number }).__manualRuns ?? 0)
+  const btn = page.locator('.view-setup .runbar').getByRole('button', { name: /^Run$/ })
+  await expect(btn).toBeEnabled({ timeout: 30_000 })
+  await btn.click()
+  // A red flag of the checks before the run is answered (Run anyway).
+  const anyway = page.getByRole('button', { name: 'Run anyway' })
+  const running = page.getByRole('region', { name: 'Running' })
+  for (let k = 0; k < 20; k++) {
+    if ((await anyway.count()) > 0) {
+      await anyway.first().click()
+      break
+    }
+    if ((await running.count()) > 0) break
+    await page.waitForTimeout(250)
+  }
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __manualRuns?: number }).__manualRuns ?? 0), { timeout: 40 * 60_000 })
+    .toBeGreaterThan(before)
+  await expect(page.getByRole('region', { name: 'Running' })).toHaveCount(0, { timeout: 60_000 })
+  await goTo(page, 'Results')
+  await expect(page.getByRole('tablist', { name: 'Results' })).toBeVisible()
+  await page.waitForTimeout(800)
 }
 
 async function shot(page: Page, name: string, clipTo?: string): Promise<void> {
@@ -294,17 +308,21 @@ async function shot(page: Page, name: string, clipTo?: string): Promise<void> {
   await page.screenshot({ path: join(SHOTS, `${name}.png`), clip: { x: 0, y: 0, width: vp.width, height: h } })
 }
 
-async function tab(page: Page, id: string): Promise<void> {
-  const t = page.locator(`#tab-${id}`)
-  await expect.soft(t, `tab ${id}`).toBeVisible()
+/// Results tab @p name (its label starts so; a count may follow).
+async function tab(page: Page, name: string): Promise<void> {
+  const t = page.getByRole('tablist', { name: 'Results' }).getByRole('tab', { name: new RegExp(`^${name}`) })
+  await expect.soft(t, `tab ${name}`).toHaveCount(1)
   if ((await t.count()) === 0) return
   await t.click()
   await page.waitForTimeout(800)
 }
 
-test.afterAll(() => {
-  if (SHOTS) writeFileSync(join(SHOTS, 'runs.json'), JSON.stringify(log, null, 2))
-})
+async function openAdvanced(page: Page): Promise<void> {
+  const adv = page.locator('details.advanced > summary')
+  if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.click()
+  const closed = page.locator('details.advanced details:not([open]) > summary:visible')
+  for (let k = 0; k < 80 && (await closed.count()) > 0; k++) await closed.first().click()
+}
 
 test.beforeAll(() => {
   if (SHOTS) mkdirSync(SHOTS, { recursive: true })
@@ -319,42 +337,37 @@ test('section 1-2: the example run (manual-01 to 04)', async ({ page }) => {
   await waitProbes(page, 1)
   await toStep(page, 'Inputs')
   await expect.soft(page.locator('#step-2')).toContainText('Ecoli_MS2_small.mzML')
-  await expect.soft(page.getByText('Checks before the run')).toBeVisible()
+  await expect.soft(page.getByText('Checks before the run').first()).toBeVisible()
   await shot(page, 'manual-01-setup')
 
-  // manual-02: the run with one tolerance for every analyser (Advanced): the
-  // example's ion-trap MS2 read at 20 ppm.
+  // manual-02: One tolerance for every analyser (Advanced) on: the example's
+  // ion-trap MS2 read at 20 ppm; Checks after the run over the result tabs.
   await toStep(page, 'Settings')
-  const adv = page.locator('details.advanced > summary')
-  if ((await adv.getAttribute('aria-expanded')) !== 'true') await adv.click()
-  const closed = page.locator('details.advanced details:not([open]) > summary:visible')
-  for (let k = 0; k < 80 && (await closed.count()) > 0; k++) await closed.first().click()
+  await openAdvanced(page)
   const uniform = page.locator('#p-uniform_tolerance')
   await expect(uniform).toBeVisible()
   await uniform.check()
-  const callUniform = await currentCall(page)
-  await uniform.uncheck()
   await page.locator('details.advanced > summary').click()
+  await run(page)
+  const after = page.locator('section.after-run')
+  await expect.soft(after, 'Checks after the run').toBeVisible()
+  await shot(page, 'manual-02-checks-after-run', (await after.count()) > 0 ? 'section.after-run' : undefined)
 
-  // manual-03/04: Ion trap CID 0.5 Da and the example's FASTA as Filter database.
+  // manual-03/04: back to the defaults' tolerance, Ion trap CID 0.5 Da, and
+  // the example's FASTA as Filter database (manual section 1, step 3; 2).
+  await goTo(page, 'Setup')
+  await toStep(page, 'Settings')
+  await openAdvanced(page)
+  await page.locator('#p-uniform_tolerance').uncheck()
+  await page.locator('details.advanced > summary').click()
   await toStep(page, 'Inputs')
   await page.locator('#instrument').selectOption('iontrap-cid')
   await page.getByRole('combobox', { name: 'Add optional input' }).selectOption('fasta')
   await page.locator('#p-fasta').fill(EX_FASTA)
   await page.locator('#p-fasta').press('Tab')
-  await page.waitForTimeout(500)
-  const callTags = await currentCall(page)
-
-  const uniformRun = await realRun(page, 'example-uniform', { ...callUniform, workflow: callUniform.workflow ?? 'export-tags' }, EX_DIR)
-  const tagsRun = await realRun(page, 'example-fasta', { ...callTags, workflow: callTags.workflow ?? 'export-tags' }, EX_DIR)
-
-  await openFromHistory(page, uniformRun)
-  const after = page.locator('section.after-run')
-  await expect.soft(after, 'Checks after the run').toBeVisible()
-  await shot(page, 'manual-02-checks-after-run', (await after.count()) > 0 ? 'section.after-run' : undefined)
-
-  await openFromHistory(page, tagsRun)
-  await tab(page, 'tags')
+  await page.waitForTimeout(800)
+  await run(page)
+  await tab(page, 'Tags')
   await expect.soft(page.locator('#tabpanel')).toContainText('Showing')
   await shot(page, 'manual-03-tags')
   // Its first row (the best E-value) in the Spectrum tab, as Enter opens it.
@@ -385,19 +398,17 @@ test('section 3, 7: a survey of PXD000001 (manual-05 to 09)', async ({ page }) =
   await toStep(page, 'Outputs & run')
   await expect.soft(page.locator('#out-alkylation_out')).toBeChecked()
   await shot(page, 'manual-05-setup-characterize')
-  const call = await currentCall(page)
 
-  const survey = await realRun(page, 'pxd000001-characterize', { ...call, workflow: call.workflow ?? 'characterize' }, PXD_DIR)
-  await openFromHistory(page, survey)
-  await tab(page, 'overview')
+  await run(page)
+  await tab(page, 'Overview')
   await expect.soft(page.locator('#tabpanel')).toContainText('Main result')
   await shot(page, 'manual-06-overview')
-  await tab(page, 'species')
+  await tab(page, 'Species')
   await shot(page, 'manual-07-species')
-  await tab(page, 'digest')
+  await tab(page, 'Digest')
   await shot(page, 'manual-08-digest')
   // Help (F1) beside the Overview.
-  await tab(page, 'overview')
+  await tab(page, 'Overview')
   await page.keyboard.press('F1')
   await expect.soft(page.getByRole('button', { name: 'Close Help' })).toBeVisible()
   await page.waitForTimeout(600)
