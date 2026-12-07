@@ -59,6 +59,18 @@ describe('removed options', () => {
     expect(mapRemoved({ knob: '0.01' }, null, rows).changes[0].reported).toBe(true)
   })
 
+  it('iniAtDefault ignore (1.22): the old default is dropped and named, as the CLI warns for it in an INI', () => {
+    const rows: RemovedRow[] = [{ name: 'budget', value: '', replacement: '', removedIn: '1.22', reason: 'r', app: 'drop', oldDefault: '0.0', iniAtDefault: 'ignore' }]
+    for (const v of ['0.0', '0', '0.5']) {
+      const m = mapRemoved({ budget: v, kept: 'x' }, '1.21.2', rows)
+      expect(m.values).toEqual({ kept: 'x' })
+      expect(m.changes[0].reported).toBe(true)
+      expect(removedSummary(m.changes)).toBe('Settings from an older FASTag: dropped (removed in 1.22): -budget.')
+    }
+    expect(mapRemoved({ budget: '' }, '1.21.2', rows).changes[0].reported).toBe(false)
+    expect(REMOVED.find((r) => r.name === 'alkylation_alias_budget')).toMatchObject({ oldDefault: '0.0', iniAtDefault: 'ignore', app: 'drop' })
+  })
+
   it('names at most six options', () => {
     const rows = Array.from({ length: 9 }, (_, i) => row(`o${i}`, '', 'drop'))
     const m = mapRemoved(Object.fromEntries(rows.map((r) => [r.name, '1'])), null, rows)

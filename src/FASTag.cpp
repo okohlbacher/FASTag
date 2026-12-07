@@ -11,6 +11,7 @@
 #include "RemovedOptions.h"
 #include "Terminus.h"
 
+#include <random>
 #include <sstream>
 
 #include <future>
@@ -7546,11 +7547,25 @@ int main(int argc, const char** argv)
   // TOPPBase's parse (which has no hook and would only say "unknown"), with
   // exit code 6 and a message naming the replacement. Every one is listed,
   // so that a saved INI is fixed in one pass.
+  // 1.22 (owner 2026-12-07): a row with ini_at_default "ignore" (-alkylation_alias_budget) is not refused in an
+  // XML -ini file when the item holds the option's old default: a warning, and TOPPBase reads a temporary copy
+  // of the file without that item (it stops on any name it does not know). The user's file is not changed.
+  struct TempIni
+  {
+    std::string path;
+    ~TempIni()
+    {
+      std::error_code ec;
+      if (!path.empty()) std::filesystem::remove(path, ec);
+    }
+  } temp_ini;
   {
     std::vector<std::string> messages;
+    std::vector<std::string> warnings;
+    std::string filtered_ini;
     try
     {
-      FASTag::Removed::check(std::vector<std::string>(argv + 1, argv + argc), messages);
+      FASTag::Removed::check(std::vector<std::string>(argv + 1, argv + argc), messages, warnings, filtered_ini);
     }
     catch (const std::exception& e)
     {
@@ -7563,6 +7578,31 @@ int main(int argc, const char** argv)
       std::cerr << "Error: " << messages.size() << (messages.size() == 1 ? " option was" : " options were")
                 << " removed; see the CHANGELOG, \"Removed\". Nothing was run." << std::endl;
       return TOPPBase::ILLEGAL_PARAMETERS;
+    }
+    for (const std::string& w : warnings) std::cerr << "Warning: " << w << std::endl;
+    if (!filtered_ini.empty())
+    {
+      // The last -ini is the one TOPPBase reads (and the one check() read).
+      size_t at = 0;
+      for (size_t i = 1; i + 1 < args.size(); ++i)
+        if (std::strcmp(args[i], "-ini") == 0 || std::strcmp(args[i], "--ini") == 0) at = i + 1;
+      std::error_code ec;
+      const std::filesystem::path dir = std::filesystem::temp_directory_path(ec);
+      std::random_device rd;
+      const std::filesystem::path tmp =
+          dir / ("FASTag-ini-" + std::to_string(rd()) + std::filesystem::path(args[at]).extension().string());
+      std::ofstream out(tmp, std::ios::binary);
+      out << filtered_ini;
+      out.close();
+      if (ec || at == 0 || !out)
+      {
+        std::cerr << "Error: cannot write a copy of the -ini file without its ignored items to " << tmp.string()
+                  << std::endl;
+        std::filesystem::remove(tmp, ec);
+        return TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
+      }
+      temp_ini.path = tmp.string();
+      args[at] = temp_ini.path.c_str();
     }
   }
   const DescriptorRequest descriptor = requestedDescriptor(argc, argv);

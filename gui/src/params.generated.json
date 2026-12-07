@@ -2301,11 +2301,12 @@
     {
       "name": "alkylation_alias_budget",
       "value": "",
-      "replacement": "-alkylation_alias_needs_database (for 0, off)",
+      "replacement": "-alkylation_alias_needs_database to turn it off",
       "removedIn": "1.22",
-      "reason": "the alias budget is the default since 1.22, at 0.5",
+      "reason": "the alias budget is now the default",
       "app": "drop",
-      "oldDefault": "0.0"
+      "oldDefault": "0.0",
+      "iniAtDefault": "ignore"
     }
   ],
   "presets": {
