@@ -2928,6 +2928,7 @@ jobs:
           bash .github/scripts/tests/post_release_test.sh
           bash .github/scripts/tests/tag_run_alarm_test.sh
           bash .github/scripts/tests/release_commit_test.sh
+          bash .github/scripts/tests/semver_check_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |

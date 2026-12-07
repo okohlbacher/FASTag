@@ -515,6 +515,32 @@ tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging: 
   skipped): read the list. `--allow-red-main "REASON"` (before VERSION)
   turns these into warnings and prints the reason; use it only for a known,
   unrelated red (say which run and why in the release log).
+- **semver** (`tools/semver-check.sh`, owner 2026-12-07): a patch release
+  x.y.Z carries fixes, docs and CI only, with identical output; a minor
+  release x.Y.0 is due for any changed default, any new or removed option, or
+  any changed output. When VERSION is a patch bump over the newest release
+  tag in REF's history, the check reads `git diff v<last>..REF` and prints a
+  loud `SEMVER` **warning** (never a failure) naming what changed and the
+  minor version to use instead, when the diff touches `data/cli/` (removed
+  options, presets), `gui/src/params.generated.json` beyond its `-version`
+  default, an identity baseline or reference (`.github/env/score-baseline`,
+  `tools/gate-1.12/`, a `BC_TABLE` row of `tools/baseline_compat.sh`), or
+  when CHANGELOG.md's `## VERSION` section has entries under
+  `### Changed default(s)`, `### Removed`, `### Added`, `### New ...` or a
+  heading about options or changed output. Renames count as a removal from
+  the watched path. Moving the score pin or the gate refs to the last release
+  itself is only a note, when that is all the change says: the pin has one
+  `version=`, the last release, its linux-x64 asset and no `suspended=`;
+  every changed refs file is a `BINARY*.txt` made by that release or a
+  digest whose `BINARY` file changed with it. A newer release tag that the
+  release head lacks, no tag at all, or a step that could not run is a
+  warning too. `release-preflight.sh --only-semver VERSION REF` runs this
+  check alone.
+  `--allow-patch-with-changes "REASON"` (before VERSION) replaces the warning
+  with one line naming the reason and the changes; use it only when the
+  output really stays the same, and say why in the release log. 1.21.3 (a
+  changed default in a patch) is the case it would have caught. Stub tests:
+  `.github/scripts/tests/semver_check_test.sh` (ci.yml "Release scripts").
 
 **Dispatch both candidates with the full payload.** `--dispatch` runs
 `gh workflow run ci.yml ... -f gui_dry_run=true -f gui_full_payload=true`
