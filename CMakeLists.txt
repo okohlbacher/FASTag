@@ -1147,6 +1147,12 @@ if(FASTAG_BUILD_TESTS)
   # this version and its CHANGELOG date (tools/check_citation_metadata.py,
   # which the release-notes job also runs on tags). Skips (77) without
   # python3 or PyYAML.
+  # .github/scripts/openms-identity.sh: one identity for one conda environment
+  # wherever it lives (the Studio's build and test runners have different
+  # prefixes); a changed package still changes it. Skips (77) without python3.
+  add_test(NAME openms_identity_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/openms_identity_test.sh ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(openms_identity_test PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME citation_metadata_test
            COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$0\" \"\$1\" \"\$2\" \"\$3\""
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/citation_metadata_test.py

@@ -20,5 +20,7 @@
 version=1.21.3
 asset=FASTag-1.21.3-linux-x64.tar.gz
 sha256=2251a1fd73b4d3f8fd1e6584ba1b6b8a58d211ed552f54602f5eca003c070a65
-# release candidate run 47773697810 (release/1.21.3, 4dc94f65), job linux-x64 (artifact openms-identity-linux-x64-build)
-openms_identity=6096333a928d4fab4b759d612f4134ceba1332e3e6b96312838b07a16a9abc88
+# release candidate run 47773697810 (release/1.21.3, 4dc94f65), job linux-x64 (artifact openms-identity-linux-x64-build),
+# recomputed from that artifact's env list without its path header line (openms-identity.sh hashes package URL lines
+# only since 2026-12-07; the old value was 6096333a...)
+openms_identity=6024782a63fbc3b84ced7c5e7ae29e4eab392ed0be101107f1788a5085e01f97
