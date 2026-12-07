@@ -527,9 +527,16 @@ tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging: 
   default, an identity baseline or reference (`.github/env/score-baseline`,
   `tools/gate-1.12/`, a `BC_TABLE` row of `tools/baseline_compat.sh`), or
   when CHANGELOG.md's `## VERSION` section has entries under
-  `### Changed default`, `### Removed` or `### Added`. Moving the score pin
-  or the gate refs to the last release itself (no `suspended=`, every
-  changed `BINARY*.txt` made by that release) is only a note.
+  `### Changed default(s)`, `### Removed`, `### Added`, `### New ...` or a
+  heading about options or changed output. Renames count as a removal from
+  the watched path. Moving the score pin or the gate refs to the last release
+  itself is only a note, when that is all the change says: the pin has one
+  `version=`, the last release, its linux-x64 asset and no `suspended=`;
+  every changed refs file is a `BINARY*.txt` made by that release or a
+  digest whose `BINARY` file changed with it. A newer release tag that the
+  release head lacks, no tag at all, or a step that could not run is a
+  warning too. `release-preflight.sh --only-semver VERSION REF` runs this
+  check alone.
   `--allow-patch-with-changes "REASON"` (before VERSION) replaces the warning
   with one line naming the reason and the changes; use it only when the
   output really stays the same, and say why in the release log. 1.21.3 (a

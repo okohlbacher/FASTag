@@ -52,6 +52,7 @@ while [ $# -gt 0 ]; do
       ALLOW_RED_MAIN=$2; shift 2 ;;
     --allow-patch-with-changes) [ -n "${2:-}" ] && [ "${2#-}" = "$2" ] || { echo "--allow-patch-with-changes needs a reason"; exit 2; }
       ALLOW_PATCH=$2; shift 2 ;;
+    --only-semver) MODE=semver; shift ;;  # check (8) alone, no network (.github/scripts/tests/semver_check_test.sh)
     --) shift; break ;;
     -*) echo "unknown option $1"; exit 2 ;;
     *) break ;;
@@ -69,6 +70,11 @@ ok() { printf 'ok    %s\n' "$*"; }
 bad() { printf 'FAIL  %s\n' "$*"; fails=$((fails + 1)); }
 warn() { printf 'warn  %s\n' "$*"; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+# (8), defined here for --only-semver
+semver() {
+  bash "$HERE/semver-check.sh" ${ALLOW_PATCH:+--allow-patch-with-changes "$ALLOW_PATCH"} "$V" "$SHA" \
+    || warn "semver check (tools/semver-check.sh) did not run"
+}
 
 candidates() {
   local wf job run spec q out list unk id sha c
@@ -101,6 +107,7 @@ candidates() {
   done
 }
 
+if [ "$MODE" = semver ]; then semver; exit 0; fi
 if [ "$MODE" = candidates ]; then
   candidates
   [ "$fails" = 0 ] && echo "RESULT: both candidates and the GUI gate exist: the tag of this tree promotes them and may publish" || echo "RESULT: $fails failure(s)"
@@ -155,8 +162,7 @@ if out=$(cd "$T/wt" && python3 tools/check_citation_metadata.py "$V" . 2>&1); th
 else bad "citation metadata: $(echo "$out" | tail -3 | tr '\n' ' ')"; fi
 
 # (8) semver: a patch release must not change defaults, options or output (a warning, never a failure)
-bash "$HERE/semver-check.sh" ${ALLOW_PATCH:+--allow-patch-with-changes "$ALLOW_PATCH"} "$V" "$SHA" \
-  || warn "semver check (tools/semver-check.sh) did not run"
+semver
 
 # (3) OpenMS pins, and their prebuilt installs
 if out=$(cd "$T/wt" && python3 .github/scripts/openms-pins.py --root . 2>&1); then ok "every OpenMS cache key is pinned (openms-pins.py)"
