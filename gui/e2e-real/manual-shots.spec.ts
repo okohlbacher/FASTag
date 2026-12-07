@@ -276,19 +276,19 @@ async function waitProbes(page: Page, n: number): Promise<void> {
 async function run(page: Page): Promise<void> {
   const before = await page.evaluate(() => (window as unknown as { __manualRuns?: number }).__manualRuns ?? 0)
   const btn = page.locator('.view-setup .runbar').getByRole('button', { name: /^Run$/ })
+  // Run waits for a red flag of the checks before the run: Run anyway
+  // beside it in Inputs, as the run bar says.
+  await page.waitForTimeout(500)
+  if (await btn.isDisabled()) {
+    await toStep(page, 'Inputs')
+    const anyway = page.getByRole('button', { name: 'Run anyway' })
+    for (let k = 0; k < 5 && (await anyway.count()) > 0; k++) {
+      await anyway.first().click()
+      await page.waitForTimeout(300)
+    }
+  }
   await expect(btn).toBeEnabled({ timeout: 30_000 })
   await btn.click()
-  // A red flag of the checks before the run is answered (Run anyway).
-  const anyway = page.getByRole('button', { name: 'Run anyway' })
-  const running = page.getByRole('region', { name: 'Running' })
-  for (let k = 0; k < 20; k++) {
-    if ((await anyway.count()) > 0) {
-      await anyway.first().click()
-      break
-    }
-    if ((await running.count()) > 0) break
-    await page.waitForTimeout(250)
-  }
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __manualRuns?: number }).__manualRuns ?? 0), { timeout: 40 * 60_000 })
     .toBeGreaterThan(before)
