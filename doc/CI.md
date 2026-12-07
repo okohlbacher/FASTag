@@ -6,7 +6,10 @@ studio`. That covers every macOS job
 of ci.yml (build with signing, notarization and the release candidate's
 macOS parts; ctest; cargo-warm), gui-matrix.yml (gui-replay, gui-webkit)
 and test-matrix.yml (an owner's dispatch). Linux and Windows stay
-GitHub-hosted.
+GitHub-hosted. Since 2026-12-07 a second runner on the same Mac,
+`mac-studio-test` (labels `self-hosted, macOS, ARM64, studio-test`), runs
+ci.yml's macOS ctest job (`test-macos`) and nothing else ("Two runners",
+below).
 
 ## Switching
 
@@ -116,8 +119,10 @@ GitHub-hosted.
    `ls ~/gh-runners/FASTag.noindex/_work/_temp/*.keychain-db` finds nothing.
 3. **Release scripts.** A release candidate may now contain studio builds:
    `rc-manifest.py` records `self-hosted:mac-studio` and refuses any other
-   self-hosted runner; `release-candidate.sh` and `tested-tree.sh` accept
-   self-hosted jobs only with the label `studio` on the runner `mac-studio`.
+   self-hosted runner (so also a release file from `mac-studio-test`, which
+   builds none); `release-candidate.sh` and `tested-tree.sh` accept
+   self-hosted jobs only with the label `studio` on the runner `mac-studio`
+   or the label `studio-test` on the runner `mac-studio-test` (the test job).
    The macOS deployment target is checked however new the Studio's macOS is
    (`tools/macos_minos_check.py`, in "Assert the macOS deployment target" for
    the CLI bundle and in the dmg step for the shipped app): every Mach-O, the
@@ -142,7 +147,8 @@ GitHub-hosted.
    install like a GitHub-hosted runner ("Save OpenMS": `runner.name ==
    'mac-studio'`), so that after a pin move main's studio build is the macOS
    install to pin ("OpenMS install not pinned" on the main push, as for the
-   other legs; the tree= of the job whose save won). A restored install is
+   other legs; the tree= of the job whose save won; build-macos saves, the
+   test job on `mac-studio-test` never does). A restored install is
    still used only when its digest is pinned. The micromamba environment is
    not cached from the studio (`runner.environment == 'github-hosted'`). A
    cache miss of a pinned install fetches the pinned prebuilt OpenMS
@@ -160,7 +166,25 @@ GitHub-hosted.
    LAST`) through `CMAKE_TOOLCHAIN_FILE`, and FASTag's Configure passes the
    same; the recipe (`build-openms.sh`) and so the cache keys and pins stay
    unchanged. /Library/Frameworks on the studio is left as it is.
-5. **One runner.** Jobs on the studio run one after another. No macOS job
+5. **Two runners.** `mac-studio` (label `studio`) runs every macOS job but
+   one, one after another: the builds with signing and notarization, the
+   release candidate's macOS parts, cargo-warm, gui-matrix's WebKit GUI
+   replay and test-matrix's owner dispatches. Signing stays there because
+   the signing keychain lives in that runner's job HOME and Apple's
+   intermediate in the account's login keychain; the GUI replay because two
+   WebKit/Playwright sessions at once overload the WindowServer. The second
+   runner `mac-studio-test` (label `studio-test`, folder
+   `~/gh-runners/FASTag-test.noindex`) runs only ci.yml's `test-macos`
+   (ctest), beside whatever `mac-studio` runs: the workflows send nothing
+   else there (`macos_legs_test` of job `version`), and its job-started hook
+   refuses any other job (the runner's registered name in `.runner` decides
+   the role, never the job). Its hooks leave the fixed `/tmp` names of the
+   build steps alone, which a build beside it uses. test-macos still waits
+   for build-macos (`needs`): it installs the build's conda list, and its
+   wait for that list (45 minutes) can run out while build-macos queues
+   behind other jobs of `mac-studio`. The gain: a run's ctest no longer
+   holds `mac-studio`, so the next run's build or a GUI replay starts at
+   once. No job on `mac-studio`
    waits for another run while holding the runner: gui-matrix.yml's
    gui-replay waits for its ci.yml build in job `cli-ready` on Linux first
    (`CLI_FIND_ONLY` in `tools/fetch_test_cli.sh`) and then tests exactly the
@@ -336,8 +360,16 @@ finished with nothing to fall back for, and the loop ends there.
   have dropped cargo (the desktop app's build) and the brew shim. Restored
   that day; the Studio preflight (below) compares both with the documented
   value.
-- **Hooks.**
-  - Job-started: the gate above, then it empties the workspace and resets the
+- **Hooks** (the same two files on both runners).
+  - Both: the runner's role from its registered name (`.runner`,
+    `agentName`: `mac-studio` or `mac-studio-test`; any other name, or none,
+    refuses every job); they delete App Store Connect key material,
+    `_work/_temp/asc-api-key.*` (ci.yml's import step writes the .p8 there and
+    its always() cleanup removes it; a hard-killed job never gets that far),
+    and log the names they removed, never contents. The runner itself also
+    empties `_temp` when the next job starts; the hooks do not rely on it.
+  - Job-started: the gate above (on `mac-studio-test` only ci.yml's
+    `test-macos`), then it empties the workspace and resets the
     job HOME's micromamba environments and shell init files. The workspace
     is the fixed path `_work/FASTag/FASTag`, never `GITHUB_WORKSPACE`, which
     a step can rewrite. It writes the job HOME's `.bash_profile` with
@@ -367,7 +399,39 @@ finished with nothing to fall back for, and the loop ends there.
 
   No job needs Xcode.app: Command Line Tools are enough.
 
-Commands on the Studio (`cd ~/gh-runners/FASTag.noindex`):
+### Two runners: the test runner mac-studio-test
+
+Set up like the first, in its own folder, as its own LaunchAgent, same user
+`oliver` (2026-12-07):
+
+- **Folder** `~/gh-runners/FASTag-test.noindex` (the same runner package,
+  `actions-runner-osx-arm64-<version>.tar.gz` in `~/gh-runners/`), its own
+  `home/`, `shims/` (the same brew shim and Homebrew links), Python 3.12 in
+  `_work/_tool/Python/<version>/arm64` with its own `pristine/` copy, and the
+  same two hooks in `hooks/`.
+- **`.env`** as the first runner's with every path in this folder
+  (`HOME`, `STUDIO_PYTHON`, the two hooks); **`.path`**
+  `<test runner>/shims:<test runner>/home/.cargo/bin:/Users/oliver/gh-runners/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
+- **Service** `~/Library/LaunchAgents/actions.runner.okohlbacher-FASTag.mac-studio-test.plist`
+  from the same template (Standard, Nice 10, low-priority I/O).
+- **Registration** (the token from the laptop, never stored on the Studio).
+  The runner keeps its default labels `self-hosted, macOS, ARM64` and gets
+  `studio-test`, never `studio`:
+
+  ```bash
+  gh api -X POST repos/okohlbacher/FASTag/actions/runners/registration-token --jq .token
+  # on the Studio, in ~/gh-runners/FASTag-test.noindex:
+  ACTIONS_RUNNER_INPUT_TOKEN=<token> ./config.sh --unattended --url https://github.com/okohlbacher/FASTag \
+    --name mac-studio-test --labels studio-test --work _work
+  # config.sh rewrites .env and .path: write both back, then
+  GITHUB_ACTIONS_RUNNER_SERVICE_TEMPLATE=$PWD/actions.runner.plist.template ./svc.sh install && ./svc.sh start
+  ```
+- **Down or missing:** test-macos waits in the queue. `gh variable set
+  MACOS_RUNNER --body github` moves both jobs back to GitHub, as for the
+  first runner.
+
+Commands on the Studio (`cd ~/gh-runners/FASTag.noindex`, or
+`FASTag-test.noindex` for the test runner):
 
 ```bash
 ./svc.sh status                      # running?
@@ -426,7 +490,10 @@ the steps redirected into the run's `tmp/`. Steps and their results
    rustc on the job PATH; `/usr/bin/jq`; hooks deployed equal to the tree's;
    `.env` HOME; STUDIO_PYTHON 3.12; the LaunchAgent's ProcessType; Apple's
    Developer ID G2 intermediate in the account's login keychain and its
-   chain to Apple's root (read only); free disk;
+   chain to Apple's root (read only); free disk; and the test runner
+   `mac-studio-test`: its folder, listener, registered name, `.path` and
+   listener PATH, the shims, its hooks equal to the tree's, its `.env`
+   (HOME, hooks, its own STUDIO_PYTHON 3.12) and its LaunchAgent;
 2. **conda env**: setup-micromamba's create from `.github/env/openms.yml`
    with the leg's compilers;
 3. **OpenMS**: the cache key, a restore from the preflight's cache, the pin
@@ -463,8 +530,8 @@ stapling (`xcrun notarytool`/`stapler` print "skipped"), the Developer ID
 signature itself and Gatekeeper's assessment of it, the taxonomy embed of a
 full-payload candidate, and the upload of anything. The preflight never
 touches the runner's folder (it reads it), its keychains, Hermes or the
-other runners, and refuses to start while the FASTag runner has a job (the
-runners API, else the hook log); a job that starts meanwhile is noted in
+other runners, and refuses to start while either FASTag runner has a job (the
+runners API, else the hook logs); a job that starts meanwhile is noted in
 `driver.log`. It runs at nice 10 like the runner, at the standard process
 type.
 
@@ -1075,10 +1142,10 @@ conda-forge upload between the two solves failed the check (glog, 1.20.0). Now e
   installs exactly that list with setup-micromamba (`environment-file` = the list, `environment-name: fastag`):
   no solve, and micromamba checks every package's md5. On GitHub-hosted runners the environment cache is keyed
   on the list itself.
-- **macOS**: `test-macos` `needs: build-macos`. The Studio has one runner and runs one job at a time, so a test
-  job waiting there for a build job that cannot start would hold the runner until the wait ran out. Order on the
-  Studio is therefore build, then test (they ran one after the other before, in either order). With a second
-  runner instance for tests, drop `build-macos` from `needs`: the wait alone suffices.
+- **macOS**: `test-macos` `needs: build-macos`. Since 2026-12-07 the test job has its own runner on the Studio
+  (`mac-studio-test`, "Two runners"), but `needs` stays: build-macos can queue behind other jobs of `mac-studio`
+  (a second run, a candidate, the GUI replay) for longer than the 45-minute wait, and the test job would fail
+  after holding the test runner that long.
 - **Linux** (`test`, linux-x64 and linux-arm64): the wait (about a minute into the build job), no `needs`, so the
   merge gate's linux-x64 test does not wait for the whole build.
 - **Windows** (windows.yml): the ctest job `windows-x64` installs the list of `windows-x64 build` whenever the run
@@ -1117,9 +1184,9 @@ it to parse (`openssl pkey -in <file> -noout`; a truncated or non-PEM secret fai
 job runs as the same user and could read the key file, as it can already use the unlocked signing keychain (the
 Developer ID private key and the Apple ID notary profile). The key's role is Developer (notarization only),
 revocable in App Store Connect. A runner killed hard between import and cleanup leaves the folder until the
-runner empties `_temp` at the next job's start; the Studio's hooks remove a stranded `cert.p12` explicitly but
-not yet `asc-api-key.*` (follow-up: add it to `tools/studio-runner/job-started.sh` and `job-completed.sh` and
-deploy them while the runner is idle, before the secrets are set).
+next job: the Studio's hooks (`tools/studio-runner/job-started.sh` and `job-completed.sh`, on both runners)
+delete `_work/_temp/asc-api-key.*` at every job's start and end and log the names in `_diag/hooks.log`
+(deployed 2026-12-07, before the secrets were set; `.github/scripts/tests/studio_hooks_test.sh`).
 
 Without the three secrets nothing changes: `notarytool store-credentials` makes the keychain profile from
 `MACOS_APPLE_ID`, `MACOS_TEAM_ID` and `MACOS_NOTARY_PASSWORD`, and notarize.sh and Tauri use the Apple ID as

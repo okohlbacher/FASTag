@@ -9,8 +9,9 @@
 # reports the PR head as its head_sha, so its head tree is not what it tested.
 #
 # The job must have run on a GitHub-hosted runner or on the studio (labels
-# self-hosted + studio, runner mac-studio; doc/CI.md): a job on any other
-# self-hosted runner never stands in for a tag's tests.
+# self-hosted + studio, runner mac-studio; or its test runner, labels
+# self-hosted + studio-test, runner mac-studio-test; doc/CI.md): a job on any
+# other self-hosted runner never stands in for a tag's tests.
 #
 # The earlier run must also have tested against the same OpenMS and compiler:
 # its artifact openms-identity-<job name>-test (openms-identity.sh record) must
@@ -67,7 +68,7 @@ while read -r id event branch sha; do
   [ -n "$id" ] || continue
   # The latest attempt of each job; the Test step of job $JOB must have succeeded.
   ok=$(api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq "
-    [.jobs[] | select(.name == \"$JOB\") | select(((.labels // []) | any(. == \"self-hosted\") | not) or (((.labels // []) | any(. == \"studio\")) and .runner_name == \"mac-studio\")) | .steps[]? | select(.name == \"Test\" and .conclusion == \"success\")] | length") \
+    [.jobs[] | select(.name == \"$JOB\") | select(((.labels // []) | any(. == \"self-hosted\") | not) or (((.labels // []) | any(. == \"studio\")) and .runner_name == \"mac-studio\") or (((.labels // []) | any(. == \"studio-test\")) and .runner_name == \"mac-studio-test\")) | .steps[]? | select(.name == \"Test\" and .conclusion == \"success\")] | length") \
     || { echo "Test reuse: could not read the jobs of run $id; skipping it"; continue; }
   if [ "${ok:-0}" -ge 1 ]; then
     idd=$(mktemp -d)

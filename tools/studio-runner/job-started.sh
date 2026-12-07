@@ -1,7 +1,8 @@
 #!/bin/bash
-# FASTag runner "mac-studio" (the default macOS runner): job-started hook
-# (ACTIONS_RUNNER_HOOK_JOB_STARTED in the runner's .env;
-# deployed as <runner>/hooks/job-started.sh, doc/CI.md).
+# FASTag's runners on the Studio: job-started hook of both, "mac-studio"
+# (the default macOS runner: builds, signing, GUI replay) and
+# "mac-studio-test" (ci.yml's test-macos only); ACTIONS_RUNNER_HOOK_JOB_STARTED
+# in each runner's .env, deployed as <runner>/hooks/job-started.sh (doc/CI.md).
 #
 # Runs before the first step of every job this runner picks up. A refused
 # job's Runner.Worker is killed (SIGKILL), so that no step of it runs.
@@ -22,18 +23,25 @@
 #    that names this runner's labels is refused. The workflows only send
 #    such runs here (doc/CI.md, "The studio runner"); this is the runner's
 #    own check, independent of whatever YAML a branch carries.
-# 2. CLEAN SLATE. The job's workspace is emptied and the job HOME loses what
+# 2. ROLE. Which runner this is comes from the name config.sh registered
+#    (<runner>/.runner), never from the job. mac-studio-test takes only
+#    ci.yml's job test-macos: no signing, no GUI job ever runs there.
+# 3. CLEAN SLATE. The job's workspace is emptied and the job HOME loses what
 #    the previous job may have left (the whole micromamba root: an env linked
 #    from a kept package cache once ran clang from pkgs/, where its @rpath
-#    libraries are not; shell init blocks).
+#    libraries are not; shell init blocks), and App Store Connect key
+#    material a hard-killed job left in the runner's temp is deleted.
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd -P)   # the runner root: this script is <runner>/hooks/job-started.sh
 LOG="$R/_diag/hooks.log"
 mkdir -p "$R/_diag"
-log() { printf '%s job-started run=%s job=%s %s\n' "$(date -u +%FT%TZ)" "${GITHUB_RUN_ID:-?}" "${GITHUB_JOB:-?}" "$*" >> "$LOG"; echo "mac-studio: $*"; }
+# This runner's registered name: .runner, the JSON config.sh wrote (with a
+# byte-order mark, which /usr/bin/jq 1.7 reads). Unreadable: no name, every job refused.
+NAME=$(/usr/bin/jq -r '.agentName // ""' "$R/.runner" 2>/dev/null) || NAME=
+log() { printf '%s job-started run=%s job=%s %s\n' "$(date -u +%FT%TZ)" "${GITHUB_RUN_ID:-?}" "${GITHUB_JOB:-?}" "$*" >> "$LOG"; echo "${NAME:-mac-studio}: $*"; }
 deny() {
   log "DENIED: $*"
-  echo "::error title=mac-studio refused this job::$* -- this self-hosted runner only takes okohlbacher/FASTag's own pushes, same-repository pull requests and dispatches by its owner (doc/CI.md)."
+  echo "::error title=${NAME:-mac-studio} refused this job::$* -- this self-hosted runner only takes okohlbacher/FASTag's own pushes, same-repository pull requests and dispatches by its owner (doc/CI.md)."
   # Kill the worker that would run the job's remaining steps (see above).
   # The listener reports the job as failed and takes the next one.
   local p=$$ c
@@ -91,6 +99,18 @@ if [ "$EV" = pull_request ]; then
   [ "$PAUTH" = okohlbacher ] || deny "pull request by '$PAUTH'"
 fi
 if [ "$EV" = workflow_dispatch ]; then [ "$IN" != github ] || deny "input macos_runner is github"; fi
+# --- role ------------------------------------------------------------------
+# mac-studio-test runs ci.yml's ctest job only (its labels: self-hosted,
+# macOS, ARM64, studio-test). Signing (one keychain search list per job
+# HOME, the account's login keychain) and the WebKit GUI replay (one
+# WindowServer session) stay on mac-studio.
+case "$NAME" in
+  mac-studio) ;;
+  mac-studio-test)
+    [ "${WF%%@*}" = okohlbacher/FASTag/.github/workflows/ci.yml ] && [ "${GITHUB_JOB:-}" = test-macos ] \
+      || deny "job '${GITHUB_JOB:-}' of '${WF%%@*}' on the test runner (it takes only ci.yml's test-macos)" ;;
+  *) deny "runner '$NAME' (this hook serves mac-studio and mac-studio-test)" ;;
+esac
 log "accepted: $WF (actor $ACTOR, attempt ${GITHUB_RUN_ATTEMPT:-?})"
 
 # --- clean slate ---------------------------------------------------------
@@ -102,9 +122,11 @@ WS="$R/_work/FASTag/FASTag"
 H="$R/home"
 rm -rf "$H/micromamba" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
        "$H/.condarc" "$H/.mambarc" 2>/dev/null
-# The ci.yml steps write a few fixed names under /tmp; never the files of
-# another runner's job (only these exact FASTag names).
-rm -rf /tmp/ci-bruker.tsv /tmp/ci-bruker.log /tmp/ci-thermo.tsv /tmp/ci-thermo.log /tmp/ci-thermo-q1.* /tmp/ci-thermo-q2.* \
+# The ci.yml build steps write a few fixed names under /tmp; never the files
+# of another runner's job (only these exact FASTag names). Only mac-studio,
+# which runs those steps: the test runner's hooks would pull them away from
+# a build running beside its job.
+[ "$NAME" != mac-studio ] || rm -rf /tmp/ci-bruker.tsv /tmp/ci-bruker.log /tmp/ci-thermo.tsv /tmp/ci-thermo.log /tmp/ci-thermo-q1.* /tmp/ci-thermo-q2.* \
        /tmp/smoke-mzpeak.tsv /tmp/portability-check.tsv /tmp/mzpeak-check.tsv /tmp/bundle-mzpeak \
        /tmp/bundle-help.txt /tmp/taxdb /tmp/smoke.tsv /tmp/smoke.species.tsv /tmp/smoke_call.tsv /tmp/smoke_call.species.tsv \
        /tmp/disk.txt /tmp/needed.txt 2>/dev/null || true
@@ -139,6 +161,20 @@ find "$R/_work/_temp" -maxdepth 1 -name '*.keychain-db' -exec security delete-ke
 # The certificate file of ci.yml's import step, should a hard kill have
 # come between writing it and its trap.
 rm -f "$R/_work/_temp/cert.p12" 2>/dev/null || true
+# App Store Connect API key material: ci.yml's import step writes the .p8
+# into RUNNER_TEMP/asc-api-key.<random>/ and its always() step "Delete
+# signing keychain" removes it; a job killed hard in between (its worker
+# killed, the listener or the Studio down) never gets there. The fixed
+# path, never RUNNER_TEMP (a step can rewrite it). Names only, never contents.
+T="$R/_work/_temp"
+# A temp folder that exists but cannot be searched is logged, never read as "none".
+asc=$(find "$T" -maxdepth 1 -name 'asc-api-key.*' 2>/dev/null) || { asc=; [ ! -d "$T" ] || log "App Store Connect key material NOT CHECKED: $T cannot be searched"; }
+if [ -n "$asc" ]; then
+  find "$T" -maxdepth 1 -name 'asc-api-key.*' -exec rm -rf {} + 2>/dev/null || true
+  left=$(find "$T" -maxdepth 1 -name 'asc-api-key.*' 2>/dev/null) || left=
+  log "App Store Connect key material removed: $(printf '%s\n' "$asc" | sed 's|.*/||' | tr '\n' ' ')${left:+-- STILL THERE: $(printf '%s\n' "$left" | sed 's|.*/||' | tr '\n' ' ')}"
+  [ -z "$left" ] || echo "::warning title=${NAME:-mac-studio}: App Store Connect key material left::$(printf '%s\n' "$left" | sed 's|.*/||' | tr '\n' ' ')in the runner's temp could not be removed (doc/CI.md)"
+fi
 # Login shells (`bash -el`, the conda steps) start from macOS's path_helper,
 # which puts /usr/bin first: python3 would be the Command Line Tools' 3.9,
 # too old for tools/*.py. GitHub's images give a current python3 there; this

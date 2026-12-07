@@ -83,6 +83,18 @@ echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["self-
   > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
 tt true "S1: a job on the studio (mac-studio) counts"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "mac-studio-test", "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
+tt true "S1: a job on the studio's test runner (mac-studio-test) counts"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "mac-studio", "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
+tt false "S1: the studio-test label on another runner (even mac-studio) does not count"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio-test", "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
+tt false "S1: the studio label on the test runner does not count"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
 echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["ubuntu-24.04"], "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
   > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
 tt true "S1: a job on a GitHub-hosted runner (labels given) counts"
@@ -212,6 +224,14 @@ fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
   > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
 rc true "S1: a run whose macOS jobs ran on the studio is a candidate"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "mac-studio-test"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+rc true "S1: a run whose macOS test ran on the studio's test runner is a candidate"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "other-box"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+rc false "S1: the studio-test label on another runner is never a candidate"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "other-box"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
   > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"

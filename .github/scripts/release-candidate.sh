@@ -10,7 +10,8 @@
 # release-candidate-manifest artifact names this tree, this version, that
 # run, its latest attempt and this workflow (rc-manifest.py verify), and
 # none of whose jobs, in any attempt, ran on a self-hosted runner other than
-# the studio (mac-studio, labels self-hosted + studio; doc/CI.md), and
+# the studio (mac-studio, labels self-hosted + studio; its test runner
+# mac-studio-test, labels self-hosted + studio-test; doc/CI.md), and
 # whose every payload artifact still exists, unexpired (a candidate whose
 # files expired is skipped). Newest first; the first that passes every check
 # wins. The runs looked at: the dispatch runs of this commit and of its
@@ -143,13 +144,17 @@ lookup() {
       continue
     fi
     # Every job of every attempt ran on a GitHub-hosted runner or on the
-    # studio (labels self-hosted + studio, runner mac-studio, doc/CI.md): any
-    # other self-hosted job anywhere in the run disqualifies it. The manifest
+    # studio (labels self-hosted + studio, runner mac-studio; or the test
+    # runner, labels self-hosted + studio-test, runner mac-studio-test;
+    # doc/CI.md): any other self-hosted job anywhere in the run disqualifies
+    # it. The test runner builds no release file: rc-manifest.py refuses a
+    # part from it. The manifest
     # says the same per file (rc-manifest.py); this asks the API, not the
     # run's own record. An API error skips the run (not known).
     hosted=$(api_retry "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --paginate --jq '
       .jobs | arrays | ((.[] | select((.labels // []) | any(. == "self-hosted"))
-              | select(((.labels // []) | any(. == "studio")) and .runner_name == "mac-studio" | not) | .name), "#read")') \
+              | select((((.labels // []) | any(. == "studio")) and .runner_name == "mac-studio")
+                       or (((.labels // []) | any(. == "studio-test")) and .runner_name == "mac-studio-test") | not) | .name), "#read")') \
       && grep -qx '#read' <<< "$hosted" && hosted=$(grep -vx '#read' <<< "$hosted" || true) \
       || { echo "Promotion: could not read the runners of run $id; skipping it"; unknown="could not read the runners of run $id"; continue; }
     if [ -n "$hosted" ]; then

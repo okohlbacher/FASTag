@@ -8,6 +8,8 @@
 set -uo pipefail
 RUN=$1
 R=${STUDIO_RUNNER_DIR:-$HOME/gh-runners/FASTag.noindex}
+# The second runner, for test-macos only (doc/CI.md, "Two runners").
+RT=${STUDIO_TEST_RUNNER_DIR:-$HOME/gh-runners/FASTag-test.noindex}
 PF=$(dirname "$(dirname "$RUN")")
 cd "$RUN" || exit 1
 mkdir -p tool logs
@@ -77,6 +79,52 @@ case "$pt" in
   *) check "runner LaunchAgent ProcessType" PASS "$pt" ;;
 esac
 
+# --- the test runner (mac-studio-test): set up like the first, its own folder ---
+# test-macos waits in the queue while it is missing or stopped.
+if [ ! -d "$RT" ]; then
+  check "test runner mac-studio-test" FAIL "no $RT: ci.yml's test-macos waits for a runner with label studio-test (doc/CI.md)"
+else
+  tpid=$(pgrep -f "$RT/bin/Runner.Listener" | head -1)
+  tlp=""
+  [ -n "$tpid" ] && tlp=$(ps -E -ww -o command= -p "$tpid" | tr ' ' '\n' | sed -n 's/^PATH=//p' | head -1)
+  [ -n "$tpid" ] && check "test runner: listener running" PASS "pid $tpid" \
+    || check "test runner: listener running" FAIL "no Runner.Listener under $RT: test-macos waits in the queue"
+  tname=$(/usr/bin/jq -r '.agentName // ""' "$RT/.runner" 2>/dev/null)
+  [ "$tname" = mac-studio-test ] && check "test runner: registered as mac-studio-test" PASS "" \
+    || check "test runner: registered as mac-studio-test" FAIL "'${tname:-none}': its hooks refuse every job"
+  tpf=$(cat "$RT/.path" 2>/dev/null)
+  twant="$RT/shims:$RT/home/.cargo/bin:$HOME/gh-runners/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  if [ "$tpf" = "$twant" ] && [ "${tlp:-$twant}" = "$twant" ]; then check "test runner: PATH (.path and the listener) as documented" PASS ""
+  else check "test runner: PATH (.path and the listener) as documented" FAIL "documented '$twant'; .path '$tpf'; listener '${tlp:-none}'"; fi
+  for t in zstd zstdmt unzstd brew; do
+    p=$(PATH="${tlp:-$tpf}" command -v "$t" 2>/dev/null)
+    case "$t:$p" in
+      *:) check "test runner: job PATH has $t" FAIL "not found" ;;
+      brew:*) [ "$p" = "$RT/shims/brew" ] && check "test runner: job PATH has brew (the shim)" PASS "$p" \
+                || check "test runner: job PATH has brew (the shim)" FAIL "$p is not the refusing shim" ;;
+      *) check "test runner: job PATH has $t" PASS "$p" ;;
+    esac
+  done
+  for h in job-started job-completed; do
+    if cmp -s "$RT/hooks/$h.sh" "ws/tools/studio-runner/$h.sh"; then check "test runner: hook $h.sh deployed = tree" PASS ""
+    else check "test runner: hook $h.sh deployed = tree" FAIL "differs from tools/studio-runner/$h.sh (deploy it while idle)"; fi
+  done
+  grep -qx "HOME=$RT/home" "$RT/.env" 2>/dev/null && check "test runner: .env HOME is its own" PASS "" \
+    || check "test runner: .env HOME is its own" FAIL "a job's keychain search list would be the account's or the first runner's"
+  grep -qx "ACTIONS_RUNNER_HOOK_JOB_STARTED=$RT/hooks/job-started.sh" "$RT/.env" 2>/dev/null \
+    && grep -qx "ACTIONS_RUNNER_HOOK_JOB_COMPLETED=$RT/hooks/job-completed.sh" "$RT/.env" 2>/dev/null \
+    && check "test runner: .env runs its own hooks" PASS "" || check "test runner: .env runs its own hooks" FAIL "no gate on the test runner"
+  TSP=$(sed -n 's/^STUDIO_PYTHON=//p' "$RT/.env" 2>/dev/null)
+  case "$TSP" in "$RT"/*) ;; *) TSP="" ;; esac
+  if [ -x "$TSP" ] && "$TSP" -c 'import sys; assert sys.version_info[:2] == (3, 12)' 2>/dev/null; then check "test runner: STUDIO_PYTHON 3.12 (its own)" PASS "$TSP"
+  else check "test runner: STUDIO_PYTHON 3.12 (its own)" FAIL "${TSP:-unset or not under $RT}"; fi
+  tpt=$(plutil -extract ProcessType raw ~/Library/LaunchAgents/actions.runner.okohlbacher-FASTag.mac-studio-test.plist 2>/dev/null)
+  case "$tpt" in
+    Standard) check "test runner: LaunchAgent ProcessType" PASS "$tpt" ;;
+    *) check "test runner: LaunchAgent ProcessType" FAIL "'${tpt:-no plist}' (Standard, from tools/studio-runner/actions.runner.plist.template)" ;;
+  esac
+fi
+
 # --- signing: the account-wide parts no secret can test --------------------------
 # codesign takes Apple's Developer ID G2 intermediate only from the
 # account's keychains (doc/CI.md, point 2). Read only.
@@ -119,11 +167,15 @@ PY
 # The last look before starting: a job the runner took since the laptop's
 # busy check (GitHub's runners API) stops the preflight here.
 pgrep -f "$R/bin/Runner.Worker" > /dev/null && abort "a FASTag CI job started on the Studio meanwhile: not started"
+pgrep -f "$RT/bin/Runner.Worker" > /dev/null && abort "a FASTag CI job started on the Studio's test runner meanwhile: not started"
 echo "started $(date -u +%FT%TZ)" > started
 hooks_before=$(wc -l < "$R/_diag/hooks.log" 2>/dev/null || echo 0)
+thooks_before=$(wc -l < "$RT/_diag/hooks.log" 2>/dev/null || echo 0)
 # Nice 10 like the runner, but not ProcessType Background: all cores.
 nice -n 10 /usr/bin/python3 "$RUN/driver.py" "$RUN/plan.json" > driver.log 2>&1
 rc=$?
 new=$(tail -n +"$((hooks_before + 1))" "$R/_diag/hooks.log" 2>/dev/null | grep -c 'job-started' || true)
+tnew=$(tail -n +"$((thooks_before + 1))" "$RT/_diag/hooks.log" 2>/dev/null | grep -c 'job-started' || true)
+new=$(( ${new:-0} + ${tnew:-0} ))
 [ "${new:-0}" -eq 0 ] || echo "NOTE: $new FASTag CI job(s) started on the Studio during this preflight (timings shared the machine)" >> driver.log
 echo "finished $(date -u +%FT%TZ) rc=$rc" > finished
