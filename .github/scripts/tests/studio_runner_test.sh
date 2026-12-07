@@ -18,7 +18,11 @@
 #     the certificate itself only on GitHub-hosted;
 #   - gui-replay waits for its ci.yml build on Linux, not on the studio;
 #   - no workflow runs on pull_request_target, workflow_run or issue_comment
-#     (base-repository context for outside input);
+#     (base-repository context for outside input), except release-finish.yml
+#     (gui-matrix's workflow_run, the label's pull_request_target) and
+#     post-release.yml (build's workflow_run): GitHub-hosted, scripts only
+#     from the default branch, no event value inside run, the PAT only in
+#     release-finish's job apply (doc/CI.md "Release finish and post-release");
 #   - every release-candidate part records its runner (rc-manifest.py
 #     --runner, self-hosted with the runner's name).
 # Needs python3 with PyYAML (installed with pip --user when missing).
@@ -73,6 +77,52 @@ for name in sorted(os.listdir(wfdir)):
     wf = load(name)
     on = wf.get(True, wf.get("on")) or {}
     events = set(on) if isinstance(on, dict) else set([on] if isinstance(on, str) else on)
+    if name in ("release-finish.yml", "post-release.yml"):
+        # The release finisher and its follow-up (doc/CI.md "Release finish
+        # and post-release"): base-repository context on purpose, so they
+        # never check out or run pull request code.
+        want = {"release-finish.yml": ({"workflow_run", "pull_request_target", "workflow_dispatch"}, ["gui-matrix"]),
+                "post-release.yml": ({"workflow_run", "release", "workflow_dispatch"}, ["build"])}[name]
+        check(events == want[0], "%s: triggers %s" % (name, sorted(want[0])))
+        check(on["workflow_run"].get("workflows") == want[1] and on["workflow_run"].get("types") == ["completed"],
+              "%s: workflow_run only of %s" % (name, want[1]))
+        if "pull_request_target" in events:
+            check(on["pull_request_target"].get("types") == ["labeled"], "%s: pull_request_target only on labeled" % name)
+        check(wf.get("permissions") == {}, "%s: no default permissions" % name)
+        default_ref = "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}"
+        for jn, j in wf["jobs"].items():
+            jt = json.dumps(j)
+            check(str(j.get("runs-on", "")).startswith("ubuntu"), "%s: job %s is GitHub-hosted" % (name, jn))
+            cond = str(j.get("if", ""))
+            if "if" in j and "needs" not in j:
+                check("github.event.workflow_run.head_repository.full_name == github.repository" in cond,
+                      "%s: job %s takes only this repository's runs" % (name, jn))
+                if "pull_request_target" in events:
+                    for x in ("github.event.label.name == 'release-approved'", "github.event.pull_request.head.repo.full_name == github.repository",
+                              "github.event.sender.login == (vars.RELEASE_OWNER || github.repository_owner)",
+                              "github.event.workflow_run.event == 'workflow_dispatch'"):
+                        check(x in cond, "%s: job %s requires %s" % (name, jn, x))
+                else:
+                    check("github.event.workflow_run.event == 'push'" in cond, "%s: job %s takes only push (tag) runs" % (name, jn))
+            for st in j.get("steps") or []:
+                u = st.get("uses", "")
+                if u:
+                    check(u.startswith("actions/checkout@") and re.fullmatch(r"actions/checkout@[0-9a-f]{40}", u) is not None,
+                          "%s: job %s uses only a pinned actions/checkout" % (name, jn))
+                    w = st.get("with") or {}
+                    check(w.get("ref") == default_ref and w.get("persist-credentials") is False and w.get("sparse-checkout") == ".github/scripts",
+                          "%s: job %s checks out only the default branch's scripts, no credentials" % (name, jn))
+                check("${{" not in (st.get("run") or ""), "%s: job %s passes event values through env, never ${{ }} in run" % (name, jn))
+            if name == "release-finish.yml":
+                if jn == "apply":
+                    check(j.get("environment") == "release" and j.get("needs") == "decide"
+                          and "needs.decide.outputs.result == 'apply'" in cond, "%s: apply runs only after decide said apply, in Environment release" % name)
+                else:
+                    check("secrets." not in jt, "%s: job %s names no secret (only apply sees RELEASE_TOKEN)" % (name, jn))
+            else:
+                check(j.get("environment") == "release" and "secrets.RELEASE_TOKEN" in jt and jt.count("secrets.") == 1,
+                      "%s: job %s names RELEASE_TOKEN only, in Environment release" % (name, jn))
+        continue
     check(not events & {"pull_request_target", "workflow_run", "issue_comment"},
           "%s: no pull_request_target / workflow_run / issue_comment trigger" % name)
     inputs = ((on.get("workflow_dispatch") or {}).get("inputs") or {}) if isinstance(on, dict) else {}
