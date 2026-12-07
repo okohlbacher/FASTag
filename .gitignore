@@ -44,6 +44,10 @@ __pycache__/
 !bench/results/accuracy-1.15.0/*.tsv
 !bench/results/accuracy-1.15.0/*/*.tsv
 !bench/results/accuracy-1.15.0/*/*/*.tsv
+!bench/results/site-why-1.21.3/*.tsv
+!bench/results/accuracy-1.21.3/*.tsv
+!bench/results/accuracy-1.21.3/*/*.tsv
+!bench/results/accuracy-1.21.3/*/*/*.tsv
 # Archived held-out test preregistrations and results (from the acceptance branches).
 !acceptance/archive/MANIFEST.tsv
 !acceptance/archive/**/*.tsv

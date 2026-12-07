@@ -1,0 +1,29 @@
+# Tag accuracy of FASTag 1.21.3 against database-search truth on dax (2x AMD EPYC 9654), 32 threads.
+# Protocol of bench/results/accuracy-1.15.0/accuracy-ibminode05-v1150.yaml; only tools.fastag, work_dir, data_dir,
+# results_dir and accuracy.result_tag differ. The Sage runs (sage/default) are the 2026-11-03 runs used for 1.15.0
+# (Sage v0.14.7 release binary), copied from ibminode05, not re-run.
+work_dir: /scratch/kohlbach/bench-1.21.3/acc/work
+data_dir: /scratch/kohlbach/bench-1.21.3/data
+results_dir: /scratch/kohlbach/bench-1.21.3/acc/results
+tools:
+  fastag: /scratch/kohlbach/bench-1.21.3/opt/FASTag/FASTag   # FASTag-1.21.3-linux-x64.tar.gz, sha256 2251a1fd...0a65
+  sage: /ceph/ibmi/abi/oliver/jpr-bench/envs/sage-0.14.7/sage-v0.14.7-x86_64-unknown-linux-gnu/sage
+  comet: /ceph/ibmi/abi/oliver/jpr-bench/envs/comet-2026.03.0/comet.linux.exe
+  directag: /ceph/ibmi/abi/oliver/jpr-bench/envs/bumbershoot/bin/directag
+env:
+  OPENBLAS_NUM_THREADS: "1"
+  OPENMS_TMPDIR: /dev/shm/kohlbach-tmp
+sage:
+  fdr: 0.01
+  threads: 32
+  args: ["--disable-telemetry-i-dont-want-to-improve-sage"]
+  version_note: "GitHub release v0.14.7, commit 99407db; the binary reports 0.14.6 because the release did not bump Cargo.toml"
+comet:
+  threads: 32
+accuracy:
+  threads: 32
+  max_k: 50
+  profiles: [fastag_default, fastag_matched]
+  result_tag: v1213
+directag:
+  cache_dir: /scratch/kohlbach/bench-1.21.3/acc/work/directag_cache

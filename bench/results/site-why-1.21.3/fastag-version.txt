@@ -1,0 +1,1 @@
+Version: 1.21.3 (OpenMS 3.7.0-pre-HEAD-2026-12-03); RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific, Inc. All rights reserved.
