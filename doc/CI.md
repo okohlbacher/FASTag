@@ -940,5 +940,11 @@ conda-forge upload between the two solves failed the check (glog, 1.20.0). Now e
   has that job (not on a pull request, not for a `ctest_repeat` flake proof: there it solves, as before).
 - **No lock file** is committed: the solve still follows `.github/env/openms.yml` on every run. The identity check
   is unchanged and still runs: it now compares two installs of one list.
+- **Re-runs.** A test job re-run alone installs the list of the build's latest attempt (GitHub keeps every
+  attempt's artifact under the same name; the test takes the newest one made at or after that build attempt's
+  start). A Linux or Windows build re-run alone (`gh run rerun --failed` when only the build failed) solves again;
+  if that solve differs (cache miss and a conda-forge upload in between) the identity check rejects it against the
+  earlier test. Then re-run the leg's test job too (`gh run rerun <run> --job <test job id>`), or the whole run.
+  On macOS the test job needs the build, so a build re-run re-runs the test anyway.
 - **Tests**: `.github/scripts/tests/conda_explicit_test.sh` (stub gh and micromamba: the list of the current
   attempt only, a build that ended without one, API errors, md5-less lists).

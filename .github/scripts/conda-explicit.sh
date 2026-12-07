@@ -20,7 +20,9 @@
 #                  Waits while that job is queued or running, at most
 #                  CONDA_LIST_WAIT minutes (default 45); fails at once when it
 #                  completed without one; an API error is retried, then fails
-#                  (5 in a row). Needs GH_TOKEN with actions: read.
+#                  (5 in a row). Needs GH_TOKEN with actions: read. The bound
+#                  is checked between API calls (a hanging call ends with the
+#                  job's timeout). CONDA_LIST_SLEEP: seconds between polls (20).
 set -euo pipefail
 PY=
 for p in python3 python; do
@@ -81,7 +83,7 @@ fetch)
       [ "$errs" -lt 5 ] || { echo "::error::the GitHub API failed 5 times in a row: cannot tell whether '$job' uploaded $name"; exit 1; }
     fi
     [ "$(date +%s)" -lt "$deadline" ] || { echo "::error::no $name from job '$job' within ${CONDA_LIST_WAIT:-45} min (last state: ${st:-unknown})"; exit 1; }
-    sleep 20
+    sleep "${CONDA_LIST_SLEEP:-20}"
   done
   mkdir -p "$dir"
   ok=0

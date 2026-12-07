@@ -50,6 +50,13 @@ fetch 1 "a build that ended without a list fails at once"
 grep -q 'completed (failure) without uploading' "$W/log" && ok "... and says so" || bad "message" "$W/log"
 echo fail > "$W/api"
 fetch 1 "API errors are not 'no list yet' forever (bounded)"
+# Five errors in a row fail, before the wait bound (60 min here).
+rm -f "$W/out" "$W/got"
+W=$W PATH="$W/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 CONDA_LIST_WAIT=60 CONDA_LIST_SLEEP=0 \
+  bash "$S" fetch linux-x64 "$W/out" > "$W/log" 2>&1
+rc=$?
+[ "$rc" = 1 ] && grep -q 'failed 5 times in a row' "$W/log" && [ "$(grep -c 'GitHub API error' "$W/log")" = 5 ] \
+  && ok "five API errors in a row fail (not the 60 min bound)" || bad "five API errors (exit $rc)" "$W/log"
 rm -f "$W/api"
 # export: the list micromamba gives, checked for md5s.
 cat > "$W/bin/micromamba" <<'EOF'
