@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The FASTag 1.12 NEW gate cases (PLAN-INTEGRATION section 4.2), outside
-# refs-1.10.0, on node data. Same digest format and PASS rule as the shared
+# gate.sh's nine cases, on node data or dax. Same digest format and PASS rule as the shared
 # /ceph/ibmi/abi/oliver/fastag-gate/gate.sh, which stays unchanged: a case
 # PASSes when every non-info line of its digest equals the reference.
 #
@@ -17,35 +17,39 @@
 #                     run), -ion_series auto: tags, the "Ion series" line, the hybrid
 #                     warning, and whether the tags equal -ion_series by (EThcD is hybrid,
 #                     which auto reads as b/y)
-#   species_call  #1  the refs-1.10.0 species case (PXD003531) + -species_call decoy with
+#   species_call  #1  gate.sh's species case (PXD003531) + -species_call decoy with
 #                     the staged species_call.tsv: tags equal the species reference, the
 #                     species report's first 8 columns, the appended call columns
-#   chem_reports  #3  the refs-1.10.0 fasta_recon case (PXD014764) + -digest_out,
+#   chem_reports  #3  gate.sh's fasta_recon case (PXD014764) + -digest_out,
 #                     -label_out (label_call rows) and -massgap_out: tags, recon and delta
 #                     equal the fasta_recon reference
 # (1.21: the charge_infer case (-unknown_charge infer) was removed with that value, and
-# chem_reports no longer gives -digest_models_version v2; its digest.tsv reference predates that.)
-#   census_dda    #11 the refs-1.10.0 dda_default case (PXD003531) + -census_out auto: tags equal
+# chem_reports no longer gives -digest_models_version v2.)
+#   census_dda    #11 gate.sh's dda_default case (PXD003531) + -census_out auto: tags equal
 #                     the dda_default reference; census and summary are new
-#   census_recon  #11 the refs-1.10.0 fasta_recon case (PXD014764) + -census_out auto: tags, recon
+#   census_recon  #11 gate.sh's fasta_recon case (PXD014764) + -census_out auto: tags, recon
 #                     and delta equal the fasta_recon reference
-# A "same_as <refs-1.10.0 case> <file> yes" line is compared like any other
-# line; --refs refuses to write a reference in which it is not "yes".
-# The references here are DEVELOPMENT references (tools/gate-1.12/refs-dev,
-# written by the item's branch build and reviewed with it). They move into
-# refs-1.12.0 only with the user's approval of that reference set.
+# A "same_as <gate.sh case> <file> yes" line (against GATE_IDENT_REFS) is
+# compared like any other line; --refs refuses to write a reference in which
+# it is not "yes".
+# The references in tools/gate-1.12/refs-dev are those of the pinned release,
+# 1.21.3 (2026-12-07: written by the v1.21.3 linux-x64 bundle on dax, same_as
+# against refs-1.21.3; refs-dev/README.md). Until then they were development
+# references of the 1.12 items (1.12 builds against refs-1.10.0); refs-1.12.0
+# keeps the 1.12.0 set.
 #
 # Environment: GATE_NEW_IN (default /scratch/kohlbach/gate-in-1.12),
 # GATE_NEW_REFS (default tools/gate-1.12/refs-dev next to this script),
-# GATE_IDENT_REFS (the refs-1.10.0 digests the same_as lines read, default
-# /ceph/ibmi/abi/oliver/fastag-gate/refs-1.10.0),
+# GATE_IDENT_REFS (the gate.sh digests the same_as lines read, default
+# /ceph/ibmi/abi/oliver/fastag-gate/refs-1.21.3, those of the pinned release;
+# refs-1.10.0 for the 1.12-era references),
 # GATE_CASES or GATE_NEW_CASES (space-separated subset), GATE_THREADS (default 32).
 set -u
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 IN_DIR=${GATE_NEW_IN:-/scratch/kohlbach/gate-in-1.12}
 IN_RE=$(printf '%s' "$IN_DIR" | sed 's/[][\\.*^$|]/\\&/g')  # IN_DIR as a literal sed pattern
 REFS=${GATE_NEW_REFS:-$HERE/gate-1.12/refs-dev}
-IDENT_REFS=${GATE_IDENT_REFS:-/ceph/ibmi/abi/oliver/fastag-gate/refs-1.10.0}
+IDENT_REFS=${GATE_IDENT_REFS:-/ceph/ibmi/abi/oliver/fastag-gate/refs-1.21.3}
 THREADS=${GATE_THREADS:-32}
 export OPENMS_TMPDIR=${OPENMS_TMPDIR:-/dev/shm/$USER-tmp}
 export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}
@@ -84,7 +88,7 @@ TAX="tax/tax_k7.taxdb tax/nodes.dmp tax/names.dmp"
 DIGEST="digest/digest_models.tsv digest/massgap_mods.tsv"
 define_case() { # sets PXD IN ARGS, EXTRA (further inputs under IN_DIR) and ENVS (VAR=value for the run)
   ARGS=(); EXTRA=""; ENVS=()
-  # the refs-1.10.0 gate.sh arguments the 1.12 cases extend (gate.sh define_case)
+  # the gate.sh arguments (1.21 spelling) the 1.12 cases extend (gate.sh define_case)
   local species=(-extension 2 -taxdb "$IN_DIR/tax/tax_k7.taxdb" -taxonomy_nodes "$IN_DIR/tax/nodes.dmp"
                  -taxonomy_names "$IN_DIR/tax/names.dmp" -species_out species.tsv)
   local fasta_recon=(-extension 3 -fasta "$IN_DIR/db/Homo_sapiens.fasta" -recon_out recon.tsv -delta_out delta.tsv)
@@ -119,7 +123,7 @@ needed() { # the input paths the selected cases read
 # overrides of the caller's environment, and with the case's own ENVS.
 set_run() { RUN=(env -u FASTAG_DIGEST_DIR -u FASTAG_TAXONOMY_DIR -u FASTAG_ALKYLATION_DIR ${ENVS[@]+"${ENVS[@]}"} "$BIN"); }
 
-same_as() { # $1 refs-1.10.0 case, then files in the current directory: "same_as <case> <file> yes|no|noref"
+same_as() { # $1 gate.sh case (in IDENT_REFS), then files in the current directory: "same_as <case> <file> yes|no|noref"
   local rc=$1 f want; shift
   for f in "$@"; do
     want=$(awk -v f="$f" '$1 == "file" && $2 == f { print $3 }' "$IDENT_REFS/$rc.digest" 2>/dev/null)
@@ -221,13 +225,13 @@ run_case() { # $1 case, $2 case dir; writes the digest to stdout, sets rc and th
       (cd "$d" && digest_case $rc && same_as species tags.tsv)
       echo "columns species.tsv $(head -n1 "$d/species.tsv" | tr '\t' ' ')"
       echo "cols1_8 species.tsv $(cut -f1-8 "$d/species.tsv" | sha256sum | cut -d' ' -f1)"
-      local refsp=$IDENT_REFS/out/species/species.tsv  # the refs-1.10.0 output, when kept
+      local refsp=$IDENT_REFS/out/species/species.tsv  # the identity refs' output, when kept
       [ -f "$refsp" ] && { cmp -s <(cut -f1-8 "$d/species.tsv") <(cut -f1-8 "$refsp") \
-        && echo "info cols1_8 species.tsv equal to refs-1.10.0 species.tsv: yes" \
-        || echo "info cols1_8 species.tsv equal to refs-1.10.0 species.tsv: no"; }
+        && echo "info cols1_8 species.tsv equal to the identity refs' species.tsv: yes" \
+        || echo "info cols1_8 species.tsv equal to the identity refs' species.tsv: no"; }
       echo "info calls $(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "call") c = i; next }
         c { n[$c]++ } END { for (k in n) printf "%s=%d ", k, n[k] }' "$d/species.tsv" | tr ' ' '\n' | sort | tr '\n' ' ')" ;;
-    chem_reports|census_dda|census_recon) # #3, #11: the existing outputs stay the refs-1.10.0 ones
+    chem_reports|census_dda|census_recon) # #3, #11: the existing outputs stay those of IDENT_REFS
       ( cd "$d" && /usr/bin/time -f '%e %M' -o time.txt "${RUN[@]}" -in "$IN" -out tags.tsv "${ARGS[@]}" -threads "$THREADS" > run.log 2>&1 ); rc=$?
       case $c in
         census_dda) (cd "$d" && digest_case $rc && same_as dda_default tags.tsv) ;;
@@ -271,7 +275,7 @@ for c in $CASES; do
   if [ $mode = refs ]; then
     [ $rc = 0 ] || { echo "$c: exit $rc, see $d/run.log"; fails="$fails $c"; continue; }
     if grep -qE '^same_as .* (no|noref)$' "$OUT/$c.digest"; then
-      echo "$c: an output differs from refs-1.10.0 ($IDENT_REFS):"; grep -E '^same_as .* (no|noref)$' "$OUT/$c.digest" | sed 's/^/    /'
+      echo "$c: an output differs from the identity refs ($IDENT_REFS):"; grep -E '^same_as .* (no|noref)$' "$OUT/$c.digest" | sed 's/^/    /'
       fails="$fails $c"; continue
     fi
     echo "$c: ran (${wall}s, ${rss} KB)"

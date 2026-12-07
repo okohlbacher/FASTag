@@ -17,8 +17,8 @@
 # Moving it: a deliberate output change moves version past the change (as the
 # node gate's pinned release, tools/gate_job.sh), with asset, sha256 and
 # openms_identity of the new release.
-version=1.20.1
-asset=FASTag-1.20.1-linux-x64.tar.gz
-sha256=6306c0a9937a8668b610771d52a78227b442697c4611b1ec486732e153722a4e
-# release candidate run 47499510630 (release/1.20.1, 5789c3cb), job linux-x64 (artifact openms-identity-linux-x64-build)
+version=1.21.3
+asset=FASTag-1.21.3-linux-x64.tar.gz
+sha256=2251a1fd73b4d3f8fd1e6584ba1b6b8a58d211ed552f54602f5eca003c070a65
+# release candidate run 47773697810 (release/1.21.3, 4dc94f65), job linux-x64 (artifact openms-identity-linux-x64-build)
 openms_identity=6096333a928d4fab4b759d612f4134ceba1332e3e6b96312838b07a16a9abc88

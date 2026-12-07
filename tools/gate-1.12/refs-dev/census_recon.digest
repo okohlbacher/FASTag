@@ -1,10 +1,10 @@
-summary 30280 MS2 spectra, 1067383 tags -> 33720 after filtering
+summary 30280 MS2 spectra, 1067383 tags -> 26269 after filtering
 exit 0
-file delta.tsv 8f96a88571ee83f5be7bd4817eaa541d6942704c0552c4f62fe9fe11abeeb08f
-file recon.tsv b79c1442fa86a72b3ffb47613d233b6f9934efb1ddc6c515d2be7a422528a2ba
-file tags.census_summary.tsv a74ad98a3018e49c25fd8e25aabfd1b7d6ce533b5b49d1b14e2114756e44cc47
-file tags.census.tsv 50b3a4eb571ee64a626acadd2bc59c92d356a77ba14294fe5e6357766df46551
-file tags.tsv b4f3f61867777d724d9dd88f1cc4d69beea49010c497a1fea84153c4cf9ebcec
+file delta.tsv c6517ba48d41cc8be6a1c5e894bc443b1b01b74c8521713e8319ec4e53d3ea01
+file recon.tsv 44b8c468755422062c3c1418fa85822e7a25a54d65b60d9ed739dddbd7ce1e69
+file tags.census.tsv 89aa34be002c4357286a4909ad7f0c9d659df7abcdb04944ab28d7bcb455a2da
+file tags.census_summary.tsv b30db06cfa421820aafcff5925f42791c1389bff8abe6264565d55b6cb6183d0
+file tags.tsv ca12c692f5e9f1eced5bbff43a67cd1e5f19f3d01bb27aaf0dd3d97248cdd022
 info mzML: no centroiding line
 same_as fasta_recon tags.tsv yes
 same_as fasta_recon recon.tsv yes

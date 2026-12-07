@@ -6,15 +6,16 @@
 #   gate_job.sh <candidate FASTag (wrapper or binary)> <outdir>
 #
 # Runs, and requires, all of:
-#   1. gate.sh against GATE_REFS (default refs-1.18.1: the digests of the
-#      pinned 1.18.1 release bundle, written on node data with gate.sh --refs;
-#      refs-1.10.0 failed 5 of 9 cases on 1.16.6 by design, #178): "GATE PASS";
-#   2. tools/baseline_identity_gate.sh against the pinned release, 1.18.1
-#      (the linux-x64 release bundle, and a buildtaxdb built from the v1.18.1
+#   1. gate.sh against GATE_REFS (default refs-1.21.3: the digests of the
+#      pinned 1.21.3 release bundle, written on node dax with gate.sh --refs;
+#      gate.sh gives a 1.21 binary the 1.21 spelling of its cases; refs-1.10.0
+#      failed 5 of 9 cases on 1.16.6 by design, #178): "GATE PASS";
+#   2. tools/baseline_identity_gate.sh against the pinned release, 1.21.3
+#      (the linux-x64 release bundle, and a buildtaxdb built from the v1.21.3
 #      tree; #178), including buildtaxdb: "BASELINE IDENTITY PASS". The pin
 #      moves to the newest release when a release changes outputs or option
 #      descriptions by design (1.16.6 until 1.17.0 changed the -qc_out
-#      description). An older baseline (1.11.0 is still on /ceph)
+#      description; 1.18.1 until 1.21.3 changed the alkylation default). An older baseline (1.11.0 is still on /ceph)
 #      runs through tools/baseline_compat.sh, which restores the defaults
 #      that changed since; its interface case is not compared;
 #   3. with GATE_JOB_BUILD=<build dir>: ctest of every test that compares
@@ -34,9 +35,9 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 CAND=${1:?candidate FASTag}
 OUT=${2:?outdir}
 GATE=${GATE:-/ceph/ibmi/abi/oliver/fastag-gate}
-export GATE_REFS=${GATE_REFS:-$GATE/refs-1.18.1}
-export FASTAG_BASELINE_BIN=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.18.1/FASTag/FASTag}
-export FASTAG_BASELINE_BUILDTAXDB=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.18.1-tools/buildtaxdb}
+export GATE_REFS=${GATE_REFS:-$GATE/refs-1.21.3}
+export FASTAG_BASELINE_BIN=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.21.3/FASTag/FASTag}
+export FASTAG_BASELINE_BUILDTAXDB=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.21.3-tools/buildtaxdb}
 export FASTAG_DIGEST_DIR=${FASTAG_DIGEST_DIR:-$HERE/../data/digest}
 mkdir -p "$OUT" || exit 2
 OUT=$(CDPATH= cd -- "$OUT" && pwd)

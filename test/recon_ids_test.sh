@@ -7,7 +7,7 @@
 #      same number of hits;
 #   b. the three runs write the same -recon_out and tags, byte for byte;
 #   c. no placements give an empty (0-byte) mzid that replaces an earlier one;
-#   d. with FASTAG_BASELINE_BIN (a release: 1.18.1 on the node gate; an older
+#   d. with FASTAG_BASELINE_BIN (a release: 1.21.3 on the node gate; an older
 #      one at the legacy defaults, tools/baseline_compat.sh), every file of a
 #      and c equals the baseline's after date/version masking
 #      (tools/baseline_canon.py). Without it, d is reported as skipped.

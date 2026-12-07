@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The baseline-identity harness in the gate job on node data: the candidate
-# against the pinned release binary (1.18.1; #178) on the gate's public PXD inputs,
-# next to gate.sh (which compares with the refs-1.18.1 digests).
+# against the pinned release binary (1.21.3; #178) on the gate's public PXD inputs,
+# next to gate.sh (which compares with the refs-1.21.3 digests).
 #
 #   baseline_identity_gate.sh <candidate FASTag> <outdir>
 #
@@ -14,11 +14,11 @@
 #   buildtaxdb Homo_sapiens.fasta as taxon 9606, k 7: the candidate's and the
 #              baseline's .taxdb, raw bytes
 #
-# Environment: FASTAG_BASELINE_BIN (default the 1.18.1 release bundle on /ceph;
+# Environment: FASTAG_BASELINE_BIN (default the 1.21.3 release bundle on /ceph;
 # the 1.11.0 install, 78390cd, still works through tools/baseline_compat.sh),
 # FASTAG_CANDIDATE_BUILDTAXDB (default buildtaxdb next to the candidate),
-# FASTAG_BASELINE_BUILDTAXDB (default /ceph/ibmi/abi/oliver/opt/fastag-1.18.1-tools/
-# buildtaxdb, built from the v1.18.1 tree: the release bundles ship none); a missing one
+# FASTAG_BASELINE_BUILDTAXDB (default /ceph/ibmi/abi/oliver/opt/fastag-1.21.3-tools/
+# buildtaxdb, built from the v1.21.3 tree: the release bundles ship none); a missing one
 # FAILS unless BASELINE_SKIP_BUILDTAXDB=1,
 # GATE_IN (default /scratch/kohlbach/gate-in, staged by gate.sh --stage),
 # BASELINE_THREADS (default "32", as gate.sh), FASTAG_DIGEST_DIR (default the
@@ -29,7 +29,7 @@ export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the 
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 CAND=${1:?candidate binary}
 OUT=${2:?outdir}
-BASE=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.18.1/FASTag/FASTag}
+BASE=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.21.3/FASTag/FASTag}
 GATE_IN=${GATE_IN:-/scratch/kohlbach/gate-in}
 T=${BASELINE_THREADS:-32}
 DIGEST=${FASTAG_DIGEST_DIR:-$HERE/../data/digest}
@@ -52,7 +52,7 @@ bash "$H" --label PXD003531 --in "$R1" --digest-dir "$DIGEST" --cases "plain for
   --species-args "-extension 2" --threads "$T" "$CAND" "$BASE" "$OUT/PXD003531" || rc=1
 # buildtaxdb (on fastag_core like FASTag): .taxdb bytes of both builds.
 CBT=${FASTAG_CANDIDATE_BUILDTAXDB:-$(dirname -- "$CAND")/buildtaxdb}
-BBT=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.18.1-tools/buildtaxdb}
+BBT=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.21.3-tools/buildtaxdb}
 BT="$OUT/buildtaxdb"
 rm -rf "$BT"; mkdir -p "$BT/prot"
 printf 'label\tcase\tthreads\titem\tstatus\n' > "$BT/report.tsv"
