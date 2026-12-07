@@ -23,8 +23,16 @@
 # release id, commit, that run and that attempt, and that attempt's
 # release-complete job must have succeeded. The receipt goes into <dir>.
 # The newest tag push run's latest attempt failed (completed, not success):
-# fails at once. Otherwise the wait ends after [seconds] (default 5400) and fails;
-# the release stays a draft.
+# fails at once. It completed GREEN but cannot give the receipt (its
+# release-complete did not pass, or its receipt names another release id,
+# attempt or commit -- v1.21.0's second draft): fails at once too, naming
+# the run, the attempt and both release ids. Otherwise the wait ends after
+# [seconds] (default 5400) and fails; the release stays a draft.
+#
+# A GitHub API error is "not known", never "no run": asked again at the next
+# poll, and GATES_UNKNOWN_MAX (5) polls in a row that cannot tell fail with
+# the reason (also in gui mode). An HTTP 502 once read as "nothing there"
+# kept a gate waiting 99 minutes.
 #
 # recheck (right before the publish): the accepted run's latest attempt is
 # still <attempt>, its [job] (default release-complete) passed, and the run,
@@ -88,14 +96,21 @@ if [ "${1:-}" = gui ]; then
   }
   TREE=$(tree_of "$SHA") && [[ "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::gui gate: cannot read the tree of $SHA"; exit 1; }
   end=$(( $(date +%s) + WAIT ))
+  unknown=0
   while :; do
     # going: runs of this tree still running, or whose state could not be
-    # read this time (API errors are retried until the deadline, not taken
-    # for "no candidate").
+    # read this time (API errors are asked again, not taken for "no
+    # candidate"; GATES_UNKNOWN_MAX unreadable run lists in a row fail).
     going=0
-    if ! runs=$(api "repos/$REPO/actions/workflows/$GWF/runs?event=workflow_dispatch&per_page=100" \
-          | jq -er '.workflow_runs | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.head_sha)"'); then
-      runs=""; going=1; echo "gui gate: cannot list $GWF runs (retrying)"
+    if ! runs=$(api "repos/$REPO/actions/workflows/$GWF/runs?event=workflow_dispatch&per_page=100" 2> "$TC/err" \
+          | jq -r '.workflow_runs | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.head_sha)"'); then
+      unknown=$((unknown + 1))
+      echo "gui gate: cannot list $GWF runs ($unknown of ${GATES_UNKNOWN_MAX:-5} in a row): $(tr '\n' ' ' < "$TC/err")"
+      [ "$unknown" -lt "${GATES_UNKNOWN_MAX:-5}" ] \
+        || { echo "::error::gui gate: the $GWF runs could not be listed ${GATES_UNKNOWN_MAX:-5} times in a row (GitHub API: $(tr '\n' ' ' < "$TC/err")); not known whether the GUI matrix passed on tree ${TREE:0:12}: not publishing"; exit 1; }
+      runs=""; going=1
+    else
+      unknown=0
     fi
     while read -r id attempt status conclusion head; do
       [ -n "$id" ] || continue
@@ -147,26 +162,39 @@ if [ "$MODE" = draft ]; then
   [[ "$PAIR" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || { echo "::error::wait-release-gates.sh: a ci-promotion-test-* draft needs the dispatch pair id (PAIR), got '$PAIR'"; exit 2; }
 fi
 end=$(( $(date +%s) + WAIT ))
+ERRF=$(mktemp); trap 'rm -f "$ERRF"' EXIT
 
-# receipt <run id> <attempt>: rc 0 with the receipt in $DIR when that attempt passed its gates.
+# receipt <run id> <attempt>: rc 0 with the receipt in $DIR when that attempt passed its gates; 1 its
+# release-complete has not passed (yet); 2 not known (the jobs could not be read, or the receipt not fetched);
+# 3 the receipt is there but not for this release, release id, commit, run and attempt. $WHY says which.
 receipt() {
   local id=$1 attempt=$2 ok
-  ok=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" \
-    | jq -r '[.jobs[] | select(.name == "release-complete" and .conclusion == "success")] | length') || return 1
-  [ "${ok:-0}" -ge 1 ] || return 1
-  bash "$HERE/fetch-artifact.sh" "$id" "$NAME" "$DIR" 3 120 > /dev/null || return 1
+  WHY=""
+  ok=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" 2> "$ERRF" \
+    | jq -r '[.jobs[] | select(.name == "release-complete" and .conclusion == "success")] | length') \
+    || { WHY="the jobs of $WF run $id attempt $attempt could not be read: $(tr '\n' ' ' < "$ERRF")"; return 2; }
+  [ "${ok:-0}" -ge 1 ] || { WHY="release-complete of $WF run $id attempt $attempt did not pass"; return 1; }
+  bash "$HERE/fetch-artifact.sh" "$id" "$NAME" "$DIR" 3 120 > /dev/null \
+    || { WHY="the receipt $NAME of $WF run $id could not be fetched"; return 2; }
   jq -e --arg r "$REL" --arg s "$SHA" --argjson rid "$RID" --argjson run "$id" --argjson att "$attempt" \
     --arg mode "$MODE" --arg pair "$PAIR" \
     '.release == $r and .release_id == $rid and .commit == $s and .run == $run and .run_attempt == $att and (.files | length) > 0
      and (if $mode == "tag" then .event == "push" and .ref == "refs/tags/\($r)"
           else .event == "workflow_dispatch" and .pair == $pair end)' \
-    "$DIR/gates.json" > /dev/null || { echo "$WF run $id attempt $attempt: its receipt is not for $REL ($RID) at $SHA from this attempt"; return 1; }
+    "$DIR/gates.json" > /dev/null || {
+      WHY="its receipt names $(jq -c '{release, release_id, commit, run, run_attempt, event, ref, pair}' "$DIR/gates.json" 2>/dev/null || echo 'nothing readable')"
+      echo "$WF run $id attempt $attempt: its receipt is not for $REL ($RID) at $SHA from this attempt: $WHY"
+      return 3; }
 }
 
+unknown=0
 while :; do
-  # Newest first.
-  runs=$(api "repos/$REPO/actions/workflows/$WF/runs?head_sha=$SHA&per_page=100" \
-    | jq -r '.workflow_runs | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.event) \(.status) \(.conclusion) \(.head_branch)"') || runs=""
+  # Newest first. A failed listing is "not known" (asked again), never "no run".
+  poll_unknown=""
+  if ! runs=$(api "repos/$REPO/actions/workflows/$WF/runs?head_sha=$SHA&per_page=100" 2> "$ERRF" \
+      | jq -r '.workflow_runs | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.event) \(.status) \(.conclusion) \(.head_branch)"'); then
+    poll_unknown="the $WF runs of $SHA could not be listed: $(tr '\n' ' ' < "$ERRF")"; runs=""
+  fi
   while read -r id attempt event status conclusion branch; do
     [ -n "$id" ] || continue
     if [ "$MODE" = tag ]; then
@@ -174,18 +202,34 @@ while :; do
     else
       [ "$event" = workflow_dispatch ] || continue
     fi
-    if receipt "$id" "$attempt"; then
+    receipt "$id" "$attempt"; r=$?
+    if [ "$r" = 0 ]; then
       echo "$WF run $id (attempt $attempt, $event): its gates passed for $REL ($RID) at $SHA"
       exit 0
     fi
+    [ "$r" = 2 ] && poll_unknown="$WHY"
     if [ "$MODE" = tag ]; then
       if [ "$status" = completed ] && [ "$conclusion" != success ]; then
         echo "::error::$WF run $id of $REL (attempt $attempt) completed ($conclusion) without passing its release gates; not publishing"
         exit 1
       fi
+      # Completed green, and still no receipt for this release: none can come any more (v1.21.0 waited 349
+      # minutes for a receipt that named the tag's other draft).
+      if [ "$status" = completed ] && { [ "$r" = 1 ] || [ "$r" = 3 ]; }; then
+        echo "::error::$WF run $id of $REL (attempt $attempt) completed green without a receipt for release id $RID at $SHA: $WHY. No receipt can come from it; not publishing (doc/CI.md, stuck-release triage: compare the drafts' release ids)"
+        exit 1
+      fi
       break  # only the newest push run of the tag counts
     fi
   done <<< "$runs"
+  if [ -n "$poll_unknown" ]; then
+    unknown=$((unknown + 1))
+    echo "not known this time ($unknown of ${GATES_UNKNOWN_MAX:-5} in a row): $poll_unknown"
+    [ "$unknown" -lt "${GATES_UNKNOWN_MAX:-5}" ] \
+      || { echo "::error::$WF's release gates for $REL could not be read ${GATES_UNKNOWN_MAX:-5} times in a row: $poll_unknown; the release stays a draft"; exit 1; }
+  else
+    unknown=0
+  fi
   [ "$(date +%s)" -lt "$end" ] || { echo "::error::no $WF run of $SHA passed its release gates for $REL within ${WAIT} s; the release stays a draft"; exit 1; }
   echo "waiting for $WF's release gates for $REL ($(( end - $(date +%s) )) s left)"
   sleep "${GATES_POLL:-60}"

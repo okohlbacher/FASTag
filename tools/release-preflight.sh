@@ -47,19 +47,30 @@ warn() { printf 'warn  %s\n' "$*"; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 candidates() {
-  local wf job run spec
-  # workflow:job; gui-matrix.yml's is the GUI release gate.
+  local wf job run spec q out list unk id sha c
+  # workflow:job; gui-matrix.yml's is the GUI release gate. The runs of REF's commit by head_sha (no recency
+  # window), then the 100 newest dispatch runs (another commit of the tree). A GitHub API error is reported as
+  # such ("could not be checked"), never as "no candidate".
   for spec in "ci.yml:release candidate" "windows.yml:release candidate" "gui-matrix.yml:gui release gate"; do
     wf=${spec%%:*}; job=${spec#*:}
-    run=$(gh api "repos/okohlbacher/FASTag/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=50" \
-      --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | "\(.id) \(.head_sha)"' 2>/dev/null \
-      | while read -r id sha; do
-          [ "$(git rev-parse "$sha^{tree}" 2>/dev/null)" = "$TREE" ] || continue
-          c=$(gh api "repos/okohlbacher/FASTag/actions/runs/$id/jobs?per_page=100&filter=latest" \
-                --jq ".jobs[] | select(.name == \"$job\") | .conclusion" 2>/dev/null)
-          [ "$c" = success ] && { echo "$id"; break; }
-        done)
+    list=""; unk=""; run=""
+    for q in "head_sha=$SHA&" ""; do
+      if out=$(gh api "repos/okohlbacher/FASTag/actions/workflows/$wf/runs?event=workflow_dispatch&${q}per_page=100" \
+            --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | "\(.id) \(.head_sha)"' 2> "$T/err"); then
+        list="$list$out"$'\n'
+      else unk="listing its runs: $(tr '\n' ' ' < "$T/err")"; fi
+    done
+    while read -r id sha; do
+      [ -n "$id" ] || continue
+      [ "$(git rev-parse "$sha^{tree}" 2>/dev/null)" = "$TREE" ] || continue
+      if c=$(gh api "repos/okohlbacher/FASTag/actions/runs/$id/jobs?per_page=100&filter=latest" \
+               --jq ".jobs[] | select(.name == \"$job\") | .conclusion" 2> "$T/err"); then
+        [ "$c" = success ] && { run=$id; break; }
+      else unk="the jobs of run $id: $(tr '\n' ' ' < "$T/err")"; fi
+    done < <(printf '%s' "$list" | grep . | sort -k1,1nr | awk '!seen[$1]++')
     if [ -n "$run" ]; then ok "$wf: \"$job\" of tree ${TREE:0:12} passed in run $run"
+    elif [ -n "$unk" ]; then
+      bad "$wf: could not be checked (GitHub API, $unk): not known whether a candidate of tree ${TREE:0:12} passed; run this again"
     elif [ "$wf" = gui-matrix.yml ]; then
       bad "$wf: no candidate run of tree ${TREE:0:12} whose \"$job\" passed (gh workflow run gui-matrix.yml --ref <release branch> -f candidate=true, after the two candidates; the tag is not published without it)"
     else bad "$wf: no dispatch run of tree ${TREE:0:12} with a successful \"$job\" job (dispatch with -f gui_dry_run=true -f gui_full_payload=true; git fetch first)"; fi

@@ -4,7 +4,8 @@
 # $GH_FIXTURES:
 #   gh api [-X M] [-H h] [-f|-F k=v]... [--paginate] [--input F] <endpoint> [--jq q]
 #     GET  -> $GH_FIXTURES/<endpoint, / ? = & : as _>.json (through jq when
-#             --jq); a missing file is a 404, a file "<name>.fail" a 500
+#             --jq); a missing file is a 404, a file "<name>.fail" a 500, a
+#             file "<name>.failn" holding N: a 502 for the next N calls
 #     releases (list, create), releases/<id> (get, PATCH), releases/<id>/assets
 #     (list), releases/assets/<id> (DELETE), uploads.github.com .../assets?name=N
 #     (POST --input) act on $GH_FIXTURES/releases.state.json, a JSON array
@@ -137,5 +138,8 @@ PY
 esac
 f="$F/$(echo "$ep" | tr '/?=&:' '_____').json"
 [ -f "${f%.json}.fail" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+if [ -f "${f%.json}.failn" ] && [ "$(cat "${f%.json}.failn")" -gt 0 ]; then
+  echo $(( $(cat "${f%.json}.failn") - 1 )) > "${f%.json}.failn"; echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1
+fi
 [ -f "$f" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
 out < "$f"

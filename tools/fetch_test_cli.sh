@@ -29,8 +29,9 @@
 #             finished green, and a promoted release only if it is already
 #             published; never poll (a job on the single studio runner).
 # CLI_RUN_WAIT  with CLI_SHA: minutes to wait for the run to end, or with
-#             CLI_WAIT=artifact for its artifact (default 280; then an error
-#             naming the run, not the job's timeout).
+#             CLI_WAIT=artifact for its artifact (default 280; 60 for a release
+#             candidate, CLI_SHA_EVENT=workflow_dispatch, whose runs take 15-35;
+#             then an error naming the run, not the job's timeout).
 # CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
 #             artifact takes the platform's artifact as soon as its build job
 #             has uploaded it (a pull request's GUI checks).
@@ -86,16 +87,27 @@ elif [ -n "${CLI_SHA:-}" ]; then
   SHA_OK="$SHA_OK)"
 fi
 # rc_job <run id>: the conclusion of the run's "release candidate" job (latest
-# attempt), "pending" while it has none, "none" when the run has no such job.
+# attempt), "pending" while it has none, "none" when the run has no such job,
+# "unknown" when the jobs could not be read five times in a row (an API error
+# is no "pending": that once took any run and waited on it).
 rc_job() {
-  gh api "repos/$REPO/actions/runs/$1/jobs?per_page=100&filter=latest" \
-    -q '([.jobs[] | select(.name == "release candidate")][0]) as $j | if $j == null then "none" else ($j.conclusion // "pending") end' 2>/dev/null \
-    || echo pending
+  local i c
+  for i in 1 2 3 4 5; do
+    if c=$(gh api "repos/$REPO/actions/runs/$1/jobs?per_page=100&filter=latest" \
+         -q '([.jobs[] | select(.name == "release candidate")][0]) as $j | if $j == null then "none" else ($j.conclusion // "pending") end') \
+       && [ -n "$c" ]; then
+      echo "$c"; return 0
+    fi
+    echo "the jobs of $WF run $1 could not be read (try $i of 5)" >&2
+    [ "$i" = 5 ] || sleep $((i * ${FETCH_CLI_SLEEP:-10}))
+  done
+  echo unknown
 }
 # A candidate fetch: the run must be a release candidate whose job passed.
 check_candidate() {
   [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ] || return 0
   local c; c=$(rc_job "$1")
+  [ "$c" != unknown ] || { echo "::error::$WF run $1 of ${CLI_SHA:-?}: its \"release candidate\" job could not be read (GitHub API); re-run this job" >&2; return 1; }
   [ "$c" = success ] || { echo "::error::$WF run $1 of ${CLI_SHA:-?} is no passed release candidate (its \"release candidate\" job: $c)" >&2; return 1; }
 }
 mkdir -p "$DEST"
@@ -115,13 +127,16 @@ esac
 
 # wait_run <run id>: wait, at most CLI_RUN_WAIT minutes, for the run to end; rc 0 when it ended green. Once `gh run
 # watch`, which has no bound of its own: only the job's timeout (330 minutes) ended a wait on a run stuck in a queue
-# (the studio offline, busy), with no message naming the cause. The default (280) leaves room in such a job for the
+# (the studio offline, busy), with no message naming the cause. The default (280; 60 for a candidate) leaves room in such a job for the
 # lookup above (up to 30 minutes); the error says what to do. (A promoted release's own wait, RELEASE_WAIT, comes
 # after it and is bounded separately.) A failed status query is asked again,
 # up to 15 times in a row.
-# run_wait_limit: CLI_RUN_WAIT as a number of minutes (base 10: "08" is 8), or an error.
+# run_wait_limit: CLI_RUN_WAIT as a number of minutes (base 10: "08" is 8), or an error. A release candidate's
+# default is 60 (about twice its run; 280 let the GUI gate wait hours for a candidate that was not coming).
 run_wait_limit() {
-  local l=${CLI_RUN_WAIT:-280}
+  local d=280 l
+  [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ] && d=60
+  l=${CLI_RUN_WAIT:-$d}
   [[ "$l" =~ ^[0-9]+$ ]] || { echo "::error::CLI_RUN_WAIT must be whole minutes, not '$l'" >&2; return 1; }
   echo $((10#$l))
 }
@@ -162,7 +177,11 @@ find_run() {
         id=""
         for cand in $(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 \
                         -q ".workflow_runs[] | select($SHA_OK) | .id" || true); do
-          case "$(rc_job "$cand")" in success|pending) id=$cand; break ;; esac
+          c=$(rc_job "$cand")
+          case "$c" in
+            success|pending) id=$cand; break ;;
+            unknown) echo "::error::$WF run $cand of ${CLI_SHA:0:10}: its \"release candidate\" job could not be read (GitHub API); re-run this job" >&2; return 1 ;;
+          esac
         done
       else
         id=$(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 \

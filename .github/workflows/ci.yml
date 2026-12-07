@@ -417,10 +417,11 @@ jobs:
       #     its latest attempt, whose manifest names this tree, version, run,
       #     attempt and workflow with the macOS files signed, and whose every
       #     payload artifact is still there); then its files are attached and
-      #     smoke-tested instead of built. No candidate, an API error,
-      #     force_rebuild (promote_to) or the repository variable
-      #     RELEASE_FORCE_REBUILD naming the tag: everything is built and
-      #     tested as before.
+      #     smoke-tested instead of built. No candidate fails the run at once,
+      #     an API error or a candidate still running after ~10 minutes of
+      #     asking again (fails closed: a tag never rebuilds silently).
+      #     Only force_rebuild (promote_to) or the repository variable
+      #     RELEASE_FORCE_REBUILD naming the tag build and test everything.
       #   release_id: the draft (release-draft.sh create: the one creator;
       #     a published release is always refused: no run writes to what the
       #     public already sees; promote_to only ever an existing draft).
@@ -458,6 +459,7 @@ jobs:
           { echo "release=$REL"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"
           if [ "$FORCE" = true ]; then
             { echo "promote=false"; echo "run_id="; echo "run_attempt="; echo "manifest_sha256="; } >> "$GITHUB_OUTPUT"
+            echo "::warning title=Forced rebuild::$REL: force_rebuild or RELEASE_FORCE_REBUILD=$GITHUB_REF_NAME is set: no promotion, every release file is built and tested here"
             echo "### $REL: forced rebuild (no promotion)" >> "$GITHUB_STEP_SUMMARY"
           else
             bash .github/scripts/release-candidate.sh "$RUNNER_TEMP/rc"
@@ -1649,7 +1651,9 @@ jobs:
       # Every dylib first, THEN the executable: codesigning it checks its
       # dependencies' own signatures too, so they need a real signature in
       # place beforehand -- dylibbundler's own internal codesign call uses an
-      # ad-hoc identity ("-"), which notarization does not accept.
+      # ad-hoc identity ("-"), which notarization does not accept. Every
+      # codesign --timestamp here and below goes through codesign-retry.sh
+      # (3 tries, 20/40 s apart: Apple's timestamp server, 1.21.0).
       - name: Codesign FASTag with Developer ID + hardened runtime (macOS)
         if: steps.mac-signing.outputs.enabled == 'true'
         shell: bash
@@ -1658,16 +1662,16 @@ jobs:
         run: |
           for dylib in dist/FASTag/lib/*.dylib; do
             [ -L "$dylib" ] && continue
-            codesign --force --options runtime --sign "$MACOS_SIGNING_IDENTITY" --timestamp "$dylib"
+            bash .github/scripts/codesign-retry.sh --force --options runtime --sign "$MACOS_SIGNING_IDENTITY" --timestamp "$dylib"
           done
           # The .NET runtime (1.15.2): every Mach-O in it, re-signed with this
           # identity, so the hardened CLI loads it with library validation on.
           find dist/FASTag/dotnet -type f | while read -r f; do
             file -b "$f" | grep -q Mach-O || continue
-            codesign --force --options runtime --sign "$MACOS_SIGNING_IDENTITY" --timestamp "$f"
+            bash .github/scripts/codesign-retry.sh --force --options runtime --sign "$MACOS_SIGNING_IDENTITY" --timestamp "$f"
           done
           # Entitlements: CoreCLR's JIT (tools/macos-cli.entitlements).
-          codesign --force --options runtime --entitlements tools/macos-cli.entitlements \
+          bash .github/scripts/codesign-retry.sh --force --options runtime --entitlements tools/macos-cli.entitlements \
             --sign "$MACOS_SIGNING_IDENTITY" --timestamp dist/FASTag/FASTag.bin
           codesign --verify --strict --verbose=2 dist/FASTag/FASTag.bin
           codesign -d --entitlements - dist/FASTag/FASTag.bin
@@ -1875,7 +1879,7 @@ jobs:
           # The licence agreement (Thermo's RawFileReader terms, section 3.3).
           python3 tools/dmg_license.py "$DMG" gui/src-tauri/installer-license.txt
 
-          codesign --force --timestamp --sign "$MACOS_SIGNING_IDENTITY" "$DMG"
+          bash .github/scripts/codesign-retry.sh --force --timestamp --sign "$MACOS_SIGNING_IDENTITY" "$DMG"
           # To Apple now; job time goes on with the app while it is checked.
           bash .github/scripts/notarize.sh submit "$DMG" cli-dmg
 
@@ -2143,7 +2147,7 @@ jobs:
           mv -f "$ULMO" "$DMG"
 
           if [ "$SIGNED" = "true" ]; then
-            codesign --force --sign "$MACOS_SIGNING_IDENTITY" --timestamp "$DMG"
+            bash .github/scripts/codesign-retry.sh --force --sign "$MACOS_SIGNING_IDENTITY" --timestamp "$DMG"
             codesign --verify --strict --verbose=2 "$DMG"
             # Submitted, waited for by submission ID, stapled, validated
             # (.github/scripts/notarize.sh).
@@ -4559,15 +4563,17 @@ jobs:
     if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
     needs: [version]
     runs-on: ubuntu-24.04
-    # The wait covers windows.yml's longest path when it builds (a tag, or a
-    # promotion rebuilt by force_rebuild or RELEASE_FORCE_REBUILD):
+    # The wait covers windows.yml's longest path when it builds (a tag or a
+    # promote_to dry run rebuilt by RELEASE_FORCE_REBUILD or force_rebuild):
     # windows-x64 (240 minutes) or its test (240, alongside), then
     # installed-app (60), release-assets (20) and release-complete (15, it
     # writes the receipt), 335 minutes, plus a little queueing: 348. Shorter,
     # the publisher timed out while Windows was still on its way to a correct
     # receipt (review finding 12). 358 is within a GitHub-hosted job's 360;
-    # more queueing than that cannot be waited for in one job. A promotion
-    # without a rebuild keeps 90 minutes.
+    # more queueing than that cannot be waited for in one job. Every other
+    # release run promotes (release-candidate.sh fails closed: a tag without
+    # a candidate fails in job version, in both workflows) and waits 90
+    # minutes: a promoted tag once waited 5.8 hours here for nothing.
     timeout-minutes: 358
     permissions:
       contents: read
@@ -4586,7 +4592,7 @@ jobs:
           REL: ${{ needs.version.outputs.release }}
           ID: ${{ needs.version.outputs.release_id }}
           PAIR: ${{ inputs.pair }}
-          WAIT_S: ${{ (needs.version.outputs.publish == 'true' || inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name)) && '20880' || '5400' }}
+          WAIT_S: ${{ (inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name)) && '20880' || '5400' }}
         run: bash .github/scripts/wait-release-gates.sh windows.yml "$REL" "$ID" gates "$WAIT_S"
       - name: The accepted Windows run
         id: receipt

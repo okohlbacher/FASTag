@@ -119,5 +119,29 @@ rc=$?
 if [ "$rc" = 1 ] && [ ! -s "$CASE/calls" ] && grep -q 'no NOTARY_PROFILE' "$CASE/out"; then
   pass=$((pass + 1)); echo "ok   no keychain profile: refused, no password fallback"
 else fail=$((fail + 1)); echo "FAIL no keychain profile: refused (exit $rc)"; cat "$CASE/out"; fi
+# codesign-retry.sh (A5): codesign --timestamp, 3 tries. A fake codesign fails its first N calls ($CS_FAILS).
+CS="$W/cs"; mkdir -p "$CS/bin"
+cat > "$CS/bin/codesign" <<'EOF2'
+#!/usr/bin/env bash
+echo "$*" >> "$CS_DIR/calls"
+n=$(wc -l < "$CS_DIR/calls")
+[ "$n" -gt "${CS_FAILS:-0}" ] || { echo "A timestamp was expected but was not found." >&2; exit 1; }
+exit 0
+EOF2
+chmod +x "$CS/bin/codesign"
+cs_case() {  # name fails want_rc want_calls
+  : > "$CS/calls"
+  PATH="$CS/bin:$PATH" CS_DIR="$CS" CS_FAILS=$2 CODESIGN_RETRY_SLEEP=0 \
+    bash "$HERE/../codesign-retry.sh" --force --timestamp --sign "Developer ID" "$CS/x.dmg" > "$CS/out" 2>&1
+  local rc=$? n; n=$(wc -l < "$CS/calls" | tr -d ' ')
+  if [ "$rc" = "$3" ] && [ "$n" = "$4" ] && grep -q -- '--force --timestamp --sign Developer ID' "$CS/calls" && ! grep -q 'Developer ID' "$CS/out"; then
+    pass=$((pass + 1)); echo "ok   codesign-retry: $1"
+  else fail=$((fail + 1)); echo "FAIL codesign-retry: $1 (exit $rc, $n calls)"; cat "$CS/out"; fi
+}
+cs_case "signs on the first try" 0 0 1
+cs_case "a timestamp failure is tried again (2 failures, then signed)" 2 0 3
+cs_case "three failures fail, naming the file, not the identity" 3 1 3
+grep -q 'codesign of .*x.dmg failed 3 times' "$CS/out" && { pass=$((pass + 1)); echo "ok   codesign-retry: the error names the file"; } \
+  || { fail=$((fail + 1)); echo "FAIL codesign-retry: error message"; cat "$CS/out"; }
 echo "notarize_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]
