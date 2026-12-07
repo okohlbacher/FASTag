@@ -4722,15 +4722,36 @@ jobs:
     steps: *gui-linux-smoke-deb-steps
 
   # The promoted macOS images (staged by promote-assets), checked as a user
-  # gets them: tickets stapled and valid, Gatekeeper's assessment, the app
-  # mounted and started (its self-test runs the bundled CLI), the CLI image's
-  # CLI reporting this version, the pinned index in both. Read access only;
-  # the token is only in the download step, never beside the app.
+  # gets them from a browser download: copies of both disk images carry the
+  # quarantine attribute Safari writes; on those copies the tickets are
+  # stapled and valid and Gatekeeper assesses them (open, install); the app is
+  # copied out of its mounted image (the copy inherits the quarantine, as a
+  # drag to Applications does), verified, assessed (execute, stapler) and
+  # started from that copy (its self-test runs the CLI bundled in the copy,
+  # nothing else); the CLI image's CLI, copied out the same way, reports this
+  # version; the pinned index in both. Read access only; the token is only in
+  # the download step, never beside the app.
+  #
+  # Where (owner 2026-12-07): the studio's test runner mac-studio-test (label
+  # studio-test, the same legs as test-macos), else GitHub-hosted macos-15
+  # (MACOS_RUNNER=github, macos_runner=github, a fork): hosted macos-15 was
+  # not assigned twice on the 1.21.4 tag run (47885946617 attempts 1 and 2,
+  # each cancelled after 15 minutes). The Studio is no clean machine (Xcode,
+  # signing identities, older FASTag installs), so the job makes its own
+  # clean room on either runner: an empty HOME and TMPDIR for every step
+  # after the first two, the app and CLI started with env -i (no FASTAG_BIN,
+  # no PATH beyond the system's), every copy and mount inside the clean room,
+  # removed by an always() step that then fails the job if anything is left:
+  # the clean room, a mount or image from it, a process started from it, or a
+  # file of the app (de.openms.fastag*, FASTag*) written since the start into
+  # the account's or the runner's Library. It never calls `security` and
+  # signs nothing: codesign only verifies. Python and gh are explicit (the
+  # Studio's python3 is the Command Line Tools' 3.9; gh is the runner's).
   promoted-smoke-macos:
     name: promoted macOS images
     if: needs.version.outputs.promote == 'true'
     needs: [version, promote-assets]
-    runs-on: macos-15
+    runs-on: ${{ needs.version.outputs.macos_runner == 'studio' && fromJSON(needs.version.outputs.macos_legs_test)[0].runner || 'macos-15' }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -4748,45 +4769,162 @@ jobs:
             data/taxonomy/manifests
             .github/scripts
           sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.environment == 'github-hosted'
+        with:
+          python-version: '3.12'
+      - *s15s
+      - name: The clean room
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Symlink-free: the app refuses to find its resources through a
+          # symlinked path (Tauri's current_exe; /tmp is one on macOS).
+          C="$(cd "$RUNNER_TEMP" && pwd -P)/cleanroom"
+          stamp="$RUNNER_TEMP/cleanroom.stamp"
+          # Named before anything is made: the always() step removes it even when this step fails.
+          { echo "CR=$C"; echo "CR_STAMP=$stamp"; } >> "$GITHUB_ENV"
+          rm -rf "$C"; mkdir -p "$C/home" "$C/tmp" "$C/dl" "$C/Applications" "$C/cli" "$C/mnt"
+          : > "$stamp"
+          acct=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')
+          { echo "CR_HOMES=$acct:$HOME"; echo "HOME=$C/home"; echo "TMPDIR=$C/tmp/"; } >> "$GITHUB_ENV"
+          # What this job runs, from where: nothing taken silently from an image.
+          for t in gh jq python3 xcrun hdiutil spctl ditto xattr codesign perl uuidgen dscl; do
+            p=$(command -v "$t") || { echo "::error::$t is not on this runner's PATH"; exit 1; }; echo "$t: $p"
+          done
+          echo "stapler: $(xcrun --find stapler)"
+          python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version; print("python3:", sys.version.split()[0])'
+          echo "### promoted macOS images on $RUNNER_NAME ($RUNNER_ENVIRONMENT): clean room $C, HOME and TMPDIR empty" >> "$GITHUB_STEP_SUMMARY"
       - name: Fetch the promoted images
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-macos-arm64 "$RUNNER_TEMP/d" 4 300
-      - name: The promoted disk images
+      - name: The promoted disk images, as a download
         shell: bash
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/d"
           want=$(sed -n 's/^project(FASTag VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           PIN="data/taxonomy/manifests/$TAXDB_TAG.json"
-          for dmg in "$D/FASTag-$V-gui-macos-arm64.dmg" "$D/FASTag-$V-macos-arm64.dmg"; do
-            xcrun stapler validate "$dmg"
-            spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          # The quarantine attribute as Safari writes it: flags, download time, agent, event id.
+          q="0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)"
+          for f in "FASTag-$V-gui-macos-arm64.dmg" "FASTag-$V-macos-arm64.dmg"; do
+            cp "$D/$f" "$CR/dl/$f"; xattr -w com.apple.quarantine "$q" "$CR/dl/$f"
+            xcrun stapler validate "$CR/dl/$f"
+            spctl --assess --type open --context context:primary-signature --verbose=2 "$CR/dl/$f"
+            spctl --assess --type install --verbose=2 "$CR/dl/$f"
           done
-          MNT="$RUNNER_TEMP/gui"; mkdir -p "$MNT"
-          PAGER='cat' hdiutil attach "$D/FASTag-$V-gui-macos-arm64.dmg" -readonly -nobrowse -noautoopen -mountpoint "$MNT" < <(yes) > /dev/null
-          trap 'hdiutil detach "$MNT" -force >/dev/null 2>&1 || true' EXIT
-          apps=("$MNT"/*.app); app=${apps[0]}
-          codesign --verify --deep --strict --verbose=2 "$app"
+          rm -rf "$D"
+          # quarantined PATH: 0 when PATH carries the attribute
+          quarantined() { xattr -p com.apple.quarantine "$1" > /dev/null 2>&1; }
+          # The app, dragged out of its image: the copy inherits the image's quarantine.
+          MNT="$CR/mnt/gui"; mkdir -p "$MNT"
+          PAGER='cat' hdiutil attach "$CR/dl/FASTag-$V-gui-macos-arm64.dmg" -readonly -nobrowse -noautoopen -mountpoint "$MNT" < <(yes) > /dev/null
+          apps=("$MNT"/*.app); app="$CR/Applications/$(basename "${apps[0]}")"
+          ditto "${apps[0]}" "$app"
+          hdiutil detach "$MNT"
           CLI="$app/Contents/Resources/resources/fastag/bin/FASTag"
+          if ! quarantined "$app" || ! quarantined "$CLI"; then echo "::error::the app copied from the quarantined image is not quarantined"; exit 1; fi
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+          xcrun stapler validate "$app"
           bash tools/check_bundle_notices.sh "$(dirname "$(dirname "$CLI")")"
           python3 tools/check_taxonomy_manifest.py --pinned "$PIN" "$(dirname "$(dirname "$CLI")")/share/FASTag/taxonomy"
-          env -i HOME="$HOME" "$CLI" --help 2>&1 | grep -q "^Version: $want" || { echo "::error::the app's CLI does not report $want"; exit 1; }
+          # Into a file: grep -q on a pipe ends it early, and under pipefail the CLI's SIGPIPE fails the check.
+          env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin "$CLI" --help > "$CR/app-cli-help.txt" 2>&1 || true
+          grep -q "^Version: $want" "$CR/app-cli-help.txt" || { cat "$CR/app-cli-help.txt"; echo "::error::the app's CLI does not report $want"; exit 1; }
+          # Started from the copy as a user starts it, with nothing of the runner's environment: its
+          # self-test must have run the CLI inside this copy (not FASTAG_BIN, not one on PATH).
           exe="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
-          st="$RUNNER_TEMP/selftest.json"
-          if ! FASTAG_SELFTEST_OUT="$st" perl -e 'alarm 180; exec @ARGV or die "exec: $!"' "$exe" > "$RUNNER_TEMP/selftest.log" 2>&1 \
-             || ! grep -q '"ok": true' "$st"; then
-            cat "$st" "$RUNNER_TEMP/selftest.log" 2>/dev/null; echo "::error::the promoted app did not run its bundled CLI"; exit 1
+          st="$CR/selftest.json"
+          if ! env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin:/usr/sbin:/sbin USER="$(id -un)" LOGNAME="$(id -un)" LANG=en_US.UTF-8 \
+               FASTAG_SELFTEST_OUT="$st" perl -e 'alarm 180; exec @ARGV or die "exec: $!"' "$exe" > "$CR/selftest.log" 2>&1 \
+             || ! python3 - "$st" "$CLI" <<'PY'
+          import json, sys
+          j = json.load(open(sys.argv[1]))
+          sys.exit(0 if j.get("ok") is True and j.get("source") == "bundled" and j.get("bin") == sys.argv[2] else 1)
+          PY
+          then
+            cat "$st" "$CR/selftest.log" 2>/dev/null; echo "::error::the promoted app did not run the CLI bundled in its copy"; exit 1
           fi
-          hdiutil detach "$MNT"; trap - EXIT
-          CM="$RUNNER_TEMP/cli"; mkdir -p "$CM"
-          PAGER='cat' hdiutil attach "$D/FASTag-$V-macos-arm64.dmg" -readonly -nobrowse -noautoopen -mountpoint "$CM" < <(yes) > /dev/null
+          # The CLI image: its folder copied out the same way, run from the copy.
+          CM="$CR/mnt/cli"; mkdir -p "$CM"
+          PAGER='cat' hdiutil attach "$CR/dl/FASTag-$V-macos-arm64.dmg" -readonly -nobrowse -noautoopen -mountpoint "$CM" < <(yes) > /dev/null
+          ditto "$CM/FASTag" "$CR/cli/FASTag"
+          hdiutil detach "$CM"
           ok=yes
-          python3 tools/check_taxonomy_manifest.py --pinned "$PIN" "$CM/FASTag/share-FASTag-taxonomy" || ok=no
-          env -i HOME="$HOME" PATH=/usr/bin:/bin "$CM/FASTag/FASTag" --help 2>&1 | grep -q "^Version: $want" || ok=no
-          hdiutil detach "$CM" -force > /dev/null 2>&1 || true
+          quarantined "$CR/cli/FASTag/FASTag.bin" || { echo "::error::the CLI copied from the quarantined image is not quarantined"; ok=no; }
+          codesign --verify --strict --verbose=2 "$CR/cli/FASTag/FASTag.bin" || ok=no
+          python3 tools/check_taxonomy_manifest.py --pinned "$PIN" "$CR/cli/FASTag/share-FASTag-taxonomy" || ok=no
+          env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin "$CR/cli/FASTag/FASTag" --help > "$CR/cli-help.txt" 2>&1 || true
+          grep -q "^Version: $want" "$CR/cli-help.txt" || { cat "$CR/cli-help.txt"; ok=no; }
           [ "$ok" = yes ] || { echo "::error::the promoted CLI image does not carry the index or does not run"; exit 1; }
-          echo "### promoted macOS images: stapled, assessed, the app starts and runs its CLI, the CLI image runs" >> "$GITHUB_STEP_SUMMARY"
+          echo "### promoted macOS images, as downloaded (quarantined): stapled, assessed (open, install, execute), the app starts from its copy and runs its own CLI, the CLI image runs" >> "$GITHUB_STEP_SUMMARY"
+      # Everything of the clean room goes, on success, failure or cancel;
+      # then nothing may be left (see above). The Gatekeeper verdict that
+      # syspolicyd keeps for the app's code is the system's, out of reach
+      # without root, and harmless.
+      - name: Remove the clean room, nothing left
+        if: always()
+        shell: bash
+        run: |
+          # Every command runs, whatever the one before it did (the runner's bash has -e). A probe
+          # that fails (mount, hdiutil info, pgrep, find) is a failure, never "nothing left".
+          set +e -uo pipefail
+          C=${CR:-}
+          [ -n "$C" ] || { echo "no clean room was made"; exit 0; }
+          left=""
+          oneline() { tr '\n' ' '; }
+          # The clean room as a literal pattern: pgrep and pkill take a regular expression.
+          re=$(printf '%s/' "$C" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+          mounts() {  # mount points under the clean room: 0 some, 1 none, 2 mount failed
+            local t; t=$(/sbin/mount) || return 2
+            printf '%s\n' "$t" | sed -n 's|^.* on \(/.*\) ([^()]*)$|\1|p' | grep -F -- "$C/"
+          }
+          pkill -9 -f -- "$re" 2>/dev/null
+          m=$(mounts); [ $? != 2 ] || left="$left; mounts could not be listed"
+          while IFS= read -r x; do [ -z "$x" ] || hdiutil detach "$x" -force > /dev/null 2>&1; done <<< "$m"
+          LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+          for a in "$C"/Applications/*.app; do [ ! -d "$a" ] || "$LSR" -u "$a" > /dev/null 2>&1; done
+          rm -rf "$C" "$RUNNER_TEMP/d"
+          [ ! -e "$C" ] || left="$left; the clean room $C"
+          m=$(mounts); case $? in 0) left="$left; mounted: $(printf '%s\n' "$m" | oneline)" ;; 1) ;; *) left="$left; mounts could not be listed" ;; esac
+          if i=$(hdiutil info); then
+            i=$(printf '%s\n' "$i" | grep -F -- "$C/" | oneline); [ -z "$i" ] || left="$left; attached: $i"
+          else left="$left; attached images could not be listed"; fi
+          p=$(pgrep -fl -- "$re"); case $? in 0) left="$left; running: $(printf '%s\n' "$p" | oneline)" ;; 1) ;; *) left="$left; processes could not be listed" ;; esac
+          # Files of the app outside the clean room, written since it was made: only entries
+          # named after it are opened (other apps' data stays unread). Anything there fails the
+          # job, except WebKit's store of the app (Library/WebKit/de.openms.fastag,
+          # Library/Caches/de.openms.fastag/WebKit): WebKit's networking process writes it under
+          # the account's home whatever HOME says, and on the Studio the sibling runner's build
+          # (the app's self-test) shares it under the same user, so it is reported, never removed.
+          if [ -e "${CR_STAMP:-}" ]; then
+            IFS=: read -r -a homes <<< "${CR_HOMES:-}"
+            shopt -s nullglob nocaseglob
+            seen=":"; wk=(); out=()
+            for h in "${homes[@]}"; do
+              case "$seen" in *":$h:"*) continue ;; esac; seen="$seen$h:"
+              for d in "Application Support" Caches Preferences "Saved Application State" WebKit HTTPStorages Logs; do
+                for e in "$h/Library/$d"/de.openms.fastag* "$h/Library/$d"/fastag*; do
+                  fl=$(find "$e" -newer "$CR_STAMP" 2>/dev/null) || { left="$left; could not read $e"; continue; }
+                  while IFS= read -r f; do
+                    case "$f" in
+                      "") ;;
+                      "$h/Library/WebKit/de.openms.fastag"|"$h/Library/WebKit/de.openms.fastag/"*) wk+=("$h/Library/WebKit/de.openms.fastag") ;;
+                      "$h/Library/Caches/de.openms.fastag"|"$h/Library/Caches/de.openms.fastag/WebKit"|"$h/Library/Caches/de.openms.fastag/WebKit/"*) wk+=("$h/Library/Caches/de.openms.fastag") ;;
+                      *) out+=("$f") ;;
+                    esac
+                  done <<< "$fl"
+                done
+              done
+            done
+            [ "${#wk[@]}" = 0 ] || echo "::notice title=WebKit's store of the app::written during this job under the account's home (WebKit ignores the job's HOME; shared with the build job's self-test), left in place: $(printf '%s\n' "${wk[@]}" | sort -u | oneline)"
+            [ "${#out[@]}" = 0 ] || left="$left; written outside the clean room: $(printf '%s\n' "${out[@]}" | head -10 | oneline)"
+          fi
+          rm -f "${CR_STAMP:-}"
+          if [ -n "$left" ]; then echo "::error title=promoted macOS smoke left something behind::${left#; }"; exit 1; fi
+          echo "### clean room removed: no copy, mount, image, process or app file left" >> "$GITHUB_STEP_SUMMARY"
 
   # ------------------------------------------------- release completeness
   # No more silently partial releases: v0.19.1 went out with no linux-x64

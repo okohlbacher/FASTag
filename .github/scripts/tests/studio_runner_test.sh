@@ -10,7 +10,10 @@
 #     job's signing keychains out of the user's search list;
 #   - two runners on the Studio: mac-studio (label studio: builds, signing,
 #     GUI) and mac-studio-test (label studio-test): only ci.yml's test-macos
-#     is routed to studio-test, and the hook admits nothing else there; both
+#     and promoted-smoke-macos are routed to studio-test (the same decision
+#     and legs), the hook admits nothing else there, and neither job holds a
+#     secret, signs, or touches a keychain; the smoke works in a clean room
+#     that an always() step removes; both
 #     hooks remove App Store Connect key material (asc-api-key.*) from the
 #     runner's temp (studio_hooks_test.sh runs them);
 #   - a job reaches the studio only through the run's decision (ci.yml job
@@ -104,8 +107,15 @@ for nm, h in (("job-started", hook), ("job-completed", done_hook)):
           "%s: removes asc-api-key.* from the runner's own temp (a fixed path)" % nm)
     check("NAME=$(/usr/bin/jq -r '.agentName // \"\"' \"$R/.runner\"" in h, "%s: knows its runner by the registered name (.runner)" % nm)
     check('[ "$NAME" != mac-studio ] || rm -rf /tmp/ci-bruker.tsv' in h, "%s: only mac-studio removes the build steps' /tmp names" % nm)
-check('mac-studio-test)\n    [ "${WF%%@*}" = okohlbacher/FASTag/.github/workflows/ci.yml ] && [ "${GITHUB_JOB:-}" = test-macos ] \\\n      || deny' in hook,
-      "the hook admits only ci.yml's test-macos on mac-studio-test")
+role = re.search(r'\n  mac-studio-test\)\n    case "\$\{WF%%@\*\}:\$\{GITHUB_JOB:-\}" in\n(.*?)\n    esac ;;', hook, re.S)
+check(role is not None and role.group(1).splitlines() == [
+          "      okohlbacher/FASTag/.github/workflows/ci.yml:test-macos) ;;",
+          "      okohlbacher/FASTag/.github/workflows/ci.yml:promoted-smoke-macos) ;;",
+          "      *) deny \"job '${GITHUB_JOB:-}' of '${WF%%@*}' on the test runner (it takes only ci.yml's test-macos and promoted-smoke-macos)\" ;;"],
+      "the hook admits only ci.yml's test-macos and promoted-smoke-macos on mac-studio-test")
+for nm, h in (("job-started", hook), ("job-completed", done_hook)):
+    check('grep -F "$R/_work/") || mnt=' in h and '/usr/bin/hdiutil detach "$m" -force' in h,
+          "%s: detaches disk images left mounted under the runner's work folder (only there)" % nm)
 check(re.search(r'\*\) deny "runner', hook) is not None, "the hook refuses an unknown runner")
 
 for name in sorted(os.listdir(wfdir)):
@@ -279,6 +289,31 @@ check(json.dumps(jobs["test-macos"]["strategy"]["matrix"]) == json.dumps({"inclu
 tm = json.dumps(jobs["test-macos"]).lower()
 for x in ("secrets.", "codesign", "notar", "keychain", "security ", "playwright", "webkit", "tauri", "certificate"):
     check(x not in tm, "ci.yml: test-macos (the test runner's only job) has no '%s'" % x)
+# The tag's smoke of the promoted images: the test runner by the same
+# decision and legs as test-macos, else macos-15; read access only, the token
+# only in its download step, codesign only verifies, nothing of signing or
+# keychains, a clean room (HOME, TMPDIR) removed by an always() step.
+ps = jobs["promoted-smoke-macos"]
+check(ps["runs-on"] == "${{ needs.version.outputs.macos_runner == 'studio' && fromJSON(needs.version.outputs.macos_legs_test)[0].runner || 'macos-15' }}",
+      "ci.yml: promoted-smoke-macos runs on the test legs' runner (studio-test on the studio), else macos-15")
+check(ps.get("permissions") == {"contents": "read", "actions": "read"}, "ci.yml: promoted-smoke-macos has read access only")
+pj = json.dumps(ps).lower()
+for x in ("secrets.", "keychain", "security ", "notarytool", "certificate", "playwright", "tauri build", "npm ", "--sign", "codesign -s", "sudo"):
+    check(x not in pj, "ci.yml: promoted-smoke-macos has no '%s'" % x)
+psteps = ps["steps"]
+check([st.get("name") for st in psteps if "GH_TOKEN" in json.dumps(st)] == ["Fetch the promoted images"],
+      "ci.yml: promoted-smoke-macos has the token only in its download step")
+runs = "\n".join(st.get("run") or "" for st in psteps)
+check(all(re.match(r"codesign --verify ", l.strip()) for l in runs.splitlines() if l.strip().startswith("codesign")),
+      "ci.yml: promoted-smoke-macos's codesign only verifies")
+names = [st.get("name") for st in psteps]
+check("The clean room" in names and names.index("The clean room") < names.index("Fetch the promoted images"),
+      "ci.yml: promoted-smoke-macos makes its clean room before anything is fetched")
+cr = psteps[names.index("The clean room")]["run"]
+check('echo "HOME=$C/home"' in cr and 'echo "TMPDIR=$C/tmp/"' in cr, "ci.yml: the clean room gives the later steps an empty HOME and TMPDIR")
+last = psteps[-1]
+check(last.get("if") == "always()" and 'rm -rf "$C"' in last["run"] and "hdiutil detach" in last["run"] and "set +e" in last["run"]
+      and 'exit 1' in last["run"], "ci.yml: promoted-smoke-macos's last step removes the clean room always() and fails on leftovers")
 lr = v["legs"]["run"]
 check(lr.count('"studio-test"') == 1 and 'mact=$(jq -c \'map(select(.name | startswith("macos")) | .runner = ["self-hosted", "macOS", "ARM64", "studio-test"])\'' in lr
       and "mact=$mac" in lr and 'echo "macos_legs_test=$mact"' in lr,
