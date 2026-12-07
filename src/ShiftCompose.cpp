@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <fstream>
 #include <functional>
 #include <numeric>
@@ -135,6 +136,13 @@ namespace FASTag
         res.rows[static_cast<std::size_t>(best)].isotope_spectra += V.spectra;
       }
       auto total = [&](std::size_t i) { return rows[i].spectra + res.rows[i].isotope_spectra; };
+      // A parent's spectra (with its variants') less the extension/truncation ones (the label rule).
+      std::vector<std::uint64_t> eligible(n, 0);
+      for (std::size_t i = 0; i < n; ++i)
+      {
+        const int p = res.rows[i].parent;
+        eligible[p >= 0 ? static_cast<std::size_t>(p) : i] += rows[i].spectra - std::min(rows[i].ext_trunc, rows[i].spectra);
+      }
 
       // ---- the run's label ----
       if (mods.size() == is_label.size())
@@ -147,7 +155,7 @@ namespace FASTag
           std::uint64_t got = 0;
           for (std::size_t i = 0; i < n; ++i)
             if (res.rows[i].parent < 0 && std::fabs(rows[i].delta - mods[L].mass) <= rows[i].tol_da)
-              got += total(i) - std::min(rows[i].ext_trunc, rows[i].spectra);
+              got += eligible[i];
           if (static_cast<double>(got) >= need && got > best_n) { best_n = got; res.label = static_cast<int>(L); }
         }
       }
@@ -240,6 +248,14 @@ namespace FASTag
       for (std::size_t i = 0; i < n; ++i)
       {
         choose(cands[i], &seen, pick);
+        // A row nearer k x 13C (k = 1, 2) than its best composition is an
+        // isotope pick of an unmodified peptide, not that composition (a
+        // +1.0035 row is not Deamidated, 19.5 mDa off).
+        if (!pick.empty())
+        {
+          const double iso = std::min(std::fabs(rows[i].delta - C13), std::fabs(rows[i].delta - 2 * C13));
+          if (iso < std::fabs(pick[0]->error)) pick.clear();
+        }
         for (const Cand* c : pick) res.rows[i].readings.push_back(Reading{c->members, c->units, c->error});
         if (pick.size() != 1) continue;
         const std::vector<int> d = distinct(pick[0]->members);
@@ -293,7 +309,13 @@ namespace FASTag
         const std::size_t a = tag.find(key);
         if (a == std::string::npos) return std::string();
         const std::size_t b = tag.find('"', a + key.size());
-        return b == std::string::npos ? std::string() : tag.substr(a + key.size(), b - a - key.size());
+        std::string v = b == std::string::npos ? std::string() : tag.substr(a + key.size(), b - a - key.size());
+        // The five XML entities (titles hold "Gln-&gt;pyro-Glu").
+        static const std::pair<const char*, char> ent[] = {{"&gt;", '>'}, {"&lt;", '<'}, {"&quot;", '"'}, {"&apos;", '\''}, {"&amp;", '&'}};
+        for (const auto& [e, c] : ent)
+          for (std::size_t at2 = v.find(e); at2 != std::string::npos; at2 = v.find(e, at2 + 1))
+            v.replace(at2, std::strlen(e), 1, c);
+        return v;
       };
       std::string title;
       std::size_t at = 0;
@@ -342,10 +364,25 @@ namespace FASTag
       // Depth-first: the units are few (at most 5), the sites a region's length.
       std::vector<std::size_t> idx(units.size());
       std::iota(idx.begin(), idx.end(), std::size_t{0});
-      // Most constrained first: fewer specificities, then input order.
-      std::stable_sort(idx.begin(), idx.end(), [&](std::size_t a, std::size_t b) {
-        return (units[a] ? units[a]->size() : 0) < (units[b] ? units[b]->size() : 0);
-      });
+      // Fail first: the units with the fewest viable sites in this region first (one with none: false at once).
+      std::vector<std::size_t> viable(units.size(), 0);
+      for (std::size_t u = 0; u < units.size(); ++u)
+      {
+        if (!units[u]) return false;
+        for (std::size_t site = 0; site < L + 2; ++site)
+        {
+          bool ok = false;
+          for (const SiteSpec& one : *units[u]) ok = ok || fits(one, site);
+          viable[u] += ok;
+        }
+        if (!viable[u]) return false;
+      }
+      // Pigeonhole: units that share one candidate list need that many sites (2 x Phospho on one S).
+      std::stable_sort(idx.begin(), idx.end(), [&](std::size_t a, std::size_t b) { return viable[a] < viable[b]; });
+      for (std::size_t k = 0; k < idx.size(); ++k)
+        if (viable[idx[k]] < k + 1 && std::all_of(idx.begin(), idx.begin() + static_cast<std::ptrdiff_t>(k) + 1,
+                                                  [&](std::size_t u) { return units[u] == units[idx[k]]; }))
+          return false;
       std::function<bool(std::size_t)> place = [&](std::size_t k) -> bool {
         if (k == idx.size()) return true;
         const std::vector<SiteSpec>* sp = units[idx[k]];

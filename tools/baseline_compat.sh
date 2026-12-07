@@ -369,6 +369,9 @@ bc_delta_counts122() {
     BEGIN { n = split("shifted_samples labels composition_rows composition_spectra composition_ambiguous_rows composition_ambiguous_spectra isotope_variant_rows isotope_variant_spectra", k, " ")
             split("check_isotope_parents_are_roots check_isotope_sum check_family_sum_eq_rows check_family_sum_le_samples check_sited_le_spectra", c, " ") }
     NF != 2 { bad = 1 }
+    seen[$1]++ { bad = 1 }
+    $1 != "labels" && $1 !~ /^check_/ && $2 !~ /^[0-9]+$/ { bad = 1 }
+    $1 ~ /_n[0-9]+$/ && $1 ~ /_n0$/ { bad = 1 }
     NR <= n && $1 != k[NR] { bad = 1 }
     NR > n && $1 !~ /^(family|credit)_.+_(spectra|sited|n[0-9]+)$/ && $1 !~ /^check_/ { bad = 1 }
     $1 ~ /^check_/ { ++nc; if ($1 != c[nc] || $2 != "ok") bad = 1 }

@@ -612,6 +612,18 @@ def i_delta_counts_consistent(ctx: Ctx, p: dict) -> list[str]:
                if k.startswith("family_") and k.endswith("_spectra") and v.isdigit()}
         if fam != got:
             errs.append(f"delta_counts families {got} but the table's family column sums to {fam}")
+        # Credits: each parent row's spectra and its variants', once per modification of its single composition.
+        if "composition" in hd and "isotope_spectra" in hd:
+            ci, ii = hd.index("composition"), hd.index("isotope_spectra")
+            cred: dict[str, int] = {}
+            for r in drows:
+                if r[ci] != "-" and ";" not in r[ci]:
+                    for m in set(r[ci].split(" + ")):
+                        cred[m] = cred.get(m, 0) + int(r[si]) + int(r[ii])
+            gotc = {k[len("credit_"):-len("_spectra")]: int(v) for k, v in kv.items()
+                    if k.startswith("credit_") and k.endswith("_spectra") and v.isdigit()}
+            if cred != gotc:
+                errs.append(f"delta_counts credits {gotc} but the table's compositions give {cred}")
         variants = sum(int(r[si]) for r in drows if r[oi] != "-")
         if num("isotope_variant_spectra") != variants:
             errs.append(f"delta_counts isotope_variant_spectra={kv.get('isotope_variant_spectra')} but the table's "

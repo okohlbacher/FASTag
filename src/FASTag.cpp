@@ -2034,12 +2034,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           if (err.empty()) err = "cannot read '" + mp + "'";
           tmp.clear();
         }
-        const ModificationsDB* mdb = ModificationsDB::getInstance();
+        // ModificationsDB reads unimod.xml on first use: a broken install warns here too.
+        const ModificationsDB* mdb = nullptr;
+        try { mdb = ModificationsDB::getInstance(); }
+        catch (const std::exception& e)
+        {
+          err = std::string("OpenMS's modification database not read (") + e.what() + ")";
+          tmp.clear();
+        }
         for (FD::GapMod& m : tmp)
         {
           const ResidueModification* rm = nullptr;
           try { rm = mdb->getModification(m.site); }
-          catch (const Exception::BaseException&) { rm = nullptr; }
+          catch (const std::exception&) { rm = nullptr; }
           if (!rm)
           {
             err = "OpenMS does not know the modification '" + m.site + "'";

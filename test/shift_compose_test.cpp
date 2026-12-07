@@ -200,6 +200,22 @@ int main(int argc, char** argv)
     }
     check(same, "compose() does not depend on the row order");
   }
+  {
+    // Variants' extension spectra do not count for the label either (kimi diff review #4).
+    std::vector<SC::RowIn> rr = {row(500.0, 1000), row(mT, 15, false), row(mT + C13, 10)};
+    rr[2].ext_trunc = 10;
+    const SC::Result x = SC::compose(rr, mods, is_label, s);
+    check(x.rows[2].parent == 1, "the 13C row is TMT's variant");
+    check(x.label < 0, "15 eligible spectra (10 extension ones in the variant) do not make TMT6plex the label");
+  }
+  {
+    // A row nearer 13C+1 than its best composition is an isotope pick, not Deamidated (19.5 mDa off).
+    std::vector<SC::RowIn> rr = {row(1.0035, 30, false)};
+    const SC::Result x = SC::compose(rr, mods, is_label, s);
+    check(x.rows[0].readings.empty(), "a +1.0035 row gets no Deamidated composition");
+    std::vector<SC::RowIn> r2 = {row(0.9842, 30, false)};
+    check(comp(SC::compose(r2, mods, is_label, s), 0, mods) == "Deamidated", "a +0.9842 row is Deamidated");
+  }
   check(SC::modName(FD::GapMod{"TMTpro", "TMTpro (K)", 0.5, 304.207146}) == "TMTpro/iTRAQ8plex",
         "TMTpro is written with iTRAQ8plex (1.8 mDa apart)");
 
@@ -235,6 +251,18 @@ int main(int argc, char** argv)
   reg.nterm = true;
   check(SC::carries(reg, {&ph, &tmt}), "an N-terminal S takes TMT on its amine and Phospho on its side chain");
   check(!SC::carries(reg, {nullptr}), "a member without shown sites is carried nowhere");
+  // Entity-encoded titles (Gln-&gt;pyro-Glu) are read as the list names them.
+  check(has("Gln->pyro-Glu", 'Q', 'N') && has("Glu->pyro-Glu", 'E', 'N'), "pyro-Glu titles decoded, on N-terminal Q / E");
+  {
+    // Fail first: a unit with no site in the region stops the search at once (not 100^4 placements).
+    const std::vector<SC::SiteSpec> konly = {SC::SiteSpec{'K', 'A'}};
+    SC::Region big;
+    big.residues = std::string(100, 'K');
+    check(!SC::carries(big, {&konly, &konly, &konly, &konly, &ph}), "100 K and a Phospho: not carried, at once");
+    check(SC::carries(big, {&konly, &konly, &konly, &konly}), "100 K carry four K units");
+    big.residues = "KKK";
+    check(!SC::carries(big, {&konly, &konly, &konly, &konly}), "three K cannot carry four K units");
+  }
 
   if (failures) std::cerr << failures << " failure(s)\n";
   else std::cout << "shift_compose_test: all checks passed\n";
