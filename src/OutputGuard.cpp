@@ -6,6 +6,7 @@
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #include "OutputGuard.h"
+#include "ReplaceFile.h"
 
 #include <algorithm>
 #include <array>
@@ -241,11 +242,7 @@ namespace FASTag
     // Replaces @p to by @p from in one step (an existing @p to included).
     bool replaceFile(const fs::path& from, const fs::path& to, std::string& why)
     {
-#ifdef _WIN32
-      if (MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0) return true;
-#else
-      if (::rename(from.c_str(), to.c_str()) == 0) return true;
-#endif
+      if (FASTag::replaceFileAtomic(from, to, true)) return true;
       why = lastError();
       return false;
     }
@@ -1194,7 +1191,7 @@ namespace FASTag
           const Entry& e = g_entries[it->i];
           bool ok;
 #ifdef _WIN32
-          if (!it->bak.empty()) ok = MoveFileExW(it->bak.c_str(), e.target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+          if (!it->bak.empty()) ok = FASTag::replaceFileAtomic(it->bak, e.target, true);
           else ok = DeleteFileW(e.target.c_str()) != 0 || GetLastError() == ERROR_FILE_NOT_FOUND;
 #else
           if (!it->bak.empty())

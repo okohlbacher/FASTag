@@ -69,17 +69,25 @@ for out in "${aliases[@]}"; do
 done
 # The staging file is this run's own: an input named like the old fixed
 # staging name stays intact, an existing output is replaced (Windows too),
-# and two packs of one output at once both finish with a valid file.
+# and three packs of one output at once all finish with a valid file.
 cp "$TMP/toy.taxdb" "$TMP/st.ftz.buildtaxdb-tmp"
 "$BUILDTAXDB" --pack "$TMP/st.ftz.buildtaxdb-tmp" "$TMP/st.ftz" > /dev/null 2>&1 || fail "--pack from an input named like a staging file"
 cmp -s "$TMP/st.ftz.buildtaxdb-tmp" "$TMP/toy.taxdb" || fail "--pack damaged an input named like its staging file"
 "$BUILDTAXDB" --pack "$TMP/toy.taxdb" "$TMP/st.ftz" > /dev/null 2>&1 || fail "--pack onto an existing output"
 cmp -s "$TMP/st.ftz" "$TMP/toy.ftz" || fail "--pack onto an existing output did not replace it"
-"$BUILDTAXDB" --pack "$TMP/toy.taxdb" "$TMP/two.ftz" > "$TMP/two1.log" 2>&1 & p1=$!
-"$BUILDTAXDB" --pack "$TMP/toy.taxdb" "$TMP/two.ftz" > "$TMP/two2.log" 2>&1 & p2=$!
-wait $p1 || { cat "$TMP/two1.log" >&2; fail "concurrent --pack 1"; }
-wait $p2 || { cat "$TMP/two2.log" >&2; fail "concurrent --pack 2"; }
-cmp -s "$TMP/two.ftz" "$TMP/toy.ftz" || fail "two concurrent packs left a wrong output"
+# Five rounds of three packs at once (the Windows flake of 2026-12-07: a pack's
+# rename onto two.ftz refused while another pack hashed the file it had just
+# published; src/ReplaceFile.h).
+for round in 1 2 3 4 5; do
+  pids=()
+  for j in 1 2 3; do
+    "$BUILDTAXDB" --pack "$TMP/toy.taxdb" "$TMP/two.ftz" > "$TMP/two$j.log" 2>&1 & pids+=($!)
+  done
+  for j in 1 2 3; do
+    wait "${pids[$((j - 1))]}" || { cat "$TMP/two$j.log" >&2; fail "concurrent --pack $j (round $round)"; }
+  done
+  cmp -s "$TMP/two.ftz" "$TMP/toy.ftz" || fail "three concurrent packs left a wrong output (round $round)"
+done
 [ -z "$(ls "$TMP" | grep 'buildtaxdb-[0-9]')" ] || fail "a staging file was left behind"
 cp "$TMP/toy.ftz" "$TMP/alias.ftz"
 "$BUILDTAXDB" --unpack "$TMP/alias.ftz" "$TMP/alias.ftz" > /dev/null 2>&1 && fail "--unpack onto its own input was not refused"

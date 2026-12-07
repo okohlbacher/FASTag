@@ -29,9 +29,11 @@
 
 #include <OpenMS/FORMAT/FASTAFile.h>
 
+#include "ReplaceFile.h"
 #include "Sha256.h"
 #include "TaxIndex.h"
 
+#include <cerrno>
 #include <chrono>
 #include <charconv>
 #include <cstdio>
@@ -41,6 +43,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 using namespace OpenMS;
@@ -115,12 +118,17 @@ namespace
     ~Staged() { std::error_code ec; if (!tmp.empty()) fs::remove(tmp, ec); }
     bool publish()
     {
+      if (!FASTag::replaceFileAtomic(tmp, out))
+      {
 #ifdef _WIN32
-      const bool ok = MoveFileExW(tmp.c_str(), out.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+        const int code = static_cast<int>(GetLastError());
 #else
-      const bool ok = std::rename(tmp.c_str(), out.c_str()) == 0;
+        const int code = errno;
 #endif
-      if (!ok) { std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << "\n"; return false; }
+        std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << ": "
+                  << std::system_category().message(code) << "\n";
+        return false;
+      }
       tmp.clear();
       return true;
     }

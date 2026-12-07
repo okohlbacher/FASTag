@@ -91,7 +91,7 @@ set(FASTAG_CORE_SOURCES_A src/Shortlist.cpp src/SearchConfig.cpp)
 # ---- 1.12 D: core sources ----
 set(FASTAG_CORE_SOURCES_D src/SpeciesLookup.cpp src/SpeciesCall.cpp src/AlkylationCall.cpp src/AlkylationTags.cpp src/Sha256.cpp src/Sha512.cpp)
 # ---- 1.12 F: core sources ----
-set(FASTAG_CORE_SOURCES_F src/OutputGuard.cpp src/CensusIds.cpp src/CensusScore.cpp
+set(FASTAG_CORE_SOURCES_F src/OutputGuard.cpp src/ReplaceFile.cpp src/CensusIds.cpp src/CensusScore.cpp
     src/ThermoInput.cpp)  # 1.16: Thermo .raw input (WITH_THERMO_RAW)
 # ---- 1.13: core sources ----
 set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
@@ -457,7 +457,7 @@ if(FASTAG_BUILD_TESTS)
   # ---- 1.12 D: unit tests ----
   set(FASTAG_UNIT_TESTS_D species_call_test digest_v2_test alkylation_test alkylation_tags_test)
   # ---- 1.12 F: unit tests ----
-  set(FASTAG_UNIT_TESTS_F output_guard_test census_test census_ids_test census_score_test)
+  set(FASTAG_UNIT_TESTS_F output_guard_test replace_file_test census_test census_ids_test census_score_test)
   # ---- 1.13 digqual: unit tests ----
   set(FASTAG_UNIT_TESTS_DIGQUAL digest_quality_test)
   # ---- 1.13 #18: unit tests ----
