@@ -2,8 +2,7 @@
 
 FASTag's macOS jobs run on the owner's Mac Studio by default: a self-hosted
 runner named `mac-studio` with the labels `self-hosted, macOS, ARM64,
-studio` (owner decision 2026-12-03, "plug in the Studio Mac as default gh
-runner" and "move signing to studio as well"). That covers every macOS job
+studio`. That covers every macOS job
 of ci.yml (build with signing, notarization and the release candidate's
 macOS parts; ctest; cargo-warm), gui-matrix.yml (gui-replay, gui-webkit)
 and test-matrix.yml (an owner's dispatch). Linux and Windows stay
@@ -96,7 +95,7 @@ GitHub-hosted.
    - both hooks also take any keychain under the runner's folder out of the
      runner's search list and away from its default keychain, and delete it,
      so a cancelled job leaves nothing either.
-   - **One-time setup on the Studio (owner decision 2026-12-03):** Apple's
+   - **One-time setup on the Studio:** Apple's
      public Developer ID G2 intermediate (`.github/certs/DeveloperIDG2CA.cer`,
      SHA-256 `f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a`)
      is in `oliver`'s login keychain. codesign's trust evaluation takes
@@ -594,10 +593,9 @@ untested fallback. Since then:
 
 # CI: The GUI release gate
 
-Owner decision 2026-12-04: "Release gates: GUI only." Of the CI review's proposed release gates
-(output/ci-hardening/LOG.md) only finding #9 was approved: **a release is published only after a gui-matrix.yml
-run passed on the tested tree**. Declined: output identity against the previous release (#6), owner-only signing
-(#4), a conda lock (#18).
+Of the release gates considered, only the GUI gate was adopted: **a release is published only
+after a gui-matrix.yml run passed on the tested tree**. Not adopted: output identity against the previous release,
+owner-only signing, a conda lock.
 
 - **The candidate's GUI matrix.** Beside the ci.yml and windows.yml candidates, gui-matrix.yml is dispatched with
   `candidate=true` on the release branch; `tools/release-preflight.sh --dispatch` dispatches all three. It runs
@@ -641,7 +639,7 @@ FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.y
 It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of the mzQC reader
 (OpenMS/OpenMS#11039, squash-merged 2026-12-03), not a later develop commit. FASTag 1.18.0 and 1.18.1 were built on
 `8024a93964`, that pull request's head before its last commit (an MSVC C4100 build fix) plus develop `db4a504491`
-(owner decision 2026-12-02: build on the pull request's head; do not wait for the upstream merge).
+(built on the pull request's head rather than waiting for the upstream merge).
 
 - **Fetching it.** The commit is fetched from OpenMS/OpenMS itself, by SHA (`git fetch --depth 1 origin
   $OPENMS_REF`). If that fetch is refused, the checkout step fetches develop shallow and deepens it until the commit
@@ -708,10 +706,7 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
 
 # CI: Release pull requests
 
-Release review 2026-12-07 (output/release-process-review/SYNTHESIS.md, items A4, A6, A7; owner decisions
-output/release-process-review/DECISIONS.md).
-
-- **Required checks on main** (branch protection, owner 2026-12-07; admins may override, `enforce_admins` off;
+- **Required checks on main** (branch protection; admins may override, `enforce_admins` off;
   not strict, no review rule): one always-reporting gate job per workflow, on pull requests only:
   `merge gate (linux-x64)` (ci.yml: job `release version` succeeded, and the linux-x64 build and its test passed, or
   `code=false` skipped them: documentation only, the release pull request), `merge gate (windows-x64)` (windows.yml:
@@ -886,7 +881,7 @@ studio like the other macOS jobs (doc/CI.md, first section); a fork's pull reque
 
 # CI: Windows ctest and the Linux replay on pull requests
 
-Owner, 2026-12-06 (BACKLOG "Release gates", 1.21.0): three kinds of defect surfaced only in 1.21.0's release
+Three kinds of defect surfaced only in 1.21.0's release
 candidates, because nothing ran them earlier: windows.yml's ctest (CRLF in captured stderr and in Python's stdout
 broke `removed_options_cli_test` and `presets_cli_test`; the `stop_request_cli_test` flake), and gui-matrix's
 real-output replay (History's `auto` report paths). Both now run on the pull requests that can break them, at a
@@ -913,8 +908,7 @@ cost the one studio runner does not feel:
 
 # CI: Release finish and post-release
 
-Two workflows take a release from green candidates to a verified release without a session (release skill
-B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decisions 2026-12-07:
+Two workflows take a release from green candidates to a verified release without a session. The rules:
 
 - **One OK per release**: the label **release-approved** on the release PR is the owner's OK to merge, tag and
   publish exactly the tested tree. It counts only if its newest "labeled" event is `RELEASE_OWNER`'s and newer
@@ -939,8 +933,8 @@ B1/B2; output/release-process-review/SYNTHESIS.md and DECISIONS.md). Owner decis
   write`, no checkout, no action, no secret; the branch must match `release/X.Y.Z`. `release/rehearsal-X.Y.Z`
   dispatches a dry run of X.Y.Z (a rehearsal; give the rehearsal branch a commit of its own, such as a CHANGELOG
   whitespace change, see "Release pull requests"). Why two hops: a `pull_request` workflow runs the PR's merge-ref
-  copy of its file, so a branch could rewrite a one-hop relay's conditions and keep its write token (both reviews of
-  #295); the write now sits where no branch can change it. release-finish decides everything again (label by the
+  copy of its file, so a branch could rewrite a one-hop relay's conditions and keep its write token
+  (#295); the write now sits where no branch can change it. release-finish decides everything again (label by the
   owner after the last push, candidates, tag); the relay only rings. Why not `pull_request_target`: GitHub restricts
   it on public repositories by default; the label run ended in startup_failure (run 47773751350, 1.21.3), and the
   owner keeps that Actions policy. GitHub runs no `pull_request` workflow on a PR with merge conflicts: label such a
@@ -1037,7 +1031,7 @@ the tag-run job's exact triggers, conditions, steps and permissions).
 
 # CI: One conda solve per run
 
-Owner decision 2026-12-07 (release skill B4; BACKLOG finding #18). The release gates' identity check
+The release gates' identity check
 (`.github/scripts/openms-identity.sh check`, in ci.yml's release candidate and release complete, windows.yml's
 likewise) requires, per leg, that the job whose CLI ships (`<leg> build`) and the job ctest ran in (`<leg>`) had the
 same OpenMS install, compiler and conda environment (the sha256 of `micromamba list --explicit --md5`). Until
@@ -1074,7 +1068,7 @@ conda-forge upload between the two solves failed the check (glog, 1.20.0). Now e
   attempt only, a build that ended without one, API errors, md5-less lists).
 # CI: Notarization with an App Store Connect API key
 
-Owner decision 2026-12-07: notarytool authenticates with an App Store Connect API key; the Apple ID with its
+`notarytool` authenticates with an App Store Connect API key; the Apple ID with its
 app-specific password stays as the fallback (for one release, then it goes).
 
 **Selection** (ci.yml, step "Import Apple Developer ID cert into CI keychain (macOS)"): when the three secrets
@@ -1092,7 +1086,7 @@ it to parse (`openssl pkey -in <file> -noout`; a truncated or non-PEM secret fai
   exist, even empty).
 - "Delete signing keychain (macOS)" (always) removes the key folder and fails if it is still there.
 
-**Exposure (review 2026-12-07, accepted):** from the import to the cleanup, every later step of the macOS build
+**Exposure (accepted):** from the import to the cleanup, every later step of the macOS build
 job runs as the same user and could read the key file, as it can already use the unlocked signing keychain (the
 Developer ID private key and the Apple ID notary profile). The key's role is Developer (notarization only),
 revocable in App Store Connect. A runner killed hard between import and cleanup leaves the folder until the

@@ -219,7 +219,7 @@ Heading: **What do you want to do?** Under it, one line of context
 (`#not-search-engine`): "FASTag reads sequence tags from MS/MS spectra. It is
 not a search engine." The recommendation is the "Start here" chip of Generate tags, the task
 step 1 selects at launch (its tooltip: "A short first run: tags from every spectrum, no FASTA
-needed."); no paragraph above the tiles. (Owner decision of 2026-11-29: the chip, the
+needed."); no paragraph above the tiles. (The chip, the
 preselected tile, Help's first run and the manual name the same task.)
 
 The "start from" row (`StartRow`), the page actions of step 1:
