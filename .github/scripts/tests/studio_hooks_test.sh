@@ -63,7 +63,8 @@ for name in mac-studio mac-studio-test; do
     d=$(runner "$name")
     if hook "$d" "$h" "$job" && nokey "$d"; then ok "$name $h: asc-api-key.* removed, other files kept"
     else bad "$name $h: asc-api-key.* removed, other files kept" "$W/out"; fi
-    grep -q 'App Store Connect key material removed: asc-api-key.AbC12345 asc-api-key.loose' "$d/_diag/hooks.log" \
+    l=$(grep 'App Store Connect key material removed: ' "$d/_diag/hooks.log")   # find's order: the directory's
+    [ -n "$l" ] && grep -q ' asc-api-key.AbC12345 ' <<< "$l " && grep -q ' asc-api-key.loose ' <<< "$l " \
       && ok "$name $h: the removal is logged by name" || bad "$name $h: the removal is logged by name" "$d/_diag/hooks.log"
     ! grep -q SECRET-P8-BODY "$d/_diag/hooks.log" "$W/out" && ok "$name $h: no key content in the log or output" \
       || bad "$name $h: no key content in the log or output"
