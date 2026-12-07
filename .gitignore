@@ -53,3 +53,6 @@ __pycache__/
 !acceptance/archive/**/*.tsv
 # The example data shipped in every bundle (examples/README.md).
 !examples/*.mzML
+
+# The manual screenshots inputs (tools/manual-shots-data.sh, gui-matrix.yml screens-*)
+/.manual-data/

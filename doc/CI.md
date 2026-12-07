@@ -973,6 +973,27 @@ macOS capacity: gui-webkit is the pull request's only macOS job in gui-matrix. W
 runs (it is never cancelled by the merge). A test failure in it is a real failure, though, as in #210. It runs on the
 studio like the other macOS jobs (doc/CI.md, first section); a fork's pull request runs it on macos-15.
 
+# CI: The manual's screenshots
+
+The pictures of doc/MANUAL.md (doc/images/manual-*.png) are taken in CI, never on a laptop (owner decision
+2026-12-07; Playwright once took down a Mac's WindowServer). Dispatch gui-matrix.yml with `screenshots=true`
+(`gh workflow run gui-matrix.yml --ref <branch> -f screenshots=true`; `platforms` linux or macos runs one of the
+two jobs). Job plan then sets mode `screens`: no matrix job, no coverage, no gate, and `candidate` is refused.
+
+- `screens-linux` (manual screenshots (Linux, Chromium), GitHub-hosted) and `screens-macos` (manual screenshots
+  (macOS, WebKit), on the studio by job plan's runner decision, like gui-replay; cache-mode read) run
+  `gui/e2e-real/manual-shots.spec.ts` on the e2e build with the newest green ci.yml CLI of `cli_ref`.
+- The spec drives Setup as a user does. The input check (`-probe_input`), every Run and the Spectrum tab's dumps
+  are the real CLI: a run is the request the app sends, built by the shipped Rust build_args, and its log and
+  outputs are the run's events and files. The example run and PXD000001 (TUTORIAL.md Part 2;
+  `tools/manual-shots-data.sh` downloads it from PRIDE, checks its sha256; the Linux job caches it) are its inputs,
+  shown under /Users/Shared/FASTag-example and /Users/Shared/FASTag-demo/PXD000001.
+- The artifact (`manual-shots-linux-chromium`, `manual-shots-macos-webkit`) holds the nine PNGs at 2400x1600
+  (1200x800 at 2x, the app's default window), each run's argv and log (run-*.json) and the Playwright report.
+  The macOS WebKit set is the shipped look and is the one committed to doc/images; the Linux set is a check
+  (other fonts). A pull request commits them and shows old and new side by side; then check MANUAL.md's text
+  against them (quoted numbers, control names).
+
 # CI: Windows ctest and the Linux replay on pull requests
 
 Three kinds of defect surfaced only in 1.21.0's release

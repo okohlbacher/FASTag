@@ -77,13 +77,22 @@ on:
         type: choice
         options: [default, github, studio]
         default: default
+      # The manual's screenshots (doc/images/manual-*.png, doc/MANUAL.md;
+      # owner decision 2026-12-07): only jobs screens-linux (Chromium) and
+      # screens-macos (WebKit, the shipped look; on the studio per
+      # macos_runner), on the newest green ci.yml CLI of cli_ref; no matrix,
+      # no gate. platforms linux or macos picks one of them.
+      screenshots:
+        description: 'Only the manual screenshots (doc/images): no matrix'
+        type: boolean
+        default: false
 
 concurrency:
   # A one-platform dispatch does not cancel a candidate's full run. On a
   # release pull request (job plan only, below) a new event does not cancel
   # the running run, so the gui-full-test label leaves no cancelled run
   # there (GitHub still keeps only the newest pending one).
-  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.candidate && 'candidate' || inputs.platforms || 'all' }}
+  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.candidate && 'candidate' || inputs.platforms || 'all' }}${{ inputs.screenshots && '-screens' || '' }}
   cancel-in-progress: ${{ !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository) }}
 
 permissions:
@@ -137,6 +146,8 @@ jobs:
       linux: ${{ steps.p.outputs.linux }}
       windows: ${{ steps.p.outputs.windows }}
       release_pr: ${{ steps.p.outputs.release_pr }}
+      screens_linux: ${{ steps.p.outputs.screens_linux }}
+      screens_macos: ${{ steps.p.outputs.screens_macos }}
     steps:
       # Only the path checks (docs-only.sh, gui-paths.sh), on a pull request;
       # their git diff fetches the two revisions itself.
@@ -200,11 +211,19 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
           BASE_REF: ${{ github.base_ref }}
           RELEASE_COMMIT: ${{ steps.relpr.outputs.release }}
+          SCREENS: ${{ inputs.screenshots || false }}
+          CANDIDATE: ${{ inputs.candidate || false }}
         run: |
           set -euo pipefail
           run=false mode='none' release_pr=false
           case "$EVENT" in
-            workflow_dispatch) run=true ;;
+            workflow_dispatch)
+              # The manual's screenshots: their two jobs only (mode screens).
+              if [ "$SCREENS" = true ]; then
+                [ "$CANDIDATE" != true ] || { echo "::error::screenshots and candidate exclude each other"; exit 1; }
+                [ "$PLATFORMS" != windows ] || { echo "::error::screenshots run on linux and macos, not windows"; exit 1; }
+                mode='screens'
+              else run=true; fi ;;
             pull_request)
               # The release pull request (head release/* of this repository into
               # main, at a version-bump commit: step relpr):
@@ -233,6 +252,11 @@ jobs:
           [ "$run" = false ] || mode='full'
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "release_pr=$release_pr" >> "$GITHUB_OUTPUT"
+          for p in linux macos; do
+            on=false
+            if [ "$mode" = screens ] && { [ "$PLATFORMS" = all ] || [ "$PLATFORMS" = "$p" ]; }; then on=true; fi
+            echo "screens_$p=$on" >> "$GITHUB_OUTPUT"
+          done
           for p in macos linux windows; do
             on=false
             if [ "$run" = true ] && { [ "$PLATFORMS" = all ] || [ "$PLATFORMS" = "$p" ]; }; then on=true; fi
@@ -553,6 +577,153 @@ jobs:
             gui/e2e-real/test-results
           if-no-files-found: warn
           retention-days: 14
+
+  # The manual's screenshots (dispatch input screenshots; doc/CI.md "The
+  # manual's screenshots"): gui/e2e-real/manual-shots.spec.ts on the e2e
+  # build, Setup driven as a user drives it, every run, input check and
+  # spectrum dump done by the real CLI (the newest green ci.yml build of
+  # cli_ref), on the example and on PXD000001 (450 MB from PRIDE, cached).
+  # The PNGs and each run's argv and log are the artifact; a pull request
+  # commits them to doc/images. Linux: Chromium, GitHub-hosted. macOS:
+  # WebKit, the shipped look, on the studio per job plan (one Playwright job
+  # at a time there: the studio's GUI runner takes one job).
+  screens-linux:
+    name: manual screenshots (Linux, Chromium)
+    needs: plan
+    if: needs.plan.outputs.screens_linux == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # The token only where the CLI is fetched (gh), not in npm, cargo or
+    # Playwright (on the studio too).
+    env:
+      GH_TOKEN: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Tauri build deps (the build_args example)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev
+      - name: The CLI (portable linux-x64) with the taxonomy index
+        id: cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/fetch_test_cli.sh linux-x64 "$RUNNER_TEMP/cli"
+      - name: PXD000001 from the cache
+        id: pxd
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .manual-data
+          key: pxd000001-038dd84702b01463
+          enableCrossOsArchive: true
+      - name: The example and PXD000001
+        run: bash tools/manual-shots-data.sh .manual-data "$RUNNER_TEMP/manual-data"
+      - working-directory: gui
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build:e2e
+      - name: The Rust build_args
+        working-directory: gui/src-tauri
+        run: |
+          mkdir -p resources/fastag
+          cargo build --example build_args
+          echo "BUILD_ARGS=$PWD/target/debug/examples/build_args" >> "$GITHUB_ENV"
+      - name: Manual screenshots (Chromium)
+        working-directory: gui
+        env:
+          CI: '1'
+          FASTAG_BIN: ${{ steps.cli.outputs.bin }}
+          MANUAL_DATA: ${{ runner.temp }}/manual-data
+          MANUAL_WORK: ${{ runner.temp }}/manual-work
+          SHOTS_DIR: ${{ runner.temp }}/manual-shots
+        run: npx playwright test -c e2e-real/manual-shots.config.ts --project chromium
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: manual-shots-linux-chromium
+          path: |
+            ${{ runner.temp }}/manual-shots
+            ${{ runner.temp }}/manual-work
+            !${{ runner.temp }}/manual-work/**/*.mzML
+            !${{ runner.temp }}/manual-work/**/*.fasta
+            !${{ runner.temp }}/manual-work/pxd000001-*/*.tags.tsv
+            gui/e2e-real/playwright-report-shots
+            gui/e2e-real/test-results-shots
+          if-no-files-found: warn
+          retention-days: 30
+
+  screens-macos:
+    name: manual screenshots (macOS, WebKit)${{ needs.plan.outputs.macos_runner == 'studio' && ' (studio)' || '' }}
+    needs: plan
+    if: needs.plan.outputs.screens_macos == 'true'
+    runs-on: ${{ needs.plan.outputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
+    timeout-minutes: 120
+    # Read-only cache token, as gui-replay: on the studio a job could
+    # otherwise plant a cache entry.
+    cache-mode: read
+    # The token only where the CLI is fetched (gh), not in npm, cargo or
+    # Playwright (on the studio too).
+    env:
+      GH_TOKEN: ''
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: The CLI (macOS bundle) with the taxonomy index
+        id: cli
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
+      - name: PXD000001 from the cache (screens-linux saves it)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .manual-data
+          key: pxd000001-038dd84702b01463
+          enableCrossOsArchive: true
+      - name: The example and PXD000001
+        run: bash tools/manual-shots-data.sh .manual-data "$RUNNER_TEMP/manual-data"
+      - working-directory: gui
+        run: |
+          npm ci
+          npx playwright install webkit
+          npm run build:e2e
+      - name: The Rust build_args
+        working-directory: gui/src-tauri
+        run: |
+          mkdir -p resources/fastag
+          cargo build --example build_args
+          echo "BUILD_ARGS=$PWD/target/debug/examples/build_args" >> "$GITHUB_ENV"
+      - name: Manual screenshots (WebKit)
+        working-directory: gui
+        env:
+          CI: '1'
+          FASTAG_BIN: ${{ steps.cli.outputs.bin }}
+          MANUAL_DATA: ${{ runner.temp }}/manual-data
+          MANUAL_WORK: ${{ runner.temp }}/manual-work
+          SHOTS_DIR: ${{ runner.temp }}/manual-shots
+        run: npx playwright test -c e2e-real/manual-shots.config.ts --project webkit
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: manual-shots-macos-webkit
+          path: |
+            ${{ runner.temp }}/manual-shots
+            ${{ runner.temp }}/manual-work
+            !${{ runner.temp }}/manual-work/**/*.mzML
+            !${{ runner.temp }}/manual-work/**/*.fasta
+            !${{ runner.temp }}/manual-work/pxd000001-*/*.tags.tsv
+            gui/e2e-real/playwright-report-shots
+            gui/e2e-real/test-results-shots
+          if-no-files-found: warn
+          retention-days: 30
 
   # Windows: the installed app (NSIS, silent, per user) with its bundled CLI,
   # through msedgedriver. A candidate run installs its commit's windows.yml
