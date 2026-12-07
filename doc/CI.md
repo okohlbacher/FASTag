@@ -748,11 +748,12 @@ output/release-process-review/DECISIONS.md).
   a version-bump commit. What remains: a `pull_request` workflow runs the pull request's own copy of its YAML, gates
   included, so a pull request that edits the workflows can make any required check pass; that is GitHub's model for
   every required check of this kind (a ruleset's required workflow from a protected ref would close it; owner's
-  decision). Review workflow changes as code. Also open (pre-existing, round-3 review of #295): on a pull request
-  the job version of ci.yml and windows.yml still runs the pull request's `tools/release_assets.sh` (step v) before
-  its step rc, which has the token (contents: write) and exits early for pull requests; and every planner trusts
-  the pull request's own `docs-only.sh` (gui-matrix with its workflow-wide read-only token). Follow-up: skip step rc on pull requests (its outputs' defaults must then
-  be read as release none, promote false) and run docs-only.sh from the base, as release-commit.sh is.
+  decision). Review workflow changes as code. Since the follow-up to #295: step rc of job version (the token with
+  contents: write, in windows.yml also the signing secrets) never runs on a pull request (its outputs default to no
+  release: publish and promote false), so no step with the token follows the pull request's own scripts there; and
+  every planner runs `docs-only.sh` (gui-matrix also `gui-paths.sh`) from the base's copies (step "The base's path
+  checks", before any repository code), so a pull request cannot call its own change documentation. Pinned in
+  `release_commit_test.sh`.
   The release pull request then runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
   a documentation-only change; the job summary says "Release pull request"), and gui-matrix's job `plan` sets mode
   `none`, with or without the `gui-full-test` label (a new event no longer cancels the running run there, so the

@@ -166,6 +166,22 @@ jobs:
             r=$(bash "$RUNNER_TEMP/release-commit.sh" "$HEAD_SHA" | sed -n 's/^release=//p')
           else echo "::notice::no release-commit.sh at the base ${BASE:0:12}: every check runs"; fi
           echo "release=${r:-false}" >> "$GITHUB_OUTPUT"
+      # The path checks come from the base revision (never the pull request's
+      # own copies, which could call any change documentation): docs-only.sh and gui-paths.sh,
+      # copied into $RUNNER_TEMP/base-scripts before any repository code runs.
+      # No copy at the base (or a git error): every check runs.
+      - name: The base's path checks
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -uo pipefail
+          mkdir -p "$RUNNER_TEMP/base-scripts"
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && [ "$BASE" != 0000000000000000000000000000000000000000 ] || { echo "no base revision: every check runs"; exit 0; }
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch -q --no-tags --depth=1 origin "$BASE" || { echo "::warning::cannot fetch $BASE: every check runs"; exit 0; }
+          for f in docs-only.sh gui-paths.sh; do
+            git show "$BASE:.github/scripts/$f" > "$RUNNER_TEMP/base-scripts/$f" 2>/dev/null || { rm -f "$RUNNER_TEMP/base-scripts/$f"; echo "no $f at ${BASE:0:12}: every check runs"; }
+          done
       - id: p
         env:
           EVENT: ${{ github.event_name }}
@@ -204,11 +220,11 @@ jobs:
                 echo "release pull request: the GUI release gate (candidate=true) on $HEAD_REF is its matrix" >> "$GITHUB_STEP_SUMMARY"
               # Documentation only (ci.yml builds nothing): nothing, labelled
               # or not (a labelled run would wait for a CLI never built).
-              elif [ "$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')" = false ]; then
+              elif [ -f "$RUNNER_TEMP/base-scripts/docs-only.sh" ] && [ "$(bash "$RUNNER_TEMP/base-scripts/docs-only.sh" "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')" = false ]; then
                 echo "documentation only: nothing to test" >> "$GITHUB_STEP_SUMMARY"
               elif [ "$LABELLED" = true ]; then run=true
               else
-                gp=$(bash .github/scripts/gui-paths.sh "$BASE" "$GITHUB_SHA")
+                gp='gui=true'; [ -f "$RUNNER_TEMP/base-scripts/gui-paths.sh" ] && gp=$(bash "$RUNNER_TEMP/base-scripts/gui-paths.sh" "$BASE" "$GITHUB_SHA")
                 if [ "$(printf '%s\n' "$gp" | sed -n 's/^gui=//p')" != false ]; then mode='pr'
                 elif [ "$(printf '%s\n' "$gp" | sed -n 's/^replay=//p')" = true ]; then mode='replay'
                 fi
