@@ -751,7 +751,7 @@ output/release-process-review/DECISIONS.md).
   decision). Review workflow changes as code. Also open (pre-existing, round-3 review of #295): on a pull request
   the job version of ci.yml and windows.yml still runs the pull request's `tools/release_assets.sh` (step v) before
   its step rc, which has the token (contents: write) and exits early for pull requests; and every planner trusts
-  the pull request's own `docs-only.sh`. Follow-up: skip step rc on pull requests (its outputs' defaults must then
+  the pull request's own `docs-only.sh` (gui-matrix with its workflow-wide read-only token). Follow-up: skip step rc on pull requests (its outputs' defaults must then
   be read as release none, promote false) and run docs-only.sh from the base, as release-commit.sh is.
   The release pull request then runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
   a documentation-only change; the job summary says "Release pull request"), and gui-matrix's job `plan` sets mode

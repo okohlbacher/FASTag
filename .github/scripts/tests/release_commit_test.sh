@@ -134,7 +134,7 @@ for name, job, step_id in (("ci.yml", "version", "changes"), ("windows.yml", "ve
     good = (i >= 0 and '[ "$BASE_REF" = main ]' in run[max(0, i - 200):i + 200] and '"$RELEASE_COMMIT" = true' in run
             and st["env"].get("RELEASE_COMMIT") == "${{ steps.relpr.outputs.release }}"
             and "GH_TOKEN" not in st.get("env", {}) and "release-commit.sh" not in run)
-    print(("ok" if good else "FAIL") + " %s: the release skip needs base main and relpr's answer; no token beside the PR's scripts" % name)
+    print(("ok" if good else "FAIL") + " %s: the release skip needs base main and relpr's answer; no token in that step's own env (gui-matrix sets a read-only one workflow-wide)" % name)
     print(("ok" if "release_pr" in j.get("outputs", {}) else "FAIL") + " %s: job %s outputs release_pr" % (name, job))
     g = w["jobs"]["merge-gate"]; steps = g["steps"]
     co = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")]
