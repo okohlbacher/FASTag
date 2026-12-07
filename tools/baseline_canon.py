@@ -8,7 +8,10 @@ same FASTag on the same input compare equal byte for byte (cmp), and so a
 candidate binary compares equal to the baseline binary exactly when its output
 differs in nothing but the masked values. What is masked, by format:
 
-  every text output   the FASTag version string (as a whole token) -> @FASTAG_VERSION@;
+  every text output   the FASTag version string (as a whole token) -> @FASTAG_VERSION@,
+                      except where it names a release in the text ("the default
+                      since 1.21.3", "removed in 1.21.3"): that is fixed text, the
+                      same in every later version, not the running binary's version;
                       the OpenMS version string, if given, -> @OPENMS_VERSION@
   .mzid               creationDate, activityDate; the random OpenMS element ids
                       (PEP_123..., SII_123..., ...) are replaced by a hash of the
@@ -42,15 +45,25 @@ RANDOM_ID = re.compile(r"^[A-Za-z]+_[0-9]{6,}(_[0-9]+)*$")
 VOLATILE_ATTRS = {"creationDate", "activityDate"}
 
 
-def token_sub(text, value, mask):
-    """Replace @p value as a whole token (not inside a longer version or number)."""
+# A version right after one of these words names a release in fixed text ("the default since 1.21.3",
+# "removed in 1.21.3", "as before 1.21.3"). Masking it only when it equals the binary's own version made the
+# same text differ between a baseline of that version and any later candidate.
+RELEASE_REF = re.compile(r"(?:^|[^0-9A-Za-z])(?:since|before|until|in|from|after|as of) $", re.I)
+
+
+def token_sub(text, value, mask, keep_release_refs=False):
+    """Replace @p value as a whole token (not inside a longer version or number); with @p keep_release_refs,
+    not where it follows a RELEASE_REF word."""
     if not value:
         return text
-    return re.sub(r"(?<![0-9A-Za-z.+-])" + re.escape(value) + r"(?![0-9A-Za-z+-]|\.[0-9])", mask, text)
+    pat = re.compile(r"(?<![0-9A-Za-z.+-])" + re.escape(value) + r"(?![0-9A-Za-z+-]|\.[0-9])")
+    if not keep_release_refs:
+        return pat.sub(mask, text)
+    return pat.sub(lambda m: m.group(0) if RELEASE_REF.search(text[max(0, m.start() - 8):m.start()]) else mask, text)
 
 
 def mask_versions(text, fastag_version, openms_version):
-    text = token_sub(text, fastag_version, "@FASTAG_VERSION@")
+    text = token_sub(text, fastag_version, "@FASTAG_VERSION@", keep_release_refs=True)
     if openms_version:
         text = text.replace(openms_version, "@OPENMS_VERSION@")
     return text
@@ -149,7 +162,31 @@ def digest(s):
     return hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
 
 
+def self_test():
+    """The version masks: the running version is masked, a release named in fixed text is not."""
+    base = "FASTag 1.21.3\nVersion: 1.21.3\n(kappa 0.5, the default since 1.21.3; off)\nremoved in 1.21.3: use x\n"
+    cand = base.replace("FASTag 1.21.3", "FASTag 1.21.4").replace("Version: 1.21.3", "Version: 1.21.4")
+    b, c = mask_versions(base, "1.21.3", ""), mask_versions(cand, "1.21.4", "")
+    checks = [
+        (b == c, "a 1.21.3 baseline and a 1.21.4 candidate with the same fixed text compare equal"),
+        ("FASTag @FASTAG_VERSION@\nVersion: @FASTAG_VERSION@\n" in b, "the running version is masked"),
+        ("since 1.21.3;" in b and "removed in 1.21.3:" in b, "release references stay"),
+        ("Since 1.21.3" in mask_versions("Since 1.21.3", "1.21.3", ""), "case-insensitive"),
+        (mask_versions("x 1.21.30 1.21.3.1 v1.21.3 1.21.3", "1.21.3", "") == "x 1.21.30 1.21.3.1 v1.21.3 @FASTAG_VERSION@",
+         "whole tokens only, as before"),
+        (mask_versions("main 1.21.3", "1.21.3", "") == "main @FASTAG_VERSION@", "a word ending in 'in' is no reference"),
+    ]
+    bad = [why for ok, why in checks if not ok]
+    for why in bad:
+        sys.stderr.write("baseline_canon self-test FAILED: %s\n" % why)
+    if not bad:
+        print("baseline_canon self-test: %d checks passed" % len(checks))
+    return 1 if bad else 0
+
+
 def main():
+    if sys.argv[1:] == ["--self-test"]:
+        return self_test()
     if len(sys.argv) < 3:
         sys.stderr.write(__doc__)
         return 2

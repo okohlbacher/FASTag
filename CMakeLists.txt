@@ -1163,6 +1163,13 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_removed_names.py
                    ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(removed_names_docs_test PROPERTIES SKIP_RETURN_CODE 77)
+  # The baseline harness's version masks (tools/baseline_canon.py --self-test):
+  # the running version is masked, a release named in fixed text ("the default
+  # since 1.21.3") is not, so a later candidate compares equal to the baseline.
+  add_test(NAME baseline_canon_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$0\" --self-test"
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_canon.py)
+  set_tests_properties(baseline_canon_test PROPERTIES SKIP_RETURN_CODE 77)
 
   add_test(NAME gui_notices_appimage_test
            COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$0\" \"\$1\""
