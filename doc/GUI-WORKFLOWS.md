@@ -474,7 +474,7 @@ under "Other analyses" there.
 | not in the form | `log` | Log | hidden: TOPP boilerplate |  |
 | not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to the progress option |  |
 | not in the form | `out` | Out | hidden: dedicated output field |  |
-| not in the form | `params_out` | Params out | hidden: set by the app on every run (1.21, Q28): the parameters beside the tags table, <name>.params.ini |  |
+| not in the form | `params_out` | Params out | hidden: set by the app on every run (1.21): the parameters beside the tags table, <name>.params.ini |  |
 | not in the form | `preset` | Preset | hidden: 1.21 option, not in the form: each workflow sends its preset's values itself (setup/tasks.ts) |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress_events` | Progress events | hidden: forced on; the GUI consumes the progress stream |  |
@@ -567,8 +567,7 @@ Changes after the second review, beyond the table edits above:
   options, plus the census table and summary the CLI derives from `-out`:
   every workflow report is confirmed before an overwrite, written under a
   temporary name and given its real name only when the run succeeds
-  (owner decision 2026-11-29: a failed or cancelled run leaves earlier
-  files unchanged), recorded and revealable.
+  (a failed or cancelled run leaves earlier files unchanged), recorded and revealable.
 - **Batch.** Run needs queued files in Batch mode; the output folder is in
   the Input card; `census_ids` is disabled (one file of identifications
   cannot belong to every input). The summary has each workflow's key
@@ -583,7 +582,7 @@ Changes after the second review, beyond the table edits above:
   current, run duration with MS2 rate and cycle time, injection times, peaks per MS2
   (the run-level rows of qc_version 5), kit and redundancy when the report has them, the PSM estimate only
   when its rows are there, labelled "estimate, opt-in"): read from the QC TSV,
-  no verdict or colour of good and poor (owner decision 2), a value the report
+  no verdict or colour of good and poor, a value the report
   does not give reads n/a with its reason, each tile opens its section of the QC
   tab (src/results/runQcTiles.ts); actions name the report they add. Opened files are told by their content
   (QC, shortlist, identifiability, survey tables) and open in their view;

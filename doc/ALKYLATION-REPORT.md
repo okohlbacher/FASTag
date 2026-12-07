@@ -24,7 +24,7 @@ no call; a FASTag without the shipped proteome stopped with exit code 6. Now:
 | `-fasta` (only `-alkylation_out` places) | `-fasta` | tags and placements |
 | `-alkylation_proteome human\|mouse\|yeast\|ecoli\|<fasta>` | that proteome | tags and placements |
 
-**Format 4 (release-gate review n1).** A vote whose C edge an alias reads as
+**Format 4.** A vote whose C edge an alias reads as
 well (G + C for Carbamidomethyl, A + C for Propionamide, ...) and whose
 spectrum shows no trace of the alias (both middle peaks lost, in b and y, or
 removed by the peak selection) counts only with evidence that tells the two
@@ -263,7 +263,7 @@ A reader that only wants the call reads `alkylation_call status`, `reagent`,
 
 ## Stability
 
-- Format 4 (release-gate reviews n1) changed from format 3: the rows
+- Format 4 changed from format 3: the rows
   `alkt_form needs_database.<form>` after the `twin.<form>` rows and the reason
   `alias_needs_database` with its row `candidate` after `reason` (added
   before format 4 was released); the row
@@ -274,7 +274,7 @@ A reader that only wants the call reads `alkylation_call status`, `reagent`,
   names them. A format 3 reader that reads rows by key still reads the call;
   one that takes `voted - binned` as the conflicts counts the abstentions as
   conflicts.
-- Format 3 (review n1 to n3) changed from format 2: `share` is class /
+- Format 3 changed from format 2: `share` is class /
   (binned + conflicted) and its `n` is that denominator; the row `voted`
   after `share` in `alkylation_placement_call` and `alkylation_call` (and
   `alkylation_tags_call`); the tag sections gain `alkt_run resolved_below_mz`
@@ -282,7 +282,7 @@ A reader that only wants the call reads `alkylation_call status`, `reagent`,
   guard is per vote (`unresolved_forms` only when no vote is left). A format 2
   reader that reads `status`, `reagent` and `share` by key still reads the
   call.
-- Format 2 (feedback 202dbcf4) changed from format 1: the `method` row and the
+- Format 2 changed from format 1: the `method` row and the
   six-row `alk_run` without a database; `alk_cys` only with a database; the
   placement call moved from `alkylation_call` to `alkylation_placement_call`;
   the tag sections inside the report; `alkylation_call` is the combined call

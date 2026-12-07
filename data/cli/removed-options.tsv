@@ -24,7 +24,7 @@
 #   old_default  the option's default in the last release that had it, as -write_ini wrote it ("-" for none; a value
 #                row: "-", or its value when that was the default): the app drops a saved value equal to it without
 #                naming it in its summary line
-#   ini_at_default  "ignore" (1.21.3, owner 2026-12-07): an item of an XML -ini file (INI or CTD) holding old_default
+#   ini_at_default  "ignore" (1.21.3): an item of an XML -ini file (INI or CTD) holding old_default
 #                is ignored with a one-line warning instead of stopping the run (the CLI gives TOPPBase a copy of
 #                the file without it); any other value, the command line and a JSON -ini still stop with exit 6,
 #                and so do the forms -write_ini never writes: a UTF-16 file, an ITEM with an end tag.

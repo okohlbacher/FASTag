@@ -5,7 +5,7 @@
 # output/mzqc/PREREG-qc-validation.md section 2.2 (flagged runs left out).
 # QC check: a run whose tag yield of the MS2 that are not near-empty is below min_tag_yield (the class's 5th
 # percentile over its Sage calibration runs / 10: an acquisition without fragment signal) is reported qc_failure.
-# Only this limit is set (owner decision 2026-12-02); the loader also reads min_median_peaks, min_ms2_time_span,
+# Only this limit is set; the loader also reads min_median_peaks, min_ms2_time_span,
 # min_ms2, max_ms1_ms2 ("-" = not checked): the time span flagged ordinary short gradients, MS2 count and MS1/MS2 did
 # not mark failed estimates, and the median peak count flagged good runs of labs with sparse spectra.
 # The level does not carry over between labs (held-out test of v1: +40 to +160 % on new projects); for absolute
