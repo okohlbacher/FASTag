@@ -262,9 +262,6 @@ test('run: Choose file, Run, and the table shows what the CLI wrote', { timeout:
 // The CLI processes of a run: the stub (a shell script) or the bundled CLI.
 const CLI_PATTERN = MODE === 'stub' ? 'testing/stub-fastag/FASTag' : 'resources/fastag/bin/FASTag'
 const cliAlive = () => spawnSync('pgrep', ['-f', '--', CLI_PATTERN]).status === 0
-// The command lines of the running CLI processes, for a failure message.
-const cliProcs = () => spawnSync('pgrep', ['-af', '--', CLI_PATTERN], { encoding: 'utf8' }).stdout.trim() || '(none)'
-
 /** Nothing of an earlier app may survive it (a leftover is an app defect).
  *  Checked once the previous app has exited and before the next one starts:
  *  a started app runs CLI probes of its own (the version, then --helphelp once
