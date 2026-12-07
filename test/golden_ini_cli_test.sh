@@ -43,13 +43,13 @@ for f in "$GOLD"/fastag-*-write_ini.ini "$GOLD"/fastag-*.ctd; do
     || { cat "$TMP/m-$b.err" >&2; fail "$b mapped by the table's app rules does not load"; }
 done
 [ $n -ge 13 ] || fail "only $n golden files in $GOLD"
-# 1.22 (owner 2026-12-07): the 1.21.2 INI holds only -alkylation_alias_budget at its 1.21 default 0.0, which an INI
+# 1.21.3 (owner 2026-12-07): the 1.21.2 INI holds only -alkylation_alias_budget at its 1.21 default 0.0, which an INI
 # may hold (removed-options.tsv ini_at_default ignore): it loads as it is, with one warning line.
 b=fastag-1.21.2-write_ini.ini
 [ -f "$GOLD/$b" ] || fail "no $b"
 "$BIN" -in "$IN" -out "$TMP/w121.tsv" -ini "$GOLD/$b" -threads 2 > /dev/null 2> "$TMP/w121.err" </dev/null \
   || { cat "$TMP/w121.err" >&2; fail "$b does not load as it is"; }
-[ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: -alkylation_alias_budget is removed in 1.22: the alias budget is now the default; use -alkylation_alias_needs_database to turn it off')" = 1 ] \
+[ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: -alkylation_alias_budget is removed in 1.21.3: the alias budget is now the default; use -alkylation_alias_needs_database to turn it off')" = 1 ] \
   || { cat "$TMP/w121.err" >&2; fail "$b: not the one warning line"; }
 # This build's descriptors round-trip.
 "$BIN" -in "$IN" -out "$TMP/plain.tsv" -threads 2 > /dev/null 2>&1 </dev/null || fail "plain run"

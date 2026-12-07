@@ -25,7 +25,7 @@ const TABLE = new Set(REMOVED.map((r) => r.name))
 describe('golden INIs', () => {
   const files = Object.keys(FILES).sort()
   it('holds an INI of each release since 1.11 and the CTD of 1.20.0', () => {
-    // 1.22: + 1.21.2 (its alkylation_alias_budget, removed in 1.22, is mapped)
+    // 1.21.3: + 1.21.2 (its alkylation_alias_budget, removed in 1.21.3, is mapped)
     expect(files.length).toBe(13)
     expect(files.some((f) => f.endsWith('.ctd'))).toBe(true)
   })

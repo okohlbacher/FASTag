@@ -680,7 +680,7 @@ namespace FASTag::AlkylationTags
   Alkylation::Call aliasGuard(const Alkylation::Call& c, const VoteContext& ctx);
 
   /**
-    @brief The run-level alias budget (the default since 1.22, at ALIAS_BUDGET_KAPPA; off with
+    @brief The run-level alias budget (the default since 1.21.3, at ALIAS_BUDGET_KAPPA; off with
     -alkylation_alias_needs_database; -alkylation_alias_budget <kappa>, opt-in, until 1.21).
 
     An exact alias of a form (aliasNeedsDatabase(): C + G for
@@ -707,7 +707,7 @@ namespace FASTag::AlkylationTags
   */
   /// The budget's kappa (readings of an exact alias per unmodified-C vote above the background): the value of
   /// the preregistered held-out tests (prereg/alkdbfree2, prereg/alkdbfree3), above the largest ratio seen
-  /// without alkylation (0.39). Fixed since 1.22 (owner 2026-12-07); -alkylation_alias_budget set it until 1.21.
+  /// without alkylation (0.39). Fixed since 1.21.3 (owner 2026-12-07); -alkylation_alias_budget set it until 1.21.
   inline constexpr double ALIAS_BUDGET_KAPPA = 0.5;
 
   struct Budget

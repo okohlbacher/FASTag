@@ -531,8 +531,7 @@ jobs:
 
       # The same libraries OpenMS was built against (.github/env/openms.yml),
       # the same compilers, plus what packaging needs.
-      - &s02
-        name: Install the toolchain and dependencies
+      - name: Install the toolchain and dependencies
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
         with:
           environment-file: .github/env/openms.yml
@@ -542,6 +541,20 @@ jobs:
           # fallback): what it saved under these keys, a GitHub-hosted tag
           # build would restore.
           cache-environment: ${{ runner.environment == 'github-hosted' }}
+
+      # One conda solve per run (owner 2026-12-07; doc/CI.md "One conda solve
+      # per run"): the environment this build job solved, as an explicit list
+      # (URL#md5 per package), which the leg's test job installs as it is.
+      # Build steps only (the test job lists its steps below).
+      - name: Export the conda environment (the test job installs this list)
+        shell: bash -el {0}
+        run: bash .github/scripts/conda-explicit.sh export "$RUNNER_TEMP/conda-explicit/conda-explicit.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: conda-explicit-${{ matrix.name }}
+          path: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
+          retention-days: 30
+          if-no-files-found: error
 
       # The OpenMS cache key: the pin, platform, toolchain, conda environment,
       # deployment target, .NET SDK and the build recipe itself (the sha256 of
@@ -2542,7 +2555,27 @@ jobs:
         include: ${{ fromJSON(needs.version.outputs.linux_legs) }}
     steps: &test-steps
       - *s01
-      - *s02
+      # The build job's conda environment, installed from its explicit list
+      # without a solve (step "Export the conda environment" there), so build
+      # and test share one environment and the release gates' identity check
+      # (openms-identity.sh, build == test per leg) cannot be failed by a
+      # conda-forge upload between two solves (1.20.0, BACKLOG finding #18).
+      # Waits for the build job's upload (a minute into that job; test-macos
+      # runs after build-macos, see there).
+      - name: The build job's conda environment list
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/conda-explicit.sh fetch "${{ matrix.name }}" "$RUNNER_TEMP/conda-explicit"
+      - name: Install the toolchain and dependencies (the build job's list, no solve)
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
+        with:
+          environment-file: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
+          environment-name: fastag
+          init-shell: bash
+          # Keyed on the list itself (setup-micromamba hashes the file):
+          # a cached environment is exactly this list.
+          cache-environment: ${{ runner.environment == 'github-hosted' }}
       - *s03k
       - *s03
       - *s03c
@@ -2672,11 +2705,16 @@ jobs:
           path: validator-reports
           if-no-files-found: warn
 
+  # After build-macos: its conda list is what this job installs, and the
+  # studio has one runner, which runs one job at a time (a test job waiting
+  # there for a build job that cannot start would hold the runner until the
+  # wait ran out). With a second runner for tests, the wait of step "The
+  # build job's conda environment list" alone would do.
   test-macos:
     name: ${{ matrix.name }}
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version]
+    needs: [version, build-macos]
     permissions:
       contents: read
       actions: read
@@ -2806,6 +2844,7 @@ jobs:
         run: |
           bash .github/scripts/tests/release_scripts_test.sh
           bash .github/scripts/tests/notarize_test.sh
+          bash .github/scripts/tests/conda_explicit_test.sh
           bash .github/scripts/tests/studio_runner_test.sh
           bash .github/scripts/tests/dotnet_fetch_test.sh
           bash .github/scripts/tests/studio_preflight_test.sh

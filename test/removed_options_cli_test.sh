@@ -9,7 +9,7 @@
 #   3. in an -ini file (INI XML, CTD XML, JSON): the same, with "(in <file>)"; an item of another tool's
 #      section is not FASTag's (TOPPBase ignores it), so it is not reported
 #   4. the build's own -write_ini loads, and has none of the names
-#   5. (1.22, column ini_at_default "ignore": -alkylation_alias_budget) an XML -ini item at the old default is
+#   5. (1.21.3, column ini_at_default "ignore": -alkylation_alias_budget) an XML -ini item at the old default is
 #      ignored with one warning line and the run succeeds, the file untouched and no temporary copy left; another
 #      value in the INI, a JSON -ini and the command line (any value) still stop with exit 6
 #
@@ -63,7 +63,7 @@ def removed_section(rel):
         if re.match(re.escape(rel) + r'(\.0)? ', h.group(1) + " "):
             return sec(i)
     for i, h in enumerate(heads):
-        # "## Unreleased" or "## Unreleased (<rel>.x)" (1.22: the version in development named)
+        # "## Unreleased" or "## Unreleased (<rel>.x)" (1.21.3: the version in development named)
         if h.group(1) == "Unreleased" or re.match(r'Unreleased \(' + re.escape(rel) + r'(\.\d+)*\)$', h.group(1)):
             return sec(i)
     return None
@@ -71,7 +71,7 @@ for l in body[1:]:
     c = l.split("\t")
     if len(c) != 8: bad.append("not 8 cells: " + l); continue
     name, value, repl, rel, reason, app, old_default, ini_at_default = c
-    # 1.22: "ignore" tolerates an XML -ini item at old_default (section 5); only for an option row with one
+    # 1.21.3: "ignore" tolerates an XML -ini item at old_default (section 5); only for an option row with one
     if ini_at_default not in ("-", "ignore"): bad.append("ini_at_default: " + l)
     if ini_at_default == "ignore" and (value != "-" or old_default == "-"): bad.append("ignore without an option's old_default: " + l)
     # old_default: the default the last release that had the option wrote (its golden -write_ini)
@@ -245,16 +245,16 @@ done
 "$BIN" -in "$IN" -out "$TMP/c1.tsv" -ini "$TMP/cur.ini" > /dev/null 2> "$TMP/cur.err" </dev/null \
   || { cat "$TMP/cur.err" >&2; fail "the build's own -write_ini does not load"; }
 
-# ---- 5. ini_at_default "ignore" (1.22, owner 2026-12-07): -alkylation_alias_budget at its 1.21 default 0.0
+# ---- 5. ini_at_default "ignore" (1.21.3, owner 2026-12-07): -alkylation_alias_budget at its 1.21 default 0.0
 G121="$SRC/gui/src/fixtures/ini/fastag-1.21.2-write_ini.ini"
 grep -q '<ITEM name="alkylation_alias_budget" value="0.0" ' "$G121" || fail "the 1.21.2 golden INI has no alkylation_alias_budget 0.0"
-WARN="Warning: -alkylation_alias_budget is removed in 1.22: the alias budget is now the default; use -alkylation_alias_needs_database to turn it off"
+WARN="Warning: -alkylation_alias_budget is removed in 1.21.3: the alias budget is now the default; use -alkylation_alias_needs_database to turn it off"
 mkdir -p "$TMP/t5" "$TMP/tmpdir"
 cp "$G121" "$TMP/t5/old121.ini"
 # the temporary directory: TMPDIR on POSIX, TMP / TEMP on Windows
 TMPDIR="$TMP/tmpdir" TMP="$TMP/tmpdir" TEMP="$TMP/tmpdir" "$BIN" -in "$IN" -out "$TMP/t5/a.tsv" -ini "$TMP/t5/old121.ini" -threads 2 > /dev/null 2> "$TMP/t5/a.err" </dev/null \
   || { cat "$TMP/t5/a.err" >&2; fail "a 1.21.2 INI (alkylation_alias_budget 0.0) does not load"; }
-[ "$(tr -d '\r' < "$TMP/t5/a.err" | grep -c '^Warning: -alkylation_alias_budget is removed in 1.22')" = 1 ] \
+[ "$(tr -d '\r' < "$TMP/t5/a.err" | grep -c '^Warning: -alkylation_alias_budget is removed in 1.21.3')" = 1 ] \
   || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: not one warning line"; }
 tr -d '\r' < "$TMP/t5/a.err" | grep -qF -- "$WARN (ignored in $TMP/t5/old121.ini, which holds its old default 0.0)" \
   || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: the warning text"; }
@@ -271,7 +271,7 @@ sed 's/name="alkylation_alias_budget" value="0.0"/name="alkylation_alias_budget"
 sed 's/name="alkylation_alias_budget" value="0.0"/name="alkylation_alias_budget" value="0.5"/' "$G121" > "$TMP/t5/half.ini"
 "$BIN" -in "$IN" -out "$TMP/t5/h.tsv" -ini "$TMP/t5/half.ini" > /dev/null 2> "$TMP/t5/h.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/t5/h.err" >&2; fail "alkylation_alias_budget 0.5 in an INI: not exit 6"; }
-grep -qxF -- "Error: -alkylation_alias_budget (in $TMP/t5/half.ini) was removed in 1.22 (the alias budget is now the default); use -alkylation_alias_needs_database to turn it off." <(tr -d '\r' < "$TMP/t5/h.err") \
+grep -qxF -- "Error: -alkylation_alias_budget (in $TMP/t5/half.ini) was removed in 1.21.3 (the alias budget is now the default); use -alkylation_alias_needs_database to turn it off." <(tr -d '\r' < "$TMP/t5/h.err") \
   || { cat "$TMP/t5/h.err" >&2; fail "alkylation_alias_budget 0.5 in an INI: the pointing error"; }
 grep -q "^Warning:" "$TMP/t5/h.err" && fail "alkylation_alias_budget 0.5 in an INI: a warning"
 [ -e "$TMP/t5/h.tsv" ] && fail "alkylation_alias_budget 0.5 in an INI: an output was written"
@@ -284,7 +284,7 @@ sed 's#<ITEM name="in" #<ITEM name="label_discovery_out" value="" type="string" 
 for v in 0 0.0 0.5; do
   "$BIN" -in "$IN" -out "$TMP/t5/c$v.tsv" -alkylation_alias_budget $v > /dev/null 2> "$TMP/t5/c.err" </dev/null
   [ $? = 6 ] || { cat "$TMP/t5/c.err" >&2; fail "-alkylation_alias_budget $v on the command line: not exit 6"; }
-  grep -qxF -- "Error: -alkylation_alias_budget was removed in 1.22 (the alias budget is now the default); use -alkylation_alias_needs_database to turn it off." <(tr -d '\r' < "$TMP/t5/c.err") \
+  grep -qxF -- "Error: -alkylation_alias_budget was removed in 1.21.3 (the alias budget is now the default); use -alkylation_alias_needs_database to turn it off." <(tr -d '\r' < "$TMP/t5/c.err") \
     || { cat "$TMP/t5/c.err" >&2; fail "-alkylation_alias_budget $v: the pointing error"; }
 done
 # a JSON -ini: not tolerated (no copy of a JSON file is written)
