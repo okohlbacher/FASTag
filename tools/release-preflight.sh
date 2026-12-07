@@ -7,6 +7,7 @@
 #   tools/release-preflight.sh --candidates VERSION [REF] # after: the candidates and the GUI gate of this tree?
 #   tools/release-preflight.sh --dispatch VERSION [REF]   # checks, then dispatches the three candidate runs
 #   ... --allow-red-main "REASON" ...                     # check (7) warns instead of failing; REASON is printed
+#   ... --allow-patch-with-changes "REASON" ...           # check (8) prints REASON instead of its warning
 #
 # Before: (1) REF is pushed (origin/release/VERSION or the branch REF names
 # points at it) and contains origin/main, so the release PR's merge commit has
@@ -25,7 +26,10 @@
 # newest completed push run on main of ci.yml, windows.yml and ui.yml (a
 # cancelled one is passed over) and the newest scheduled test-matrix.yml run
 # (the nightly) succeeded; a red one, or an API error, fails naming the run,
-# unless --allow-red-main gives the reason (printed). After: both workflows have a dispatch run of REF's tree whose
+# unless --allow-red-main gives the reason (printed); (8) semver (tools/semver-check.sh): a patch release over the
+# last tag that touches data/cli/, the option manifest beyond -version, an identity baseline or reference, or has
+# "Changed default"/"Removed"/"Added" CHANGELOG entries gets a loud WARNING suggesting the minor version (never a
+# failure; --allow-patch-with-changes "REASON" silences it). After: both workflows have a dispatch run of REF's tree whose
 # "release candidate" job passed (windows.yml too: dispatched with
 # gui_full_payload, or the tag rebuilds Windows, 1.16.x-1.18.1), and
 # gui-matrix.yml a candidate run (candidate=true) of that tree whose "gui
@@ -39,18 +43,21 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 MODE=check
 ALLOW_RED_MAIN=''
+ALLOW_PATCH=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --candidates|--dispatch) [ "$MODE" = check ] || { echo "one of --candidates and --dispatch"; exit 2; }
       MODE=${1#--}; shift ;;
     --allow-red-main) [ -n "${2:-}" ] && [ "${2#-}" = "$2" ] || { echo "--allow-red-main needs a reason"; exit 2; }
       ALLOW_RED_MAIN=$2; shift 2 ;;
+    --allow-patch-with-changes) [ -n "${2:-}" ] && [ "${2#-}" = "$2" ] || { echo "--allow-patch-with-changes needs a reason"; exit 2; }
+      ALLOW_PATCH=$2; shift 2 ;;
     --) shift; break ;;
     -*) echo "unknown option $1"; exit 2 ;;
     *) break ;;
   esac
 done
-V=${1:?usage: release-preflight.sh [--candidates|--dispatch] [--allow-red-main REASON] VERSION [REF]}
+V=${1:?usage: release-preflight.sh [--candidates|--dispatch] [--allow-red-main REASON] [--allow-patch-with-changes REASON] VERSION [REF]}
 REF=${2:-HEAD}
 [ $# -le 2 ] || { echo "unexpected arguments after REF: ${*:3}"; exit 2; }
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "odd version $V"; exit 2; }
@@ -146,6 +153,10 @@ sys.exit(1 if bad else 0)
 PY
 if out=$(cd "$T/wt" && python3 tools/check_citation_metadata.py "$V" . 2>&1); then ok "CITATION.cff and codemeta.json name $V and its CHANGELOG date"
 else bad "citation metadata: $(echo "$out" | tail -3 | tr '\n' ' ')"; fi
+
+# (8) semver: a patch release must not change defaults, options or output (a warning, never a failure)
+bash "$HERE/semver-check.sh" ${ALLOW_PATCH:+--allow-patch-with-changes "$ALLOW_PATCH"} "$V" "$SHA" \
+  || warn "semver check (tools/semver-check.sh) did not run"
 
 # (3) OpenMS pins, and their prebuilt installs
 if out=$(cd "$T/wt" && python3 .github/scripts/openms-pins.py --root . 2>&1); then ok "every OpenMS cache key is pinned (openms-pins.py)"
