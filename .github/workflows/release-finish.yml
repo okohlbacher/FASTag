@@ -1,0 +1,165 @@
+name: release-finish
+
+# The unattended finish of a release (doc/CI.md, "Release finish and
+# post-release"): once the GUI release gate of a release branch passed and
+# the owner put the label release-approved on its release PR, verify the
+# three candidates again on the server, merge the PR (--match-head-commit)
+# and push the annotated tag vX.Y.Z on the candidates' commit. The tag run of
+# ci.yml and windows.yml then promotes the candidates and publishes;
+# post-release.yml follows.
+#
+# Started by:
+# - workflow_run: gui-matrix completed green, a workflow_dispatch run on
+#   release/* (the candidate's gate; .github/scripts/release-finish.sh waits
+#   up to 45 min for ci.yml's and windows.yml's candidates still running);
+# - pull_request_target labeled release-approved, by RELEASE_OWNER, on a PR
+#   from release/* in this repository (the gate may already be green);
+# - workflow_dispatch: version, dry_run (every check, no change; tag: a tag
+#   name to evaluate instead of vX.Y.Z, dry runs only).
+#
+# Security: pull_request_target runs with this repository's permissions, so
+# no job here ever checks out, builds or runs pull request code: the scripts
+# come from the default branch, also on a dispatch from another ref (whose
+# workflow file is that ref's, though: keep RELEASE_TOKEN in the Environment
+# "release" restricted to main), the PR is read only through the API, and
+# every value of the event reaches a shell through env, never ${{ }} inside
+# run. Job decide has read access plus pull-requests: write for its comments,
+# no secret. Job apply alone sees RELEASE_TOKEN (the owner's fine-grained PAT,
+# or none: then it comments the commands), and decides again right before
+# merging. A tag pushed with GITHUB_TOKEN would start no
+# workflow; a bot actor is refused by the Studio runner's job-started hook.
+
+on:
+  workflow_run:
+    workflows: [gui-matrix]
+    types: [completed]
+  pull_request_target:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version X.Y.Z (release branch release/X.Y.Z)'
+        required: true
+      dry_run:
+        description: 'Dry run: every check and the decision, no merge, no tag, no comment'
+        type: boolean
+        default: true
+      tag:
+        description: 'Dry run only: evaluate this tag name instead of vX.Y.Z (a rehearsal on a finished release)'
+        default: ''
+
+permissions: {}
+
+jobs:
+  decide:
+    if: >-
+      (github.event_name == 'workflow_run'
+        && github.event.workflow_run.conclusion == 'success'
+        && github.event.workflow_run.event == 'workflow_dispatch'
+        && startsWith(github.event.workflow_run.head_branch, 'release/')
+        && github.event.workflow_run.head_repository.full_name == github.repository)
+      || (github.event_name == 'pull_request_target'
+        && github.event.label.name == 'release-approved'
+        && github.event.pull_request.state == 'open'
+        && startsWith(github.event.pull_request.head.ref, 'release/')
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && github.event.sender.login == (vars.RELEASE_OWNER || github.repository_owner))
+      || github.event_name == 'workflow_dispatch'
+    # One decision per release and trigger at a time, never cancelled: a gate
+    # completion is never replaced by a label or a dispatch (a newer pending run
+    # of the same group replaces an older pending one). apply re-checks
+    # everything under its own lock, so parallel decisions cannot double-merge.
+    concurrency:
+      group: release-finish-${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || format('release/{0}', inputs.version) }}-${{ github.event_name }}${{ inputs.dry_run && '-dry' || '' }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    outputs:
+      result: ${{ steps.decide.outputs.result }}
+      pr: ${{ steps.decide.outputs.pr }}
+      sha: ${{ steps.decide.outputs.sha }}
+      tag: ${{ steps.decide.outputs.tag }}
+      version: ${{ steps.decide.outputs.version }}
+      merge: ${{ steps.decide.outputs.merge }}
+      tagit: ${{ steps.decide.outputs.tagit }}
+    steps:
+      # The scripts only (never the pull request's code).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The default branch's scripts, at this run's commit when the run is on it
+          # (workflow_run, pull_request_target into main, a dispatch on main).
+          ref: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Verify the candidates, the label and the tag
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGER: ${{ github.event_name == 'workflow_run' && 'gate' || github.event_name == 'pull_request_target' && 'label' || 'dispatch' }}
+          VERSION: ${{ github.event.workflow_run.head_branch || github.event.pull_request.head.ref || inputs.version }}
+          PR: ${{ github.event.pull_request.number }}
+          DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+          TAG_OVERRIDE: ${{ inputs.tag }}
+          RELEASE_OWNER: ${{ vars.RELEASE_OWNER || github.repository_owner }}
+        run: |
+          FINISH_MSG="$RUNNER_TEMP/finish.msg" FINISH_PR="$RUNNER_TEMP/finish.pr" bash .github/scripts/release-finish.sh decide
+      - name: Tell the release PR why it stopped
+        if: failure() && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ vars.RELEASE_OWNER || github.repository_owner }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          pr=$(cat "$RUNNER_TEMP/finish.pr" 2>/dev/null) || pr=""
+          msg=$(cat "$RUNNER_TEMP/finish.msg" 2>/dev/null) || msg="the finisher failed (see the run)"
+          [[ "$pr" =~ ^[0-9]+$ ]] || { echo "no release PR known: nothing to comment"; exit 0; }
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$pr/comments" -f "body=@$OWNER release-finish stopped: $msg $URL" --jq .html_url || true
+
+  apply:
+    needs: decide
+    if: needs.decide.outputs.result == 'apply'
+    concurrency:
+      group: release-finish-apply-${{ needs.decide.outputs.version }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The secret lives here (or in the repository); the owner may limit this
+    # Environment's deployments to main (doc/CI.md).
+    environment: release
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The default branch's scripts, at this run's commit when the run is on it
+          # (workflow_run, pull_request_target into main, a dispatch on main).
+          ref: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Merge the release PR and push the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          RELEASE_OWNER: ${{ vars.RELEASE_OWNER || github.repository_owner }}
+          PR: ${{ needs.decide.outputs.pr }}
+          SHA: ${{ needs.decide.outputs.sha }}
+          TAG: ${{ needs.decide.outputs.tag }}
+          VERSION: ${{ needs.decide.outputs.version }}
+          MERGE: ${{ needs.decide.outputs.merge }}
+          TAGIT: ${{ needs.decide.outputs.tagit }}
+        run: FINISH_MSG="$RUNNER_TEMP/finish.msg" bash .github/scripts/release-finish.sh apply
+      - name: Tell the release PR why it stopped
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ vars.RELEASE_OWNER || github.repository_owner }}
+          PR: ${{ needs.decide.outputs.pr }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          msg=$(cat "$RUNNER_TEMP/finish.msg" 2>/dev/null) || msg="merge or tag failed (see the run)"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f "body=@$OWNER release-finish stopped: $msg $URL" --jq .html_url || true
