@@ -153,15 +153,15 @@ dia-PASEF included, are refused with a message; convert them to pseudo-DDA first
 <strong>Output:</strong> a tab-separated table of ranked tags per spectrum, optionally the matching
 spectra as mzML or mzPeak.</p>
 
-<p>A few rows of the tag table (selected columns, PXD000001, FASTag 1.14.0). Each row is one tag:
+<p>A few rows of the tag table (selected columns, PXD000001 at the defaults, FASTag 1.21.3). Each row is one tag:
 the residues read, the mass left unexplained on its N- and C-terminal side, and an E-value
 (smaller is better):</p>
 
 <pre><code>spectrum   tag  charge  nterm_mass  cterm_mass  evalue     mean_conf
-scan=5019  LWV  1       1070.5592    326.1778   1.27e-09   0.946
-scan=6476  VLL  1       1483.8360    211.1521   1.46e-09   0.958
-scan=1262  ASA  1        872.4080    598.2782   2.38e-09   0.893
-scan=5345  VEE  2        889.5219   1314.7490   5.49e-09   0.907</code></pre>
+scan=6476  VLL  1       1483.8360    211.1521   9.91e-09   0.951
+scan=5019  LWV  1       1070.5592    326.1778   1.89e-08   0.939
+scan=5345  VEE  1        889.5219   1314.7490   3.69e-08   0.916
+scan=1262  ASA  1        872.4080    598.2782   1.11e-07   0.874</code></pre>
 
 <p>Optional reports read more from the same tags. On the command line each is one option; in the
 desktop app the task you pick switches them on.</p>
@@ -169,11 +169,14 @@ desktop app the task you pick switches them on.</p>
 <ul>
   <li><strong>Alkylation reagent</strong>, read from the cysteines in the tags with no protein
       database (from 1.16). Its held-out test passed at the margin: 40 of 57 runs called, 37 of
-      them right, measured before the 1.16 alias checks
+      them right, measured before the 1.16 alias checks. From 1.21.3 it also names Carbamidomethyl
+      and Propionamide without a database, whose cysteine masses equal two residues (C + G, A + C):
+      in a held-out test on 104 public runs this raised the right calls of the two from 0 to 30,
+      with 47 of all 49 calls right
       (<a href="https://github.com/okohlbacher/FASTag/blob/main/doc/ALKYLATION-REPORT.md">ALKYLATION-REPORT.md</a>).</li>
   <li><strong>Isobaric kit</strong>: the run QC report names one kit, from the label mass on the
       tag ends and the reporter channels seen, and counts each channel (from 1.16; PXD000001:
-      TMT 6-plex).</li>
+      TMT 6-plex). The run QC report is a table or, for QC pipelines, an mzQC 1.0.0 file.</li>
   <li><strong>Database reduction</strong>: a protein shortlist, a reduced FASTA and a search
       configuration, for a faster search. Experimental. On held-out metaproteome runs (PXD045390,
       <code>-shortlist_max_evalue 100</code>) the reduced search kept 96% of the full search's
@@ -308,7 +311,7 @@ to 0.3 Da yourself: a tolerance that is too tight gives almost no tags rather th
 
 <p>Try it on the example run shipped with every release (<code>FASTag/examples/</code>; 139 MS2
 spectra, read in the ion trap). The <a href="https://github.com/okohlbacher/FASTag/blob/main/doc/TUTORIAL.md">tutorial</a>
-walks through it with expected output (counted with FASTag 1.15.0); the
+walks through it with expected output (counted with FASTag 1.21.3); the
 <a href="https://github.com/okohlbacher/FASTag/blob/main/doc/MANUAL.md">desktop app manual</a> opens
 the same data with <strong>File &gt; Open Example Data</strong>.</p>
 
@@ -316,7 +319,7 @@ the same data with <strong>File &gt; Open Example Data</strong>.</p>
 FASTag -in examples/Ecoli_MS2_small.mzML -out tags.tsv
 
 # keep only tags occurring in three E. coli proteins, and the spectra carrying them:
-# 105 tag rows from 57 spectra
+# 100 tag rows from 48 spectra
 FASTag -in examples/Ecoli_MS2_small.mzML -out hits.tsv \
        -fasta examples/Ecoli_MS2_small.fasta -extension 1 -out_spectra hits.mzML</code></pre>
 
