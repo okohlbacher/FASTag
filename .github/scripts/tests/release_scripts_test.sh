@@ -10,6 +10,8 @@ S="$HERE/.."
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin"; cp "$HERE/stub-gh" "$W/bin/gh"; chmod +x "$W/bin/gh"
 export PATH="$W/bin:$PATH"
+# Retry pauses off in the tests (the scripts retry API reads; the cases count tries, not seconds).
+export RELEASE_API_SLEEP=0 RECHECK_SLEEP=0 PREBUILT_API_SLEEP=0
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
 bad() { fail=$((fail + 1)); echo "FAIL $1"; [ -n "${2:-}" ] && cat "$2"; }
@@ -813,6 +815,136 @@ pbx upload prebuilt; [ "$(grep -c '^release upload' "$F/calls")" = 1 ] && ok "R4
 mkdir -p "$OM/evil/openms-install"; ln -s /etc "$OM/evil/openms-install/etc"; "$PY" "$S/det-tar.py" create "$OM/evil/openms-install" "$OM/evil.tar.gz" > /dev/null
 mkdir -p "$OM/x"; "$PY" "$S/det-tar.py" extract "$OM/evil.tar.gz" "$OM/x" openms-install > /dev/null 2>&1 \
   && bad "R2: det-tar: a link out of the tree is refused" || { [ ! -e "$OM/x/openms-install" ] && ok "R2: det-tar: a link out of the tree is refused, nothing unpacked" || bad "R2: det-tar left files"; }
+
+# ------------------------------------------------------------------ API errors are "unknown" (2026-12-07)
+# A GitHub API error (or an empty or odd 200 body) is retried, then reported as unknown: never "absent", "no run",
+# "no longer passed" or "failed" (the 1.21.4 publish failed as "gui release gate no longer passed" on an HTTP 502).
+# Each case below fails against the scripts before this change, except those marked (control): unchanged answers
+# that must stay as they were.
+J950="repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100"
+rcfix() { fixtures; rrun 1 completed '"success"'; jobs release-complete x success > "$F/$J950.json"; }
+rcx3() { rcx; echo $? > "$F/rc"; }
+rcfix; echo 2 > "$F/$J950.failn"; rcx3
+[ "$(cat "$F/rc")" = 0 ] && ok "U: recheck: a jobs read that fails twice, then answers, still stands" || bad "U: recheck jobs failn" "$F/log"
+rcfix; touch "$F/$J950.fail"; rcx3
+[ "$(cat "$F/rc")" = 3 ] && grep -q 'unknown (the jobs of the attempt could not be read after 5 tries' "$F/log" && ! grep -q 'no longer passed' "$F/log" \
+  && ok "U: recheck: jobs that cannot be read are 'unknown' (exit 3), never 'no longer passed'" || bad "U: recheck jobs unknown" "$F/log"
+rcfix; touch "$F/$J950.empty"; rcx3
+[ "$(cat "$F/rc")" = 3 ] && ! grep -q 'no longer passed' "$F/log" && ok "U: recheck: an empty 200 jobs body is 'unknown'" || bad "U: recheck empty jobs" "$F/log"
+rcfix; echo 2 > "$F/repos_o_r_actions_runs_950.failn"; rcx3
+[ "$(cat "$F/rc")" = 0 ] && ok "U: recheck: a run read that fails twice, then answers, still stands" || bad "U: recheck run failn" "$F/log"
+rcfix; touch "$F/repos_o_r_actions_runs_950.fail"; rcx3
+[ "$(cat "$F/rc")" = 3 ] && grep -q 'unknown (the run could not be read' "$F/log" && ok "U: recheck: a run that cannot be read is 'unknown' (exit 3)" || bad "U: recheck run unknown" "$F/log"
+rcfix; jobs release-complete x failure > "$F/$J950.json"; rcx3
+[ "$(cat "$F/rc")" = 1 ] && grep -q 'no longer passed (failure)' "$F/log" && ok "U: recheck (control): a failed job is still 'no longer passed' (exit 1)" || bad "U: recheck failed job" "$F/log"
+# A re-run starting between the run read and the jobs read: the second run read sees it.
+rcfix; echo '{"run_attempt": 2, "status": "queued", "conclusion": null}' > "$F/repos_o_r_actions_runs_950.then.json"; rcx3
+[ "$(cat "$F/rc")" = 1 ] && grep -q "at attempt 2, not the gated attempt 1" "$F/log" && grep -q "Re-run the job 'windows.yml release gates'" "$F/log" && grep -q 'not --failed' "$F/log" \
+  && ok "U: recheck: a re-run starting during the check stops the publish, naming the gate job to re-run (not --failed)" || bad "U: recheck race" "$F/log"
+# A lagging read (attempt below the gated one) is asked again, not "a newer attempt".
+rcfix; echo '{"run_attempt": 0, "status": "completed", "conclusion": "success"}' > "$F/repos_o_r_actions_runs_950.json"
+echo '{"run_attempt": 1, "status": "completed", "conclusion": "success"}' > "$F/repos_o_r_actions_runs_950.then.json"; rcx3
+[ "$(cat "$F/rc")" = 0 ] && grep -q 'inconsistent answer' "$F/log" && ok "U: recheck: a lagging run read (attempt 0) is asked again" || bad "U: recheck lagging" "$F/log"
+rcfix; echo '{"jobs": [{"name": "release-complete", "conclusion": "success"}, {"name": "release-complete", "conclusion": "failure"}]}' > "$F/$J950.json"; rcx3
+[ "$(cat "$F/rc")" = 1 ] && ok "U: recheck: two jobs of the name, one failed, do not stand" || bad "U: recheck duplicate names" "$F/log"
+rcfix; rrun 1 in_progress '"failure"'; rcx3
+[ "$(cat "$F/rc")" = 3 ] && ok "U: recheck: an inconsistent run state (in_progress with a conclusion) is 'unknown', not 'stands'" || bad "U: recheck odd state" "$F/log"
+rcfix; echo '{"jobs": [{"name": "release-complete", "conclusion": null}]}' > "$F/$J950.json"; rcx3
+[ "$(cat "$F/rc")" = 3 ] && grep -q 'no consistent answer' "$F/log" && ok "U: recheck: a gated job without a conclusion is inconsistent: asked again, then 'unknown'" || bad "U: recheck null job" "$F/log"
+
+# release-draft.sh: a failed or empty release list never makes a second draft; is-draft reads true or false.
+D50='[{"id": 50, "tag_name": "v1.2.3", "name": "v1.2.3", "draft": true, "body": "", "assets": []}]'
+fixtures; st "$D50"; echo 2 > "$F/repos_o_r_releases_per_page_100.failn"
+id=$(rd create v1.2.3) && [ "$id" = 50 ] && [ "$(mut)" = 0 ] && ok "U: release-draft: a release list that fails twice is asked again; the draft is found, none created" || bad "U: release-draft list failn" "$F/log"
+fixtures; st "$D50"; touch "$F/repos_o_r_releases_per_page_100.empty"
+rd create v1.2.3 > /dev/null && bad "U: release-draft: an empty list body passed" \
+  || { [ "$(mut)" = 0 ] && grep -q 'could not be listed' "$F/log" && ok "U: release-draft: an empty 200 list body is not 'no release': nothing created, the run fails" || bad "U: release-draft empty list" "$F/log"; }
+fixtures; st "$D50"; echo 2 > "$F/repos_o_r_releases_50.failn"
+env GH_REPO=$R bash "$S/release-draft.sh" is-draft 50 2> "$F/log" && ok "U: release-draft is-draft: a read that fails twice, then answers, is a draft" || bad "U: is-draft failn" "$F/log"
+fixtures; st "$D50"; touch "$F/repos_o_r_releases_50.empty"
+env GH_REPO=$R bash "$S/release-draft.sh" is-draft 50 2> "$F/log" && bad "U: is-draft empty passed" \
+  || { grep -q 'not readable' "$F/log" && ! grep -q 'published' "$F/log" && ok "U: release-draft is-draft: an empty body is 'not readable', never 'published'" || bad "U: is-draft empty" "$F/log"; }
+
+# release-upload.sh: a failed asset listing does not skip the delete of the old asset.
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": [{"id": 7, "name": "f.deb", "size": 3, "digest": "sha256:old"}]}]'
+echo 1 > "$F/repos_o_r_releases_50_assets_per_page_100.failn"; echo new-bytes > "$F/f.deb"
+ru 50 "$F/f.deb" > /dev/null && [ "$(grep -c uploads "$F/calls")" = 1 ] && [ "$(jq '.[0].assets | length' "$F/releases.state.json")" = 1 ] \
+  && ok "U: release-upload: an asset list that fails once is asked again: old asset deleted, one upload" || bad "U: release-upload list failn" "$F/calls"
+
+# fetch-artifact.sh: a failed listing is "unreadable" (asked again), never "0 artifacts".
+fixtures; mkdir -p "$F/artifacts/801/A1"; echo x > "$F/artifacts/801/A1/x.txt"; arts 801 A1
+echo 1 > "$F/repos_o_r_actions_runs_801_artifacts_per_page_100.failn"
+fa 801 A1 "$F/d" 2 30 && [ "$(cat "$F/d/x.txt")" = x ] && ok "U: fetch-artifact: a listing that fails once is asked again (not '0 artifacts')" || bad "U: fetch-artifact list failn" "$F/log"
+fixtures; mkdir -p "$F/artifacts/801/A1"; echo x > "$F/artifacts/801/A1/x.txt"; arts 801 A1
+touch "$F/repos_o_r_actions_runs_801_artifacts_per_page_100.empty"
+fa 801 A1 "$F/d" 2 30 && bad "U: fetch-artifact: empty listing passed" || { ! grep -q 'unexpired artifacts named' "$F/log" \
+  && ok "U: fetch-artifact: an empty listing is unreadable, not '0 artifacts named'" || bad "U: fetch-artifact empty list" "$F/log"; }
+
+# fetch_test_cli.sh: no CLI_SHA (the newest green run of a branch): an API error never selects an older run or the release.
+ftc() {  # extra env...: find-only on the branch path
+  : > "$F/fout"
+  env CLI_FIND_ONLY=1 OWNER=o FETCH_CLI_SLEEP=0 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" "$@" \
+    bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1; echo $? > "$F/rc"; }
+prun() { printf '{"id": %s, "head_sha": "s%s", "event": "push", "head_repository": {"full_name": "%s"}, "actor": {"login": "o"}, "triggering_actor": {"login": "o"}}' "$1" "$1" "$R"; }
+bfix() { fixtures; echo "{\"workflow_runs\": [$(prun 902), $(prun 901)]}" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
+  arts 902 FASTag-linux-x64-portable; mkdir -p "$F/a2"; cp "$F/repos_o_r_actions_runs_902_artifacts_per_page_100.json" "$F/a2/"; arts 901 FASTag-linux-x64-portable; }
+bfix; touch "$F/repos_o_r_actions_runs_902_artifacts_per_page_100.fail"; ftc
+[ "$(cat "$F/rc")" != 0 ] && ! grep -q '^run=' "$F/fout" && grep -q 'could not be read (GitHub API): unknown' "$F/log" \
+  && ok "U: fetch_test_cli: the newest run's artifacts unreadable: an error, not the older run 901 or the release" || bad "U: fetch_test_cli older run" "$F/log"
+bfix; echo 2 > "$F/repos_o_r_actions_runs_902_artifacts_per_page_100.failn"; ftc
+grep -qx run=902 "$F/fout" && ok "U: fetch_test_cli: an artifacts query that fails twice, then answers, takes the newest run" || bad "U: fetch_test_cli failn" "$F/log"
+bfix; touch "$F/repos_o_r_actions_workflows_ci.yml_runs.fail"; ftc
+[ "$(cat "$F/rc")" != 0 ] && ! grep -q 'run=release' "$F/fout" && ok "U: fetch_test_cli: an unreadable run list is an error, not 'test the release'" || bad "U: fetch_test_cli list fail" "$F/log"
+bfix; touch "$F/repos_o_r_actions_workflows_ci.yml_runs.empty"; ftc
+[ "$(cat "$F/rc")" != 0 ] && ! grep -q 'run=release' "$F/fout" && ok "U: fetch_test_cli: an empty 200 run list is an error, not 'test the release'" || bad "U: fetch_test_cli list empty" "$F/log"
+# With CLI_SHA: a run list that keeps failing ends as unknown after five in a row, not 60 polls of "no run yet".
+fixtures; touch "$F/repos_o_r_actions_workflows_ci.yml_runs.fail"
+ftc CLI_SHA="$CS" FETCH_CLI_LIST_POLL=0
+[ "$(cat "$F/rc")" != 0 ] && [ "$(grep -c 'in a row): gh' "$F/log")" = 5 ] && grep -q 'unknown, not "no run"' "$F/log" \
+  && ok "U: fetch_test_cli: a commit's run list failing five times in a row is 'unknown'" || bad "U: fetch_test_cli sha list" "$F/log"
+fixtures; drun 905 > "$F/repos_o_r_actions_runs_905.json"; touch "$F/repos_o_r_actions_runs_905.fail"
+ftc CLI_RUN_ID=905 CLI_SHA="$CS" CLI_SHA_EVENT=workflow_dispatch
+[ "$(cat "$F/rc")" != 0 ] && grep -q 'ci.yml run 905: unknown (GitHub API' "$F/log" && ok "U: fetch_test_cli: an unreadable pinned run (CLI_RUN_ID) is 'unknown', not 'not a green run'" || bad "U: fetch_test_cli pinned" "$F/log"
+# A promoted release still a draft when RELEASE_WAIT runs out: an error naming it, no download of the tag.
+fixtures; printf '{"workflow_runs": [{"id": 901, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}}]}' "$CS" "$R" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
+echo '{"status": "completed", "conclusion": "success"}' > "$F/runview_901.json"; arts 901 other-artifact
+echo '{"isDraft": true}' > "$F/releaseview_v1.2.3.json"
+: > "$F/fout"; env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 RELEASE_WAIT=1 FETCH_CLI_RELEASE_POLL=0 FETCH_CLI_POLL=0 FETCH_CLI_SLEEP=0 OWNER=o \
+  GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
+[ $? != 0 ] && grep -q 'is not published after 1 minutes (RELEASE_WAIT; last answer: a draft' "$F/log" && ! grep -q '^release download' "$F/calls" \
+  && ok "U: fetch_test_cli: a promoted release still a draft at the end of the wait fails naming it (no download)" || bad "U: fetch_test_cli release wait" "$F/log"
+# A completed run without a conclusion yet is not "failed (null)".
+fixtures; fwait fail "a completed run without a conclusion is polled, not 'failed'" completed null CLI_RUN_WAIT=0
+grep -q 'did not finish within 0 minutes' "$F/log" && ! grep -q 'failed (null)' "$F/log" && ok "U: fetch_test_cli wait: 'completed null' is no verdict" || bad "U: completed null" "$F/log"
+# A stalled download is killed and retried, then an error (the job's own timeout never has to end it).
+fixtures; echo 3 > "$F/download.sleep"
+fwait fail "a stalled download" completed '"success"' "FETCH_CLI_DL_TIMEOUT=1 FETCH_CLI_SLEEP=0 CLI_FIND_ONLY="
+[ "$(grep -c 'stalled, killed after 1 s' "$F/log")" = 3 ] && grep -q 'failed three times' "$F/log" \
+  && ok "U: fetch_test_cli: a stalled download is killed after FETCH_CLI_DL_TIMEOUT, three tries, then an error" || bad "U: download stall" "$F/log"
+
+# openms-prebuilt.sh: an API error is never "no prebuilt" (an hour's source build, and a candidate's identity check failing).
+pfx() {  # set up the fetch world (pinned, listed, downloadable)
+  fixtures; mkdir -p "$F/release-assets/$REL8" "$F/ws"; cp "$OM/k1.tar.gz" "$F/release-assets/$REL8/k1.tar.gz"
+  pstate uploaded "$SZ"; echo "$DG  k1" > "$F/pins"; }
+pfx; touch "$F/repos_o_r_releases_tags_$REL8.fail"; pbx fetch
+! grep -q got= "$F/out" && grep -q 'unknown (GitHub API' "$F/log" && ok "U: openms-prebuilt fetch: an unreadable release is 'unknown' (the job fails), not a source build" || bad "U: prebuilt release unknown" "$F/log"
+pfx; echo '{}' > "$F/repos_o_r_releases_tags_$REL8.json"; pbx fetch
+! grep -q got= "$F/out" && grep -q 'odd answer' "$F/log" && ok "U: openms-prebuilt fetch: an odd 200 release body is 'unknown', not 'not a prerelease'" || bad "U: prebuilt odd body" "$F/log"
+pfx; echo 2 > "$F/repos_o_r_releases_tags_$REL8.failn"; pbx fetch
+grep -qx got=true "$F/out" && ok "U: openms-prebuilt fetch: a release read that fails twice, then answers, fetches the install" || bad "U: prebuilt release failn" "$F/log"
+pfx; touch "$F/repos_o_r_releases_77_assets_per_page_100.fail"; pbx fetch
+! grep -q got= "$F/out" && grep -q 'assets of .* could not be listed: unknown' "$F/log" && ok "U: openms-prebuilt fetch: an unreadable asset list is 'unknown'" || bad "U: prebuilt assets unknown" "$F/log"
+pfx; rm -f "$F/release-assets/$REL8/k1.tar.gz"; pbx fetch
+! grep -q got= "$F/out" && grep -q 'listed in .* but could not be downloaded' "$F/log" && ok "U: openms-prebuilt fetch: a listed asset that cannot be downloaded fails the job, not a source build" || bad "U: prebuilt download" "$F/log"
+pfx; rm -f "$F/repos_o_r_releases_tags_$REL8.json"; pbx fetch
+grep -qx got=false "$F/out" && ok "U: openms-prebuilt fetch (control): no release (404) still builds from source" || bad "U: prebuilt 404" "$F/log"
+fixtures; mkdir -p "$F/ws/prebuilt"; cp "$OM/k1.tar.gz" "$F/ws/prebuilt/"; echo "$DG  k1" > "$F/pins"; pstate starter 0
+touch "$F/repos_o_r_releases_tags_$REL8.fail"; pbx upload prebuilt
+! grep -q '^release create' "$F/calls" && grep -q 'could not be read (not creating it)' "$F/log" && ok "U: openms-prebuilt upload: an unreadable release is not created anew" || bad "U: prebuilt upload create" "$F/log"
+
+# wait-release-gates.sh gui: the tag's own tree read is asked again (one 502 must not fail the gate).
+gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success; echo 1 > "$F/repos_o_r_git_commits_$SHA.failn"
+gg && ok "U: GUI gate: the tag's tree read that fails once is asked again" || bad "U: GUI gate tree failn" "$F/log"
 
 echo "release_scripts_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

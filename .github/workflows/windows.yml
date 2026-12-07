@@ -188,6 +188,10 @@ jobs:
   version:
     name: release version
     runs-on: ubuntu-24.04
+    # The candidate lookup (release-candidate.sh: <= 10 minutes of retries) and,
+    # in windows.yml, the wait for ci.yml's draft (600 s) end well inside this;
+    # without it a stalled call would hold the job for GitHub's 360 minutes.
+    timeout-minutes: 30
     permissions:
       # write: release drafts are visible only with write access
       contents: write

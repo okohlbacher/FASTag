@@ -8,13 +8,17 @@
 #             file "<name>.failn" holding N: a 502 for the next N calls; a file
 #             "<name>.failseq" ("1101"): call k fails when character k is 1 (then
 #             answers); a file "<name>.empty": an empty 200 body; a file
-#             "<name>.then.json": replaces <name>.json after it was served once
+#             "<name>.then.json": replaces <name>.json after it was served once.
+#             These fault files apply to every GET, the release endpoints
+#             below included (a hook bypassed there proved nothing).
+#   gh release view <tag> --json isDraft -q Q -> $GH_FIXTURES/releaseview_<tag>.json
+#             (missing: "release not found"; releaseview_<tag>.fail: a 502)
 #     releases (list, create), releases/<id> (get, PATCH), releases/<id>/assets
 #     (list), releases/assets/<id> (DELETE), uploads.github.com .../assets?name=N
 #     (POST --input) act on $GH_FIXTURES/releases.state.json, a JSON array
 #     of {id, tag_name, draft, body, assets: [{id, name, size, digest}]}
 #   gh run download <id> --repo R --name N --dir D
-#     -> copies $GH_FIXTURES/artifacts/<id>/<N>/ into D
+#     -> copies $GH_FIXTURES/artifacts/<id>/<N>/ into D ($GH_FIXTURES/download.sleep: after that many seconds)
 #   gh run view <id> [-R R] [--json f] [-q|--jq q]
 #     -> $GH_FIXTURES/runview_<id>.json (through jq when -q/--jq)
 #   gh release download <tag> --repo R -p <name> -D D
@@ -37,6 +41,7 @@ if [ "$1" = run ] && [ "$2" = download ]; then
   id=$3; shift 3; name=""; dir=""
   while [ $# -gt 0 ]; do case "$1" in --name) name=$2; shift 2;; --dir) dir=$2; shift 2;; *) shift;; esac; done
   src="$F/artifacts/$id/$name"
+  [ -f "$F/download.sleep" ] && sleep "$(cat "$F/download.sleep")"   # a stalled download
   [ -d "$src" ] || { echo "no artifact $name in run $id" >&2; exit 1; }
   mkdir -p "$dir" && cp -R "$src/." "$dir/"
   exit 0
@@ -46,6 +51,15 @@ if [ "$1" = run ] && [ "$2" = view ]; then  # gh run view ID [-R R] [--json F] [
   while [ $# -gt 0 ]; do case "$1" in -q|--jq) rq=$2; shift 2;; -R|--repo|--json) shift 2;; *) shift;; esac; done
   [ -f "$F/runview_$id.json" ] || { echo "run $id not found" >&2; exit 1; }
   if [ -n "$rq" ]; then jq -r "$rq" "$F/runview_$id.json"; else cat "$F/runview_$id.json"; fi
+  exit 0
+fi
+if [ "$1" = release ] && [ "$2" = view ]; then  # gh release view TAG -R R --json F -q Q -> $GH_FIXTURES/releaseview_<tag, / as _>.json
+  tag=$3; shift 3; rq=""
+  while [ $# -gt 0 ]; do case "$1" in -q|--jq) rq=$2; shift 2;; -R|--repo|--json) shift 2;; *) shift;; esac; done
+  rf="$F/releaseview_$(echo "$tag" | tr '/' '_').json"
+  [ -f "${rf%.json}.fail" ] && { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
+  [ -f "$rf" ] || { echo "release not found" >&2; exit 1; }
+  if [ -n "$rq" ]; then jq -r "$rq" "$rf"; else cat "$rf"; fi
   exit 0
 fi
 if [ "$1" = release ] && [ "$2" = download ]; then  # gh release download TAG --repo R -p NAME -D DIR
@@ -80,6 +94,20 @@ done
 out() { if [ -n "$q" ]; then jq -r "$q"; else cat; fi; }
 field() { local kv; for kv in "${fields[@]}"; do [ "${kv%%=*}" = "$1" ] && { echo "${kv#*=}"; return; }; done; }
 ep=${ep#https://api.github.com/}
+f="$F/$(echo "$ep" | tr '/?=&:' '_____').json"
+# Fault hooks of a GET, before any endpoint (the stateful release endpoints too): .fail (500 always), .failseq,
+# .empty (an empty 200 body), .failn (N failures, then answers).
+if [ "$method" = GET ]; then
+  [ -f "${f%.json}.fail" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
+  if [ -s "${f%.json}.failseq" ]; then
+    q1=$(cut -c1 "${f%.json}.failseq"); cut -c2- "${f%.json}.failseq" > "${f%.json}.failseq.t"; mv "${f%.json}.failseq.t" "${f%.json}.failseq"
+    [ "$q1" = 1 ] && { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
+  fi
+  [ -f "${f%.json}.empty" ] && exit 0
+  if [ -f "${f%.json}.failn" ] && [ "$(cat "${f%.json}.failn")" -gt 0 ]; then
+    echo $(( $(cat "${f%.json}.failn") - 1 )) > "${f%.json}.failn"; echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1
+  fi
+fi
 case "$method $ep" in
   "GET repos/"*/actions/artifacts/*/zip)
     aid=${ep%/zip}; aid=${aid##*/}
@@ -139,16 +167,6 @@ PY
       'map(if .id == $id then .assets += [{id: $a, name: $n, size: $s, digest: $d}] else . end)'
     echo "{\"id\": $aid}"; exit 0;;
 esac
-f="$F/$(echo "$ep" | tr '/?=&:' '_____').json"
-[ -f "${f%.json}.fail" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
-if [ -s "${f%.json}.failseq" ]; then
-  q1=$(cut -c1 "${f%.json}.failseq"); cut -c2- "${f%.json}.failseq" > "${f%.json}.failseq.t"; mv "${f%.json}.failseq.t" "${f%.json}.failseq"
-  [ "$q1" = 1 ] && { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
-fi
-[ -f "${f%.json}.empty" ] && exit 0
-if [ -f "${f%.json}.failn" ] && [ "$(cat "${f%.json}.failn")" -gt 0 ]; then
-  echo $(( $(cat "${f%.json}.failn") - 1 )) > "${f%.json}.failn"; echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1
-fi
 [ -f "$f" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
 out < "$f"
 if [ -f "${f%.json}.then.json" ]; then mv "${f%.json}.then.json" "$f"; fi

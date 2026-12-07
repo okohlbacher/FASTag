@@ -65,6 +65,7 @@ PLAT=${1:?platform}
 DEST=${2:?destination folder}
 mkdir -p "$DEST"
 DEST=$(cd "$DEST" && pwd)
+FTC_ERR=$(mktemp); trap 'rm -f "$FTC_ERR" "$FTC_ERR.killed"' EXIT
 REPO=${REPO:-${GITHUB_REPOSITORY:-okohlbacher/FASTag}}
 SRC=${CLI_SOURCE:-ci}
 REF=${CLI_REF:-main}
@@ -104,6 +105,61 @@ rc_job() {
     [ "$i" = 5 ] || sleep $((i * ${FETCH_CLI_SLEEP:-10}))
   done
   echo unknown
+}
+# bounded <seconds> <command...>: the command, killed after <seconds> (no timeout(1) on macOS; plain bash, so it
+# works in Git Bash too); rc 124 when it was killed.
+bounded() {
+  local lim=$1 p w rc; shift
+  rm -f "$FTC_ERR.killed"
+  "$@" & p=$!
+  # The mark first, then the kill: the caller reads the mark only when the command failed.
+  # The watcher kills its own sleep when it is stopped (no sleep left behind after a fast download).
+  ( trap 'kill "$s" 2>/dev/null; exit 0' TERM; sleep "$lim" & s=$!; wait "$s" || exit 0
+    : > "$FTC_ERR.killed"; kill "$p" 2>/dev/null ) & w=$!
+  wait "$p"; rc=$?
+  kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
+  if [ "$rc" != 0 ] && [ -e "$FTC_ERR.killed" ]; then rc=124; fi
+  rm -f "$FTC_ERR.killed"
+  return $rc
+}
+# download <what> <command...>: up to three tries of a download into $DEST/dl, each bounded by FETCH_CLI_DL_TIMEOUT
+# (300) seconds (a stalled artifact download once hung for 900 s; the next try took 2 min), then an error.
+download() {
+  local what=$1 i rc; shift
+  for i in 1 2 3; do
+    rm -rf "$DEST/dl"; rc=0
+    bounded "${FETCH_CLI_DL_TIMEOUT:-300}" "$@" || rc=$?
+    [ "$rc" = 0 ] && return 0
+    echo "download of $what: try $i of 3 failed ($([ "$rc" = 124 ] && echo "stalled, killed after ${FETCH_CLI_DL_TIMEOUT:-300} s" || echo "exit $rc"))" >&2
+    [ "$i" = 3 ] || sleep $((i * ${FETCH_CLI_SLEEP:-10}))
+  done
+  echo "::error::the download of $what failed three times" >&2
+  return 1
+}
+# runs_of <gh -f/-F args...> -- <jq filter>: the ids of WF's runs that pass the filter, newest first (as listed),
+# one per line; rc 1 when the list could not be read, or the answer is no run list (an empty or odd 200 body is
+# "not known", never "no run"; gh's error or the odd body in $FTC_ERR).
+runs_of() {
+  local args=() body out
+  while [ "$1" != -- ]; do args+=("$1"); shift; done; shift
+  body=$(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" ${args[@]+"${args[@]}"} 2> "$FTC_ERR") || return 1
+  out=$(jq -er "(.workflow_runs | arrays) as \$r | (\$r[] | select($1) | .id), \"\"" <<< "$body" 2>> "$FTC_ERR") \
+    || { echo "no run list in the answer: '${body:0:120}'" >> "$FTC_ERR"; return 1; }
+  grep . <<< "$out" || true
+}
+# run_read <run id> <jq> [view]: the run read with up to five tries (FETCH_CLI_SLEEP*i s apart; "view": through gh
+# run view's status and conclusion); prints the jq answer, rc 1 when it could not be read (gh's last line in
+# $FTC_ERR): "unknown", never an answer.
+run_read() {
+  local i o
+  for i in 1 2 3 4 5; do
+    if [ "${3:-}" = view ]; then
+      if o=$(gh run view "$1" -R "$REPO" --json status,conclusion -q "$2" 2> "$FTC_ERR") && [ -n "$o" ]; then printf '%s\n' "$o"; return 0; fi
+    elif o=$(gh api "repos/$REPO/actions/runs/$1" -q "$2" 2> "$FTC_ERR"); then printf '%s\n' "$o"; return 0; fi
+    echo "$WF run $1 could not be read (try $i of 5): $(tail -1 "$FTC_ERR")" >&2
+    [ "$i" = 5 ] || sleep $((i * ${FETCH_CLI_SLEEP:-10}))
+  done
+  return 1
 }
 # A candidate fetch: the run must be a release candidate whose job passed.
 check_candidate() {
@@ -151,7 +207,9 @@ wait_run() {
   start=$(date +%s)
   echo "waiting for $WF run $1 of ${CLI_SHA:0:10} (at most $limit minutes)" >&2
   while :; do
-    if st=$(gh run view "$1" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) && [ -n "$st" ]; then
+    # A completed run without a conclusion yet is no verdict: counted like an unreadable status.
+    if st=$(gh run view "$1" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) && [ -n "$st" ] \
+       && [ "$st" != "completed null" ] && [ "$st" != "completed " ]; then
       errs=0
       case "$st" in
         "completed success") return 0 ;;
@@ -171,29 +229,40 @@ wait_run() {
 }
 
 # The run of WF that has artifact ART: of commit CLI_SHA (waited for), or the
-# newest green one of REF.
+# newest green one of REF. rc 0 with the run id (none found: nothing, for REF
+# only), 1 an error, 2 unknown (the GitHub API kept failing: never "no run",
+# never an older run or the release instead).
 find_run() {
-  local id
+  local id cands lerr=0 lmsg=""
   if [ -n "${CLI_SHA:-}" ]; then
-    # CLI_NO_WAIT: one look, no polling (see below).
+    # CLI_NO_WAIT: one look, no polling (see below). A list query that fails is "not known": asked again at the next
+    # look, and five in a row end the lookup as unknown (it once read as "no run yet" for 30 minutes).
     for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo 60)"); do
-      if [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ]; then
-        # Newest first; pass over a dispatch whose candidate job already ended otherwise.
-        id=""
-        for cand in $(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 \
-                        -q ".workflow_runs[] | select($SHA_OK) | .id" || true); do
-          c=$(rc_job "$cand")
-          case "$c" in
-            success|pending) id=$cand; break ;;
-            unknown) echo "::error::$WF run $cand of ${CLI_SHA:0:10}: its \"release candidate\" job could not be read (GitHub API); re-run this job" >&2; return 1 ;;
-          esac
-        done
+      id=""
+      if cands=$(runs_of -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 -- "$SHA_OK"); then
+        lerr=0
+        if [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ]; then
+          # Newest first; pass over a dispatch whose candidate job already ended otherwise.
+          for cand in $cands; do
+            c=$(rc_job "$cand")
+            case "$c" in
+              success|pending) id=$cand; break ;;
+              unknown) echo "::error::$WF run $cand of ${CLI_SHA:0:10}: its \"release candidate\" job could not be read (GitHub API); re-run this job" >&2; return 2 ;;
+            esac
+          done
+        else
+          id=$(head -1 <<< "$cands")
+        fi
       else
-        id=$(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 \
-             -q "[.workflow_runs[] | select($SHA_OK)][0].id // empty" || true)
+        lerr=$((lerr + 1)); lmsg=$(tail -1 "$FTC_ERR" 2>/dev/null)
+        echo "the $WF runs of ${CLI_SHA:0:10} could not be listed ($lerr in a row): $lmsg" >&2
+        if [ "$lerr" -ge 5 ] || [ -n "${CLI_NO_WAIT:-}" ]; then
+          echo "::error::the $WF runs of $CLI_SHA could not be listed (GitHub API: $lmsg): unknown, not \"no run\"; re-run this job" >&2
+          return 2
+        fi
       fi
       [ -n "$id" ] && break
-      [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
+      [ -n "${CLI_NO_WAIT:-}" ] || sleep "${FETCH_CLI_LIST_POLL:-30}"
     done
     [ -n "$id" ] || { echo "no $WF run of $CLI_SHA" >&2; return 1; }
     if [ "${CLI_WAIT:-run}" = artifact ] && [ -n "$ART" ]; then
@@ -208,7 +277,9 @@ find_run() {
       # attempt's artifact; the run is the unit here, as in the default path.
       while :; do
         st=$(gh run view "$id" -R "$REPO" --json status -q .status 2>/dev/null) || st=""
-        if arts=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" 2>/dev/null) && [ -n "$st" ]; then
+        if arts=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" 2>/dev/null \
+                    | jq -ers "if length == 0 or any(.[]; (.artifacts | type) != \"array\") then error(\"no artifact list\")
+                               else [.[].artifacts[] | select(.name == \"$ART\" and .expired != true) | .name] | join(\"\\n\") end") && [ -n "$st" ]; then
           errs=0
           if [ -n "$arts" ]; then echo "$id"; return 0; fi
           # Finished without it: ask twice more before giving up.
@@ -231,7 +302,8 @@ find_run() {
       # On the studio (gui-matrix.yml, after job cli-ready waited on Linux):
       # never wait here, on the only runner the run's own macOS jobs need.
       local cs
-      cs=$(gh run view "$id" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) || cs=""
+      cs=$(run_read "$id" '"\(.status) \(.conclusion)"' view) \
+        || { echo "::error::$WF run $id of ${CLI_SHA:0:10}: unknown (GitHub API: $(tail -1 "$FTC_ERR")): not known whether it finished green; re-run this job" >&2; return 2; }
       [ "$cs" = "completed success" ] || { echo "$WF run $id of ${CLI_SHA:0:10} is '$cs', not a finished green run (CLI_NO_WAIT; re-run this job once it is)" >&2; return 1; }
       check_candidate "$id" || return 1
       echo "$id"; return 0
@@ -241,12 +313,23 @@ find_run() {
     echo "$id"
     return 0
   fi
-  gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f branch="$REF" -f status=success -F per_page=30 \
-      -q ".workflow_runs[] | select($TRUSTED) | .id" | while read -r id; do
-    if gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" | grep -c . | grep -qv '^0$'; then
-      echo "$id"
-      break
-    fi
+  # The newest green run of REF that still has ART. A failed query is asked again (five tries); still failing, it is
+  # unknown (rc 2): an artifacts query that failed once skipped that run and took an older one, and a failed list
+  # tested the release instead.
+  local i r
+  for i in 1 2 3 4 5; do
+    if cands=$(runs_of -f branch="$REF" -f status=success -F per_page=30 -- "$TRUSTED"); then lerr=0; break; fi
+    lerr=1; lmsg=$(tail -1 "$FTC_ERR" 2>/dev/null)
+    echo "the green $WF runs of $REF could not be listed (try $i of 5): $lmsg" >&2
+    [ "$i" = 5 ] || sleep $((i * ${FETCH_CLI_SLEEP:-10}))
+  done
+  [ "$lerr" = 0 ] || { echo "::error::the green $WF runs of $REF could not be listed (GitHub API: $lmsg): unknown; not testing an older build or the release instead" >&2; return 2; }
+  for id in $cands; do
+    r=0; has_art "$id" live || r=$?
+    case "$r" in
+      0) echo "$id"; return 0 ;;
+      2) echo "::error::the artifacts of $WF run $id could not be read (GitHub API): unknown; not testing an older build or the release instead" >&2; return 2 ;;
+    esac
   done
 }
 
@@ -280,8 +363,8 @@ case "${CLI_RUN_ID:-}" in
   *)
     [[ "$CLI_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::odd CLI_RUN_ID '$CLI_RUN_ID'" >&2; exit 1; }
     [ -n "$ART" ] || { echo "::error::CLI_RUN_ID with $PLAT, which has no build artifact" >&2; exit 1; }
-    ok=$(gh api "repos/$REPO/actions/runs/$CLI_RUN_ID" \
-         -q "select(.path == \".github/workflows/$WF\" and .status == \"completed\" and .conclusion == \"success\" and ($TRUSTED or $SHA_OK)) | .id" 2>/dev/null) || ok=""
+    ok=$(run_read "$CLI_RUN_ID" "if (.id | type) != \"number\" then error(\"no run in the answer\") else (select(.path == \".github/workflows/$WF\" and .status == \"completed\" and .conclusion == \"success\" and ($TRUSTED or $SHA_OK)) | .id) end") \
+      || { echo "::error::$WF run $CLI_RUN_ID: unknown (GitHub API: $(tail -1 "$FTC_ERR")): not known whether it is a finished green run; re-run this job" >&2; exit 1; }
     [ "$ok" = "$CLI_RUN_ID" ] || { echo "::error::$WF run $CLI_RUN_ID is not a finished green run of a trusted producer${CLI_SHA:+ of $CLI_SHA}" >&2; exit 1; }
     check_candidate "$CLI_RUN_ID" || exit 1
     PINNED_RUN=$CLI_RUN_ID ;;
@@ -289,13 +372,17 @@ esac
 if [ -n "${CLI_FIND_ONLY:-}" ] && { [ "$SRC" != ci ] || [ -z "$ART" ]; }; then
   out "run=release ${RELEASE_TAG:-latest}"; exit 0
 fi
-# has_art <run id>: the run's artifacts list names ART (rc 0), or does not (rc 1); a failed API call is asked again,
-# up to five times, then rc 2. A failed call was once read as "no artifact" (an HTTP 502 for the 1.21.1 GUI gate's
-# candidate): the job then waited for a release that was never coming.
+# has_art <run id> [live]: the run's artifacts list names ART (rc 0; with "live" an unexpired one), or does not
+# (rc 1); a failed API call is asked again, up to five times, then rc 2. A failed call was once read as "no
+# artifact" (an HTTP 502 for the 1.21.1 GUI gate's candidate): the job then waited for a release that was never
+# coming.
 has_art() {
-  local i names
+  local i names live=""
+  [ "${2:-}" = live ] && live=' and .expired != true'
   for i in 1 2 3 4 5; do
-    if names=$(gh api --paginate "repos/$REPO/actions/runs/$1/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name"); then
+    if names=$(gh api --paginate "repos/$REPO/actions/runs/$1/artifacts?per_page=100" \
+                 | jq -ers "if length == 0 or any(.[]; (.artifacts | type) != \"array\") then error(\"no artifact list\")
+                            else [.[].artifacts[] | select(.name == \"$ART\"$live) | .name] | join(\"\\n\") end"); then
       [ -n "$names" ] && return 0 || return 1
     fi
     echo "the artifacts of $WF run $1 could not be read (try $i of 5)" >&2
@@ -304,7 +391,12 @@ has_art() {
   return 2
 }
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
-  if [ -n "$PINNED_RUN" ]; then run=$PINNED_RUN; else run=$(find_run || true); fi
+  if [ -n "$PINNED_RUN" ]; then run=$PINNED_RUN
+  else
+    frc=0; run=$(find_run) || frc=$?
+    # Unknown (the GitHub API kept failing) is an error here, never "no run": no older run, no release instead.
+    [ "$frc" != 2 ] || exit 1
+  fi
   # (CLI_WAIT=artifact has just seen the artifact: never a promoted release. A release candidate,
   # CLI_SHA_EVENT=workflow_dispatch, is a full build: never one either.)
   art=0
@@ -321,15 +413,26 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
     # CLI_NO_WAIT: the release must be published already (job cli-ready
     # waited for it on Linux); one look, never hours on the studio.
-    pub=""
+    pub=""; last=""; errs=0
     for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo $(( ${RELEASE_WAIT:-240} * 2 )))"); do
-      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then pub=1; break; fi
-      [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
+      # An API error is "not known yet" while waiting (15 in a row end it); the last answer is named if the wait
+      # runs out.
+      if d=$(gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2> "$FTC_ERR") && [[ "$d" =~ ^(true|false)$ ]]; then
+        errs=0
+        [ "$d" = false ] && { pub=1; break; }
+        last="a draft ($d)"
+      else
+        errs=$((errs + 1)); last="unknown (GitHub API: $(tail -1 "$FTC_ERR")${d:+; answer $d})"
+        [ "$errs" -lt 15 ] || { echo "::error::the release ${CLI_RUN_BRANCH} could not be read 15 times in a row: $last" >&2; exit 1; }
+      fi
+      [ -n "${CLI_NO_WAIT:-}" ] || sleep "${FETCH_CLI_RELEASE_POLL:-30}"
     done
     if [ -n "${CLI_NO_WAIT:-}" ] && [ -z "$pub" ]; then
-      echo "::error::the release ${CLI_RUN_BRANCH} is not published (CLI_NO_WAIT: no draft, no waiting; re-run this job once it is)" >&2
+      echo "::error::the release ${CLI_RUN_BRANCH} is not published (CLI_NO_WAIT: no draft, no waiting; re-run this job once it is; last answer: $last)" >&2
       exit 1
     fi
+    # The wait ran out: an error naming the last answer, never a download of whatever the tag holds.
+    [ -n "$pub" ] || { echo "::error::the release ${CLI_RUN_BRANCH} is not published after ${RELEASE_WAIT:-240} minutes (RELEASE_WAIT; last answer: $last)" >&2; exit 1; }
     RELEASE_TAG=$CLI_RUN_BRANCH
     run=""
     unset CLI_SHA
@@ -345,7 +448,7 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
     exit 0
   fi
   if [ -n "$run" ]; then
-    gh run download "$run" -R "$REPO" -n "$ART" -D "$DEST/dl"
+    download "$ART of $WF run $run" gh run download "$run" -R "$REPO" -n "$ART" -D "$DEST/dl" || exit 1
     sha=$(gh run view "$run" -R "$REPO" --json headSha -q .headSha)
     for f in "$DEST"/dl/*; do unpack "$f"; done
     got="$WF run $run (${CLI_SHA:+commit }${CLI_SHA:-$REF} @ ${sha:0:10}), artifact $ART"
@@ -360,7 +463,7 @@ fi
 if [ -z "$got" ]; then
   tag=${RELEASE_TAG:-}
   [ -n "$tag" ] || tag=$(gh release view -R "$REPO" --json tagName -q .tagName)
-  gh release download "$tag" -R "$REPO" -p "FASTag-${tag#v}-$ASSET" -D "$DEST/dl"
+  download "FASTag-${tag#v}-$ASSET of $tag" gh release download "$tag" -R "$REPO" -p "FASTag-${tag#v}-$ASSET" -D "$DEST/dl" || exit 1
   for f in "$DEST"/dl/*; do unpack "$f"; done
   got="release $tag"
 fi

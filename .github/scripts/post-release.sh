@@ -115,7 +115,7 @@ tap)
   while :; do
     done_n=0; notes=()
     for c in fastag fastag-cli; do
-      if ! rb=$(api "repos/$TAP/contents/Casks/$c.rb" .content 2> /dev/null | b64d); then notes+=("$c: unreadable"); continue; fi
+      if ! rb=$(api "repos/$TAP/contents/Casks/$c.rb" .content 2> "$T/cerr" | b64d); then notes+=("$c: unreadable ($(tail -1 "$T/cerr"))"); continue; fi
       cv=$(sed -n 's/^ *version "\([^"]*\)".*/\1/p' <<< "$rb" | head -1)
       cs=$(sed -n 's/^ *sha256 "\([0-9a-f]*\)".*/\1/p' <<< "$rb" | head -1)
       if [ "$cv" = "$V" ]; then
@@ -140,8 +140,10 @@ pages)
   pub=$(api "repos/$R/releases/tags/$TAG" .published_at) || { result pages fail "cannot read the release $TAG"; exit 0; }
   year=${pub:0:4}
   [[ "$year" =~ ^[0-9]{4}$ ]] || { result pages fail "release $TAG: odd published_at '$pub'"; exit 0; }
-  url=$(api "repos/$R/pages" .html_url 2> /dev/null) || url=""
-  [ -n "$url" ] || url="https://${R%%/*}.github.io/${R#*/}/"
+  # The Pages URL; if it cannot be read, the github.io default (said so if the live check then fails: a custom
+  # domain would make that check look at the wrong page).
+  urlnote=""; url=$(api "repos/$R/pages" .html_url) || url=""
+  [ -n "$url" ] || { url="https://${R%%/*}.github.io/${R#*/}/"; urlnote=" (the Pages URL could not be read: checked the default $url)"; }
   idx=$(api "repos/$R/contents/index.html?ref=gh-pages") || { result pages fail "cannot read gh-pages index.html"; exit 0; }
   jq -r .content <<< "$idx" | b64d > "$T/index.html"
   # Never backwards: a rehearsal of an old release leaves a newer citation.
@@ -187,7 +189,7 @@ pages)
     if grep -qF "Version $V, $year." <<< "$pg" && grep -qF "swh:1:rel:$swh" <<< "$pg"; then
       result pages ok "${changed}$url $what"; exit 0
     fi
-    [ "$waited" -ge "$WAIT" ] && { result pages fail "${changed}$url does not show Version $V and swh:1:rel:${swh:0:12}… after ${waited}s (gh run list --workflow pages-build-deployment)"; exit 0; }
+    [ "$waited" -ge "$WAIT" ] && { result pages fail "${changed}$url does not show Version $V and swh:1:rel:${swh:0:12}… after ${waited}s (gh run list --workflow pages-build-deployment)$urlnote"; exit 0; }
     sleep "$POLL"; waited=$((waited + POLL))
   done
   ;;

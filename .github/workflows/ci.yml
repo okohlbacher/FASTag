@@ -212,6 +212,10 @@ jobs:
   version:
     name: release version
     runs-on: ubuntu-24.04
+    # The candidate lookup (release-candidate.sh: <= 10 minutes of retries) and,
+    # in windows.yml, the wait for ci.yml's draft (600 s) end well inside this;
+    # without it a stalled call would hold the job for GitHub's 360 minutes.
+    timeout-minutes: 30
     permissions:
       # write: the one creator of the release draft (release-draft.sh create)
       contents: write
@@ -5137,8 +5141,15 @@ jobs:
           PROMOTED: ${{ needs.version.outputs.promote }}
           RUN: ${{ needs.version.outputs.candidate_run }}
           MSHA: ${{ needs.version.outputs.manifest_sha256 }}
+          WRUN: ${{ needs.windows-gates.outputs.run }}
+          WATT: ${{ needs.windows-gates.outputs.attempt }}
         run: |
           set -euo pipefail
+          # The Windows receipt downloaded here is the one windows-gates accepted (the run and attempt the final
+          # recheck asks about), and names this release id.
+          jq -e --argjson run "$WRUN" --argjson att "$WATT" --argjson rid "$ID" \
+              '.run == $run and .run_attempt == $att and .release_id == $rid' expect/windows/gates.json > /dev/null \
+            || { echo "::error::the windows-gates receipt here ($(jq -c '{run, run_attempt, release_id}' expect/windows/gates.json)) is not the accepted run $WRUN attempt $WATT for release $ID"; exit 1; }
           mkdir -p expect
           if [ "$PROMOTED" = true ]; then
             bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
@@ -5213,7 +5224,21 @@ jobs:
           [ "$PUBLISH" = true ] || { echo "not a tag push: the checks passed, the release stays a draft"; exit 0; }
           # tag_name too: a draft made through the API can carry a placeholder tag
           # (untagged-...), which publishing alone keeps (v1.16.5).
-          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -f tag_name="$REL" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"'
+          # An error answer is not "not published": the PATCH may have been applied (a 502 after the write).
+          # Read the release back (three tries); published with this tag counts, anything else fails.
+          # An answer that does not say draft false (an odd 200 body) is read back the same way.
+          if ! pub=$(gh api -X PATCH "repos/$GH_REPO/releases/$ID" -f tag_name="$REL" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"') \
+             || [ "${pub% (draft false)}" = "$pub" ]; then
+            echo "the PATCH answered '${pub:-nothing}': reading the release back"
+            for i in 1 2 3; do
+              sleep $((i * 10))
+              st=$(gh api "repos/$GH_REPO/releases/$ID" --jq '"\(.draft) \(.tag_name)"') || continue
+              [ "$st" = "false $REL" ] && { echo "published (the PATCH's answer was lost; read back: draft false, tag $REL)"; exit 0; }
+              [ "$st" = "true $REL" ] || [ "${st#true untagged-}" != "$st" ] && break
+            done
+            echo "::error::the publish PATCH failed and release $ID does not read as published (${st:-unreadable})"; exit 1
+          fi
+          echo "$pub"
 
   # ------------------------------------------------- Homebrew tap (macOS)
   # okohlbacher/homebrew-fastag carries two casks (fastag = the desktop app,

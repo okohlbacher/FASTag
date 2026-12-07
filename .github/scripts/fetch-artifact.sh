@@ -44,11 +44,14 @@ PY=
 for p in python3 python; do
   "$p" -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null && { PY=$p; break; }
 done
-# The artifact's id: exactly one unexpired artifact of that name in the run.
+# The artifact's id: exactly one unexpired artifact of that name in the run. The child shell runs with pipefail
+# and every page must carry an artifact list: a failed or odd listing fails (unreadable: asked again), never reads
+# as "0 artifacts" or as a first page's match.
 # shellcheck disable=SC2329  # runs in the bounded child (declare -f)
 resolve() {
   gh api "repos/$REPO/actions/runs/$RUN/artifacts?per_page=100" --paginate \
-    | jq -rs --arg n "$NAME" '[.[].artifacts[] | select(.name == $n and .expired == false) | .id] | if length == 1 then .[0] else "n=\(length)" end'
+    | jq -ers --arg n "$NAME" 'if length == 0 or any(.[]; (.artifacts | type) != "array") then error("no artifact list")
+        else [.[].artifacts[] | select(.name == $n and .expired == false) | .id] | if length == 1 then .[0] else "n=\(length)" end end'
 }
 # shellcheck disable=SC2329  # runs in the bounded child (declare -f)
 fetch() {  # the zip of artifact $AID, unpacked into $DIR
@@ -62,7 +65,7 @@ for ((i = 1; i <= ATTEMPTS; i++)); do
     # Inside the budget too: a stalled listing is cut off like a download.
     left=$(( END - $(date +%s) )); lim=$LIMIT; [ "$left" -lt "$lim" ] && lim=$left
     [ "$lim" -gt 5 ] || { echo "::warning::artifact $NAME of run $RUN: no time left to look it up"; break; }
-    r=$(bounded "$lim" bash -c "$(declare -f resolve); resolve") || r="unreadable"
+    r=$(bounded "$lim" bash -o pipefail -c "$(declare -f resolve); resolve") || r="unreadable"
     if [[ "$r" =~ ^[0-9]+$ ]]; then AID=$r
     elif [ "$r" != unreadable ]; then echo "::error::run $RUN has ${r#n=} unexpired artifacts named $NAME (one expected)"; exit 1
     fi
