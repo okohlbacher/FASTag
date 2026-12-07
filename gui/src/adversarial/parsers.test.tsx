@@ -412,9 +412,10 @@ describe('ResultsTable: filter inputs and size', () => {
     await flush()
     const sc = c2.querySelector('.rt-scroll') as HTMLElement
     const canvas = c2.querySelector('.rt-canvas') as HTMLElement
-    expect(canvas.style.height).toBe(`${28 + 15_000_000}px`)
+    // The header is two lines high (40 px), the rows 28 px.
+    expect(canvas.style.height).toBe(`${40 + 15_000_000}px`)
     await act(async () => {
-      sc.scrollTop = 15_000_000 + 28 - 600
+      sc.scrollTop = 15_000_000 + 40 - 600
       fireEvent.scroll(sc)
     })
     // Scroll positions are applied once per animation frame (P0a): wait for it.

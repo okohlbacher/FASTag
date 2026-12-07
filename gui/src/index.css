@@ -765,7 +765,13 @@ button.link.help-more { font-size: var(--text-xs); align-self: flex-start; }
 .field.check { display: grid; grid-template-columns: 16px 1fr; gap: var(--space-1) var(--space-2); align-items: center; }
 .field.check .check-help { grid-column: 2; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 /* A list of choices (-columns): one checkbox each, on one line. */
-.field .check-inline { display: inline-flex; align-items: center; gap: var(--space-1); margin-right: var(--space-3); }
+.field .check-inline { display: inline-flex; align-items: center; gap: var(--space-1); margin-right: var(--space-3); overflow-wrap: normal; }
+/* A list of checkboxes (Extra columns): a label that does not fit moves to
+   the next line whole; overflow-wrap: anywhere of .field label broke
+   "ProForma" into "ProFor / ma" in a narrow column (Linux fonts are wider). */
+.field .check-row { flex-wrap: wrap; row-gap: var(--space-1); }
+/* A name drawn unbroken, Lys-C or Asp-N (KeepNames). */
+.nobr { white-space: nowrap; }
 
 /* ---- Inert (dependency unmet) fields ------------------------------------- */
 /* Shown, not hidden: an option that vanishes cannot be discovered, and a form
@@ -1124,7 +1130,7 @@ details.raw td.wrap { white-space: normal; min-width: 300px; }
    content (a 15 M px canvas), so the table draws only the rows in view. */
 .rt-scroll { flex: 1 1 0; overflow: auto; min-height: 120px; margin: 0 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
 .rt-canvas { position: relative; }
-.rt-head { position: sticky; top: 0; z-index: 1; display: grid; height: 28px; background: var(--card); border-bottom: 1px solid var(--border); }
+.rt-head { position: sticky; top: 0; z-index: 1; display: grid; height: 40px; background: var(--card); border-bottom: 1px solid var(--border); }
 .rt-th {
   height: 100%;
   background: none;
@@ -1137,6 +1143,10 @@ details.raw td.wrap { white-space: normal; min-width: 300px; }
   padding: 0 10px;
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Two lines at most, broken at a space (ResultsTable HEAD_H, headChars). */
+  white-space: normal;
+  overflow-wrap: normal;
+  line-height: 1.25;
 }
 .rt-th:hover:not(:disabled) { background: none; border: none; color: var(--foreground); }
 [role='columnheader'].n .rt-th { text-align: right; }

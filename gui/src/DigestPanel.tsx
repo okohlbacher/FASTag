@@ -3,6 +3,7 @@ import SequenceLogo, { LogoLegend } from './SequenceLogo'
 import { HelpButton, HelpLink } from './help/HelpLink'
 import ReportHeader from './results/ReportHeader'
 import ReportTable from './results/ReportTable'
+import KeepNames from './results/KeepNames'
 import ProductFiles from './results/ProductFiles'
 import { ExportShown, exportName } from './results/exportRows'
 import { alkylationReason, CANDIDATE_HINT, CANDIDATE_NOTE } from './results/overview'
@@ -120,7 +121,9 @@ function Sentences({ rows }: { rows: ReportRow[] }): JSX.Element | null {
       <span className="card-label">FASTag says</span>
       <ul className="sentences">
         {list.slice(0, SAYS_SHOWN).map((d) => (
-          <li key={d}>{groupDigits(plainSentence(d))}</li>
+          <li key={d}>
+            <KeepNames text={groupDigits(plainSentence(d))} />
+          </li>
         ))}
       </ul>
       {more > 0 && (

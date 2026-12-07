@@ -11,7 +11,7 @@
 // no call is never overridden. The acquisition and tolerance checks repeat
 // what the CLI wrote or was given. Pure, for vitest.
 
-import { alkylationCall as alkylationReportCall, fmt, fmtQ, pct, type AlkylationCall as AlkylationReport, type Report } from '../digestReport'
+import { alkylationCall as alkylationReportCall, eqText, fmt, fmtQ, pct, type AlkylationCall as AlkylationReport, type Report } from '../digestReport'
 import type { ParamValue } from '../ParamField'
 import type { SpeciesReport } from '../types'
 import { electronReadAsBy, noActivationMeta } from '../inspector/checks'
@@ -845,7 +845,7 @@ function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: 
       ...base,
       value: c.top.name,
       tone: 'call',
-      note: `Most spectra (${fmt(c.top.observed)}): a ranking, not a detection. First of ${c.genera} taxa at ${rank} rank by ${by(c)}; q = ${c.top.q === null ? 'not available (tag orientation both)' : fmtQ(c.top.q)}.${noLog ? ` ${NO_LOG}` : ''}${caveat}`
+      note: `Most spectra (${fmt(c.top.observed)}): a ranking, not a detection. First of ${c.genera} taxa at ${rank} rank by ${by(c)}; q ${c.top.q === null ? '= not available (tag orientation both)' : eqText(fmtQ(c.top.q))}.${noLog ? ` ${NO_LOG}` : ''}${caveat}`
     }
   if (c.state === 'none') return { ...base, value: `no ${rank}`, tone: 'nocall', note: `the species report lists no ${rank}.${caveat}` }
   return { ...base, value: 'not assessed', tone: 'off', note: 'species detection was off', action: enable('Species report', { species_out: 'auto', extension: '2' }) }

@@ -73,7 +73,7 @@ describe('Overview model: calls', () => {
   it('top genus from the ranking, labelled as a ranking, not a presence call', () => {
     const o = overviewOf(CLI_CASES.v112)
     expect(tile(o, 'genus').value).toBe('Homo')
-    expect(tile(o, 'genus').note).toMatch(/a ranking, not a detection\. First of 50 taxa at genus rank.*q = < 10⁻³⁰⁰/)
+    expect(tile(o, 'genus').note).toMatch(/a ranking, not a detection\. First of 50 taxa at genus rank.*q < 10⁻³⁰⁰\./)
   })
 
   it('top genus from -species_call when present, with the other present genera', () => {

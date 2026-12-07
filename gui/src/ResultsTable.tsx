@@ -13,7 +13,9 @@ import { dbCellsOf, dbHitText, dbHitTitle, parseDbProteins, proteinShort } from 
 // any library breaks the same way, so the capped-spacer proportional mapping
 // has to be hand-written regardless.
 const ROW_H = 28
-const HEAD_H = 28
+// Two lines of a 12 px heading: a long label (Fragment charge, Min. conf. (%))
+// wraps at its space instead of widening its column (headChars).
+const HEAD_H = 40
 const PAGE = 500
 const MAX_PAGES = 40
 const SPACER_CAP = 15_000_000
@@ -50,6 +52,21 @@ const CHAR_W = 9
 const SEQ_COLUMNS = new Set(['tag', 'proforma'])
 const SEQ_CHAR_W = 8
 const charW = (c: string): number => (SEQ_COLUMNS.has(c) ? SEQ_CHAR_W : CHAR_W)
+// Columns of figures: a tabular digit at 13 px is 0.64 em at most (DejaVu
+// Sans on Linux, 8.3 px), a point, comma or space about half of it; at
+// CHAR_W each the masses, E-values and confidences took a fifth more room
+// than they need.
+const FIGURE_COLUMNS = new Set(['length', 'charge', 'nterm_mass', 'cterm_mass', 'evalue', 'min_conf', 'mean_conf', 'res_conf', 'q_db', 'db_protein_count'])
+const DIGIT_W = 8.5
+const NARROW_W = 4.5
+const FIGURE = /[0-9\u00b2\u00b3\u00b9\u2070-\u2079]/
+/// The width of @p text in a cell of column @p c, without the padding.
+function textW(c: string, text: string): number {
+  if (!FIGURE_COLUMNS.has(c)) return text.length * charW(c)
+  let w = 0
+  for (const ch of text) w += FIGURE.test(ch) ? DIGIT_W : ch === '.' || ch === ',' || ch === ' ' ? NARROW_W : CHAR_W
+  return w
+}
 const CELL_PAD = 20
 const MIN_W = 48
 const MAX_AUTO_W = 480
@@ -190,14 +207,39 @@ export function proteinsCellText(v: string): string {
   return ps.length === 0 ? v : ps.map(proteinShort).join('; ')
 }
 
+/// The characters of a column heading's longer line when it wraps at one
+/// of its spaces onto two lines (the header is two lines high): Fragment
+/// charge is as wide as Fragment, Min. conf. (%) as Min. conf.
+export function headChars(label: string): number {
+  const words = label.split(' ')
+  let best = label.length
+  for (let k = 1; k < words.length; k++) {
+    best = Math.min(best, Math.max(words.slice(0, k).join(' ').length, words.slice(k).join(' ').length))
+  }
+  return best
+}
+
+/// A cell's text as the table draws it, for its width: the scan of a
+/// spectrum ID, a hit in words, an E-value as a × 10^n, a step score in
+/// percent.
+function shownText(columns: string[], c: string, r: string[], v: string): string {
+  if (c === 'fasta_hit') return hitCellText(columns, r, v)
+  if (c === 'db_proteins') return proteinsCellText(v)
+  if (c === 'spectrum') return spectrumHint(v) || v
+  if (c === 'evalue') return evalueText(v)
+  if (CONF_PCT.has(c)) return confPct(v)
+  return v
+}
+
 export function autoWidths(columns: string[], rows: string[][]): Record<string, number> {
   const out: Record<string, number> = {}
   columns.forEach((c, j) => {
-    let w = columnLabel(c).length * HEAD_CHAR_W + GLYPH_W + CELL_PAD
+    let w = headChars(columnLabel(c)) * HEAD_CHAR_W + GLYPH_W + CELL_PAD
+    // The spectrum cell's button beside the scan.
+    const icon = c === 'spectrum' ? SPEC_ICON_W : 0
     for (const r of rows) {
       const v = r[j] ?? ''
-      const text = c === 'fasta_hit' ? hitCellText(columns, r, v) : c === 'db_proteins' ? proteinsCellText(v) : v
-      w = Math.max(w, text.length * charW(c) + CELL_PAD)
+      w = Math.max(w, textW(c, shownText(columns, c, r, v)) + CELL_PAD + icon)
     }
     // The Database hit column is never narrower than its header and words.
     const floor = c === 'fasta_hit' ? HIT_MIN_W : MIN_W
