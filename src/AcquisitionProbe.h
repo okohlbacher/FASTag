@@ -54,6 +54,9 @@ namespace FASTag::Acquisition
     OpenMS::IMSExperimentRandomAccess* ra = nullptr;  ///< a random-access vendor reader (Thermo .raw), or null
     const OpenMS::PeakMap* exp = nullptr;          ///< mzML loaded into memory, or null
     std::size_t n_total = 0;  ///< spectra in the run (not used for mzPeak)
+    /// The caller opened the run with the Bruker timsTOF reader (a .d or .d.zip): its path is no mzML,
+    /// so its header is not scanned for pseudo-DDA provenance. probeFile() never sets it (it opens by content).
+    bool bruker = false;
   };
 
   /**

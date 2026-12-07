@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `-qc_psm_calibration`: when the table cannot be read because it starts with a UTF-8 byte-order mark or holds a
+  line of only spaces or tabs, the warning on stderr now says so. The table is refused as before and the report is
+  unchanged.
+- A `-qc_out` TSV report no longer collects what only the mzQC document reads (native ids, selected-ion m/z, MS2
+  TIC and signal-to-noise). The report does not change.
+- The acquisition check no longer reads a Bruker `.d` or `.d.zip` path as if it were an mzML header.
+
 ## 1.21.4 (2026-12-07)
 
 Maintenance release. **Output is byte-identical to 1.21.3**; defaults and options are unchanged.

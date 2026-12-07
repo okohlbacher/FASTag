@@ -2839,6 +2839,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       src.mgf = mgf.get();
       src.fastmz = fastmz.get();
       src.ra = vra.get();
+      src.bruker = bruker_in;
       if (streaming) src.ondisc = ondisc.get();
       else src.exp = &exp;
       src.n_total = n_total;
@@ -3775,7 +3776,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     namespace QC = FASTag::RunQC;
     qc = std::make_unique<QC::Collector>(n_total, QC::InstrumentMap(run_imap), static_cast<size_t>(read_threads),
                                          p.frag_tol, p.tol_ppm);
-    qc->setExtras(true);
+    qc->setExtras(true, qc_mzqc);  // a TSV report needs only the MS2 peak counts and empty flags
     // -qc_psm_calibration <file> (opt-in): the PSM estimate from the user's own table, e.g. from a few
     // searched runs of the same lab and instrument (tools/psm_anchor.py); its columns decide v1 or v2.
     // (1.21: -qc_psm_estimate and -qc_psm_estimate_v2, the shipped development calibrations, were removed:
@@ -3785,7 +3786,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       QC::PsmCalibration cal = QC::loadPsmCalibration(psm_user);
       if (!cal.error.empty())
-        OPENMS_LOG_WARN << "-qc_psm_calibration: " << cal.error << "; the estimate is reported n/a." << std::endl;
+        OPENMS_LOG_WARN << "-qc_psm_calibration: " << cal.error << "; the estimate is reported n/a."
+                        << (cal.hint.empty() ? "" : " Likely cause: " + cal.hint + ".") << std::endl;
       qc->setPsmEstimate(std::move(cal), bruker_in, psm_user);
     }
   }

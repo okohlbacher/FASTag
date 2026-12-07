@@ -914,8 +914,22 @@ namespace FASTag::RunQC
     };
     std::map<std::string, std::size_t> col;
     std::string line;
+    // The hint of a failed load (stderr only; c.error, which the report names, is unchanged): an editor's UTF-8
+    // BOM makes the first line neither a comment nor the header it was; a line of spaces or tabs is not skipped
+    // as an empty one is. Neither changes what is accepted.
+    std::size_t line_no = 0;
+    bool bom = false;
+    const auto failed = [&](bool at_line) -> PsmCalibration& {
+      c.classes.clear();
+      if (bom)
+        c.hint = path + " starts with a UTF-8 byte-order mark (BOM): save it as UTF-8 without one";
+      else if (at_line && line.find_first_not_of(" \t") == std::string::npos)
+        c.hint = path + ": line " + std::to_string(line_no) + " holds only spaces or tabs: delete it";
+      return c;
+    };
     while (std::getline(in, line))
     {
+      if (++line_no == 1 && line.compare(0, 3, "\xEF\xBB\xBF") == 0) bom = true;
       if (!line.empty() && line.back() == '\r') line.pop_back();
       if (line.empty()) continue;
       if (line[0] == '#')
@@ -936,12 +950,12 @@ namespace FASTag::RunQC
           if (!col.count(need))
           {
             c.error = path + ": no column " + need;
-            return c;
+            return failed(true);
           }
         if (col.count("p_sparse") != col.count("sparse_peaks"))
         {
           c.error = path + ": p_sparse and sparse_peaks go together (a v2 table has both)";
-          return c;
+          return failed(true);
         }
         if (col.count("p_sparse")) c.model = 2;
         continue;
@@ -979,22 +993,20 @@ namespace FASTag::RunQC
       if (bad)
       {
         c.error = path + ": a malformed row: " + line;
-        c.classes.clear();
-        return c;
+        return failed(true);
       }
       k.validated = validated == 1;
       for (const PsmCalibrationClass& o : c.classes)
         if (o.name == k.name)
         {
           c.error = path + ": class " + k.name + " listed twice";
-          c.classes.clear();
-          return c;
+          return failed(true);
         }
       c.classes.push_back(k);
     }
     if (c.classes.empty()) c.error = path + ": no class";
     if (c.version.empty() && c.error.empty()) c.error = path + ": no '# version:' line";
-    if (!c.error.empty()) c.classes.clear();
+    if (!c.error.empty()) return failed(false);
     return c;
   }
 
@@ -1170,7 +1182,7 @@ namespace FASTag::RunQC
   {
     if (index >= facts_.size()) return;
     facts_[index] = factsOf(s, map_);
-    if (!extras_) return;
+    if (!extras_mzqc_) return;  // what follows only the mzQC document reads
     native_ids_[index] = s.getNativeID();  // the injection and half-TIC tables
     if (facts_[index].ms_level == 2 && tid < threads_.size())
       for (const Precursor& p : s.getPrecursors())
@@ -1178,11 +1190,12 @@ namespace FASTag::RunQC
           threads_[tid].selected_keys.push_back(static_cast<long long>(std::floor(p.getMZ() * 100.0 + 0.5)));
   }
 
-  void Collector::setExtras(bool on)
+  void Collector::setExtras(bool on, bool mzqc)
   {
     extras_ = on;
+    extras_mzqc_ = on && mzqc;
     ms2_extra_.assign(on ? facts_.size() : 0, Ms2Extra{});
-    native_ids_.assign(on ? facts_.size() : 0, std::string{});
+    native_ids_.assign(extras_mzqc_ ? facts_.size() : 0, std::string{});
   }
 
   void Collector::ms2(std::size_t tid, std::size_t index, const MSSpectrum& s, double best_evalue,
@@ -1194,10 +1207,18 @@ namespace FASTag::RunQC
     peaks(index, s);
     if (extras_)
     {
-      // mzQC phase 2: peak count, TIC and S/N of the MS2 as read.
+      // mzQC phase 2 and the TSV's qc_version 5 rows: the MS2 as read, its peak count and empty flag.
       Ms2Extra& e = ms2_extra_[index];
       e.read = true;
       e.n_peaks = static_cast<std::uint32_t>(std::min<std::size_t>(s.size(), 0xFFFFFFFFu));
+      // The TSV alone (setExtras(true, false)): read, n_peaks and empty, by the same test as below.
+      if (!extras_mzqc_)
+        e.empty = std::all_of(s.begin(), s.end(), [](const Peak1D& p) { return !(p.getIntensity() != 0); });
+    }
+    if (extras_mzqc_)
+    {
+      // mzQC only: its TIC and S/N (and the empty flag, in the same pass).
+      Ms2Extra& e = ms2_extra_[index];
       std::vector<float> pos;
       pos.reserve(s.size());
       for (const auto& p : s)

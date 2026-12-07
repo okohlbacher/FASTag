@@ -199,6 +199,9 @@ must have.
 | CLI-OUT-39 | -qc_out ion current (qc_version 4: TIC areas, base peak, half-TIC; mzQC MS:4000029/30/155/156/202/203/068) [values = an independent reading; runs without -qc_out unchanged] |
 | CLI-OUT-40 | -qc_read <file.mzQC> [the -qc_out TSV rows its PSI-MS metrics give back = the run's TSV report, every fixture; stdout only the TSV] |
 | CLI-OUT-41 | -qc_merge -qc_merge_out/-qc_merge_tsv [every runQuality as read + a setQuality of five-number summaries; pymzqc schema and semantic check; set metrics and table = an independent computation; clashing names made unique; refusals and atomic outputs] |
+| CLI-OUT-42 | -qc_psm_calibration PSM estimate rows in the -qc_out TSV [v1 table: seven rows, two-bin value and interval from ms2_tagged_e001; v2 table: five more, the near-empty bin and the QC-failure flag; n/a for MGF and unreadable tables, the warning names a BOM or whitespace-only line; psm_anchor.py tables; timsTOF class for Bruker .d; other rows and the tag TSV unchanged; ignored with an .mzQC -qc_out] |
+| CLI-OUT-43 | -qc_out qc_version 5 run-level rows (run_duration, ms2_rate, empty_ms2, peak_density_median_ms2, injection_time_median_ms1/ms2, cycle_time_median_ms1) [values = an independent reading of every mzML/MGF fixture; subsampled: the four run-wide rows n/a, the medians the sample's; a TSV-only run collects only what they read] |
+| CLI-OUT-44 | -out_spectra <name>.mzpeak with -qc_out <name>.mzQC: the run.mzQC member [stored at the root, listed in the index (other, MS:1003160), bytes = the -qc_out file; the other members unchanged; the archive still tags] |
 
 ### 4.4 Parameter groups
 
@@ -367,7 +370,7 @@ fixture tests above pass against 1.11.0.
 | `ion_series_cli_test` | `runb`'s own options (without `-ion_series by`, which equals the option absent) go to both binaries. The old baseline call used the defaults, which differ from `runb`'s on 1.16.6 |
 | `complement_cli_test` | The baseline gets `run()`'s `-tolerance_by_analyzer off` (dropped for a baseline without it). The old call used the baseline's defaults |
 | `profile_cli_test` | Comparison unchanged (it passes against 1.11.0 and 1.16.6). With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails it |
-| `score_identity_test` (`FASTAG_SCORE_BASELINE_BIN`) | The gapped-cutoff probe and its cases run at `-gaps_da on` when the score baseline has the option. Against 1.16.6 the probe found no gapped row at the Da default |
+| `score_identity_test` (`FASTAG_SCORE_BASELINE_BIN`) | Both binaries run the same options. Until 1.20 the gapped-cutoff probe and its cases ran at `-gaps_da on` when the score baseline had the option; 1.21 removed `-gaps_da`, so the cutoff cases read the gapped rows of the ppm fixture |
 
 Step 1 (`gate.sh`) compares with `refs-1.21.3`, the digests of the same 1.21.3
 bundle, written on node dax with `gate.sh --refs` (as `refs-1.16.6` was on data,
