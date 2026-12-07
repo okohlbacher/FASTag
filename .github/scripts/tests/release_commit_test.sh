@@ -22,80 +22,85 @@ n=0
 fx() { echo "$F/$(echo "$1" | tr '/?=&:' '_____').json"; }
 # A file entry: name status patch (JSON string).
 fe() { jq -n --arg f "$1" --arg s "$2" --arg p "$3" '{filename: $f, status: $s, patch: $p}'; }
-CM=$'@@ -1 +1 @@\n-project(FASTag VERSION 1.21.2 LANGUAGES CXX)\n+project(FASTag VERSION 1.21.3 LANGUAGES CXX)'
-CFF=$'@@ -5,2 +5,2 @@\n-version: 1.21.2\n-date-released: 2026-12-06\n+version: 1.21.3\n+date-released: 2026-12-07'
-LOCK=$'@@ -10,3 +10,3 @@\n name = "fastag-gui"\n-version = "1.21.2"\n+version = "1.21.3"'
-CL=$'@@ -1,2 +1,9 @@\n+## 1.21.3 (2026-12-07)\n+\n+- anything at all'
+# The nine version files of a real bump (1.21.2 -> 1.21.3, as 4dc94f65) and a CHANGELOG.
+declare -A B
+B[CMakeLists.txt]=$'@@ -1,3 +1,3 @@\n cmake_minimum_required(VERSION 3.24)\n-project(FASTag VERSION 1.21.2 LANGUAGES CXX)\n+project(FASTag VERSION 1.21.3 LANGUAGES CXX)'
+B[CITATION.cff]=$'@@ -5,4 +5,4 @@\n type: software\n-version: 1.21.2\n-date-released: 2026-12-06\n+version: 1.21.3\n+date-released: 2026-12-07'
+B[codemeta.json]=$'@@ -3,12 +3,12 @@\n   "name": "FASTag",\n-  "version": "1.21.2",\n-  "softwareVersion": "1.21.2",\n-  "dateModified": "2026-12-06",\n-  "datePublished": "2026-12-06",\n+  "version": "1.21.3",\n+  "softwareVersion": "1.21.3",\n+  "dateModified": "2026-12-07",\n+  "datePublished": "2026-12-07",\n   "license": "x",\n-  "downloadUrl": "https://github.com/okohlbacher/FASTag/releases/tag/v1.21.2",\n-  "releaseNotes": "https://github.com/okohlbacher/FASTag/blob/v1.21.2/CHANGELOG.md",\n+  "downloadUrl": "https://github.com/okohlbacher/FASTag/releases/tag/v1.21.3",\n+  "releaseNotes": "https://github.com/okohlbacher/FASTag/blob/v1.21.3/CHANGELOG.md",'
+B[gui/package.json]=$'@@ -1,4 +1,4 @@\n {\n   "name": "fastag-gui",\n-  "version": "1.21.2",\n+  "version": "1.21.3",\n   "private": true,'
+B[gui/package-lock.json]=$'@@ -1,12 +1,12 @@\n {\n   "name": "fastag-gui",\n-  "version": "1.21.2",\n+  "version": "1.21.3",\n   "lockfileVersion": 3,\n   "requires": true,\n   "packages": {\n     "": {\n       "name": "fastag-gui",\n-      "version": "1.21.2",\n+      "version": "1.21.3",\n       "license": "MIT",'
+B[gui/src-tauri/Cargo.toml]=$'@@ -1,6 +1,6 @@\n [package]\n name = "fastag"\n-version = "1.21.2"\n+version = "1.21.3"\n description = "FASTag desktop GUI"'
+B[gui/src-tauri/Cargo.lock]=$'@@ -987,7 +987,7 @@ dependencies = [\n \n [[package]]\n name = "fastag"\n-version = "1.21.2"\n+version = "1.21.3"\n dependencies = ['
+B[gui/src-tauri/tauri.conf.json]=$'@@ -1,5 +1,5 @@\n {\n   "productName": "FASTag",\n-  "version": "1.21.2",\n+  "version": "1.21.3",\n   "identifier": "x",'
+B[gui/src/params.generated.json]=$'@@ -1346,7 +1346,7 @@\n     {\n       "name": "version",\n       "type": "string",\n-      "default": "1.21.2",\n+      "default": "1.21.3",\n       "description": "Version",'
+B[CHANGELOG.md]=$'@@ -1,2 +1,9 @@\n+## 1.21.3 (2026-12-07)\n+\n+- anything at all'
+# bump [NAME PATCH]...: the real bump with these files' patches replaced
+# (PATCH "-" drops the file; NAME new: an added file entry).
+bump() {
+  local -A X; local k
+  for k in "${!B[@]}"; do X[$k]=${B[$k]}; done
+  while [ $# -gt 0 ]; do if [ "$2" = - ]; then unset "X[$1]"; else X[$1]=$2; fi; shift 2; done
+  for k in "${!X[@]}"; do fe "$k" modified "${X[$k]}"; done | jq -s .
+}
 # world [files-json-array] [parents]: commit H, one parent P on main.
 world() {
   F="$W/f$((++n))"; mkdir -p "$F"; export GH_FIXTURES="$F"
   local files=${1:-} parents=${2:-"[{\"sha\": \"$P\"}]"}
-  [ -n "$files" ] || files=$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe CITATION.cff modified "$CFF") \
-    <(fe gui/src-tauri/Cargo.lock modified "$LOCK") <(fe CHANGELOG.md modified "$CL"))
+  [ -n "$files" ] || files=$(bump)
   jq -n --argjson f "$files" --argjson p "$parents" '{sha: "x", parents: $p, files: $f}' > "$(fx "repos/o/r/commits/$H")"
   echo '{"status": "ahead"}' > "$(fx "repos/o/r/compare/$P...main")"
-  cmake 1.21.3
 }
-cmake() { printf '{"content": "%s"}' "$(printf 'cmake_minimum_required(VERSION 3.24)\nproject(FASTag VERSION %s LANGUAGES CXX)\n' "$1" | base64 | tr -d '\n')" > "$(fx "repos/o/r/contents/CMakeLists.txt?ref=$H")"; }
 rc() {  # expect(true|false) case [mode]
   local want=$1 name=$2 mode=${3:-}
   local got; got=$(GITHUB_REPOSITORY=o/r RETRY_S=0 bash "$S" "$H" ${mode:+"$mode"} 2> "$F/err" | sed -n 's/^release=//p')
-  [ "$got" = "$want" ] && ok "$name" || bad "$name (got '$got')" "$F/err"
+  [ "$got" = "$want" ] && ok "$name${RC_WHY:+ [$(tail -1 "$F/err")]}" || bad "$name (got '$got')" "$F/err"
 }
-world; rc true "a version bump (CMake, CITATION, Cargo.lock, CHANGELOG) on main: a release commit"
+world; rc true "a real version bump (nine files and CHANGELOG) on main: a release commit"
+world "$(bump CHANGELOG.md -)"; rc true "the bump without a CHANGELOG entry"
 world; echo '{"status": "identical"}' > "$(fx "repos/o/r/compare/$P...main")"; rc true "parent is main's tip: a release commit"
 world; echo '{"status": "diverged"}' > "$(fx "repos/o/r/compare/$P...main")"; rc false "parent not on main (diverged)"
 world; echo '{"status": "behind"}' > "$(fx "repos/o/r/compare/$P...main")"; rc false "parent not on main (behind)"
 world "" "[{\"sha\": \"$P\"}, {\"sha\": \"$P2\"}]"; rc false "a merge commit (two parents)"
-world "$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe src/main.cpp modified $'@@\n-a\n+b'))"; rc false "a code file beside the bump"
+world "$(bump src/main.cpp $'@@\n-a\n+b')"; rc false "a code file beside the bump"
 grep -q "src/main.cpp is not a version-bump file" "$F/err" && ok "says which file" || bad "reason" "$F/err"
-world "$(jq -s . <(fe .github/workflows/ci.yml modified $'@@\n-a\n+b'))"; rc false "a workflow change"
-world "$(jq -s . <(fe CMakeLists.txt modified $'@@ -1 +1,2 @@\n project(FASTag VERSION 1.21.3)\n+add_compile_options(-O0)'))"; rc false "CMakeLists.txt: a build option, not a version"
-world "$(jq -s . <(fe gui/package.json modified $'@@\n-    "vite": "^7.1.0",\n+    "vite": "^7.2.0",\n-  "version": "1.21.2",\n+  "version": "1.21.3",'))"
-rc false "a dependency bump beside the version bump (two versions on removed lines)"
-world "$(jq -s . <(fe gui/src-tauri/Cargo.lock modified $'@@\n name = "serde"\n-version = "1.0.210"\n+version = "1.0.211"') <(fe CMakeLists.txt modified "$CM"))"
-rc false "Cargo.lock: another crate's version (removed 1.0.210 and 1.21.2)"
-world "$(jq -s . <(fe gui/src-tauri/Cargo.lock modified $'@@\n-version = "1.0.210"\n+version = "1.0.211"'))"
-rc false "a single other version change without the project version"
-grep -q "no single change of project(FASTag VERSION" "$F/err" && ok "says so" || bad "reason cmake" "$F/err"
-world; cmake 1.21.4; rc false "the bump's version differs from CMakeLists.txt at the head"
-world; rm "$(fx "repos/o/r/contents/CMakeLists.txt?ref=$H")"; rc false "CMakeLists.txt unreadable: not a release commit"
-world "$(jq -s . <(fe CITATION.cff modified $'@@\n-date-released: 2026-12-06\n+date-released: 2026-12-07'))"; rc false "a date alone (no version change in CMakeLists.txt)"
-world "$(jq -s . <(fe CMakeLists.txt modified $'@@\n-project(FASTag VERSION 1.21.3)\n+project(FASTag VERSION 1.21.3) ')) "; rc false "whitespace changed"
-world "$(jq -s . <(fe gui/package.json modified $'@@\n-    "vite": "^7.1.0",\n+    "evil": "^7.2.0",'))"; rc false "gui/package.json: a dependency swapped"
-world "$(jq -s . <(fe gui/package-lock.json modified $'@@\n-  "version": "1.21.2",\n+  "version": "1.21.3",\n+  "x": 1,'))"; rc false "an added line with no removed twin"
-world "$(jq -s . <(fe CMakeLists.txt modified ""))"; rc false "no patch to check"
-world "$(jq -s . <(fe CITATION.cff added "$CFF"))"; rc false "a bump file added, not modified"
-world "$(jq -s . <(fe CHANGELOG.md modified "$CL"))"; rc false "CHANGELOG.md alone (no version change)"
-# Fields, not values (both reviews of round 2):
-PJ=$'@@ -2300,6 +2300,6 @@\n     {\n       "name": "alkylation_alias_budget",\n-      "removedIn": "1.21.2",\n+      "removedIn": "1.21.3",'
-world "$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe gui/src/params.generated.json modified "$PJ"))"
-rc false "params.generated.json: removedIn moved with the version (a behaviour change)"
-PV=$'@@ -1346,7 +1346,7 @@\n     {\n       "name": "version",\n       "type": "string",\n-      "default": "1.21.2",\n+      "default": "1.21.3",'
-world "$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe gui/src/params.generated.json modified "$PV"))"
-rc true "params.generated.json: the version parameter's default"
-MV=$'@@ -76,6 +76,6 @@\n if(MSVC)\n-  add_compile_options(/W4)\n endif()\n+  add_compile_options(/W4)'
-world "$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe gui/src-tauri/Cargo.toml modified "$MV"))"
-rc false "a line moved (same multiset, other place)"
-world "$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe gui/src-tauri/Cargo.lock modified $'@@\n name = "serde"\n-version = "1.21.2"\n+version = "1.21.3"'))"
+world "$(bump .github/workflows/ci.yml $'@@\n-a\n+b')"; rc false "a workflow change beside the bump"
+world "$(bump gui/package.json -)"; rc false "CMake bumped, gui/package.json not (round 3: configure would fail)"
+grep -q "unchanged: gui/package.json" "$F/err" && ok "says which file is unchanged" || bad "reason unchanged" "$F/err"
+world "$(bump CMakeLists.txt "${B[CMakeLists.txt]}"$'\n+add_compile_options(-O0)')"; rc false "CMakeLists.txt: a build option beside the version"
+world "$(bump gui/package.json $'@@\n-  "version": "1.21.2",\n+  "version": "1.21.3",\n-    "vite": "^7.1.0",\n+    "vite": "^7.2.0",')"
+rc false "gui/package.json: a dependency bump beside the version"
+world "$(bump gui/src-tauri/Cargo.lock "${B[gui/src-tauri/Cargo.lock]}"$'\n@@ -2000,3 +2000,3 @@\n name = "serde"\n-version = "1.0.210"\n+version = "1.0.211"')"
+rc false "Cargo.lock: another crate's version beside the bump"
+world "$(bump gui/src-tauri/Cargo.lock "${B[gui/src-tauri/Cargo.lock]}"$'\n@@ -2000,3 +2000,3 @@\n name = "serde"\n-version = "1.21.2"\n+version = "1.21.3"')"
 rc false "Cargo.lock: another crate that happens to have the release's version"
-world "$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe gui/package-lock.json modified $'@@\n     "node_modules/x": {\n-      "version": "1.21.2",\n+      "version": "1.21.3",'))"
+world "$(bump gui/src-tauri/Cargo.toml "${B[gui/src-tauri/Cargo.toml]}"$'\n@@ -50,3 +50,3 @@\n [target.x.dependencies.windows]\n-version = "1.21.2"\n+version = "1.21.3"')"
+rc false "Cargo.toml: a dependency table's version equal to the release's"
+world "$(bump gui/package-lock.json "${B[gui/package-lock.json]}"$'\n@@ -900,3 +900,3 @@\n     "node_modules/x": {\n-      "version": "1.21.2",\n+      "version": "1.21.3",')"
 rc false "package-lock.json: a dependency with the release's version"
-world "$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe gui/package-lock.json modified $'@@\n {\n   "name": "fastag-gui",\n-  "version": "1.21.2",\n+  "version": "1.21.3",\n   "lockfileVersion": 3,'))"
-rc true "package-lock.json: the package's own version"
-world "$(jq -s . <(fe CMakeLists.txt modified "$CM") <(fe codemeta.json modified $'@@\n-  "downloadUrl": "https://github.com/o/FASTag/releases/tag/v1.21.2",\n+  "downloadUrl": "https://evil.example/v1.21.3",'))"
-rc false "codemeta.json: a URL changed beyond the version"
-world "$(jq -s . <(fe CMakeLists.txt modified $'@@\n-project(FASTag VERSION 1.21.3 LANGUAGES CXX)\n+project(FASTag VERSION 1.21.3 LANGUAGES C CXX)'))"
-rc false "CMakeLists.txt: the project line changed, not its version"
+world "$(bump gui/src/params.generated.json "${B[gui/src/params.generated.json]}"$'\n@@ -2300,6 +2300,6 @@\n     {\n       "name": "alkylation_alias_budget",\n-      "removedIn": "1.21.2",\n+      "removedIn": "1.21.3",')"
+rc false "params.generated.json: removedIn moved with the version (a behaviour change)"
+world "$(bump gui/src-tauri/tauri.conf.json $'@@ -1,5 +1,5 @@\n {\n   "productName": "FASTag",\n-  "version": "1.21.2",\n-  "identifier": "x",\n+  "identifier": "x",\n+  "version": "1.21.3",')"
+rc false "tauri.conf.json: a line moved beside the version"
+world "$(bump codemeta.json "${B[codemeta.json]/okohlbacher\/FASTag\/releases\/tag\/v1.21.3/evil\/FASTag\/releases\/tag\/v1.21.3}")"
+rc false "codemeta.json: the URL's owner changed"
+world "$(bump CITATION.cff $'@@\n-version: 1.21.2\n-date-released: 2026-12-06\n+version: 1.21.3\n+date-released: <d>')"
+rc false "CITATION.cff: a date replaced by the placeholder text"
+world "$(bump CMakeLists.txt $'@@\n-project(FASTag VERSION 1.21.2 LANGUAGES CXX)\n+project(FASTag VERSION 1.21.3 LANGUAGES C CXX)')"
+rc false "CMakeLists.txt: the project line changed beyond its version"
+world "$(bump CMakeLists.txt $'@@\n-project(FASTag VERSION 1.21.2 LANGUAGES CXX)\n+project(FASTag VERSION 1.21.2 LANGUAGES CXX) ')"
+rc false "CMakeLists.txt: whitespace, no version change"
+world "$(bump gui/package-lock.json "${B[gui/package-lock.json]}"$'\n+  "x": 1,')"; rc false "an added line with no removed twin"
+world "$(bump CMakeLists.txt "")"; rc false "no patch to check"
+world "$(jq '(.[] | select(.filename == "CITATION.cff") | .status) = "added"' <<< "$(bump)")"; rc false "a bump file added, not modified"
+world "$(jq -s . <(fe CHANGELOG.md modified "${B[CHANGELOG.md]}"))"; rc false "CHANGELOG.md alone (no version change)"
 world '[]'; rc false "no changed file"
 world; rm "$(fx "repos/o/r/commits/$H")"; rc false "commit unreadable (404)"
 world; touch "$(fx "repos/o/r/compare/$P...main" | sed 's/\.json$/.fail/')"; rc false "compare API error: not a release commit (fail toward every check)"
-world; F2=$F; GITHUB_REPOSITORY=o/r RETRY_S=0 bash "$S" "$H" check > /dev/null 2>&1 && ok "check mode: exit 0 for a release commit" || bad "check mode on a release commit"
-world "$(jq -s . <(fe src/x.cpp modified $'@@\n-a\n+b'))"
+world; GITHUB_REPOSITORY=o/r RETRY_S=0 bash "$S" "$H" check > /dev/null 2>&1 && ok "check mode: exit 0 for a release commit" || bad "check mode on a release commit"
+world "$(bump src/x.cpp $'@@\n-a\n+b')"
 if GITHUB_REPOSITORY=o/r RETRY_S=0 bash "$S" "$H" check > "$F/out" 2>&1; then bad "check mode must fail on a code commit" "$F/out"
 else grep -q '::error::' "$F/out" && ok "check mode: exit 1 with an error on a code commit" || bad "check error" "$F/out"; fi
 GITHUB_REPOSITORY=o/r bash "$S" "not-a-sha" 2>/dev/null | grep -qx release=false && ok "odd sha: false" || bad "odd sha"
-: "$F2"
 
 # ------------------------------------------------------------- workflows
 if python3 -c 'import yaml' 2>/dev/null; then
@@ -116,6 +121,16 @@ for name, job, step_id in (("ci.yml", "version", "changes"), ("windows.yml", "ve
             and rel[0]["env"].get("BASE") == "${{ github.event.pull_request.base.sha }}"
             and rel[0]["env"].get("HEAD_SHA") == "${{ github.event.pull_request.head.sha }}")
     print(("ok" if good else "FAIL") + " %s: step relpr runs the base's release-commit.sh, before %s" % (name, step_id))
+    # Nothing of the repository runs before relpr on a pull request: only
+    # the checkout, or steps that run on tags and dispatches only.
+    before = j["steps"][:ids.index("relpr")]
+    good = all(str(b.get("uses", "")).startswith("actions/checkout@")
+               or ("github.event_name == 'pull_request'" not in str(b.get("if", "")) and ("startsWith(github.ref, 'refs/tags/v')" in str(b.get("if", "")) or "inputs." in str(b.get("if", ""))))
+               for b in before)
+    print(("ok" if good else "FAIL") + " %s: no repository code runs before relpr on a pull request" % name)
+    after = [b for b in j["steps"][ids.index("relpr") + 1:] if "GH_TOKEN" in b.get("env", {}) and "github.token" in str(b["env"]["GH_TOKEN"])]
+    gate = [b for b in after if "github.event_name != 'pull_request'" not in str(b.get("if", "")) and "github.event_name == 'push'" not in str(b.get("if", ""))]
+    print("note %s: %d later step(s) with the token on pull requests (pre-existing; see doc/CI.md)" % (name, len(gate)))
     good = (i >= 0 and '[ "$BASE_REF" = main ]' in run[max(0, i - 200):i + 200] and '"$RELEASE_COMMIT" = true' in run
             and st["env"].get("RELEASE_COMMIT") == "${{ steps.relpr.outputs.release }}"
             and "GH_TOKEN" not in st.get("env", {}) and "release-commit.sh" not in run)
@@ -131,8 +146,9 @@ for name, job, step_id in (("ci.yml", "version", "changes"), ("windows.yml", "ve
             and steps.index(co[0]) < steps.index(chk[0]) < len(steps) - 1)
     print(("ok" if good else "FAIL") + " %s: merge gate re-checks a release skip with the base's release-commit.sh (check mode) first" % name)
 PY
-  while read -r st rest; do [ "$st" = ok ] && ok "$rest" || bad "$rest"; done < "$W/wf"
-  [ "$(grep -c . "$W/wf")" -eq 12 ] && ok "the workflow checker reported all 12 checks" || bad "the workflow checker reported $(grep -c . "$W/wf") of 12 checks"
+  grep '^note ' "$W/wf"
+  while read -r st rest; do [ "$st" = note ] && continue; [ "$st" = ok ] && ok "$rest" || bad "$rest"; done < "$W/wf"
+  [ "$(grep -vc '^note ' "$W/wf")" -eq 15 ] && ok "the workflow checker reported all 15 checks" || bad "the workflow checker reported $(grep -vc '^note ' "$W/wf") of 15 checks"
 else
   bad "no PyYAML: cannot check the workflows (studio_runner_test installs it)"
 fi

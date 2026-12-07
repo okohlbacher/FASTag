@@ -155,11 +155,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -uo pipefail
           r=false
-          if git fetch -q --no-tags --depth=1 origin "$BASE" && git show "$BASE:.github/scripts/release-commit.sh" > "$RUNNER_TEMP/release-commit.sh"; then
+          # Exactly main (the expression's == ignores case): no other base's script runs.
+          if [ "$BASE_REF" != main ]; then echo "base '$BASE_REF' is not main: every check runs"
+          elif git fetch -q --no-tags --depth=1 origin "$BASE" && git show "$BASE:.github/scripts/release-commit.sh" > "$RUNNER_TEMP/release-commit.sh"; then
             r=$(bash "$RUNNER_TEMP/release-commit.sh" "$HEAD_SHA" | sed -n 's/^release=//p')
           else echo "::notice::no release-commit.sh at the base ${BASE:0:12}: every check runs"; fi
           echo "release=${r:-false}" >> "$GITHUB_OUTPUT"

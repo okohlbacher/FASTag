@@ -150,6 +150,9 @@ alarm 0 "the issue opened by this run's alarm: no second report" AUTO_RERUN=fals
 world; jobs 1 "promote-assets:failure:$DL"; echo '{"user": {"login": "someone"}, "body": "x <!-- tag-run-alarm 77/1 -->"}' > "$(fx repos/o/r/issues/5)"
 alarm 0 "a marker a person put into the PR body: the alarm is posted anyway" AUTO_RERUN=false
 grep -q "issues/5/comments" "$F/comments" && ok "alarm: a person's body cannot suppress it" || bad "alarm: body suppression" "$F/log"
+world; jobs 1 "promote-assets:failure:$DL"; echo '{"user": {"login": "github-actions[bot]"}, "pull_request": {}, "body": "x <!-- tag-run-alarm 77/1 -->"}' > "$(fx repos/o/r/issues/5)"
+alarm 0 "a marker in a bot-authored PR body: the alarm is posted anyway" AUTO_RERUN=false
+grep -q "issues/5/comments" "$F/comments" && ok "alarm: only the alarm's own issue body counts" || bad "alarm: bot PR body" "$F/log"
 world; jobs 1 "promote-assets:failure:$DL"
 echo '[{"number": 4, "merged_at": "2026-12-06T08:00:00Z", "head": {"repo": {"full_name": "o/r"}, "sha": "old"}}, {"number": 5, "merged_at": "2026-12-07T08:00:00Z", "head": {"repo": {"full_name": "o/r"}, "sha": "tagsha"}}]' \
   > "$(fx "repos/o/r/pulls?head=o:release/1.2.3&base=main&state=all&per_page=100")"
@@ -190,7 +193,7 @@ for job, disp, step in (("promote-assets", "promote-assets", "Download the candi
         allowed = re.compile(r'^(set -euo pipefail|export FETCH_BUDGET=\d+|pids=\(\)|while read -r a; do|done < "\$RUNNER_TEMP/artifacts\.txt"|'
                              r'bash \.github/scripts/fetch-artifact\.sh [^;&|`$()]*(\$\w+|\$\{[\w:-]+\}|"[^";&|`()]*"|[^;&|`$()])*( & pids\+=\(\$!\))?|'
                              r'ls -l "\$RUNNER_TEMP/gui"|rc=0; for p in "\$\{pids\[@\]\}"; do wait "\$p" \|\| rc=1; done|exit "\$rc")$')
-        ok = all(allowed.match(c) for c in cmds)
+        ok = all(allowed.match(c) for c in cmds) and any(c.startswith("bash .github/scripts/fetch-artifact.sh ") for c in cmds)
     print(("ok  " if ok else "FAIL") + " ci.yml %s (%s): step '%s' exists%s" % (job, name, step, "" if job == "release-complete" else " and only downloads"))
 PY
   while read -r st rest; do [ "$st" = ok ] && ok "$rest" || bad "$rest"; done < "$W/pairs"

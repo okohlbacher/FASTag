@@ -730,12 +730,14 @@ output/release-process-review/DECISIONS.md).
   branch of this repository into main skips its build and test jobs only when its head commit is a version-bump
   commit (`.github/scripts/release-commit.sh`): exactly one parent, on main; only the version-bump files
   (CMakeLists.txt, gui/package.json, gui/package-lock.json, gui/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json},
-  gui/src/params.generated.json, CITATION.cff, codemeta.json, CHANGELOG.md), each modified; CMakeLists.txt's
+  gui/src/params.generated.json, CITATION.cff, codemeta.json, CHANGELOG.md), each modified, all nine version
+  files changed (CHANGELOG.md may be); CMakeLists.txt's
   `project(FASTag VERSION OLD ...)` becomes NEW, and every other changed line (CHANGELOG.md is free text) is one of
   the known release fields of its file (fields, not values: CITATION version/date-released, codemeta's version,
   dates and two release URLs, the package's own version in package.json, package-lock.json after `"name":
-  "fastag-gui"`, tauri.conf.json, Cargo.toml, Cargo.lock after `name = "fastag..."`, the default of the parameter
-  `version` in params.generated.json), paired in order with the same line carrying NEW or another date. A
+  "fastag-gui"`, tauri.conf.json, Cargo.toml and Cargo.lock after `name = "fastag"`, the default of the parameter
+  `version` in params.generated.json), paired in order with the same line carrying NEW or another date (the added
+  line must itself be that field). A
   `removedIn` that moves with the version, a dependency that happens to have the release's version, a moved line,
   a fix on the release branch, a branch pushed at a code commit: every check runs, like any pull request; so does
   an API error. The planners ask the **base's** copy of the script (step `relpr` of ci.yml's and windows.yml's job
@@ -746,7 +748,11 @@ output/release-process-review/DECISIONS.md).
   a version-bump commit. What remains: a `pull_request` workflow runs the pull request's own copy of its YAML, gates
   included, so a pull request that edits the workflows can make any required check pass; that is GitHub's model for
   every required check of this kind (a ruleset's required workflow from a protected ref would close it; owner's
-  decision). Review workflow changes as code.
+  decision). Review workflow changes as code. Also open (pre-existing, round-3 review of #295): on a pull request
+  the job version of ci.yml and windows.yml still runs the pull request's `tools/release_assets.sh` (step v) before
+  its step rc, which has the token (contents: write) and exits early for pull requests; and every planner trusts
+  the pull request's own `docs-only.sh`. Follow-up: skip step rc on pull requests (its outputs' defaults must then
+  be read as release none, promote false) and run docs-only.sh from the base, as release-commit.sh is.
   The release pull request then runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
   a documentation-only change; the job summary says "Release pull request"), and gui-matrix's job `plan` sets mode
   `none`, with or without the `gui-full-test` label (a new event no longer cancels the running run there, so the

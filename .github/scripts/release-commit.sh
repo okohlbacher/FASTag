@@ -13,8 +13,8 @@
 #     CMakeLists.txt, gui/package.json, gui/package-lock.json,
 #     gui/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json},
 #     gui/src/params.generated.json, CITATION.cff, codemeta.json, CHANGELOG.md;
-#   - CMakeLists.txt's project(FASTag VERSION OLD ...) becomes NEW, and every
-#     other changed line (CHANGELOG.md aside, free text) is one of the known
+#   - all nine version files change (CHANGELOG.md may); CMakeLists.txt's
+#     project(FASTag VERSION OLD ...) becomes NEW, and every other changed line (CHANGELOG.md aside, free text) is one of the known
 #     release fields of its file, paired in order with its replacement: the
 #     same line with OLD -> NEW and a date (YYYY-MM-DD) -> another date, and
 #     nothing else. The fields: CITATION.cff version/date-released; codemeta.json
@@ -22,7 +22,7 @@
 #     (.../releases/tag/vX), releaseNotes (.../blob/vX/CHANGELOG.md); the
 #     top-level "version" of gui/package.json and tauri.conf.json; "version"
 #     after "name": "fastag-gui" in gui/package-lock.json; version after
-#     name = "fastag..." in Cargo.lock; version = in Cargo.toml; "default"
+#     name = "fastag" in Cargo.lock and Cargo.toml; "default"
 #     of the parameter "version" in gui/src/params.generated.json. So a
 #     moved line, a dependency, a build option or another field is a code
 #     commit, whatever its value.
@@ -78,8 +78,8 @@ F = {
     "gui/package.json": [(r'  "version": "{V}",?', None)],
     "gui/src-tauri/tauri.conf.json": [(r'  "version": "{V}",?', None)],
     "gui/package-lock.json": [(r'( {2}| {6})"version": "{V}",?', r'\s*"name": "fastag-gui",')],
-    "gui/src-tauri/Cargo.toml": [(r'version = "{V}"', None)],
-    "gui/src-tauri/Cargo.lock": [(r'version = "{V}"', r'name = "fastag[a-z_-]*"')],
+    "gui/src-tauri/Cargo.toml": [(r'version = "{V}"', r'name = "fastag"')],
+    "gui/src-tauri/Cargo.lock": [(r'version = "{V}"', r'name = "fastag"')],
     "gui/src/params.generated.json": [(r'\s*"default": "{V}",?', r'\s*"name": "version",')],
 }
 files = c.get("files")
@@ -116,6 +116,9 @@ for f in files:
         if not isinstance(f.get("patch"), str) or not f["patch"]:
             bad("%s: no patch to check" % name)
         byname[name] = f["patch"]
+missing = sorted(set(F) - set(byname))
+if missing:
+    bad("a version bump changes every version file; unchanged: %s" % ", ".join(missing))
 cm = hunks(byname.get("CMakeLists.txt", ""))
 pv = re.compile(r"project\(FASTag VERSION (" + V + r") LANGUAGES CXX\)")
 if len(cm) != 1 or len(cm[0][1]) != 1 or len(cm[0][2]) != 1 or not pv.fullmatch(cm[0][1][0]) or not pv.fullmatch(cm[0][2][0]):
@@ -131,7 +134,8 @@ for name, patch in byname.items():
             ok = False
             for field, cre in F[name]:
                 fre = re.compile(field.replace("{V}", re.escape(OLD)).replace("{D}", D))
-                if not fre.fullmatch(r):
+                fnew = re.compile(field.replace("{V}", re.escape(NEW)).replace("{D}", D))
+                if not fre.fullmatch(r) or not fnew.fullmatch(a):
                     continue
                 before = ctx + rem[:i]
                 if cre and not any(re.fullmatch(cre, x) for x in before[-3:]):
@@ -144,14 +148,7 @@ for name, patch in byname.items():
                     ok = True; break
             if not ok:
                 bad("%s: '%s' -> '%s' is not a release field change %s -> %s" % (name, r.strip(), a.strip(), OLD, NEW))
-open(os.path.join(os.path.dirname(sys.argv[1]), "new"), "w").write(NEW)
 print("%d file(s): only the release fields, %s -> %s" % (len(files), OLD, NEW))
 PY
-new=$(cat "$T/new" 2>/dev/null)
-if [ -n "$new" ]; then
-  cm=$(api "repos/$R/contents/CMakeLists.txt?ref=$HEAD" --jq .content) || no "cannot read CMakeLists.txt at the head"
-  hv=$(printf '%s' "$cm" | base64 -d 2>/dev/null | sed -n 's/^project(FASTag VERSION \([0-9.]*\).*/\1/p' | head -1)
-  [ "$hv" = "$new" ] || no "the version added ($new) is not the head's CMakeLists.txt version (${hv:-none})"
-fi
 echo "release=true"
 echo "release-commit: ${HEAD:0:12}: one parent ${P:0:12} on $BASE_BRANCH; only version-bump files" >&2
