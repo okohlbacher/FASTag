@@ -25,9 +25,15 @@
 # deadline (NOTARY_DEADLINE seconds from the start of this call, default
 # 3600). JSON is read from stdout only; stderr (warnings) goes to the log.
 #
-# Needs NOTARY_PROFILE and NOTARY_KEYCHAIN (a notarytool keychain profile in
-# the job's signing keychain: no password on any command line, which `ps`
-# shows on a shared machine); there is no password fallback. NOTARY_WAIT
+# Credentials, chosen in this order:
+#   1. an App Store Connect API key (owner decision 2026-12-07): NOTARY_KEY_PATH
+#      (the .p8 in a 0600 file the signing step wrote; only its path is on the
+#      command line), NOTARY_KEY_ID and NOTARY_ISSUER, all three, or none (a
+#      partial set or an unreadable key file fails: no silent fallback);
+#   2. NOTARY_PROFILE and NOTARY_KEYCHAIN (a notarytool keychain profile in
+#      the job's signing keychain, made from the Apple ID and app-specific
+#      password: no password on any command line, which `ps` shows on a
+#      shared machine); there is no password fallback. NOTARY_WAIT
 # (seconds per wait call, default 900) and NOTARY_SLEEP (base back-off,
 # default 30) exist for the tests.
 set -uo pipefail
@@ -38,13 +44,23 @@ LABEL="${2:-$(basename "$FILE")}"
 DEADLINE=$(( $(date +%s) + ${NOTARY_DEADLINE:-3600} ))
 WAIT=${NOTARY_WAIT:-900}
 SLEEP=${NOTARY_SLEEP:-30}
-# The keychain profile only (ci.yml, step "Import Apple Developer ID cert
-# ..."): a password on notarytool's command line is readable by every process
-# of the machine (ps), so there is no such fallback.
-if [ -n "${NOTARY_PROFILE:-}" ] && [ -n "${NOTARY_KEYCHAIN:-}" ]; then
+# The API key, else the keychain profile (ci.yml, step "Import Apple
+# Developer ID cert ..."): a password on notarytool's command line is
+# readable by every process of the machine (ps), so there is no such fallback.
+if [ -n "${NOTARY_KEY_PATH:-}${NOTARY_KEY_ID:-}${NOTARY_ISSUER:-}" ]; then
+  if [ -z "${NOTARY_KEY_PATH:-}" ] || [ -z "${NOTARY_KEY_ID:-}" ] || [ -z "${NOTARY_ISSUER:-}" ]; then
+    echo "::error::notarize.sh: NOTARY_KEY_PATH, NOTARY_KEY_ID and NOTARY_ISSUER go together (the App Store Connect API key)" >&2
+    exit 1
+  fi
+  [ -r "$NOTARY_KEY_PATH" ] && [ -s "$NOTARY_KEY_PATH" ] \
+    || { echo "::error::notarize.sh: the API key file NOTARY_KEY_PATH is missing or empty" >&2; exit 1; }
+  AUTH=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+  echo "notarize.sh: App Store Connect API key $NOTARY_KEY_ID"
+elif [ -n "${NOTARY_PROFILE:-}" ] && [ -n "${NOTARY_KEYCHAIN:-}" ]; then
   AUTH=(--keychain-profile "$NOTARY_PROFILE" --keychain "$NOTARY_KEYCHAIN")
+  echo "notarize.sh: keychain profile $NOTARY_PROFILE (Apple ID)"
 else
-  echo "::error::notarize.sh: no NOTARY_PROFILE/NOTARY_KEYCHAIN (the notarytool keychain profile of the signing step)" >&2
+  echo "::error::notarize.sh: no NOTARY_KEY_PATH/NOTARY_KEY_ID/NOTARY_ISSUER (API key) and no NOTARY_PROFILE/NOTARY_KEYCHAIN (the notarytool keychain profile of the signing step)" >&2
   exit 1
 fi
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"

@@ -14,6 +14,7 @@ cat > "$W/bin/xcrun" <<'EOF'
 tool=$1; sub=$2
 key="$tool-$sub"; [ "$tool" = stapler ] && key="stapler-$sub"
 echo "$key" >> "$CASE/calls"
+echo "$*" >> "$CASE/argv"
 [ "${HANG:-}" = "$key" ] && sleep 60
 n=$(grep -c "^$key\$" "$CASE/calls")
 f="$CASE/$key"
@@ -119,5 +120,51 @@ rc=$?
 if [ "$rc" = 1 ] && [ ! -s "$CASE/calls" ] && grep -q 'no NOTARY_PROFILE' "$CASE/out"; then
   pass=$((pass + 1)); echo "ok   no keychain profile: refused, no password fallback"
 else fail=$((fail + 1)); echo "FAIL no keychain profile: refused (exit $rc)"; cat "$CASE/out"; fi
+# Credentials: the App Store Connect API key when all three are set (it wins
+# over the keychain profile), the profile otherwise; a partial key set or a
+# missing key file is refused before any notarytool call. The key's content
+# never reaches a command line or the log.
+key_case() {  # name want_rc
+  local name=$1 want=$2 rc
+  echo '0|{"id":"K1","message":"ok"}' > "$CASE/notarytool-submit"
+  echo '0|{"id":"K1","status":"Accepted"}' > "$CASE/notarytool-wait"
+  echo '0|stapled' > "$CASE/stapler-staple"; echo '0|valid' > "$CASE/stapler-validate"
+  : > "$CASE/calls"; : > "$CASE/argv"; rm -f "$CASE"/notary-*.id
+  PATH="$W/bin:$PATH" RUNNER_TEMP="$CASE" GITHUB_STEP_SUMMARY="$CASE/summary" \
+    NOTARY_SLEEP=0 NOTARY_WAIT=1 NOTARY_DEADLINE=5 bash "$SCRIPT" "$CASE/x.dmg" x > "$CASE/out" 2>&1
+  rc=$?
+  [ "$rc" = "$want" ] && return 0
+  fail=$((fail + 1)); echo "FAIL $name (exit $rc, want $want)"; cat "$CASE/out"; return 1
+}
+new_case apikey
+umask 077; printf -- '-----BEGIN PRIVATE KEY-----\nSECRETKEYMATERIAL\n-----END PRIVATE KEY-----\n' > "$CASE/AuthKey.p8"; umask 022
+export CASE
+if NOTARY_KEY_PATH="$CASE/AuthKey.p8" NOTARY_KEY_ID=ABC123 NOTARY_ISSUER=iss-uuid \
+   NOTARY_PROFILE=fastag-notary NOTARY_KEYCHAIN="$CASE/kc" key_case "API key" 0; then
+  if grep -q -- "--key $CASE/AuthKey.p8 --key-id ABC123 --issuer iss-uuid" "$CASE/argv" \
+     && ! grep -q -- '--keychain-profile' "$CASE/argv" \
+     && [ "$(grep -c -- '--key-id ABC123' "$CASE/argv")" = "$(grep -c '^notarytool ' "$CASE/argv")" ] \
+     && ! grep -q SECRETKEYMATERIAL "$CASE/argv" "$CASE/out"; then
+    pass=$((pass + 1)); echo "ok   API key: --key/--key-id/--issuer on every notarytool call, over the profile, key content nowhere"
+  else fail=$((fail + 1)); echo "FAIL API key: argv"; cat "$CASE/argv"; fi
+fi
+new_case profile-argv
+if NOTARY_PROFILE=fastag-notary NOTARY_KEYCHAIN="$CASE/kc" key_case "keychain profile" 0; then
+  if grep -q -- "--keychain-profile fastag-notary --keychain $CASE/kc" "$CASE/argv" && ! grep -q -- '--key ' "$CASE/argv"; then
+    pass=$((pass + 1)); echo "ok   no API key: the keychain profile (Apple ID), as before"
+  else fail=$((fail + 1)); echo "FAIL keychain profile: argv"; cat "$CASE/argv"; fi
+fi
+new_case partial-key
+if NOTARY_KEY_ID=ABC123 NOTARY_ISSUER=iss-uuid NOTARY_PROFILE=fastag-notary NOTARY_KEYCHAIN="$CASE/kc" key_case "partial key" 1; then
+  if [ ! -s "$CASE/calls" ] && grep -q 'go together' "$CASE/out"; then
+    pass=$((pass + 1)); echo "ok   a partial API key set is refused (no fallback to the profile), no notarytool call"
+  else fail=$((fail + 1)); echo "FAIL partial key"; cat "$CASE/out"; fi
+fi
+new_case missing-key
+if NOTARY_KEY_PATH="$CASE/none.p8" NOTARY_KEY_ID=ABC123 NOTARY_ISSUER=iss-uuid key_case "missing key file" 1; then
+  if [ ! -s "$CASE/calls" ] && grep -q 'missing or empty' "$CASE/out"; then
+    pass=$((pass + 1)); echo "ok   a missing key file is refused, no notarytool call"
+  else fail=$((fail + 1)); echo "FAIL missing key file"; cat "$CASE/out"; fi
+fi
 echo "notarize_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]
