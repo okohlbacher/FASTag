@@ -16,8 +16,8 @@
 #   -keep_subsumed_tags          given (a flag)        1.16.0    always (-subsume_tags off until 1.20)
 #   -extension_da_stop           not given (a flag)    after 1.19.0  always (changes only -extension runs at a Da
 #                                                                tolerance; #151; -extension_da_stop off in 1.20)
-#   -alkylation_alias_needs_database  given (a flag)   1.22.0    with -alkylation_out (the alias budget, the default
-#                                                                since 1.22, changes only that report; until 1.21
+#   -alkylation_alias_needs_database  given (a flag)   1.21.3    with -alkylation_out (the alias budget, the default
+#                                                                since 1.21.3, changes only that report; until 1.21
 #                                                                -alkylation_alias_budget 0, its default; without
 #                                                                the report the flag would only add a warning)
 # A baseline "lacks" such an option when it lists neither its 1.21 name nor its 1.20 one; a 1.20 baseline gets the

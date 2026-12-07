@@ -251,7 +251,7 @@ namespace FASTag::Removed
         if ((elem != "ITEM" && elem != "ITEMLIST") || !fastagSection(nodes)) continue;
         const auto attrs = attributes(tag);
         const std::string name = attribute(attrs, "name");
-        // 1.22: a self-closing ITEM at its old default of an "ignore" row goes (with a warning), not refused.
+        // 1.21.3: a self-closing ITEM at its old default of an "ignore" row goes (with a warning), not refused.
         if (const Row* r = find(name); ignored && r && r->ini_ignore_at_default && elem == "ITEM" && self_closing &&
                                        sameValue(attribute(attrs, "value"), r->old_default))
         {

@@ -6,7 +6,7 @@
 # (CAM, NEM) or none (unmodified C), also under the default fixed
 # Carbamidomethyl that the shadow pass must drop; the tag TSV is byte-identical
 # with and without the option (synthetic and the real fixture); too few voting
-# spectra make no call; refusals (-stream, a collision with -out). Since 1.22
+# spectra make no call; refusals (-stream, a collision with -out). Since 1.21.3
 # the alias budget is the default (CAM called from the tags); the guard of
 # 1.21 (no_call alias_needs_database, candidate CAM) is checked with its
 # off-switch -alkylation_alias_needs_database (OFF below).
@@ -46,7 +46,7 @@ done
 # With -extension: a vote needs a C inside the tag, and length-3 tags without
 # extension leave 6 voting spectra of 60 (no call: few_cys_spectra).
 COMMON=(-tag_length 4 -extension 6 -fragment_tolerance 20 -fragment_tolerance_unit ppm)
-OFF=(-alkylation_alias_needs_database)  # 1.22: the alias budget's off-switch (the 1.21 call)
+OFF=(-alkylation_alias_needs_database)  # 1.21.3: the alias budget's off-switch (the 1.21 call)
 
 # ---- the call per reagent; the tags unchanged. feedback 202dbcf4: -alkylation_out
 # needs no database: database_source none, no proteome read (an empty
@@ -69,7 +69,7 @@ for f in Carbamidomethyl Nethylmaleimide unmodified; do
   grep -q "Recon index" "$TMP/log" && fail "$f: a database was indexed"
   grep -q "^Alkylation: .* spectra vote from their tags, .*(tags) -> " "$TMP/log" || fail "$f: no -alkylation_out log line"
 done
-# 1.22 default: the alias budget calls CAM from the tags (the synthetic run has no unmodified-C votes: budget 1)
+# 1.21.3 default: the alias budget calls CAM from the tags (the synthetic run has no unmodified-C votes: budget 1)
 [ "$(call "$TMP/Carbamidomethyl.alk.tsv")" = Carbamidomethyl ] || fail "CAM spectra, default (alias budget): $(call "$TMP/Carbamidomethyl.alk.tsv")"
 [ "$(val "$TMP/Carbamidomethyl.alk.tsv" alkylation_call reagent)" = Carbamidomethyl ] || fail "-alkylation_out CAM, default: not called"
 # with the off-switch: the 1.21 guard
@@ -180,7 +180,7 @@ run -in "$TMP/mixed.mzML" -out "$TMP/mxd.tsv" "${COMMON[@]}" -alkylation_out "$T
 [ "$(call "$TMP/mxd.alk.tsv")" = Carbamidomethyl ] || fail "mixed (2:1) spectra, default (alias budget): $(call "$TMP/mxd.alk.tsv")"
 # (1.21: -alkylation_min_share, which made the 2:1 mix ambiguous here, is a constant.)
 
-# ---- the alias budget (wave 2026-12-02; opt-in -alkylation_alias_budget until 1.21, the default since 1.22):
+# ---- the alias budget (wave 2026-12-02; opt-in -alkylation_alias_budget until 1.21, the default since 1.21.3):
 # the run-level alias budget lets the tags call CAM (no unmodified-C votes, so no alias reading);
 # -alkylation_alias_needs_database turns it off (the 1.21 report: no budget rows); the tags are unchanged
 # either way; unmodified C stays none.
@@ -189,7 +189,7 @@ R0="$TMP/Carbamidomethyl.alk.tsv"
 [ -n "$(val "$R0" alkt_form counted.Carbamidomethyl)" ] || fail "no counted.Carbamidomethyl row"
 [ -n "$(val "$R0" alkt_form immonium.Carbamidomethyl)" ] || fail "no immonium.Carbamidomethyl row"
 tr -d '\r' < "$R0" | awk -F'\t' '$1 == "alkt_form" && $2 == "alias_budget" { print $5 }' \
-  | grep -q -- "the default since 1.22; -alkylation_alias_needs_database turns it off" || fail "the alias_budget row does not name the off-switch"
+  | grep -q -- "the default since 1.21.3; -alkylation_alias_needs_database turns it off" || fail "the alias_budget row does not name the off-switch"
 [ -z "$(val "$TMP/cam_off.alk.tsv" alkt_form alias_budget)" ] || fail "an alias_budget row with the off-switch"
 for k in counted.Carbamidomethyl budget.background immonium.Carbamidomethyl abstained.Carbamidomethyl; do
   [ -z "$(val "$TMP/cam_off.alk.tsv" alkt_form $k)" ] || fail "a $k row with the off-switch"

@@ -54,7 +54,7 @@ export interface RemovedRow {
   /// The default in the last release that had the option ('' for none or
   /// for a value row): a saved value equal to it goes without being named.
   oldDefault?: string
-  /// 'ignore' (1.22, owner 2026-12-07): the CLI ignores an -ini item at
+  /// 'ignore' (1.21.3, owner 2026-12-07): the CLI ignores an -ini item at
   /// oldDefault with a warning instead of refusing it; the app, to match,
   /// names the dropped value in its summary line even at oldDefault.
   iniAtDefault?: string

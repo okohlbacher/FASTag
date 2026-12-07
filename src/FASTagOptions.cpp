@@ -719,7 +719,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "peptides on that database are added. A reagent whose C has the mass of two residues "
                       "(Carbamidomethyl = C + G, Propionamide = A + C) is called from the tags when its readings "
                       "exceed what the run's unmodified cysteines can give as aliases (the alias budget, the default "
-                      "since 1.22); otherwise, and always with -alkylation_alias_needs_database, it is only a "
+                      "since 1.21.3); otherwise, and always with -alkylation_alias_needs_database, it is only a "
                       "candidate from the tags (no_call alias_needs_database) and is called when those placements "
                       "agree. Votes per C form and the call; "
                       "give -extension (tested with -tag_length 4 -extension 6), without it few spectra vote",
@@ -737,15 +737,15 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // Opt-in; every other output is the same with or without it.
   // Wave 2026-12-02 (alkylation-dbfree): the run-level alias budget of the
   // database-free call (src/AlkylationTags.h, Budget). The default since
-  // 1.22 (owner 2026-12-07; preregistered held-out test prereg/alkdbfree3
+  // 1.21.3 (owner 2026-12-07; preregistered held-out test prereg/alkdbfree3
   // passed), at kappa 0.5 (ALIAS_BUDGET_KAPPA); -alkylation_alias_budget
   // <kappa> (opt-in until 1.21) is removed (data/cli/removed-options.tsv).
   // The positively named off-switch (rule 16, Q21) restores the 1.21 call:
   // with it every output is that of 1.21.
   registerFlag_("alkylation_alias_needs_database",
                 "Leave Carbamidomethyl and Propionamide to a database in the database-free alkylation call, as "
-                "before 1.22: a C edge that an unmodified C plus G or A reads exactly abstains, and such a form is "
-                "no_call alias_needs_database. Without it (the default since 1.22; held-out test passed "
+                "before 1.21.3: a C edge that an unmodified C plus G or A reads exactly abstains, and such a form is "
+                "no_call alias_needs_database. Without it (the default since 1.21.3; held-out test passed "
                 "2026-12-05: 47 of 49 calls right) the alias budget lets the call name them: an alias needs "
                 "unmodified cysteines, which vote for themselves, so only the form's readings above 0.5 times the "
                 "unmodified-C votes (over the background of the other forms) count; a run without unmodified-C "

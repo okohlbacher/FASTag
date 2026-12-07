@@ -511,7 +511,7 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
 
 TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 {
-  // TOPPBase has read the -ini copy (main(), 1.22 ini_at_default): remove it now, before anything long runs.
+  // TOPPBase has read the -ini copy (main(), 1.21.3 ini_at_default): remove it now, before anything long runs.
   if (!g_temp_ini.empty())
   {
     std::error_code ec;
@@ -6972,7 +6972,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const FASTag::AlkylationTags::Tally& tt = run_acc.d.alkt;
     // Codex7 review n1: the tag call never names a form with an exact alias
     // (aliasGuard); the placements on a database can confirm it. With
-    // the run-level alias budget (the default since 1.22; off with
+    // the run-level alias budget (the default since 1.21.3; off with
     // -alkylation_alias_needs_database) replaces the guard (callBudget).
     const FASTag::AlkylationTags::Budget alk_budget = FASTag::AlkylationTags::aliasBudget(
         tt, alkt_ctx,
@@ -7553,7 +7553,7 @@ int main(int argc, const char** argv)
   // TOPPBase's parse (which has no hook and would only say "unknown"), with
   // exit code 6 and a message naming the replacement. Every one is listed,
   // so that a saved INI is fixed in one pass.
-  // 1.22 (owner 2026-12-07): a row with ini_at_default "ignore" (-alkylation_alias_budget) is not refused in an
+  // 1.21.3 (owner 2026-12-07): a row with ini_at_default "ignore" (-alkylation_alias_budget) is not refused in an
   // XML -ini file when the item holds the option's old default: a warning, and TOPPBase reads a temporary copy
   // of the file without that item (it stops on any name it does not know). The user's file is not changed.
   struct TempIni

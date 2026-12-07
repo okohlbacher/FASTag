@@ -55,7 +55,7 @@ pub(crate) struct Row {
     /// The default in the last release that had the option ("" for none or
     /// for a value row): a saved value equal to it goes without being named.
     pub old_default: String,
-    /// "ignore" (1.22, owner 2026-12-07): the CLI ignores an -ini item at
+    /// "ignore" (1.21.3, owner 2026-12-07): the CLI ignores an -ini item at
     /// old_default with a warning; the app names the dropped value even then.
     pub ini_at_default: String,
 }
@@ -626,12 +626,12 @@ mod tests {
 
     #[test]
     fn ini_at_default_ignore_is_named_at_the_old_default() {
-        // 1.22 (owner 2026-12-07): the CLI warns for such an -ini item at its old default, so the app names it too.
-        let r = Row { name: "budget".into(), value: String::new(), removed_in: "1.22".into(), app: "drop".into(), old_default: "0.0".into(), ini_at_default: "ignore".into() };
+        // 1.21.3 (owner 2026-12-07): the CLI warns for such an -ini item at its old default, so the app names it too.
+        let r = Row { name: "budget".into(), value: String::new(), removed_in: "1.21.3".into(), app: "drop".into(), old_default: "0.0".into(), ini_at_default: "ignore".into() };
         for v in ["0.0", "0", "0.5"] {
             let (out, c) = map_removed(&obj(json!({ "budget": v, "kept": "x" })), Some("1.21.2"), std::slice::from_ref(&r));
             assert_eq!(Value::Object(out), json!({ "kept": "x" }));
-            assert_eq!(summary(&c), "Settings from an older FASTag: dropped (removed in 1.22): -budget.");
+            assert_eq!(summary(&c), "Settings from an older FASTag: dropped (removed in 1.21.3): -budget.");
         }
         let plain = Row { ini_at_default: String::new(), ..r };
         let (_, c) = map_removed(&obj(json!({ "budget": "0.0" })), Some("1.21.2"), &[plain]);
@@ -658,6 +658,9 @@ mod tests {
         assert!(map_removed(&p, Some("1.21.0"), &rows).1.is_empty());
         assert_eq!(map_removed(&p, Some("1.20.0"), &rows).1.len(), 1);
         assert!(older_than(None, "1.21") && older_than(Some("1.9.3"), "1.21") && !older_than(Some("1.22"), "1.21"));
+        // 1.21.3 (a patch release removed -alkylation_alias_budget): patch levels count
+        assert!(older_than(Some("1.21.2"), "1.21.3") && older_than(Some("1.21"), "1.21.3"));
+        assert!(!older_than(Some("1.21.3"), "1.21.3") && !older_than(Some("1.21.10"), "1.21.3"));
     }
 
     #[test]
