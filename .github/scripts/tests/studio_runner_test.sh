@@ -18,7 +18,8 @@
 #     the certificate itself only on GitHub-hosted;
 #   - gui-replay waits for its ci.yml build on Linux, not on the studio;
 #   - no workflow runs on pull_request_target, workflow_run or issue_comment
-#     (base-repository context for outside input);
+#     (base-repository context for outside input), except release-notify.yml
+#     on workflow_run (dispatches on release/* only, no checkout, comments);
 #   - every release-candidate part records its runner (rc-manifest.py
 #     --runner, self-hosted with the runner's name).
 # Needs python3 with PyYAML (installed with pip --user when missing).
@@ -73,6 +74,21 @@ for name in sorted(os.listdir(wfdir)):
     wf = load(name)
     on = wf.get(True, wf.get("on")) or {}
     events = set(on) if isinstance(on, dict) else set([on] if isinstance(on, str) else on)
+    if name == "release-notify.yml":
+        # The one workflow_run consumer (doc/CI.md "Release pull requests"):
+        # only a dispatch's run on a release/* branch (collaborators only),
+        # GitHub-hosted, no checkout, no secret; write access only to pull
+        # request comments.
+        check(events == {"workflow_run"}, "%s: workflow_run only" % name)
+        for jn, j in wf["jobs"].items():
+            cond = str(j.get("if", ""))
+            check("github.event.workflow_run.event == 'workflow_dispatch'" in cond and "startsWith(github.event.workflow_run.head_branch, 'release/')" in cond,
+                  "%s: job %s runs only for a dispatch on release/*" % (name, jn))
+            check(str(j.get("runs-on", "")).startswith("ubuntu"), "%s: job %s is GitHub-hosted" % (name, jn))
+            check("actions/checkout" not in json.dumps(j) and "secrets." not in json.dumps(j), "%s: job %s checks out nothing and names no secret" % (name, jn))
+            check(j.get("permissions") == {"actions": "read", "pull-requests": "write"}, "%s: job %s may only read runs and comment" % (name, jn))
+        check(wf.get("permissions") == {}, "%s: no default permissions" % name)
+        continue
     check(not events & {"pull_request_target", "workflow_run", "issue_comment"},
           "%s: no pull_request_target / workflow_run / issue_comment trigger" % name)
     inputs = ((on.get("workflow_dispatch") or {}).get("inputs") or {}) if isinstance(on, dict) else {}

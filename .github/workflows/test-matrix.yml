@@ -136,6 +136,27 @@ jobs:
       - name: The CLI under test (and the taxonomy index beside it)
         id: cli
         run: bash tools/fetch_test_cli.sh "${{ matrix.platform }}" "$RUNNER_TEMP/cli"
+      # A release CLI (Windows always, every platform with cli_source release)
+      # runs the spec of its own tag: main's cases test options and
+      # manifests the release does not have yet (the nightly's Windows leg
+      # failed every night on that skew, 1.16.10-1.21.0). The tag's tree is
+      # checked out beside this one; the CLI of a ci.yml run keeps this ref's.
+      - name: The spec of the CLI under test
+        id: spec
+        env:
+          CLI_DESC: ${{ steps.cli.outputs.source }}
+        run: |
+          set -euo pipefail
+          case "$CLI_DESC" in
+            "release "*)
+              tag=${CLI_DESC#release }
+              [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::odd release tag '$tag' (source: $CLI_DESC)"; exit 1; }
+              git fetch -q --no-tags --depth 1 origin "+refs/tags/$tag:refs/tags/$tag"
+              git worktree add -q --detach "$RUNNER_TEMP/spec-src" "$tag"
+              echo "dir=$RUNNER_TEMP/spec-src" >> "$GITHUB_OUTPUT"
+              echo "::notice::$CLI_DESC runs the spec of $tag, not of ${GITHUB_REF_NAME}" ;;
+            *) echo "dir=$GITHUB_WORKSPACE" >> "$GITHUB_OUTPUT" ;;
+          esac
       # Every bundle ci.yml and the releases build reads Thermo .raw (its own
       # .NET runtime) and timsTOF .d (OpenTIMS): a refusal of either fails.
       # The fetcher's outputs reach the shell as data (env), never as script
@@ -145,17 +166,32 @@ jobs:
           CLI_BIN: ${{ steps.cli.outputs.bin }}
           CLI_ENV: ${{ steps.cli.outputs.env }}
           CLI_DESC: ${{ steps.cli.outputs.source }}
+          SPEC_DIR: ${{ steps.spec.outputs.dir }}
         run: |
           set +e -uo pipefail
           read -ra cli_env <<< "$CLI_ENV"
           atomic=(); [ "${CLI_DESC#release}" = "$CLI_DESC" ] && atomic=(--capability atomic)
-          python test/spec/specrun.py --fastag "$CLI_BIN" ${cli_env[@]+"${cli_env[@]}"} \
+          python "$SPEC_DIR/test/spec/specrun.py" --fastag "$CLI_BIN" ${cli_env[@]+"${cli_env[@]}"} \
             --capability thermo --capability bruker --capability taxonomy ${atomic[@]+"${atomic[@]}"} --source "$CLI_DESC" \
             --tier "$TIER" --platform "${{ matrix.platform }}" --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" \
             --json "spec-${{ matrix.platform }}.json" --junit "spec-${{ matrix.platform }}.xml" \
             > spec.log 2>&1
           rc=$?
           cat spec.log
+          # A tag's spec may still mark a known defect that this ref's spec
+          # no longer marks (fixed since): its XPASS is that fix, not a
+          # failure. Any other XPASS or FAIL keeps rc.
+          if [ "$rc" = 1 ] && [ "$SPEC_DIR" != "$GITHUB_WORKSPACE" ]; then
+            python - "spec-${{ matrix.platform }}.json" test/spec/matrix.json <<'EOF' && rc=0
+          import json, sys
+          res = json.load(open(sys.argv[1], encoding="utf-8"))["cases"]
+          here = {c["id"]: c for c in json.load(open(sys.argv[2], encoding="utf-8"))["cases"] if "id" in c}
+          bad = [c["id"] for c in res if c["status"] == "fail" or (c["status"] == "xpass" and (c["id"] not in here or "xfail" in here[c["id"]]))]
+          fixed = [c["id"] for c in res if c["status"] == "xpass" and c["id"] not in bad]
+          print("XPASS of a defect this ref no longer marks (fixed since the release): " + (", ".join(fixed) or "none"))
+          sys.exit(1 if bad or not fixed else 0)
+          EOF
+          fi
           { echo "### CLI spec cases, ${{ matrix.platform }} ($CLI_DESC)"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Keep the failed cases' folders

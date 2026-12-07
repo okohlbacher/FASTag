@@ -28,26 +28,16 @@ on:
   # the OpenMS cache of main) and nothing else. 1.21.0's candidates were the
   # first to see CRLF in captured stderr break removed_options_cli_test and
   # presets_cli_test, and the stop_request flake.
-  # The paths: what the ctest builds and reads (src, include, test, the
-  # shipped data and the option table, the tools tests run, CMake, the
+  # The paths (job release version, step "Documentation-only change?",
+  # WIN_CTEST_PATHS): what the ctest builds and reads (src, include, test,
+  # the shipped data and the option table, the tools tests run, CMake, the
   # checkout's line endings) and what builds the Windows OpenMS and .NET
   # (.github/env, the Windows build scripts). Anything else is caught by
-  # main's push run, still before the candidates.
+  # main's push run, still before the candidates. They are checked in that
+  # job, not as a workflow-level paths filter: windows-x64 is a required
+  # check of main (owner 2026-12-07), and a skipped job reports (and passes)
+  # where an untriggered workflow would leave it pending.
   pull_request:
-    paths:
-      - 'src/**'
-      - 'include/**'
-      - 'test/**'
-      - 'data/**'
-      - 'tools/**'
-      - 'CMakeLists.txt'
-      - 'cmake/**'
-      - '.gitattributes'
-      - '.github/env/**'
-      - '.github/scripts/build-openms-windows.sh'
-      - '.github/scripts/dotnet-fetch.sh'
-      - '.github/scripts/openms-*.sh'
-      - '.github/workflows/windows.yml'
   # See ci.yml's identical input. It matters more here: the Windows desktop
   # app has never been built in CI, so a tag would be its first run ever.
   workflow_dispatch:
@@ -112,6 +102,18 @@ on:
         description: 'Time the mzML read with the mimalloc redirection on and off'
         type: boolean
         default: false
+      # A flake proof (doc/CI.md "Flake proofs"): the ctest job builds as
+      # always, then runs only the tests this regex selects, repeated until
+      # one fails (ctest --repeat until-fail:N); the build job and the full
+      # suite do not run. Its step is not "Test", so a tag never reuses it.
+      ctest_repeat:
+        description: 'Flake proof: run only the ctest tests matching this regex, repeated (empty = the normal suite)'
+        type: string
+        default: ''
+      ctest_repeat_count:
+        description: 'With ctest_repeat: until-fail count'
+        type: string
+        default: '200'
 
 # Read-only unless a job says otherwise (version and the uploaders read or
 # write the release draft).
@@ -242,17 +244,51 @@ jobs:
       # commit), judged by the allowlist of the base (.github/scripts/docs-only.sh:
       # a change to the allowlist or to .github/ is never documentation).
       # Tags, dispatches and anything else: code=true.
+      # The release pull request (head release/*, this repository) skips them
+      # too: its candidates (dispatches on the release branch, a superset of
+      # this run) are its CI and its merge gate (doc/CI.md, "Release pull
+      # requests"); a fork's branch of that name runs everything.
       - name: Documentation-only change?
         id: changes
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_REF: ${{ github.head_ref }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           set -uo pipefail
           code=true
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" == release/* ]]; then
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "### Release pull request: build and test jobs skipped (the candidates on $HEAD_REF are its CI)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; }; then
             code=$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')
             [ "$code" = false ] || code=true
+          fi
+          # A pull request runs the ctest only when it touches what the ctest
+          # builds and reads (the comment at pull_request above). docs-only.sh
+          # fetched both revisions; a git error runs the ctest.
+          if [ "$EVENT" = pull_request ] && [ "$code" = true ]; then
+            WIN_CTEST_PATHS=('src/*' 'include/*' 'test/*' 'data/*' 'tools/*' 'CMakeLists.txt' 'cmake/*' '.gitattributes'
+              '.github/env/*' '.github/scripts/build-openms-windows.sh' '.github/scripts/dotnet-fetch.sh'
+              '.github/scripts/openms-*.sh' '.github/workflows/windows.yml')
+            if files=$(git diff --no-renames --name-only "$BASE" "$GITHUB_SHA" 2>/dev/null) && [ -n "$files" ]; then
+              hit=''
+              while IFS= read -r f; do
+                for p in "${WIN_CTEST_PATHS[@]}"; do
+                  # shellcheck disable=SC2053  # the patterns are globs
+                  if [[ "$f" == $p ]]; then hit=$f; break 2; fi
+                done
+              done <<< "$files"
+              if [ -z "$hit" ]; then
+                code=false
+                echo "### No path the Windows ctest reads: job windows-x64 skipped (it reports as passed)" >> "$GITHUB_STEP_SUMMARY"
+              else echo "Windows ctest runs: $hit"; fi
+            else echo "::warning::could not diff $BASE..$GITHUB_SHA: the Windows ctest runs"; fi
+            echo "code=$code" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" = true ] || echo "### Documentation only: build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
@@ -351,8 +387,9 @@ jobs:
   # OpenMS install.
   windows-x64:
     name: windows-x64 build
-    # Not on a pull request: it runs the ctest job (windows-x64) only.
-    if: github.event_name != 'pull_request' && (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
+    # Not on a pull request (it runs the ctest job, windows-x64, only), nor
+    # for a flake proof (ctest_repeat).
+    if: github.event_name != 'pull_request' && inputs.ctest_repeat == '' && (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: windows-2022
     needs: [version]
     # read only: job release-assets attaches the assets, after job
@@ -1861,8 +1898,28 @@ jobs:
           echo "FASTAG_UV=$(cygpath -u "$U")" >> "$GITHUB_ENV"
       # 60: the suite takes ~16 minutes; a runner 3-4x slower than usual
       # (seen once) still fits, a hang does not hold the job for its 240.
+      - name: Repeat one test (flake proof, ctest_repeat)
+        if: inputs.ctest_repeat != ''
+        timeout-minutes: 120
+        shell: bash
+        env:
+          FASTAG_PYTHON: ${{ steps.validator-python.outputs.python-path }}
+          RE: ${{ inputs.ctest_repeat }}
+          N: ${{ inputs.ctest_repeat_count }}
+        run: |
+          set -o pipefail
+          [[ "$N" =~ ^[1-9][0-9]{0,3}$ ]] || { echo "::error::ctest_repeat_count must be 1-9999, got '$N'"; exit 1; }
+          FASTAG_PYTHON="${FASTAG_PYTHON//\\//}"; export FASTAG_PYTHON
+          SHARE=$(find "$WS/openms-install" -type d -path '*/share/OpenMS' 2>/dev/null | head -1)
+          [ -n "$SHARE" ] && export OPENMS_DATA_PATH="$SHARE"
+          export OMP_WAIT_POLICY=PASSIVE KMP_BLOCKTIME=0
+          n=$(ctest --test-dir fastag/build -N -R "$RE" | sed -n 's/^Total Tests: //p')
+          [ "${n:-0}" -gt 0 ] || { echo "::error::no ctest test matches '$RE'"; exit 1; }
+          echo "ctest -R '$RE' ($n tests) --repeat until-fail:$N"
+          ctest --test-dir fastag/build -R "$RE" --repeat "until-fail:$N" --output-on-failure --timeout 1500 2>&1 | tee ctest-repeat.log
+          echo "### Flake proof: \`ctest -R '$RE' --repeat until-fail:$N\` passed ($n tests)" >> "$GITHUB_STEP_SUMMARY"
       - name: Test
-        if: steps.test-reuse.outputs.reuse != 'true'
+        if: steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
         timeout-minutes: 60
         shell: bash
         env:
@@ -1913,7 +1970,7 @@ jobs:
           done
 
       - name: Collect the ctest validator reports
-        if: always() && steps.test-reuse.outputs.reuse != 'true'
+        if: always() && steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
         shell: bash
         run: |
           mkdir -p validator-reports
