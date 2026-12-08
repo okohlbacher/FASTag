@@ -2,9 +2,26 @@
 
 ## Unreleased
 
+Output changes only for `-qc_psm_calibration` tables that were refused before and for interval ends that read
+`inf`; every other output is byte-identical to 1.21.6.
+
+### Changed
+
+- `-qc_psm_calibration` accepts a table saved with a UTF-8 byte-order mark or with lines of only spaces or tabs:
+  the mark and those lines are skipped, and the report is exactly the one of the same table without them. Before,
+  such a table was refused (a warning, and the PSM estimate rows read n/a; 1.21.6 named the likely cause) (owner
+  decision on #322, #332).
+- `psm_estimate_high` (and `psm_estimate_low`) of the `-qc_out` TSV read `n/a` instead of `inf` when the value is
+  not a finite number, which a class factor near the largest double gives; the description says why. The app shows
+  the 90 % interval as n/a in that case (also for older reports that say `inf`) instead of leaving it out. An mzQC
+  report, also inside an mzPeak archive, has no PSM estimate (owner decision on #322, #332).
+
+## 1.21.6 (2026-12-08)
+
+1.21.5 was tagged but not published (candidate lookup bug, fixed by #327); its changes are part of 1.21.6.
+
 The opt-in `-delta_out` and `-delta_counts_out` reports gain columns and keys; existing columns, rows and keys are
-unchanged, and no option changes. The tag output and every other report are byte-identical, except the `-qc_out`
-PSM estimate rows in the two `-qc_psm_calibration` edge cases under Changed.
+unchanged, the tag output and every other report are byte-identical to 1.21.4, and no option or default changes.
 
 ### Added
 
@@ -17,22 +34,7 @@ PSM estimate rows in the two `-qc_psm_calibration` edge cases under Changed.
   modification the spectra with that shift and the sited ones, five new `check_*` rows); existing columns, rows and
   keys are unchanged. The counts are spectra with a shift, not a share of the sample. The app's mass-shift table,
   By residue view and Overview name rows by their composition when no common Unimod name fits, and isotope
-  variants after their parent.
-
-### Changed
-
-- `-qc_psm_calibration` accepts a table saved with a UTF-8 byte-order mark or with lines of only spaces or tabs:
-  the mark and those lines are skipped, and the report is exactly the one of the same table without them. Before,
-  such a table was refused (a warning, and the PSM estimate rows read n/a; 1.21.5 named the likely cause) (owner
-  decision on #322).
-- `psm_estimate_high` (and `psm_estimate_low`) of the `-qc_out` TSV read `n/a` instead of `inf` when the value is
-  not a finite number, which a class factor near the largest double gives; the description says why. The app shows
-  the 90 % interval as n/a in that case (also for older reports that say `inf`) instead of leaving it out. An mzQC
-  report, also inside an mzPeak archive, has no PSM estimate (owner decision on #322).
-
-## 1.21.5 (2026-12-08)
-
-Maintenance release. **Output is byte-identical to 1.21.4**; defaults and options are unchanged.
+  variants after their parent (#324).
 
 ### Fixed
 
@@ -55,7 +57,7 @@ Maintenance release. **Output is byte-identical to 1.21.4**; defaults and option
 - CI and release checks: the tag run's macOS install check runs on the project's own Mac in a clean room (#319);
   the release scripts treat a GitHub API error as unknown and retry instead of failing (#323); two flaky app tests
   are fixed (#321); Windows tests cover the output replacement (#320); doc/CI.md describes the Homebrew tap update
-  (#318).
+  (#318); the release lookup no longer refuses a candidate because of a skipped job (#327).
 
 ## 1.21.4 (2026-12-07)
 
