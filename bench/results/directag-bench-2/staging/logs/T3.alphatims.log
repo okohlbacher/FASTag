@@ -1,0 +1,60 @@
+2026-12-08 06:22:43> Platform information:
+2026-12-08 06:22:43> system        - Linux
+2026-12-08 06:22:43> release       - 6.8.0-147-generic
+2026-12-08 06:22:43> version       - #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026
+2026-12-08 06:22:43> machine       - x86_64
+2026-12-08 06:22:43> processor     - x86_64
+2026-12-08 06:22:43> cpu count     - 224
+2026-12-08 06:22:43> cpu frequency - 2534.32 Mhz
+2026-12-08 06:22:43> ram           - 1119.7/2267.6 Gb (available/total)
+2026-12-08 06:22:43> 
+2026-12-08 06:22:43> Python information:
+2026-12-08 06:22:43> alphabase  - 1.10.2
+2026-12-08 06:22:43> alpharaw   - 0.7.1
+2026-12-08 06:22:43> alphatims  - 1.1.1
+2026-12-08 06:22:43> bokeh      - 
+2026-12-08 06:22:43> click      - 8.1.8
+2026-12-08 06:22:43> datashader - 
+2026-12-08 06:22:43> h5py       - 3.14.0
+2026-12-08 06:22:43> hvplot     - 
+2026-12-08 06:22:43> jinja2     - 
+2026-12-08 06:22:43> numba      - 0.60.0
+2026-12-08 06:22:43> pandas     - 2.3.1
+2026-12-08 06:22:43> psutil     - 7.0.0
+2026-12-08 06:22:43> python     - 3.9.23
+2026-12-08 06:22:43> python-lzf - 
+2026-12-08 06:22:43> pyzstd     - 0.17.0
+2026-12-08 06:22:43> selenium   - 
+2026-12-08 06:22:43> tqdm       - 4.67.1
+2026-12-08 06:22:43> 
+2026-12-08 06:22:43> You are currently using AlphaTims version 1.1.1. However, the latest version of AlphaTims on GitHub is 1.1.2-dev0. Checkout https://github.com/MannLabs/alphatims.git for instructions on how to update AlphaTims...
+2026-12-08 06:22:43> 
+2026-12-08 06:22:43> Running CLI command `alphatims export mgf` with parameters:
+2026-12-08 06:22:43> bruker_raw_data             - /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:43> centroiding_window          - 5
+2026-12-08 06:22:43> disable_log_stream          - True
+2026-12-08 06:22:43> disable_overwrite           - False
+2026-12-08 06:22:43> keep_n_most_abundant_peaks  - -1
+2026-12-08 06:22:43> log_file                    - /scratch/kohlbach/directag-bench-2-stage/logs/T3.alphatims.log
+2026-12-08 06:22:43> output_folder               - /scratch/kohlbach/directag-bench-2-stage/tmp/T3/export
+2026-12-08 06:22:43> threads                     - 32
+2026-12-08 06:22:43> 
+2026-12-08 06:22:44> Importing data from /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:44> Using .d import for /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:44> Reading frame metadata for /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:45> Memory-mapped arrays are written to temporary directory /tmp/temp_mmap_f2dnlh9o. Cleanup of this folder is OS dependent and might need to be triggered manually!Current space: 507,568,295,936
+2026-12-08 06:22:45> Reading 33,706 frames with 975,432,031 detector events for /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:55> Indexing /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d...
+2026-12-08 06:22:55> Opening handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:55> Fetching mobility values from /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:55> Closing handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:55> WARNING: Acquisition software is Bruker otofControl, mz min/max values are assumed to be 5 m/z wider than defined in analysis.tdf!
+2026-12-08 06:22:55> Opening handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:55> Fetching mz values from /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:55> Closing handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:55> Indexing quadrupole dimension
+2026-12-08 06:22:56> Successfully imported data from /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d
+2026-12-08 06:22:58> Indexing spectra of /scratch/kohlbach/directag-bench-2-stage/tmp/T3/raw/TAU1_CTX_Slot1-53_1_12531.d...
+2026-12-08 06:23:09> Exporting profile spectra to /scratch/kohlbach/directag-bench-2-stage/tmp/T3/export/TAU1_CTX_Slot1-53_1_12531.mgf...
+2026-12-08 06:24:08> Succesfully wrote 261,942 spectra to /scratch/kohlbach/directag-bench-2-stage/tmp/T3/export/TAU1_CTX_Slot1-53_1_12531.mgf.
+2026-12-08 06:24:08> Analysis done in 84.51 seconds.

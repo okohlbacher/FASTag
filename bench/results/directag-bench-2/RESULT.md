@@ -64,8 +64,28 @@ DirecTag/FASTag ratios, median (range over the runs), from `classes.tsv`:
 | [main-1216](results/main-1216/) | 2026-12-08 06:30–10:19 | COMPLETE, but **no general wording**: FASTag refused every A1 run (PXD080350, a narrow-window DIA run that the selection rule of §4 did not catch; `raw_dia`). Kept unchanged as a record. Its 11 other runs gave 24× (2.4–48) wall time at 128 threads, 4.6× (2.8–9.4) on one core and 12× (0.88–16) peak memory. |
 | [amend1-1218](results/amend1-1218/) | 2026-12-08 12:18–15:31 | COMPLETE (grid check: 0 missing, extra or duplicate rows); A1 replaced by A2 (PXD061848, Orbitrap Astral DDA) under amendment 1; all 12 runs readable by both DirecTag builds and in the cohort. **The headline comes from this session alone**; no row of main-1216 is reused. |
 
-Each session folder holds the outputs of `summarize.py`: `HEADLINE.md` (the wording or why there is none, and every
-run's fate), `classes.tsv` (per class, per size tier and overall, for each thread count: n, median, range with the
-runs attaining it), `ratios.tsv` (per run and thread count), `cells.tsv` (median wall time, CPU time and peak RSS per
-arm, tool, run and thread count), `accounting.tsv` (accession, MGF blocks, readability, fate), `b1.tsv` and
-`b2.tsv`. The per-run rows (`raw.tsv`) and the other session records of §8 are not in this folder.
+## Records (PREREG §8)
+
+Each session folder holds the session records as the harness wrote them on dax, and the outputs of `summarize.py`.
+
+- **Session records**: `raw.tsv` (one row per run, warm-ups included: arm, tool, build, input, threads, CPU set,
+  gate wait, busy fraction and load, exit status, run status, wall, user and system time, peak RSS, spectra read,
+  tag records and the tag file's sha256), `STATUS` (progress log), `COMPLETE`, `DONE`, `last.txt`,
+  `grid-check.txt` (missing, extra and duplicate rows against the plan), `preflight.txt` (frozen files, binaries and
+  inputs checked), `binary.sha256`, `fastag-version.txt`, `frozen-SHA256SUMS`, `runs.tsv`, `inputs.sha256` and
+  `inputs.tsv` (the staged MGF and mzML files with their MGF block counts), `readability.tsv` (both DirecTag
+  builds), `cpusets.tsv`, `lscpu.txt`, `uname.txt` and `free.txt`.
+- **Outputs of `summarize.py`**: `HEADLINE.md` (the wording or why there is none, and every run's fate),
+  `classes.tsv` (per class, per size tier and overall, for each thread count: n, median, range with the runs
+  attaining it), `ratios.tsv` (per run and thread count), `cells.tsv` (median wall time, CPU time and peak RSS per
+  arm, tool, run and thread count), `accounting.tsv` (accession, MGF blocks, readability, fate), `b1.tsv` and
+  `b2.tsv`. `python3 summarize.py results/<session> <out>` rebuilds all seven, byte for byte, from the records in
+  the same folder.
+
+[staging/](staging/) holds the staging records from `data`, where `stage2.sh` ran: `STATUS` (both staging passes,
+the second after amendment 1, with each run's MGF blocks), `done/` (per run: route, source file and digest, output
+digests), and `logs/` (source digests, FileConverter, 7-Zip, AlphaTims and `mgf-filter` logs, the converters'
+digests and versions, and the sha256 check of the copy on dax). A1's files there are from the first pass.
+
+Not published: the MGF and mzML inputs (public deposits or files made from them; `inputs.sha256` and the source digests
+identify them) and the tag files (their sha256 per run is in `raw.tsv`).
