@@ -408,22 +408,28 @@ export default function SpectrumPanel({ target, source, tags: tagsFile, placemen
   }, [spectrum, ladder, term, residues, tctx])
   // The peptide's fragments in the layer of the tag drawn.
   const ruler = useMemo(() => (cand && ladder && ladder.charge > 0 ? rulerOf(cand, ladder.series, ladder.charge, residues) : null), [cand, ladder, residues])
-  // Mass errors of the tag drawn.
+  // Mass errors of each line drawn with a step on the peaks (the b and the y
+  // line, #127; owner feedback 2026-12-08: before, the tag drawn's only).
   const strip = useMemo((): ErrorStrip | null => {
-    if (!spectrum || !ladder || !ladder.complete) return null
+    if (!spectrum || !ladder) return null
     const ppmUnit = spectrum.toleranceUnit === 'ppm'
     const mzOf = (p: Ladder['positions'][number]): number => p.mz ?? p.expected
-    const steps: StripPoint[] = []
-    const drift: StripPoint[] = [{ mz: mzOf(ladder.positions[0]), value: 0 }]
-    let cum = 0
-    let from = ladder.positions[0]
-    for (const p of ladder.positions.slice(1)) {
-      if (p.peak == null || p.deltaMz == null) continue
-      cum += p.deltaMz
-      steps.push({ mz: (mzOf(from) + mzOf(p)) / 2, value: ppmUnit ? (p.deltaPpm ?? 0) : p.deltaMz })
-      drift.push({ mz: mzOf(p), value: ppmUnit ? (cum / mzOf(p)) * 1e6 : cum })
-      from = p
-    }
+    const lines = one.flatMap((l): StripLine[] => {
+      if (l.positions.length === 0) return []
+      const steps: StripPoint[] = []
+      const drift: StripPoint[] = [{ mz: mzOf(l.positions[0]), value: 0 }]
+      let cum = 0
+      let from = l.positions[0]
+      for (const p of l.positions.slice(1)) {
+        if (p.peak == null || p.deltaMz == null) continue
+        cum += p.deltaMz
+        steps.push({ mz: (mzOf(from) + mzOf(p)) / 2, value: ppmUnit ? (p.deltaPpm ?? 0) : p.deltaMz })
+        drift.push({ mz: mzOf(p), value: ppmUnit ? (cum / mzOf(p)) * 1e6 : cum })
+        from = p
+      }
+      return steps.length > 0 ? [{ series: l.series, alt: l !== ladder, steps, drift }] : []
+    })
+    if (lines.length === 0) return null
     const onPeptide: StripPoint[] = []
     if (ruler && ruler.series === ladder.series && ruler.charge === ladder.charge) {
       const peaks = ladder.positions.map((p) => p.peak).filter((p): p is number => p != null)
@@ -434,8 +440,8 @@ export default function SpectrumPanel({ target, source, tags: tagsFile, placemen
         onPeptide.push({ mz: x, value: ppmUnit ? (d / x) * 1e6 : d })
       })
     }
-    return { unit: spectrum.toleranceUnit, tolerance: spectrum.tolerance, steps, drift, onPeptide }
-  }, [spectrum, ladder, ruler])
+    return { unit: spectrum.toleranceUnit, tolerance: spectrum.tolerance, lines, onPeptide }
+  }, [spectrum, ladder, one, ruler])
   const plotRuler = useMemo((): PlotRuler | null => {
     if (!ruler || !spectrum) return null
     // Bold: the residues the tag drawn reads as the peptide has them.
@@ -854,15 +860,23 @@ export interface StripPoint {
   mz: number
   value: number
 }
+/// One ladder line's mass errors in the strip, in the colour of its line.
+export interface StripLine {
+  series: Ladder['series']
+  // The other line's colour (the plot's 'alt'): not the line of the tag drawn.
+  alt: boolean
+  // Each step on the peaks: observed minus expected distance of its two peaks.
+  steps: StripPoint[]
+  // The same, summed from the line's first peak.
+  drift: StripPoint[]
+}
 /// Mass errors under the plot, in the run's tolerance unit.
 export interface ErrorStrip {
   unit: string
   tolerance: number
-  // Each step of the tag drawn: observed minus expected distance of its peaks.
-  steps: StripPoint[]
-  // The same, summed from the tag's first peak.
-  drift: StripPoint[]
-  // Its peaks against the peptide's fragments.
+  // Each line drawn with a step on the peaks (b/c and y/z, #127).
+  lines: StripLine[]
+  // The peaks of the tag drawn against the peptide's fragments.
   onPeptide: StripPoint[]
 }
 const STRIP_H = 64
@@ -920,7 +934,7 @@ export function StickPlot({
   for (let i = 0; i < mz.length; i++) if (inView(mz[i]) && int[i] > top) top = int[i]
   if (top <= 0) top = 1
   // The error strip: zero in the middle, the scale wide enough for every value.
-  const sMax = strip ? Math.max(strip.tolerance, ...[...strip.steps, ...strip.drift, ...strip.onPeptide].map((q) => Math.abs(q.value))) * 1.1 || 1 : 1
+  const sMax = strip ? Math.max(strip.tolerance, ...[...strip.lines.flatMap((l) => [...l.steps, ...l.drift]), ...strip.onPeptide].map((q) => Math.abs(q.value))) * 1.1 || 1 : 1
   const num = (v: number): string => (strip?.unit === 'Da' ? v.toFixed(3) : v.toFixed(1))
   // The labels left of the plot: each line's series ("as b?"), the
   // ruler's ("y 2+ DB"), the strip's scale. The margin fits the widest, as
@@ -1195,18 +1209,30 @@ export function StickPlot({
             <text x={padL - LABEL_GAP} y={sTop + sH} className="sp-tick" textAnchor="end" data-left="">
               −{num(sMax)}
             </text>
-            <text x={W - PAD.r} y={H - 2} className="sp-tick" textAnchor="end">
+            <text x={W - PAD.r} y={H - 2} className="sp-tick" textAnchor="end" data-strip-caption="">
               mass error ({strip.unit}; band: the run&apos;s tolerance) ● each step · line: summed from the first peak
+              {/* Two lines: which colour is which series, as on the plot. */}
+              {strip.lines.length > 1 && ' ·'}
+              {strip.lines.length > 1 &&
+                strip.lines.map((l, li) => (
+                  <tspan key={`k${li}`} className={`sp-strip-key${l.alt ? ' alt' : ''}`}>
+                    {` ● ${l.series}`}
+                  </tspan>
+                ))}
               {strip.onPeptide.length > 0 ? ' · × peak against the peptide' : ''}
             </text>
-            {strip.drift.length > 1 && (
-              <polyline
-                points={strip.drift
-                  .filter((q) => inView(q.mz))
-                  .map((q) => `${X(q.mz)},${SY(q.value)}`)
-                  .join(' ')}
-                className="sp-strip-drift"
-              />
+            {strip.lines.map((l, li) =>
+              l.drift.length > 1 ? (
+                <polyline
+                  key={`d${li}`}
+                  points={l.drift
+                    .filter((q) => inView(q.mz))
+                    .map((q) => `${X(q.mz)},${SY(q.value)}`)
+                    .join(' ')}
+                  className={`sp-strip-drift${l.alt ? ' alt' : ''}`}
+                  data-drift={l.series}
+                />
+              ) : null
             )}
             {strip.onPeptide.map((q, k) =>
               inView(q.mz) ? (
@@ -1217,12 +1243,14 @@ export function StickPlot({
                 </g>
               ) : null
             )}
-            {strip.steps.map((q, k) =>
-              inView(q.mz) ? (
-                <circle key={`s${k}`} cx={X(q.mz)} cy={SY(q.value)} r={3} className="sp-strip-step" data-step-error="">
-                  <title>{tip('Step', q)}</title>
-                </circle>
-              ) : null
+            {strip.lines.map((l, li) =>
+              l.steps.map((q, k) =>
+                inView(q.mz) ? (
+                  <circle key={`s${li}:${k}`} cx={X(q.mz)} cy={SY(q.value)} r={3} className={`sp-strip-step${l.alt ? ' alt' : ''}`} data-step-error={l.series}>
+                    <title>{tip(`${l.series} step`, q)}</title>
+                  </circle>
+                ) : null
+              )
             )}
           </g>
         )}
