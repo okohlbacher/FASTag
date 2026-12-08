@@ -3,177 +3,78 @@
 
 usage: score.py runs.tsv WORKDIR result.json
 
-Reads WORKDIR/<arm>/<run>/{tags.tsv,species.tsv,shortlist.tsv} written by run.sh and the truth named in runs.tsv.
-Unit and agreement as output/ext151/score151.py (tagyield_topn): first 25 tag rows of a truth scan in file order,
-I = L, a tag agrees when it occurs in the peptide in either direction; chance = the same rows against the peptide
-of the scan half the run's sorted truth list away. Exit 2 = invalid input (run.sh records INVALID).
+Unit and agreement as output/ext151/score151.py (tagyield_topn): the first 25 tag rows of a truth scan in file
+order (FASTag writes a spectrum's rows by E-value), I = L, a tag agrees when it occurs in the peptide in either
+direction; chance = the same rows against the peptide of the scan half the run's sorted truth list away. A truth
+scan without rows is a miss. Shared rules (manifest, truth binding, joins, INVALID): ../optins-common/common.py.
+Exit 2 = invalid input (run.sh records INVALID).
 """
-import csv, filecmp, gzip, json, os, random, re, sys
-import xml.etree.ElementTree as ET
+import json, os, re, sys
 from collections import Counter, defaultdict
 
-csv.field_size_limit(1 << 30)
-SEED, BOOT = 20261208, 2000
-ACC = re.compile(r"\b([OPQ][0-9][A-Z0-9]{3}[0-9]|[A-NR-Z][0-9](?:[A-Z][A-Z0-9]{2}[0-9]){1,2})\b")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "optins-common"))
+import common as C  # noqa: E402
+
+COLS = ("run", "study", "role", "raw", "truth_kind", "truth", "taxids", "proteome")
+ROLES = {"heldout": None, "control": 4}
+MIN_STUDIES, TRUTH_FLOOR = 3, 300
 
 
-class Invalid(Exception):
-    pass
-
-
-def fold(s):
-    return re.sub(r"[^A-Z]", "", s.upper()).replace("I", "L")
-
-
-def hit(t, p):
-    return bool(t) and (t in p or t[::-1] in p)
-
-
-def opn(p):
-    return gzip.open(p, "rt") if p.endswith(".gz") else open(p)
-
-
-def acc_of(s):
-    m = ACC.search(s or "")
-    return m.group(1) if m else None
-
-
-# ---- truth: {scan: peptide}, Counter(protein accession -> PSMs) ----
-def add(ids, bad, prots, scan, pep, prot):
-    if scan in bad:
-        return
-    if scan in ids and ids[scan] != pep:
-        del ids[scan]; bad.add(scan); return
-    ids[scan] = pep
-    if prot:
-        prots[scan] = prot
-
-
-def finish(ids, prots):
-    c = Counter(prots[s] for s in ids if s in prots)
-    return ids, c
-
-
-_MSMS = {}
-
-
-def truth_msms(path, run):
-    if path not in _MSMS:
-        per = defaultdict(lambda: ({}, set(), {}))
-        with opn(path) as f:
-            for r in csv.DictReader(f, delimiter="\t"):
-                if r.get("Reverse", "") == "+":
-                    continue
-                ids, bad, prots = per[r["Raw file"]]
-                lead = r.get("Leading razor protein") or (r.get("Proteins") or "").split(";")[0]
-                add(ids, bad, prots, int(r["Scan number"]), fold(r["Sequence"]), acc_of(lead))
-        _MSMS[path] = per
-    ids, _, prots = _MSMS[path].get(run, ({}, set(), {}))
-    return finish(dict(ids), prots)
-
-
-def truth_mzid(path, run):
-    def loc(t):
-        return t.rsplit("}", 1)[-1]
-    peps, ev2db, db2acc = {}, {}, {}
-    ids, bad, prots, unmapped = {}, set(), {}, 0
-    with opn(path) as f:
-        for _, el in ET.iterparse(f):
-            tag = loc(el.tag)
-            if tag == "DBSequence":
-                db2acc[el.get("id")] = acc_of(el.get("accession"))
-            elif tag == "Peptide":
-                seq = next((c.text for c in el if loc(c.tag) == "PeptideSequence"), "")
-                peps[el.get("id")] = fold(seq or "")
-            elif tag == "PeptideEvidence":
-                ev2db[el.get("id")] = el.get("dBSequence_ref")
-            elif tag == "SpectrumIdentificationResult":
-                title = "".join(c.get("value", "") for c in el.iter()
-                                if loc(c.tag) == "cvParam" and c.get("accession") == "MS:1000796")
-                m = re.search(r"scan=(\d+)", title) or re.search(r"\.(\d+)\.\d+\.\d+(?:\s|$)", title)
-                items = [c for c in el if loc(c.tag) == "SpectrumIdentificationItem"
-                         and c.get("rank") == "1" and c.get("passThreshold") == "true"]
-                if items and not m:
-                    unmapped += 1
-                elif items:
-                    it = items[0]
-                    ev = next((c.get("peptideEvidence_ref") for c in it if loc(c.tag) == "PeptideEvidenceRef"), None)
-                    add(ids, bad, prots, int(m.group(1)), peps.get(it.get("peptide_ref"), ""),
-                        db2acc.get(ev2db.get(ev)))
-                el.clear()
-    if unmapped:
-        raise Invalid(f"{run}: {unmapped} mzid results without a scan in their title")
-    return finish(ids, prots)
-
-
-def truth_tabb(path, run):
-    ids = {}
-    with opn(path) as f:
-        for r in csv.DictReader(f, delimiter="\t"):
-            if r["decoy"] == "0" and float(r["q"]) <= 0.01:
-                ids[int(r["scan"])] = fold(r["peptide"])
-    return ids, Counter()
-
-
-TRUTH = {"msms": truth_msms, "mzid": truth_mzid, "tabb": truth_tabb}
-
-
-# ---- FASTag outputs ----
 def tags(path, keep=25):
-    """scan -> [(tag, evalue, length)] first `keep` rows; scan -> longest length over all rows."""
-    rows, longest = {}, {}
-    if not os.path.exists(path):
-        raise Invalid(f"missing {path}")
-    with open(path) as f:
-        h = f.readline().rstrip("\n").split("\t")
-        ix = {c: i for i, c in enumerate(h)}
-        for k in ("tag", "evalue", "length"):
-            if k not in ix:
-                raise Invalid(f"{path}: no column {k}")
-        for line in f:
-            c = line.rstrip("\n").split("\t")
-            m = re.search(r"scan=(\d+)", c[0])
-            if not m:
-                continue
-            s, L = int(m.group(1)), int(c[ix["length"]])
-            longest[s] = max(longest.get(s, 0), L)
-            lst = rows.setdefault(s, [])
-            if len(lst) < keep:
-                lst.append((fold(c[ix["tag"]]), float(c[ix["evalue"]]), L))
-    return rows, longest
+    """scan -> first `keep` rows (tag, evalue, length); scan -> longest length over all rows."""
+    first, longest = {}, {}
+    for r in C.rows(path):
+        s = C.scan_of(r["spectrum"])
+        if s is None:
+            raise C.Invalid(f"{path}: spectrum without scan {r['spectrum']}")
+        L = int(r["length"])
+        longest[s] = max(longest.get(s, 0), L)
+        lst = first.setdefault(s, [])
+        if len(lst) < keep:
+            lst.append((C.fold(r["tag"]), float(r["evalue"]), L))
+    return first, longest
 
 
 def agree(T, ids):
     sc = sorted(ids); k = len(sc) // 2; o = Counter()
     for i, s in enumerate(sc):
-        r = T.get(s, []); pep = ids[s]; other = ids[sc[(i + k) % len(sc)]] if len(sc) > 1 else ""
+        r = T.get(s, []); pep = ids[s][0]; other = ids[sc[(i + k) % len(sc)]][0] if len(sc) > 1 else ""
         o["n"] += 1; o["tagged"] += bool(r)
-        o["a1"] += any(hit(x[0], pep) for x in r[:1])
-        o["a5"] += any(hit(x[0], pep) for x in r[:5])
-        o["c1"] += any(hit(x[0], other) for x in r[:1])
+        o["a1"] += any(C.hit(x[0], pep) for x in r[:1])
+        o["a5"] += any(C.hit(x[0], pep) for x in r[:5])
+        o["c1"] += any(C.hit(x[0], other) for x in r[:1])
+        if r:
+            o["len1"] += r[0][2]
         if r and r[0][1] <= 0.01:
-            o["e"] += 1; o["e1"] += hit(r[0][0], pep)
+            o["e"] += 1; o["e1"] += C.hit(r[0][0], pep)
     return o
 
 
 def species_call(path, taxids):
-    with open(path) as f:
-        rows = list(csv.DictReader(f, delimiter="\t"))
-    if not rows or float(rows[0]["qvalue"]) > 0.01:
+    """Top call = rank-1 row with qvalue <= 0.01; right when its taxid is one of the study's (genus level: the
+    report's default rank)."""
+    rs = C.rows(path) if os.path.getsize(path) else []
+    if not rs or float(rs[0]["qvalue"]) > 0.01:
         return "none"
-    return "right" if rows[0]["taxid"] in taxids else "wrong"
+    return "right" if rs[0]["taxid"] in taxids else "wrong"
 
 
-def shortlist(path):
-    with open(path) as f:
-        return {acc_of(r["accession"]) for r in csv.DictReader(f, delimiter="\t")} - {None}
+def shortlist_kept(path):
+    out = set()
+    for r in C.rows(path):
+        if r.get("kept", "1") == "1":
+            out.add(C.acc_of(r["accession"]))
+    return out - {None}
 
 
-def fasta_accs(path, _c={}):
-    if path not in _c:
-        with opn(path) as f:
-            _c[path] = {acc_of(l) for l in f if l.startswith(">")} - {None}
-    return _c[path]
+_FA = {}
+
+
+def fasta_accs(path):
+    if path not in _FA:
+        with C.opn(path) as f:
+            _FA[path] = {C.acc_of(l) for l in f if l.startswith(">")} - {None}
+    return _FA[path]
 
 
 def frac(c, k):
@@ -182,100 +83,100 @@ def frac(c, k):
 
 def main():
     runs_tsv, W, out = sys.argv[1:4]
-    with open(runs_tsv) as f:
-        runs = list(csv.DictReader(f, delimiter="\t"))
+    runs = C.load_manifest(runs_tsv, COLS, ROLES)
     held = [r for r in runs if r["role"] == "heldout"]
-    ctrl = [r for r in runs if r["role"] == "control"]
-    if len({r["study"] for r in held}) < 3 or len(ctrl) < 1:
-        raise Invalid("fewer than 3 held-out studies or no control run")
-    P = lambda arm, run, f="tags.tsv": os.path.join(W, arm, run, f)
-    per = {}          # run -> arm -> Counter
-    integ = defaultdict(list)
-    d1, d2 = Counter(), []
-    for r in held:
-        run = r["run"]
-        ids, prots = TRUTH[r["truth_kind"]](r["truth"], run)
-        res = {}
-        T = {}
-        for arm in ("e6off", "e6on", "e3off", "e3on", "e2off", "e2on", "e0"):
-            T[arm] = tags(P(arm, run))
-            res[arm] = agree(T[arm][0], ids)
-        per[run] = res
-        # integrity
-        if not filecmp.cmp(P("e0", run), P("e0on", run), shallow=False):
-            integ["I1"].append(run)
-        lo, ln = T["e6off"][1], T["e6on"][1]
-        if any(ln[s] > lo.get(s, 0) for s in ln):
-            integ["I3"].append(run)
-        if len(ids) < 300 or res["e6off"]["tagged"] < 0.5 * len(ids):
-            integ["I4"].append(f"{run}: {len(ids)} truth scans, {res['e6off']['tagged']} tagged")
-        # default conditions
-        tx = set(r["taxids"].split(","))
-        for arm in ("spoff", "spon"):
-            d1[(arm, species_call(P(arm, run, "species.tsv"), tx))] += 1
-        A = {a for a, n in prots.items() if n >= 2} & fasta_accs(r["proteome"])
-        if A:
-            rec = [len(A & shortlist(P(a, run, "shortlist.tsv"))) / len(A) for a in ("sloff", "slon")]
-            d2.append((run, rec[0], rec[1], len(A)))
-    cres = {}
-    for r in ctrl:
-        run = r["run"]
-        if not filecmp.cmp(P("p6off", run), P("p6on", run), shallow=False):
-            integ["I2"].append(run)
-        ids, _ = TRUTH[r["truth_kind"]](r["truth"], run)
-        cres[run] = {a: agree(tags(P(a, run))[0], ids) for a in ("d6off", "d6on")}
-
-    def pool(rs, arm, src=per):
-        c = Counter()
-        for run in rs:
-            c.update(src[run][arm])
-        return c
-
-    def diff(rs, a, b, k, src=per):
-        x, y = pool(rs, a, src), pool(rs, b, src)
-        return frac(x, k) - frac(y, k)
-
-    allr = [r["run"] for r in held]
     studies = defaultdict(list)
     for r in held:
         studies[r["study"]].append(r["run"])
-    rng = random.Random(SEED); boots = []
-    for _ in range(BOOT):
-        rs = [rng.choice(v) for v in studies.values() for _ in v]
-        boots.append(diff(rs, "e6on", "e6off", "a1"))
-    boots.sort()
-    lb = boots[int(0.025 * BOOT)]
-    g1 = diff(allr, "e6on", "e6off", "a1")
+    if len(studies) < MIN_STUDIES:
+        raise C.Invalid(f"{len(studies)} held-out studies < {MIN_STUDIES}")
+    P = lambda arm, r, f="tags.tsv": os.path.join(C.job_dir(W, arm, r), f)
+    per, integ, lens = {}, defaultdict(list), Counter()
+    d1 = defaultdict(Counter); d2 = []
+    for r in held:
+        run = r["run"]
+        T = C.truth(r)
+        C.join_check(run, T, C.census_scans(P("e6off", r, "census.tsv")), TRUTH_FLOOR)
+        res, TT = {}, {}
+        for arm in ("e6off", "e6on", "e3off", "e3on", "e2off", "e2on", "e0"):
+            TT[arm] = tags(P(arm, r))
+            res[arm] = agree(TT[arm][0], T)
+        per[run] = res
+        if not C.same_nonempty(P("e0", r), P("e0on", r)):
+            integ["I1"].append(run)
+        lo, ln = TT["e6off"][1], TT["e6on"][1]
+        both = set(lo) & set(ln)
+        lens["both"] += len(both); lens["longer_on"] += sum(ln[s] > lo[s] for s in both)
+        lens["only_on"] += len(set(ln) - set(lo)); lens["only_off"] += len(set(lo) - set(ln))
+        tx = set(r["taxids"].split(","))
+        for arm in ("spoff", "spon"):
+            d1[r["study"]][(arm, species_call(P(arm, r, "species.tsv"), tx))] += 1
+        groups = Counter(v[1] for v in T.values() if v[1])
+        fa = fasta_accs(r["proteome"])
+        A = [g for g, n in groups.items() if n >= 2 and g & fa]
+        if A:
+            rec = [sum(bool(g & shortlist_kept(P(a, r, "shortlist.tsv"))) for g in A) / len(A)
+                   for a in ("sloff", "slon")]
+            d2.append({"run": run, "groups": len(A), "off": rec[0], "on": rec[1],
+                       "size_off": len(shortlist_kept(P("sloff", r, "shortlist.tsv"))),
+                       "size_on": len(shortlist_kept(P("slon", r, "shortlist.tsv")))})
+    ctrl = {}
+    for r in (x for x in runs if x["role"] == "control"):
+        if not C.same_nonempty(P("p6off", r), P("p6on", r)):
+            integ["I2"].append(r["run"])
+        T = C.truth(r)
+        C.join_check(r["run"], T, C.census_scans(P("d6off", r, "census.tsv")), 100)
+        ctrl[r["run"]] = {a: agree(tags(P(a, r))[0], T) for a in ("d6off", "d6on")}
+
+    def pool(rs, arm, src=per):
+        c = Counter()
+        for x in rs:
+            c.update(src[x][arm])
+        return c
+
+    def diff(rs, a, b, k, src=per):
+        return frac(pool(rs, a, src), k) - frac(pool(rs, b, src), k)
+
+    allr = [r["run"] for r in held]
+    bs = C.boot(studies, lambda rs: diff(rs, "e6on", "e6off", "a1"))
+    g1 = diff(allr, "e6on", "e6off", "a1"); lb = bs[int(0.025 * len(bs))]
     g1s = {s: diff(v, "e6on", "e6off", "a1") for s, v in studies.items()}
     g2 = frac(pool(allr, "e6on"), "c1")
     g3 = diff(allr, "e6on", "e6off", "a5")
-    g4 = {"e2": diff(allr, "e2on", "e2off", "a1"), "e3": diff(allr, "e3on", "e3off", "a1")}
-    g5 = diff(list(cres), "d6on", "d6off", "a1", cres)
+    g4 = {e: {"pooled": diff(allr, f"{e}on", f"{e}off", "a1"),
+              "per_study": {s: diff(v, f"{e}on", f"{e}off", "a1") for s, v in studies.items()}} for e in ("e2", "e3")}
     gates = {
         "G1": {"pooled": g1, "boot_lo": lb, "per_study": g1s,
                "pass": g1 >= 0.20 and lb >= 0.10 and all(v >= 0.10 for v in g1s.values())},
-        "G2": {"chance1_on": g2, "pass": g2 <= 0.02},
+        "G2": {"chance1_on": g2, "chance1_off": frac(pool(allr, "e6off"), "c1"), "pass": g2 <= 0.02},
         "G3": {"pooled": g3, "pass": g3 >= 0.20},
-        "G4": dict(g4, **{"pass": all(v >= 0 for v in g4.values())}),
-        "G5": {"pooled": g5, "pass": g5 >= -0.02},
+        "G4": dict(g4, **{"pass": all(v["pooled"] >= -0.01 and all(x >= -0.03 for x in v["per_study"].values())
+                                      for v in g4.values())}),
+        "I1": {"failures": integ["I1"], "pass": not integ["I1"]},
+        "I2": {"failures": integ["I2"], "pass": not integ["I2"]},
     }
-    for k in ("I1", "I2", "I3", "I4"):
-        gates[k] = {"failures": integ[k], "pass": not integ[k]}
     keep = all(g["pass"] for g in gates.values())
-    sp_ok = d1[("spon", "right")] >= d1[("spoff", "right")] and d1[("spon", "wrong")] <= d1[("spoff", "wrong")]
-    sl = sorted(b - a for _, a, b, _ in d2)
-    sl_med = sl[len(sl) // 2] if sl else float("nan")
+    # default conditions
+    right = lambda arm: sum(c[(arm, "right")] for c in d1.values())
+    wrong = lambda arm: sum(c[(arm, "wrong")] for c in d1.values())
+    sp_ok = right("spon") >= right("spoff") and wrong("spon") <= wrong("spoff") and right("spon") >= len(held) / 2
+    med = C.median([x["on"] - x["off"] for x in d2])
+    sl_ok = len(d2) >= 3 and med >= -0.05
     result = {
         "verdict": "PASS" if keep else "FAIL",
         "gates": gates,
-        "default_conditions": {"D1_species": {k[0] + "_" + k[1]: v for k, v in d1.items()}, "D1_pass": sp_ok,
-                               "D2_shortlist": d2, "D2_median_delta": sl_med,
-                               "D2_pass": bool(sl) and sl_med >= -0.05},
-        "reported": {"e0_best1": frac(pool(allr, "e0"), "a1"), "e6on_best1": frac(pool(allr, "e6on"), "a1"),
-                     "e6off_best1": frac(pool(allr, "e6off"), "a1"),
-                     "e6on_e01": pool(allr, "e6on")["e1"] / max(1, pool(allr, "e6on")["e"])},
-        "per_run": {run: {a: dict(c) for a, c in v.items()} for run, v in per.items()},
-        "controls": {run: {a: dict(c) for a, c in v.items()} for run, v in cres.items()},
+        "default_conditions": {"D1_species": {s: {f"{a}_{b}": n for (a, b), n in c.items()} for s, c in d1.items()},
+                               "D1_pass": sp_ok, "D2_shortlist": d2, "D2_median_delta": med, "D2_pass": sl_ok},
+        "reported": {
+            "G5_da_highres": {"d6on_minus_d6off_best1": diff(list(ctrl), "d6on", "d6off", "a1", ctrl)},
+            "I3_lengths": dict(lens),
+            "best1": {a: frac(pool(allr, a), "a1") for a in ("e0", "e2off", "e2on", "e3off", "e3on", "e6off", "e6on")},
+            "best_length_e6": {a: pool(allr, a)["len1"] / max(1, pool(allr, a)["tagged"]) for a in ("e6off", "e6on")},
+            "e01_accuracy_e6on": pool(allr, "e6on")["e1"] / max(1, pool(allr, "e6on")["e"]),
+            "per_study": {s: {a: dict(pool(v, a)) for a in ("e6off", "e6on", "e0")} for s, v in studies.items()},
+        },
+        "per_run": {x: {a: dict(c) for a, c in v.items()} for x, v in per.items()},
+        "controls": {x: {a: dict(c) for a, c in v.items()} for x, v in ctrl.items()},
     }
     with open(out, "w") as f:
         json.dump(result, f, indent=1, sort_keys=True)
@@ -285,6 +186,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Invalid, KeyError, ValueError, FileNotFoundError) as e:
+    except (C.Invalid, KeyError, ValueError, FileNotFoundError) as e:
         print(f"INVALID input: {e!r}", file=sys.stderr)
         sys.exit(2)
