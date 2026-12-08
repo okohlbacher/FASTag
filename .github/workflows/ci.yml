@@ -147,13 +147,15 @@ env:
   # the level; ci.yml and windows.yml carry the same value.
   TAXDB_FTZ_SHA256: 32f6d926ab9ea751e17c8a1baf80b17be9f27a1ff624326234378c7bf3f52aac
   # The OpenMS this binary is built against: OpenMS/OpenMS develop
-  # (3.7.0-dev) at 685e029019 (2026-12-03), the merge of the mzQC reader
-  # (MzQCFile::load, OpenMS/OpenMS#11039). Pinned by SHA -- a moving ref
-  # would silently change what a release contains -- and part of the cache
-  # key. The commit is fetched from OpenMS/OpenMS by SHA; if that is
-  # refused, the checkout deepens develop until the commit is there.
+  # (3.7.0-dev) at efc0382897 (2026-12-08), the merge of the mzPeak CV terms
+  # (MzPeakFile::store writes the file content, MS:1000524, and the
+  # software term; OpenMS/OpenMS#11069; the mzQC reader, #11039, since
+  # 685e029019). Pinned by SHA -- a moving ref would silently change what a
+  # release contains -- and part of the cache key. The commit is fetched
+  # from OpenMS/OpenMS by SHA; if that is refused, the checkout deepens
+  # develop until the commit is there.
   # windows.yml carries the same two values and must move in lockstep.
-  OPENMS_REF: 685e02901ade751836c3ea899c12a2268be579fe
+  OPENMS_REF: efc0382897d4f8c3af48f6cf02cc29228392c656
   # The OpenMS pull request OPENMS_REF is the head of ("" once the pin is a
   # develop commit): the checkout's fallback fetches that ref.
   OPENMS_PR: ""

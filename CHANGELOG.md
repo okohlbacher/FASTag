@@ -2,12 +2,22 @@
 
 ## Unreleased (1.22.0)
 
-Output changes only for `-qc_psm_calibration` tables that were refused before and for interval ends that read
-`inf`; every other output is byte-identical to 1.21.6. The opt-in `-gap_groups` is removed (see Removed): a run
+Output changes only for `-qc_psm_calibration` tables that were refused before, for interval ends that read
+`inf`, and in the metadata of `-out_spectra` mzPeak archives (the OpenMS pin, below); every other output is
+byte-identical to 1.21.6. The opt-in `-gap_groups` is removed (see Removed): a run
 that gives it stops with exit code 6; an INI of 1.21 that holds it at its default loads with a warning.
 
 ### Changed
 
+- **OpenMS pin: develop `efc0382897`** (2026-12-08, the merge of OpenMS/OpenMS#11069), was `685e029019`. An
+  `-out_spectra` mzPeak archive's `mzpeak_index.json` now declares the data file content (MS:1000524: the
+  spectrum types of the run, e.g. MSn spectrum) and OpenMS as the software (MS:1003430, a software term,
+  MS:1000531), and names the new OpenMS version; mzPeakValidator's two warnings `filecontent_must` and
+  `software_must` are gone. Peaks, spectrum metadata and every other output are unchanged (identity proof on
+  node spock against this source on the old pin and the 1.21.3 and 1.21.6 releases). OpenMS can now read SCIEX
+  `.wiff` (TripleTOF); FASTag still refuses it as `-in`, as before. The macOS OpenMS build is relocatable (no absolute library paths of
+  the build machine), so a test on the second Studio runner can no longer load the build runner's libraries
+  (#340's cause). doc/CI.md "the OpenMS pin".
 - `-qc_psm_calibration` accepts a table saved with a UTF-8 byte-order mark or with lines of only spaces or tabs:
   the mark and those lines are skipped, and the report is exactly the one of the same table without them. Before,
   such a table was refused (a warning, and the PSM estimate rows read n/a; 1.21.6 named the likely cause) (owner

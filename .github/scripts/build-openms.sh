@@ -16,7 +16,14 @@ export DOTNET_ROOT="$RUNNER_TEMP/dotnet-sdk" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNE
 OSX_MIN=()
 if [ "$RUNNER_OS" = macOS ]; then
   export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION"
-  OSX_MIN=(-DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION")
+  # Relocatable rpaths (doc/CI.md "Two runners"): OpenMS's default macOS
+  # install rpath holds the build tree's lib and, through
+  # CMAKE_INSTALL_RPATH_USE_LINK_PATH, the build runner's conda env lib, so a
+  # job on the other Studio runner loaded the BUILD runner's libxml2 (#340).
+  # With only @loader_path/ the libraries find their siblings, and their
+  # conda dependencies through the loading executable's own LC_RPATHs.
+  OSX_MIN=(-DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION"
+           -DCMAKE_INSTALL_RPATH=@loader_path/ -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF)
 fi
 cmake -S openms-src -B openms-build -G Ninja "${OSX_MIN[@]}" \
   -DCMAKE_BUILD_TYPE=Release \
@@ -36,3 +43,16 @@ cmake -S openms-src -B openms-build -G Ninja "${OSX_MIN[@]}" \
 # and the macOS runner has 7 GB for 3 cores.
 cmake --build openms-build --parallel "$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)"
 cmake --install openms-build
+# macOS: the install must carry no absolute LC_RPATH (see above); fails closed,
+# before the OpenMS identity is recorded and the install cached.
+if [ "$RUNNER_OS" = macOS ]; then
+  bad=0
+  while IFS= read -r -d '' f; do
+    case $(/usr/bin/file -b "$f") in *Mach-O*) ;; *) continue ;; esac
+    rp=$(/usr/bin/otool -l "$f" | awk '/LC_RPATH/{g=1;next} g&&/^ *path /{print $2; g=0}')
+    abs=$(printf '%s\n' "$rp" | grep '^/' || true)
+    [ -z "$abs" ] || { echo "::error::absolute LC_RPATH in $f: $abs"; bad=1; }
+  done < <(find "$GITHUB_WORKSPACE/openms-install" -type f -print0)
+  [ "$bad" = 0 ] || exit 1
+  echo "openms-install: no absolute LC_RPATH"
+fi
