@@ -71,30 +71,43 @@ own() {
 
 rpaths() {
   # "path <p> (offset N)" after each "cmd LC_RPATH"; <p> may hold spaces.
-  "$OT" -l "$1" | awk '
+  # otool's own failure fails the script (never "no rpaths").
+  local l
+  l=$("$OT" -l "$1") || { echo "::error::otool -l failed on $1" >&2; return 1; }
+  printf '%s\n' "$l" | awk '
     $1 == "cmd" { r = ($2 == "LC_RPATH"); next }
     r && $1 == "path" { sub(/^[ \t]*path /, ""); sub(/ \(offset [0-9]+\)$/, ""); print; r = 0 }'
 }
 
 is_macho() {
-  # 64-bit Mach-O (feedfacf, cffaedfe) or a fat file (cafebabe, bebafeca);
-  # cafebabe is also a Java class's magic: a fat file's second word (its
-  # number of architectures) is below 32, a class file's major version is 45+.
+  # Thin Mach-O (feedfacf, cffaedfe, feedface, cefaedfe): 0. A fat file
+  # (cafebabe, bebafeca, cafebabf, bfbafeca): 2 -- otool -l shows one slice and
+  # the slices' rpaths may differ, so it is refused, never half-checked (the
+  # OpenMS install is thin arm64). cafebabe is also a Java class's magic: a fat
+  # file's second word (its number of architectures) is below 32, a class
+  # file's major version is 45+. Anything else: 1.
   local m
-  m=$(od -An -tx1 -N8 "$1" 2>/dev/null | tr -d ' \n')
+  m=$(od -An -tx1 -N8 "$1" | tr -d ' \n') || { echo "::error::cannot read $1" >&2; exit 1; }
   case "$m" in
     cffaedfe*|feedfacf*|cefaedfe*|feedface*) return 0 ;;
-    cafebabe0000000[1-9a-f]|cafebabe0000001[0-9a-f]|bebafeca*) return 0 ;;
+    cafebab[ef]0000000[1-9a-f]|cafebab[ef]0000001[0-9a-f]|bebafeca*|bfbafeca*) return 2 ;;
   esac
   return 1
 }
 
+# find's own failure (an unreadable folder) fails the script.
+flist=$(mktemp)
+trap 'rm -f "$flist"' EXIT
+find "$dir" -type f -print0 > "$flist" || { echo "::error::find failed under $dir"; exit 1; }
 changed=0 files=0
 while IFS= read -r -d '' f; do
-  is_macho "$f" || continue
+  st=0; is_macho "$f" || st=$?
+  [ "$st" = 1 ] && continue
+  [ "$st" = 2 ] && { echo "::error::$f is a fat Mach-O: not supported (one slice's rpaths would be checked)"; exit 1; }
   files=$((files + 1))
+  rl=$(rpaths "$f") || exit 1
   list=()
-  while IFS= read -r p; do list+=("$p"); done < <(rpaths "$f")
+  while IFS= read -r p; do [ -n "$p" ] && list+=("$p"); done <<<"$rl"
   [ ${#list[@]} -gt 0 ] || continue
   args=() have_lib=0 notes=()
   for p in "${list[@]}"; do [ "${p%/}" = "$prefix/lib" ] && have_lib=1; done
@@ -127,7 +140,7 @@ while IFS= read -r -d '' f; do
     echo "${f#"$dir"/}: $n"
     echo "- \`${f#"$dir"/}\`: \`$n\`" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   done
-done < <(find "$dir" -type f -print0)
+done < "$flist"
 
 if [ "$check_only" = 1 ]; then
   [ "$changed" = 0 ] || { echo "::error::$changed foreign LC_RPATH(s) under $dir"; exit 1; }

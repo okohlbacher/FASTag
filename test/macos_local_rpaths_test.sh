@@ -80,8 +80,8 @@ grep -q "libtop.dylib: $OTHER/lib -> $OWN/lib" <<<"$out" && grep -q "openms-buil
 bash "$S" --check "$WS/openms-install" "$OWN" "$WS" >/dev/null 2>&1 && ok "--check passes after the fix" || bad "--check after the fix"
 # 4. idempotent
 sum=$(shasum "$TOP")
-out=$(bash "$S" "$WS/openms-install" "$OWN" "$WS" 2>&1)
-{ [ "$(shasum "$TOP")" = "$sum" ] && grep -q "0 of 1 Mach-O" <<<"$out"; } && ok "second run changes nothing" \
+out=$(bash "$S" "$WS/openms-install" "$OWN" "$WS" 2>&1); rc=$?
+{ [ $rc = 0 ] && [ "$(shasum "$TOP")" = "$sum" ] && grep -q "0 of 1 Mach-O" <<<"$out"; } && ok "second run changes nothing" \
   || { bad "second run"; echo "$out"; }
 # 5. this environment's lib already searched: the foreign one goes
 build_top "$TOP" "$OWN/lib" "$OTHER/lib" @loader_path/ || { echo "FAIL: cannot rebuild libtop"; exit 1; }
@@ -107,7 +107,17 @@ w=$("$WS/openms-install/bin/Tool" 2>&1)
 [ "$w" = own ] && ok "executable: loads this job's libdep" || bad "executable: expected 'own', got '$w'"
 # a path that climbs out of a root is foreign
 build_top "$TOP" "$WS/../../../FASTag.noindex/home/micromamba/envs/fastag/lib" @loader_path/ || { echo "FAIL: rebuild"; exit 1; }
-bash "$S" --check "$WS/openms-install" "$OWN" "$WS" >/dev/null 2>&1 && bad "a '..' path inside a root passed --check" || ok "a '..' path is not taken as inside a root"
+out=$(bash "$S" --check "$WS/openms-install" "$OWN" "$WS" 2>&1); rc=$?
+{ [ $rc = 1 ] && grep -q "searches $WS/\.\./" <<<"$out"; } && ok "a '..' path is not taken as inside a root" \
+  || { bad "a '..' path: rc $rc"; echo "$out"; }
+# a failing otool is an error, never "no rpaths"
+out=$(OTOOL=/usr/bin/false bash "$S" --check "$WS/openms-install" "$OWN" "$WS" 2>&1); rc=$?
+{ [ $rc = 1 ] && grep -q "otool -l failed" <<<"$out"; } && ok "a failing otool fails the check" || { bad "failing otool: rc $rc"; echo "$out"; }
+# a fat file is refused, not half-checked
+lipo -create "$TOP" -output "$WS/openms-install/lib/libfat.dylib" 2>/dev/null || cp "$TOP" "$WS/openms-install/lib/libfat.dylib"
+printf '\xca\xfe\xba\xbe\x00\x00\x00\x01' | dd of="$WS/openms-install/lib/libfat.dylib" conv=notrunc 2>/dev/null
+out=$(bash "$S" --check "$WS/openms-install" "$OWN" "$WS" 2>&1); rc=$?
+{ [ $rc = 1 ] && grep -q "libfat.dylib is a fat Mach-O" <<<"$out"; } && ok "a fat Mach-O is refused" || { bad "fat: rc $rc"; echo "$out"; }
 
 echo "macos_local_rpaths_test: $passed passed, $failed failed"
 [ "$failed" = 0 ]

@@ -46,7 +46,7 @@ exit "$(cat "$C/rc$k" 2>/dev/null || echo 0)"
 EOF
 chmod +x "$W/bin/ctest"
 
-REQ="mzpeak_roundtrip mzpeak_validate mzpeak_stream_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species mzqc_test mzqc_cli_test removed_options_cli_test golden_ini_cli_test"
+REQ="mzpeak_roundtrip mzpeak_validate mzpeak_stream_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species mzqc_test mzqc_cli_test removed_options_cli_test golden_ini_cli_test macos_local_rpaths_test"
 line() { printf '%3d/40 Test #%d: %s %s%s    1.00 sec\n' "$1" "$1" "$2" "$(printf '%*s' $((44 - ${#2})) '' | tr ' ' .)" "$3"; }
 # passes EXCEPT...: result lines of every required test, Passed except the ones named.
 passes() { local i=0 t; for t in $REQ; do i=$((i + 1)); case " $* " in *" $t "*) ;; *) line "$i" "$t" "   Passed" ;; esac; done; }

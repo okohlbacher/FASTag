@@ -2712,10 +2712,10 @@ jobs:
         run: |
           set -euo pipefail
           DYLD_PRINT_LIBRARIES=1 build/FASTag --help > /dev/null 2> "$RUNNER_TEMP/dyld.log" || true
-          grep -q '/libOpenMS\.dylib$' "$RUNNER_TEMP/dyld.log" \
-            || { echo "::error::dyld printed no libOpenMS (DYLD_PRINT_LIBRARIES not honoured?)"; head -20 "$RUNNER_TEMP/dyld.log"; exit 1; }
           P=$(cd "$CONDA_PREFIX" && pwd -P) W=$(cd "$GITHUB_WORKSPACE" && pwd -P)
           sed -n 's/^dyld\[[0-9]*\]: \(<[0-9A-Fa-f-]*> \)\{0,1\}\(\/.*\)$/\2/p' "$RUNNER_TEMP/dyld.log" | sort -u > "$RUNNER_TEMP/dyld.paths"
+          grep -q '/libOpenMS\.dylib$' "$RUNNER_TEMP/dyld.paths" \
+            || { echo "::error::no libOpenMS among the images dyld printed (DYLD_PRINT_LIBRARIES not honoured, or a new log format?)"; head -20 "$RUNNER_TEMP/dyld.log"; exit 1; }
           bad=$(awk -v a="$CONDA_PREFIX/" -v b="$P/" -v c="$GITHUB_WORKSPACE/" -v d="$W/" \
             'index($0, a) != 1 && index($0, b) != 1 && index($0, c) != 1 && index($0, d) != 1 && index($0, "/usr/lib/") != 1 && index($0, "/System/") != 1' \
             "$RUNNER_TEMP/dyld.paths")
@@ -2841,6 +2841,8 @@ jobs:
           # 1.21 gates: they skip only without python3 (and ctd_diff_test without the score baseline).
           REQ="$REQ removed_options_cli_test golden_ini_cli_test"
           [ "${FASTAG_SCORE_REQUIRED:-}" = 1 ] && REQ="$REQ score_identity_test ctd_diff_test"
+          # macOS: the rpath step's own test (it skips only off macOS or without its tools).
+          [ "$RUNNER_OS" = macOS ] && REQ="$REQ macos_local_rpaths_test"
           # After a re-run (above), a required test it re-ran passes when it
           # passed there; any other one (a skip, a fixture the re-run pulled
           # in) only by its line in ctest.log.
