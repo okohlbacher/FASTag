@@ -58,6 +58,8 @@ say(len(ver) == 1 and '--meta "windows_signing_policy=$POLICY" --meta "windows_s
     "the promotion verifies policy and signer from job version")
 say(not any("Get-AuthenticodeSignature" in (s.get("run") or "") for j in jobs.values() for s in j.get("steps", [])), "no signature check is left")
 EOF
+[ "$?" = 0 ] || bad "the structure check of windows.yml did not run to its end" "$W/structure"
+[ "$(grep -c '^ok \|^bad ' "$W/structure")" = 10 ] || bad "the structure check reported $(grep -c '^ok \|^bad ' "$W/structure") of its 10 checks" "$W/structure"
 while read -r r m; do [ "$r" = ok ] && ok "$m" || bad "$m"; done < "$W/structure"
 
 # A candidate manifest as the windows.yml before the removal wrote it (unsigned: three times none).

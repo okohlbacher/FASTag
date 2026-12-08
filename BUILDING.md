@@ -1,6 +1,6 @@
 # Building FASTag from source
 
-Most users do not need this: signed builds for macOS, Windows and Linux are on the
+Most users do not need this: ready-made builds for macOS (signed and notarized), Windows and Linux are on the
 [release page](https://github.com/okohlbacher/FASTag/releases/latest) (see README, Install).
 
 FASTag links OpenMS 3.7 (develop), which has no package yet. A source build therefore has
