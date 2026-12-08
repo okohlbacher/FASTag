@@ -12,7 +12,6 @@
 
 import { useId, useMemo, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react'
 import { fmt, type GapPeak } from '../digestReport'
-import { SHIFT_MIN_DA } from './overview'
 import DataTable, { type Column } from './DataTable'
 import { exportName } from './exportRows'
 import { UnshiftedLine, listedGap } from './unshifted'
@@ -30,7 +29,7 @@ export interface GapBin {
 export type GapRange = 'central' | 'mods' | 'all'
 
 const RANGE_LABEL: Record<GapRange, string> = {
-  mods: '−150 to +400 Da',
+  mods: '±600 Da',
   central: 'Central 98 %',
   all: 'All gaps'
 }
@@ -61,11 +60,16 @@ const MIN_HIT = 2
 
 const da = (v: number, d = 4): string => (v > 0 ? `+${fmt(v, d)}` : v < 0 ? `−${fmt(-v, d)}` : '0')
 
+/// The modification window (Da either side of 0): common modifications,
+/// labels and two of them on one peptide (2 × TMT6plex +458.3); every bundled
+/// mark lies inside (owner feedback 2026-12-08, was −150 to +400 Da).
+export const MODS_WINDOW_DA = 600
+
 /// The x range of @p range over @p bins: the central 98 % of the spectra
-/// (and 0), a fixed modification window, or everything.
+/// (and 0), the modification window, or everything.
 export function gapDomain(bins: GapBin[], range: GapRange): [number, number] {
   if (bins.length === 0) return [-1, 1]
-  if (range === 'mods') return [-150, 400]
+  if (range === 'mods') return [-MODS_WINDOW_DA, MODS_WINDOW_DA]
   if (range === 'all') {
     const lo = Math.min(0, bins[0].gap)
     const hi = Math.max(0, bins[bins.length - 1].gap)
@@ -87,16 +91,15 @@ export function gapDomain(bins: GapBin[], range: GapRange): [number, number] {
   return [lo - pad, hi + pad]
 }
 
-/// The range the chart opens at (C-M9): the modification window when it
-/// holds every mass shift the table lists (a gap of SHIFT_MIN_DA or more)
-/// and every peak of the mass-gap report; else every gap, so no listed shift
-/// opens off the chart.
-export function initialRange(bins: GapBin[], peaks: GapPeak[]): GapRange {
+/// The range the chart opens at: the modification window, unless no gap
+/// lies in it (then the central 98 %). The caption counts the gap peaks and
+/// spectra outside the range shown, and says that All gaps shows them (owner
+/// feedback 2026-12-08). Before, one shift outside the window (C-M9) opened
+/// every gap: on PXD000001 one placement at −4,778 Da squeezed the TMT6plex
+/// peak at +229 Da into a corner.
+export function initialRange(bins: GapBin[]): GapRange {
   const [lo, hi] = gapDomain(bins, 'mods')
-  const out = (v: number): boolean => v < lo || v > hi
-  if (bins.some((b) => Math.abs(b.gap) >= SHIFT_MIN_DA && out(b.gap))) return 'all'
-  if (peaks.some((p) => p.delta != null && out(p.delta))) return 'all'
-  return 'mods'
+  return bins.some((b) => b.gap >= lo && b.gap <= hi) ? 'mods' : 'central'
 }
 
 /// Clean ticks from 0 to at least @p max (3-5 of them).
@@ -136,12 +139,12 @@ function binName(b: GapBin): string | null {
 }
 
 export default function MassGapChart({ bins, peaks = [], window, windowAssumed = false, source, sourcePath }: MassGapChartProps): JSX.Element {
-  // The modification window first: where the bundled deltas lie; every gap
-  // when that window would hide the run's shifts (initialRange).
-  const [range, setRange] = useState<GapRange>(() => initialRange(bins, peaks))
+  // The modification window first, where the bundled deltas lie
+  // (initialRange); the caption counts what lies outside.
+  const [range, setRange] = useState<GapRange>(() => initialRange(bins))
   const [view, setView] = useState<'chart' | 'table'>('chart')
-  // Only the marks near a gap peak by default: every bundled delta over
-  // -150 to +400 Da would swamp a run's few bars.
+  // Only the marks near a gap peak by default: every bundled delta (all lie
+  // within −150 to +400 Da, inside every range) would swamp a run's few bars.
   const [allMarks, setAllMarks] = useState(false)
   const [active, setActive] = useState<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
@@ -256,7 +259,9 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
     `${fmt(sorted.reduce((n, b) => n + b.spectra, 0))} placed ${sorted.reduce((n, b) => n + b.spectra, 0) === 1 ? 'spectrum' : 'spectra'} in ${fmt(sorted.length)} gap ${sorted.length === 1 ? 'peak' : 'peaks'}; ` +
     `shown ${da(lo, 0)} to ${da(hi, 0)} Da` +
     (zero ? `; the zero bin (${fmt(zero.bin.spectra)}) is cut at ${fmt(yTop)}` : '') +
-    (outside ? `; ${fmt(outside)} peaks (${fmt(outsideSpectra)} spectra) lie outside` : '')
+    (outside
+      ? `; ${fmt(outside)} gap ${outside === 1 ? 'peak' : 'peaks'} (${fmt(outsideSpectra)} ${outsideSpectra === 1 ? 'spectrum' : 'spectra'}) ${outside === 1 ? 'lies' : 'lie'} outside this range: All gaps shows ${outside === 1 ? 'it' : 'them'}`
+      : '')
 
   const tableCols: Column[] = [
     { id: 'gap', label: 'Gap (Da)', num: true, text: (i) => sorted[i].key, key: (i) => sorted[i].gap },

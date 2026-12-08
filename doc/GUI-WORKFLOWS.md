@@ -303,7 +303,12 @@ Rules:
     truncated, with more in (?) and the full text in Help.
 - **Results tabs:**
   - Show only tabs whose report exists, in the order of section 1.
-  - Rename "Mass gaps & recon" to **Mass shifts**.
+  - Rename "Mass gaps & recon" to **Mass shifts**. Its gap chart opens on
+    **±600 Da** (−600 to +600 Da; **Central 98 %** when no gap lies there),
+    whatever lies outside; the caption counts the gap peaks and spectra
+    outside the range shown and says that **All gaps** shows them (owner
+    feedback 2026-12-08; it replaced −150 to +400 Da, which opened on every
+    gap when a shift lay outside).
   - New tabs: **QC** (qc.tsv as a short page: tiles for MS2 spectra, tag
     yield, instrument with serial and start time, isobaric kit and
     redundancy; small charts, each with a Table view, for spectra per MS
