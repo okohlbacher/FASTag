@@ -39,6 +39,16 @@ that gives it stops with exit code 6; an INI of 1.21 that holds it at its defaul
   processes a job left running from its workspace before removing it. doc/CI.md.
 - **CI: SignPath dropped (#336).** The dormant Windows signing path is removed; the Windows build is unsigned, as
   every release so far. Asset names and release-candidate fields are unchanged. doc/SIGNING-macos-gui.md.
+- **App:** three changes from the owner's test of 1.21.6 on PXD000001 (owner feedback 2026-12-08). The Spectrum
+  tab's mass-error strip shows the step errors and summed line of every ladder line the plot draws (the b and the y
+  line), each in its line's colour, and its caption says which colour is which series; before, only the line of the
+  tag drawn. Mass shifts: the gap chart opens on **±600 Da** (−600 to +600 Da, replacing −150 to +400 Da; Central
+  98 % when no gap lies there) whatever lies outside, and its caption counts the gap peaks and spectra outside the
+  range shown and says that All gaps shows them; before, one gap beyond −150 to +400 Da opened it on every gap, and
+  on PXD000001 a single placement at −4,778 Da squeezed the TMT6plex peak into a corner. Inputs (beside Protein
+  database) and Help say why a mass shift needs a protein database: it is the precursor mass minus the mass of the
+  database peptide the tags are placed on, and a tag spells only a few residues. The command line and its outputs
+  are unchanged.
 
 ### Removed
 
