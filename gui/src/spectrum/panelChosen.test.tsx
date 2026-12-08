@@ -20,12 +20,12 @@ const b: number[] = []
 let m = PROTON
 for (const r of PEP.slice(0, 7)) b.push((m += R[r]))
 const yc = b.map((x) => MASS - (x - PROTON) + PROTON)
-const mz = [10, ...b, ...yc].sort((p, q) => p - q)
-const dump =
+const dumpOf = (mz: number[], unit: { tolerance: number; tolerance_unit: string } = { tolerance: 20, tolerance_unit: 'ppm' }): string =>
   JSON.stringify({
     record: 'spectrum', format: 1, native_id: 'scan=1', index: 0, ms_level: 2, rt: 1, precursor: (MASS + 2 * PROTON) / 2, charge: 2, charge_given: 2,
-    tolerance: 20, tolerance_unit: 'ppm', picked: false, deisotoped: true, tagged: true, n_read: mz.length, n: mz.length, mz, int: mz.map(() => 1000)
+    ...unit, picked: false, deisotoped: true, tagged: true, n_read: mz.length, n: mz.length, mz, int: mz.map(() => 1000)
   }) + '\n{"record":"end"}\n'
+const dump = dumpOf([10, ...b, ...yc].sort((p, q) => p - q))
 const tagCols = ['spectrum', 'tag', 'length', 'charge', 'nterm_mass', 'cterm_mass', 'extended', 'gapped', 'evalue', 'fasta_hit']
 // Flanks as FASTag writes them: nterm + residues + cterm + water = M.
 const tag = (t: string, nterm: number, e: string): string[] => ['scan=1', t, String(t.length), '1', String(nterm), String(MASS - WATER - nterm - sum(t)), '0', '0', e, 'fwd']
@@ -36,10 +36,21 @@ const recRows = [['scan=1', 'EPTIDE', 'sp|P1|TEST_ECOLI test', PEP, '1', '1', '1
 const page = (columns: string[], rows: string[][]): ResultsPage => ({ columns, totalRows: rows.length, matchedRows: rows.length, rows, rowIds: rows.map((_, i) => i), ranked: true, pending: false })
 // A plot line's series label, without its tooltip.
 const labels = (c: HTMLElement): string[] => Array.from(c.querySelectorAll('.sp-line .sp-series')).map((t) => t.firstChild?.textContent ?? '')
+// The error strip's dots per series, the series drawn in the other line's colour, and the summed lines.
+const stripOf = (c: HTMLElement): Record<string, unknown> => {
+  const dots = Array.from(c.querySelectorAll('[data-step-error]'))
+  const n: Record<string, unknown> = {}
+  for (const d of dots) n[d.getAttribute('data-step-error')!] = ((n[d.getAttribute('data-step-error')!] as number | undefined) ?? 0) + 1
+  n.alt = [...new Set(dots.filter((d) => d.classList.contains('alt')).map((d) => d.getAttribute('data-step-error')))]
+  n.drift = Array.from(c.querySelectorAll('[data-drift]')).map((l) => l.getAttribute('data-drift'))
+  return n
+}
+// The strip caption's colour key: [glyph and label, drawn in the other line's colour].
+const keyOf = (c: HTMLElement): [string | null, boolean][] => Array.from(c.querySelectorAll('.sp-strip-key')).map((t) => [t.textContent, t.classList.contains('alt')])
 
-function panel(placements?: string) {
+function panel(placements?: string, d = dump) {
   const mock = installMockBridge()
-  mock.spectrumDumps['scan=1'] = dump
+  mock.spectrumDumps['scan=1'] = d
   window.fastag.resultsQuery = (path) => (path.endsWith('recon.tsv') ? Promise.reject('cancelled') : Promise.resolve(page(tagCols, tagRows)))
   mock.tables['/d/recon.tsv'] = { columns: recCols, rows: recRows }
   const r = render(
@@ -73,11 +84,37 @@ describe('Spectrum, the chosen tag', () => {
     // The terminus read from the peaks, marked at b0.
     const mark = container.querySelector('[data-testid=terminus-mark]')
     expect(mark?.getAttribute('aria-label')).toMatch(/^N b0 at m\/z 1\.0073: one residue \(P\) from the N terminus$/)
-    // The error strip: one dot per step.
+    // The error strip: one dot per step of each line drawn, in its line's
+    // colour (owner feedback 2026-12-08: the y line's were missing).
     expect(container.querySelectorAll('[data-strip]').length).toBe(1)
-    expect(container.querySelectorAll('[data-step-error]').length).toBe(6)
+    expect(stripOf(container)).toEqual({ b: 6, y: 6, alt: ['y'], drift: ['b', 'y'] })
+    // The key labels each line as the plot does; the other line's dots are hollow (○).
+    expect(container.querySelector('[data-strip-caption]')?.textContent).toBe(
+      "mass error (ppm; band: the run's tolerance) ● each step · lines: summed from each line's first peak · ● b ○ y"
+    )
+    expect(keyOf(container)).toEqual([[' ● b', false], [' ○ y', true]])
+    expect(container.querySelector('[data-step-error=b] title')?.textContent).toMatch(/^b step: [+−]\d+\.\d ppm at m\/z \d+\.\d\d$/)
+    expect(container.querySelector('[data-step-error=y] title')?.textContent).toMatch(/^y step: [+−]\d+\.\d ppm at m\/z \d+\.\d\d$/)
     // No placements: no ruler.
     expect(container.querySelectorAll('[data-ruler]').length).toBe(0)
+  })
+
+  it('one line drawn (no y ions among the peaks): the strip shows its errors alone, with no colour key', async () => {
+    const { container } = panel(undefined, dumpOf([10, ...b]))
+    await screen.findByTestId('ladder')
+    await waitFor(() => expect(container.querySelectorAll('.sp-line').length).toBe(1))
+    expect(container.querySelector('.sp-line')?.getAttribute('data-series')).toBe('b')
+    expect(stripOf(container)).toEqual({ b: 6, alt: [], drift: ['b'] })
+    expect(container.querySelectorAll('.sp-strip-key').length).toBe(0)
+    expect(container.querySelector('[data-strip-caption]')?.textContent).toBe("mass error (ppm; band: the run's tolerance) ● each step · line: summed from the first peak")
+  })
+
+  it('a Da run: both lines in the strip, in Da', async () => {
+    const { container } = panel(undefined, dumpOf([10, ...b, ...yc].sort((p, q) => p - q), { tolerance: 0.02, tolerance_unit: 'Da' }))
+    await screen.findByTestId('ladder')
+    await waitFor(() => expect(stripOf(container)).toEqual({ b: 6, y: 6, alt: ['y'], drift: ['b', 'y'] }))
+    expect(container.querySelector('[data-strip-caption]')?.textContent).toMatch(/^mass error \(Da; .* · ● b ○ y$/)
+    expect(container.querySelector('[data-step-error=y] title')?.textContent).toMatch(/^y step: [+−]\d+\.\d{3} Da at m\/z \d+\.\d\d$/)
   })
 
   it('a tag at no terminus is not told apart: each line says which reading it draws ("as b?", "as y?", #127), the ladder line "b or y?"', async () => {
@@ -101,6 +138,19 @@ describe('Spectrum, the chosen tag', () => {
     // The Ladder column of the tags table says the same.
     const cells = Array.from(container.querySelectorAll('table[aria-label="Tags of this spectrum"] tbody tr')).map((r) => r.lastElementChild?.textContent)
     expect(cells).toEqual(['b on 7/7 peaks', 'b or y? on 3/3 peaks'])
+    // The strip names the lines as the plot does: no series call it holds back.
+    expect(keyOf(container)).toEqual([[' ● as b?', false], [' ○ as y?', true]])
+    expect(container.querySelector('[data-step-error=y] title')?.textContent).toMatch(/^Step \(as y\?\): [+−]\d+\.\d ppm at m\/z \d+\.\d\d$/)
+  })
+
+  it('a tag not on every peak: the strip shows the steps that lie on the peaks, of each line drawn', async () => {
+    // b4 and its complement y4 missing: both lines of EPTIDE stop short of a peak.
+    const { container } = panel(undefined, dumpOf([10, ...b.filter((_, i) => i !== 3), ...yc.filter((_, i) => i !== 3)].sort((p, q) => p - q)))
+    await screen.findByTestId('ladder')
+    // The ladder stops at the gap: b1 to b3 on peaks (3/7), two steps.
+    await waitFor(() => expect(screen.getByTestId('ladder').textContent).toMatch(/not on the peaks: 4 of 7 ladder positions are not on a peak/))
+    expect(container.querySelectorAll('[data-strip]').length).toBe(1)
+    expect(stripOf(container)).toEqual({ b: 2, y: 2, alt: ['y'], drift: ['b', 'y'] })
   })
 
   it("the run's placements: the peptide ruler, the residues the tag confirms in bold, its peaks against the peptide in the strip", async () => {

@@ -1433,6 +1433,12 @@ details.why-more[open] > summary { margin-bottom: var(--space-1); }
 .sp-strip-band { fill: var(--plot-grid); opacity: 0.45; }
 .sp-strip-drift { fill: none; stroke: var(--plot-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .sp-strip-step { fill: var(--plot-accent); }
+/* Owner feedback 2026-12-08: the other line's errors in its colour, its dots hollow and its summed line dashed (a cue
+   beside colour, as its dashed steps on the plot); the caption's key. */
+.sp-strip-step.alt { fill: var(--plot-background); stroke: var(--plot-accent-2); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.sp-strip-drift.alt { stroke: var(--plot-accent-2); stroke-dasharray: 6 3; }
+.sp-strip-key { fill: var(--plot-accent); font-weight: 600; }
+.sp-strip-key.alt { fill: var(--plot-accent-2); }
 .sp-strip-pep line { stroke: var(--plot-foreground); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .sp-peptide { margin: 0; }
 /* The termini of a tag beside its sequence: N– and –C; one residue away,

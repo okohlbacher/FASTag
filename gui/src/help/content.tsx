@@ -938,10 +938,11 @@ export const RESULTS: HelpPage = {
           </p>
           <p>
             The table lists the tags FASTag wrote for the spectrum, best E-value first, with the series and how
-            many ladder positions lie on peaks. The strip under the axis shows the mass error of the tag drawn: a
-            dot for each step (the distance of its two peaks against the residue mass), a line for the errors
-            summed from its first peak, and the band of the run&apos;s tolerance; its scale widens to hold every
-            value.
+            many ladder positions lie on peaks. The strip under the axis shows the mass error of each line drawn,
+            in the colour of its line (with two lines, the other line&apos;s dots are hollow and the caption names each
+            line as the plot does): a dot for each step on the peaks (the distance of its two peaks against the
+            residue mass), a line for the errors summed from the line&apos;s first peak, and the band of the run&apos;s
+            tolerance; its scale widens to hold every value.
           </p>
           <p>
             FASTag drops a tag whose ions all lie, in order, in a longer tag of the same spectrum, fragment charge
@@ -1185,7 +1186,9 @@ export const DIGEST: HelpPage = {
           <p>
             This part needs the <L to="param-recon_out">reconciliation table</L> and the{' '}
             <L to="param-massgap_out">mass-gap report</L>. <G to="gloss-reconciliation">Reconciliation</G> places each
-            tag in a peptide of a protein database, by its flanking masses. At least one side must fit; the{' '}
+            tag in a peptide of a protein database, by its flanking masses. A tag spells only a few residues; the
+            database supplies the rest of the peptide, and with it the mass the gap is measured from. At least one side
+            must fit; the{' '}
             <G to="gloss-mass-gap">mass gap</G> is the mass left over on the side that does not (0 when both fit). Most
             spectra sit at 0. A fixed modification of a residue (such as carbamidomethyl on C) is part of the database
             peptide&apos;s mass, so it gives no gap. A fixed modification of the peptide&apos;s end (such as TMT6plex

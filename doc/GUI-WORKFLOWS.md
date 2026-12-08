@@ -165,7 +165,12 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
 <!-- /generated:settings -->
 
 - W3 asks for the protein database as one required choice: your FASTA, a
-  shipped proteome or None (tags only; the shift reports off). A Filter
+  shipped proteome or None (tags only; the shift reports off). The line
+  in its legend says why in one line (owner feedback 2026-12-08): a mass
+  shift is the precursor mass minus the mass of the peptide its tags are
+  placed on. Help adds that a tag spells only a few residues, so the
+  database supplies the rest of the peptide, and that a shipped proteome
+  works too. A Filter
   database stands in for the Protein database in W3 and W5 (`STANDS_IN` in
   `setup/inputs.ts`; FASTag takes `-recon_fasta` or `-fasta`).
 - W6: ID q-value (`census_ids_fdr`) and Triage E-value
@@ -303,7 +308,13 @@ Rules:
     truncated, with more in (?) and the full text in Help.
 - **Results tabs:**
   - Show only tabs whose report exists, in the order of section 1.
-  - Rename "Mass gaps & recon" to **Mass shifts**.
+  - Rename "Mass gaps & recon" to **Mass shifts**. Its gap chart opens on
+    **±650 Da** (−650 to +650 Da, which holds 2 × TMTpro and 2 × iTRAQ
+    8-plex at +608.4 Da; **Central 98 %** when no gap lies there),
+    whatever lies outside; the caption counts the gap peaks and spectra
+    outside the range shown and says to choose **All gaps** to see them
+    (owner feedback 2026-12-08; it replaced −150 to +400 Da, which opened
+    on every gap when a shift lay outside).
   - New tabs: **QC** (qc.tsv as a short page: tiles for MS2 spectra, tag
     yield, instrument with serial and start time, isobaric kit and
     redundancy; small charts, each with a Table view, for spectra per MS

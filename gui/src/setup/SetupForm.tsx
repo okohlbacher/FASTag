@@ -1121,7 +1121,8 @@ export default function SetupForm({
       <legend>
         <span className="pname">Protein database</span> <span className={`badge${dbShown === null ? ' todo' : ''}`}>required</span>
         <span id="db-choice-h" className="help brief">
-          {' '}The mass shifts are measured against it; without one the run writes the tags table only.
+          {/* ponytail: one line, as long as the line it replaced: the step must fit 1280 x 800 (workflow-tabs.spec.ts); the full why is in Help. */}
+          {' '}A mass shift is the precursor mass minus the mass of the peptide its tags are placed on.
         </span>
       </legend>
       <div className="db-opts">

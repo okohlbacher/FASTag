@@ -129,9 +129,12 @@ kits the channels allow.
 `reporter_channel_<label>` counts the MS/MS spectra with each reporter above the noise
 threshold (3x the spectrum's median peak), out of the spectra that can show it.
 
-**Mass-shift survey** measures mass shifts against a protein database. In Inputs, **Protein
-database** is one required choice: **Your FASTA**, **A shipped proteome** (human, mouse, yeast or
-E. coli) or **None: tags only, no mass shifts**; a Filter database can stand in for your FASTA
+**Mass-shift survey** measures mass shifts against a protein database. A mass shift is the
+precursor mass minus the mass of the database peptide the spectrum's tags are placed on: a tag
+spells only a few residues, so the database supplies the rest of the peptide, and with it the
+peptide's mass. In Inputs, **Protein database** is one required choice: **Your FASTA**, **A
+shipped proteome** (human, mouse, yeast or E. coli) or **None: tags only, no mass shifts**; a
+Filter database can stand in for your FASTA
 (choose **Your FASTA** to use it; None is then not offered). When a species
 report of the same file is open, the line under the choice says what it found: with too little
 evidence, or on ion-trap spectra, it suggests nothing; it names a taxon ranked first as a ranking;

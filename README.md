@@ -286,7 +286,7 @@ the shown columns, to a new TSV, and a `-columns res_conf` table also exports as
 reads, byte for byte what `tools/tags_to_denovo.py` writes. The tags table can be walked
 by keyboard; Cmd/Ctrl+C copies the active row and Cmd/Ctrl+Shift+C its USI, and Enter opens its
 spectrum in the **Spectrum** tab: the peaks FASTag tagged (`-dump_spectrum`, under the run's own
-options) as a stick plot with zoom, the tag's b or y ladder drawn on them with the error of each step,
+options) as a stick plot with zoom, the tag's b and y ladders drawn on them, each with the error of its steps,
 and the spectrum's other tags. The tab needs a CLI whose `--helphelp` lists `-dump_spectrum`; with an
 older one it is hidden and the row action says "Spectrum view needs FASTag 1.12 or later". A failed run quotes FASTag's reason and offers
 its command line to copy. A run never outlives the app: if the app is killed,

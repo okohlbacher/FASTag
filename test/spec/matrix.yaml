@@ -1055,7 +1055,7 @@ items:
   - {id: GUI-R-SHIFT-TABLE, title: "Mass shifts › Mass-shift table = delta rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
   - {id: GUI-R-SHIFT-RESIDUE, title: "Mass shifts › By residue (matrix, pooled tables, export)", tests: ["pw:residue-matrix.spec.ts#By residue: the rows and totals of the survey, most spectra", "pw:residue-matrix.spec.ts#writes the rows and columns shown, in the order shown", "pw:residue-matrix-pool.spec.ts#Pooled: four lens tables, rows and sums as the files pool"]}
   - {id: GUI-R-SHIFT-IDS, title: "Mass shifts › Identifications (mzTab); idXML/mzid as file rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
-  - {id: GUI-R-SHIFT-GAPS, title: "Mass shifts: mass-gap chart (view, range, UniMod marks)", tests: ["pw:p4c.spec.ts#the mass-gap chart: thin sticks, Unimod marks, legend", "vitest:results/viewers.test.tsx#the three ranges: every gap", "vitest:results/viewers.test.tsx#draws one thin stick per gap peak in range"]}
+  - {id: GUI-R-SHIFT-GAPS, title: "Mass shifts: mass-gap chart (view, range, UniMod marks)", tests: ["pw:p4c.spec.ts#the mass-gap chart: thin sticks, Unimod marks, legend", "vitest:results/viewers.test.tsx#the three ranges:", "vitest:results/viewers.test.tsx#draws one thin stick per gap peak in range"]}
   - {id: GUI-R-SHIFT-SPECTRA, title: "Mass shifts: Spectra per mass shift, Mass-shift accounting", tests: ["replay:mass-shift"]}
   - {id: GUI-R-SPECIES, title: "Species: Taxon ranking = file rows", tests: ["replay:species", "wd:e2e-tauri/windows.test.mjs#characterize"]}
   - {id: GUI-R-SHORTLIST, title: "Shortlist: table = file rows, files reduced FASTA and engine configuration", tests: ["replay:db-reduction"]}
