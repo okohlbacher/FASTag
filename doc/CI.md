@@ -456,6 +456,32 @@ Set up like the first, in its own folder, as its own LaunchAgent, same user
   job back to GitHub, as for the first runner; set it before tagging when
   the Studio is down. A smoke already waiting keeps the Studio (job
   `version` decided its runner) until the Studio is back.
+- **One user, two runners: nothing may reach into the other runner's
+  folder.** Both runners are the macOS user `oliver`, so each can read the
+  other's `home/` and `_work/`. The pinned macOS OpenMS install is built on
+  `mac-studio`; libOpenMS*.dylib carry that build's absolute LC_RPATHs, the
+  first one `~/gh-runners/FASTag.noindex/home/micromamba/envs/fastag/lib`.
+  dyld resolves libOpenMS's `@rpath/` libraries through libOpenMS's own
+  rpaths first, so until 2026-12-08 a test job on `mac-studio-test` loaded
+  libxml2, libcurl, ... from the BUILD runner's conda environment whenever a
+  `mac-studio` job had one (its hooks remove the micromamba root at job start
+  and end). A FASTag started while that runner's micromamba was linking
+  libxml2-16 (copy, prefix patch, ad-hoc re-sign of
+  `libxml2.16.dylib`) was killed: `SIGKILL (Code Signature Invalid)`,
+  CODESIGNING "Invalid Page" at libxml2 `__TEXT` offset 0xE1772, the 16 KiB
+  page holding the prefix-patched bytes. Evidence: ci.yml 47864155360 a1 (1
+  test; the build job 146786217781 logged "Linking libxml2-16" at
+  16:19:54.418Z, the killed FASTag started 16:19:54.420Z) and 47990606208 (5
+  tests started 05:12:04.946-.964Z, build job 147227275375 "Linking
+  libxml2-16" at 05:12:04.953Z). Since then the test jobs' step "OpenMS
+  searches only this job's directories (macOS)"
+  (`.github/scripts/macos-local-rpaths.sh`, ctest `macos_local_rpaths_test`)
+  replaces another environment's lib in those rpaths by the job's own and
+  removes any other foreign absolute rpath (re-signed ad hoc; after the
+  identity record and the cache save, which see the pinned bytes), and "FASTag
+  loads only this job's libraries (macOS)" checks dyld's list of loaded images
+  after the build. The build job is left as it is: its paths are its own and
+  its bundle step rewrites them.
 
 ### The promoted macOS smoke on mac-studio-test (owner 2026-12-07)
 
@@ -1068,10 +1094,11 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   from ci.yml, with a stub ctest). First case (mac-studio-test, 2026-12-07, ci.yml 47864155360 attempt 1):
   nontryptic_cli_test's FASTag, `SIGKILL (Code Signature Invalid)`, `CODESIGNING "Invalid Page"` in `__TEXT`
   of the job's conda `libxml2.16.dylib` at start-up, while dozens of FASTag starts before and after in the
-  same job loaded it fine. Not the test running beside it (vendor_bundle_gatekeeper_test writes only
-  synthetic files in a temporary folder and runs no codesign), not memory; no writer of that file was
-  found, and macOS kept no kernel line saying whether the page had changed on disk. A kill during a
-  script's first `--help` makes the test SKIP (77): no warning and no re-run then.
+  same job loaded it fine. Cause found 2026-12-08 after five such kills in one job (47990606208): the
+  killed processes had loaded libxml2 from the OTHER Studio runner's environment while that runner was
+  re-linking it (see "Two runners"); fixed by the test jobs' rpath step, so a kill like this is now a
+  new case to investigate, not a known flake. A kill during a script's first `--help` makes the test
+  SKIP (77): no warning and no re-run then.
 - **The nightly (test-matrix.yml) runs a release CLI on its own tag's spec.** Its Windows leg (always a release:
   ci.yml keeps no runnable Windows bundle) ran main's cases against the latest release and failed every night on
   options and manifests main has and the release has not (1.16.10-1.21.0); with every other leg it also XPASSed

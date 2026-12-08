@@ -1212,6 +1212,16 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/.github/scripts/macos_kill_reasons.py)
   set_tests_properties(macos_kill_reasons_test PROPERTIES SKIP_RETURN_CODE 77)
 
+  # ci.yml's test jobs on macOS (.github/scripts/macos-local-rpaths.sh): the restored
+  # OpenMS install searches only this job's own directories (2026-12-08: libOpenMS
+  # loaded libxml2 from the other Studio runner's conda environment and was killed
+  # while that runner re-linked it). Real Mach-O files built here; SKIP off macOS.
+  add_test(NAME macos_local_rpaths_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/macos_local_rpaths_test.sh
+                   ${CMAKE_CURRENT_SOURCE_DIR}/.github/scripts/macos-local-rpaths.sh
+                   ${CMAKE_CXX_COMPILER})
+  set_tests_properties(macos_local_rpaths_test PROPERTIES SKIP_RETURN_CODE 77)
+
   # mzPeak reader vs its own mzML twin. Needs a matched pair of real files, so
   # it SKIPs unless FASTAG_E2E_MZML and FASTAG_E2E_MZPEAK point at one.
   add_test(NAME mzpeak_e2e
