@@ -128,7 +128,10 @@ def rerun_list(log: str, found):
                 return [], f"{t}: no crash report of pid {pid}"
             if not is_codesign_kill(b):
                 return [], f"{t}: pid {pid} was not killed for an invalid code signature"
-    return [n for n, _, _ in failed], ""
+    # Failed checks printed after the first kill are taken as its consequences (a killed run fails
+    # the checks of its output); counted in the message, so the re-run's warning shows them.
+    after = sum(1 for _, _, blk in failed for line in blk if MARKER.search(line))
+    return [n for n, _, _ in failed], f"{after} failed check(s) printed after the kills"
 
 
 def read_ips(p: Path):
@@ -184,7 +187,7 @@ def main() -> int:
             return
         Path(a.rerun_list).write_text("".join(n + "\n" for n in names))
         if names:
-            print(f"macos_kill_reasons: re-run once (every failed test killed for an invalid code signature): {' '.join(names)}")
+            print(f"macos_kill_reasons: re-run once (every failed test killed for an invalid code signature): {' '.join(names)} ({why})")
         else:
             print(f"macos_kill_reasons: no re-run: {why}")
 

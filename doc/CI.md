@@ -389,8 +389,9 @@ finished with nothing to fall back for, and the loop ends there.
     report). Every process of the account whose executable or working
     directory is inside `_work/FASTag/FASTag` (physical paths, from libproc,
     never argv), except the hook, its ancestors (Runner.Worker, the listener)
-    and its own children: SIGTERM, up to 5 s, then SIGKILL to those a fresh
-    scan still finds there, each checked again right before its signal; a
+    and its own children: SIGTERM, up to 5 s (one that appeared meanwhile
+    gets its SIGTERM and 2 s too), then SIGKILL to those a fresh scan still
+    finds there, each checked again right before its signal; a
     failing process listing signals nothing ("NOT CHECKED"). Logged by name
     and pid only (`leftover processes stopped: FASTag[41816]`). Anything
     outside the workspace (Hermes, Ollama, Orca, the other runner) is never
@@ -1047,13 +1048,16 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   name of the faulting image, or that there is none (out of memory, a timeout or a kill by hand leave none).
   **Once re-run of code-signing kills** (owner decision 2026-12-08): when every failed test was killed for an
   invalid code signature and nothing else failed, exactly those tests run once more (`ctest -R '^(a|b)$'`, into
-  ctest-rerun.log), with a warning naming them; passed there, the step passes with a second warning; a failed
+  ctest-rerun.log; ctest adds the fixture set-ups they need, which must pass too), with a warning naming them; passed there, the step passes with a second warning; a failed
   re-run fails the step (its kills reported too); never a second re-run. Eligible only when (`--rerun-list`, fails
   closed): the log is complete (ctest's summary line and its list of failed tests, equal to the failed result
   lines); every failed test's result is a plain `***Failed` (never Timeout, Exception, Not Run); its output has at
   least one `Killed: 9` and no failed check (`FAIL`, a Python traceback or assertion) before the first one; every
   such pid has a crash report with `SIGKILL` and "Code Signature Invalid" or namespace CODESIGNING; every name is a
-  plain test name. After a re-run, a required test (the Passed-line list) counts as passed only by its own line:
+  plain test name. Limits: failed checks printed after a kill are taken as its consequences (counted in the
+  log line "re-run once: ... (N failed check(s) printed after the kills)"); only a check that is independent of
+  the kill AND flaky could therefore pass unseen, the re-run must pass in full. A compiled test killed directly
+  (ctest's `***Exception`, no `Killed: 9` line) is not re-run. After a re-run, a required test (the Passed-line list) counts as passed only by its own line:
   in ctest-rerun.log if it was re-run, else in ctest.log (a skip, or a fixture the re-run pulled in, still fails).
   tested-tree.sh's reuse on a tag takes a Test step passed this way like any other. Tests:
   `test/macos_kill_reasons_test.py` (the rule) and `.github/scripts/tests/ctest_rerun_test.sh` (the step itself,

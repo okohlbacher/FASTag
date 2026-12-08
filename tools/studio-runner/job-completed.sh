@@ -143,11 +143,20 @@ while time.time() < end and any(alive(p) for p in termed):
     time.sleep(0.2)
 killed = []
 try:
+    # One that appeared meanwhile (a child of a leftover) gets its SIGTERM
+    # and 2 s first, as the others did.
+    fresh = [p for p in scan() if p not in termed]
+    if fresh:
+        for pid in fresh: names.setdefault(pid, name(pid))
+        termed += signal_all(fresh, signal.SIGTERM)
+        end = time.time() + 2
+        while time.time() < end and any(alive(p) for p in fresh):
+            time.sleep(0.2)
     again = scan()
     for pid in again: names.setdefault(pid, name(pid))
     killed = signal_all(again, signal.SIGKILL) if again else []
 except Exception as e:
-    print(f"leftover processes: the second scan failed ({type(e).__name__}: {e}), no SIGKILL")
+    print(f"leftover processes: a later scan failed ({type(e).__name__}: {e}), no SIGKILL")
 end = time.time() + 2
 while time.time() < end and any(alive(p) for p in killed):
     time.sleep(0.2)
