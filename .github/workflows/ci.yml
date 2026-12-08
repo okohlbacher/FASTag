@@ -2727,7 +2727,7 @@ jobs:
         run: |
           # pipefail, as in Configure: this shell has errexit but not pipefail.
           set -o pipefail
-          # The step's start, for "Why macOS killed a test process" below.
+          # The step's start, for the crash reports of a macOS kill (below).
           date +%s > "$RUNNER_TEMP/ctest-start"
           # One test per core: the tests are independent (their own temp
           # directories; fixtures, RUN_SERIAL and COST in CMakeLists.txt).
@@ -2740,7 +2740,51 @@ jobs:
           # unchanged; only the wait between regions differs.
           export OMP_WAIT_POLICY=PASSIVE KMP_BLOCKTIME=0
           echo "ctest -j $NJ (OMP_WAIT_POLICY=$OMP_WAIT_POLICY)"
+          # ctest's status and tee's apart: a log that could not be written
+          # (or only in part) never decides a re-run.
+          set +e
           ctest --test-dir build --output-on-failure -j "$NJ" 2>&1 | tee ctest.log
+          st=("${PIPESTATUS[@]}")
+          set -e
+          rc=${st[0]}
+          [ "${st[1]}" = 0 ] || { echo "::error::tee could not write ctest.log (status ${st[1]})"; exit 1; }
+          RERUN=''
+          # A test process killed with SIGKILL on macOS ("<pid> Killed: 9" in
+          # ctest.log): the crash report macOS wrote of that pid says why (on
+          # the Studio's test runner, 2026-12-07: a code-signing "Invalid Page" kill in a
+          # conda dylib), a warning per pid. When every failed test was killed
+          # for an invalid code signature and nothing else failed, exactly those
+          # tests run once more (owner decision 2026-12-08): passed there, the
+          # step passes with a warning naming them; any other failure, or a
+          # failure of the re-run, fails as before. Never a second re-run
+          # (.github/scripts/macos_kill_reasons.py --rerun-list; doc/CI.md "A
+          # test killed by macOS").
+          if [ "$rc" != 0 ]; then
+            [ "$RUNNER_OS" = macOS ] || exit "$rc"
+            : > "$RUNNER_TEMP/rerun-list.txt"
+            python3 .github/scripts/macos_kill_reasons.py ctest.log --since "$(cat "$RUNNER_TEMP/ctest-start")" \
+              --rerun-list "$RUNNER_TEMP/rerun-list.txt" || true
+            [ -s "$RUNNER_TEMP/rerun-list.txt" ] || exit "$rc"
+            names=$(tr '\n' ' ' < "$RUNNER_TEMP/rerun-list.txt")
+            echo "::warning title=Re-running tests macOS killed for an invalid code signature::once: $names"
+            date +%s > "$RUNNER_TEMP/ctest-rerun-start"
+            set +e
+            ctest --test-dir build --output-on-failure -j "$NJ" -R "^($(paste -sd'|' "$RUNNER_TEMP/rerun-list.txt"))\$" 2>&1 | tee ctest-rerun.log
+            st=("${PIPESTATUS[@]}")
+            set -e
+            rrc=${st[0]}
+            [ "${st[1]}" = 0 ] || { echo "::error::tee could not write ctest-rerun.log (status ${st[1]})"; exit 1; }
+            if [ "$rrc" != 0 ]; then
+              python3 .github/scripts/macos_kill_reasons.py ctest-rerun.log --since "$(cat "$RUNNER_TEMP/ctest-rerun-start")" || true
+              echo "::error::the re-run of $names failed as well"; exit "$rrc"
+            fi
+            for t in $names; do
+              grep -E "Test +#[0-9]+: $t " ctest-rerun.log | grep -q 'Passed' \
+                || { echo "::error::$t did not pass on the re-run"; exit 1; }
+            done
+            echo "::warning title=Passed on the re-run (macOS killed them for an invalid code signature)::$names"
+            RERUN=" $names"
+          fi
           # The mzPeak tests SKIP themselves in a build without mzPeak support
           # or without the validator. This job has both, so a skip here would
           # be a broken harness presenting as green -- the very class of
@@ -2758,20 +2802,14 @@ jobs:
           # 1.21 gates: they skip only without python3 (and ctd_diff_test without the score baseline).
           REQ="$REQ removed_options_cli_test golden_ini_cli_test"
           [ "${FASTAG_SCORE_REQUIRED:-}" = 1 ] && REQ="$REQ score_identity_test ctd_diff_test"
+          # After a re-run (above), a required test it re-ran passes when it
+          # passed there; any other one (a skip, a fixture the re-run pulled
+          # in) only by its line in ctest.log.
           for t in $REQ; do
-            grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
+            L=ctest.log; case "$RERUN " in *" $t "*) L=ctest-rerun.log ;; esac
+            grep -E "Test +#[0-9]+: $t " "$L" | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
           done
-
-      # A test process killed with SIGKILL on macOS ("<pid> Killed: 9" in
-      # ctest.log): the crash report macOS wrote of that pid says why (on
-      # mac-studio-test, 2026-12-07: a CODESIGNING "Invalid Page" kill in a
-      # conda dylib). A warning per pid; read only, never changes the result
-      # (doc/CI.md "Flake proofs").
-      - name: Why macOS killed a test process
-        if: failure() && runner.os == 'macOS' && steps.ctest.outcome == 'failure'
-        shell: bash
-        run: python3 .github/scripts/macos_kill_reasons.py ctest.log --since "$(cat "$RUNNER_TEMP/ctest-start" 2>/dev/null || echo 0)" || true
 
       # ctest's mzpeak_validate reports (the round-trip archives), pass or fail.
       - name: Collect the ctest validator reports
@@ -2958,6 +2996,8 @@ jobs:
           bash .github/scripts/tests/tag_run_alarm_test.sh
           bash .github/scripts/tests/release_commit_test.sh
           bash .github/scripts/tests/semver_check_test.sh
+          bash .github/scripts/tests/ctest_rerun_test.sh
+          bash .github/scripts/tests/gui_gate_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
@@ -3016,9 +3056,13 @@ jobs:
   #   the reveal:: and browser:: steps also name the tests that must pass.
   # pwsh, not bash: Git Bash's link.exe shadows MSVC's linker (windows.yml,
   # "Build the desktop app").
+  # Not on a pull request: there gui-matrix.yml runs these steps as job
+  # gui-windows-backend, a part of the required "merge gate (gui)" (owner
+  # decision 2026-12-08; a job cannot need a job of another workflow). The
+  # two jobs' steps are kept equal (.github/scripts/tests/gui_gate_test.sh).
   gui-windows:
     needs: [version]
-    if: ${{ needs.version.outputs.promote != 'true' && (github.event_name != 'workflow_dispatch' || (inputs.gui_dry_run && inputs.gui_full_payload) || needs.version.outputs.release != '') && needs.version.outputs.code != 'false' }}
+    if: ${{ github.event_name != 'pull_request' && needs.version.outputs.promote != 'true' && (github.event_name != 'workflow_dispatch' || (inputs.gui_dry_run && inputs.gui_full_payload) || needs.version.outputs.release != '') && needs.version.outputs.code != 'false' }}
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
