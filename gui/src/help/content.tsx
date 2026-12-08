@@ -939,9 +939,10 @@ export const RESULTS: HelpPage = {
           <p>
             The table lists the tags FASTag wrote for the spectrum, best E-value first, with the series and how
             many ladder positions lie on peaks. The strip under the axis shows the mass error of each line drawn,
-            in the colour of its line (with two lines, the caption says which colour is which series): a dot for
-            each step (the distance of its two peaks against the residue mass), a line for the errors summed from
-            the line&apos;s first peak, and the band of the run&apos;s tolerance; its scale widens to hold every value.
+            in the colour of its line (with two lines, the other line&apos;s dots are hollow and the caption names each
+            line as the plot does): a dot for each step on the peaks (the distance of its two peaks against the
+            residue mass), a line for the errors summed from the line&apos;s first peak, and the band of the run&apos;s
+            tolerance; its scale widens to hold every value.
           </p>
           <p>
             FASTag drops a tag whose ions all lie, in order, in a longer tag of the same spectrum, fragment charge

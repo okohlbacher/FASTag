@@ -427,7 +427,7 @@ export default function SpectrumPanel({ target, source, tags: tagsFile, placemen
         drift.push({ mz: mzOf(p), value: ppmUnit ? (cum / mzOf(p)) * 1e6 : cum })
         from = p
       }
-      return steps.length > 0 ? [{ series: l.series, alt: l !== ladder, steps, drift }] : []
+      return steps.length > 0 ? [{ series: l.series, label: lineLabel(l.series, l.call), alt: l !== ladder, steps, drift }] : []
     })
     if (lines.length === 0) return null
     const onPeptide: StripPoint[] = []
@@ -863,6 +863,9 @@ export interface StripPoint {
 /// One ladder line's mass errors in the strip, in the colour of its line.
 export interface StripLine {
   series: Ladder['series']
+  // The plot's label of the line ("b", "b?", "as b?"): the series as sure as
+  // the plot calls it (#127).
+  label: string
   // The other line's colour (the plot's 'alt'): not the line of the tag drawn.
   alt: boolean
   // Each step on the peaks: observed minus expected distance of its two peaks.
@@ -1210,13 +1213,15 @@ export function StickPlot({
               −{num(sMax)}
             </text>
             <text x={W - PAD.r} y={H - 2} className="sp-tick" textAnchor="end" data-strip-caption="">
-              mass error ({strip.unit}; band: the run&apos;s tolerance) ● each step · line: summed from the first peak
-              {/* Two lines: which colour is which series, as on the plot. */}
+              mass error ({strip.unit}; band: the run&apos;s tolerance) ● each step ·{' '}
+              {strip.lines.length > 1 ? "lines: summed from each line's first peak" : 'line: summed from the first peak'}
+              {/* Two lines: which colour is which line, labelled as on the
+                  plot; the other line's dots are hollow, a cue beside colour. */}
               {strip.lines.length > 1 && ' ·'}
               {strip.lines.length > 1 &&
                 strip.lines.map((l, li) => (
                   <tspan key={`k${li}`} className={`sp-strip-key${l.alt ? ' alt' : ''}`}>
-                    {` ● ${l.series}`}
+                    {` ${l.alt ? '○' : '●'} ${l.label}`}
                   </tspan>
                 ))}
               {strip.onPeptide.length > 0 ? ' · × peak against the peptide' : ''}
@@ -1247,7 +1252,7 @@ export function StickPlot({
               l.steps.map((q, k) =>
                 inView(q.mz) ? (
                   <circle key={`s${li}:${k}`} cx={X(q.mz)} cy={SY(q.value)} r={3} className={`sp-strip-step${l.alt ? ' alt' : ''}`} data-step-error={l.series}>
-                    <title>{tip(`${l.series} step`, q)}</title>
+                    <title>{tip(l.label === l.series ? `${l.series} step` : `Step (${l.label})`, q)}</title>
                   </circle>
                 ) : null
               )
