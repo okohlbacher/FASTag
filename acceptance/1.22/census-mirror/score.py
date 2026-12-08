@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""PREREG-census-mirror-check scorer (acceptance/1.22), DRAFT. Standard library only.
+
+usage: score.py runs.tsv WORKDIR result.json
+
+Generalises output/wave-2026-12-02/census-palindromes/scripts/eval_kim.py (invariants, over-counts) and
+eval_pxd1.py (truth cover by the flank test of tools/pxd000001_truth.py: forward prefix = nterm_mass, reversed prefix
+= cterm_mass + H2O, 0.05 Da) to labelled and chymotryptic runs and to the authors' Ursgal tables. Modification
+states: Ursgal rows carry their own ('Modifications'); Tabb tables carry none, so the states the search allowed
+(README of refs/tabb-pepxml and fragger.params) are tried, the same for both arms. Shared rules:
+../optins-common/common.py. Exit 2 = invalid input.
+"""
+import csv, json, os, re, sys
+from collections import Counter, defaultdict
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "optins-common"))
+import common as C  # noqa: E402
+
+COLS = ("run", "stratum", "role", "raw", "truth_kind", "truth", "fasta", "label")
+STRATA = {"T": 16, "C": 12, "F": 16}
+FLANK_TOL, WATER = 0.05, 18.01056
+MASS = dict(G=57.02146, A=71.03711, S=87.03203, P=97.05276, V=99.06841, T=101.04768, C=103.00919, L=113.08406,
+            I=113.08406, N=114.04293, D=115.02694, Q=128.05858, K=128.09496, E=129.04259, M=131.04049,
+            H=137.05891, F=147.06841, R=156.10111, Y=163.06333, W=186.07931)
+LABEL = {"none": 0.0, "TMT": 229.162932, "iTRAQ": 144.102063}
+CAM, OX, ACETYL = 57.02146, 15.99491, 42.01057
+UNIMOD = {"Carbamidomethyl": CAM, "Oxidation": OX, "Acetyl": ACETYL, "TMT6plex": LABEL["TMT"],
+          "iTRAQ4plex": LABEL["iTRAQ"], "Deamidated": 0.98402}
+
+
+def ursgal_mods(path, run):
+    """scan -> list of (0-based index or -1 for N-term, mass) from 'Modifications' ('Name:pos;...', pos 0 = N-term)."""
+    out = {}
+    with C.opn(path) as f:
+        for r in csv.DictReader(f):
+            if not r["Spectrum Title"].startswith(run + "."):
+                continue
+            mods = []
+            for m in filter(None, (r.get("Modifications") or "").split(";")):
+                name, _, pos = m.rpartition(":")
+                if name not in UNIMOD:
+                    mods = None; break
+                mods.append((int(pos) - 1, UNIMOD[name]))
+            out[C.scan_of(r["Spectrum Title"])] = mods
+    return out
+
+
+def prefix_sets(pep, label, stratum, fixed_mods=None):
+    """Admissible N-terminal prefix masses before each index. fixed_mods (Ursgal): exact; else the Tabb search's
+    states: N-term label (TMT, iTRAQ) variable, protein N-term acetyl, M oxidation, TMT on S variable."""
+    if fixed_mods is not None:
+        add = defaultdict(float)
+        for i, m in fixed_mods:
+            add[i] += m
+        base, out = add[-1], []
+        for i in range(len(pep) + 1):
+            out.append({base})
+            if i < len(pep):
+                base += MASS[pep[i]] + add[i] + (CAM if pep[i] == "C" and not any(j == i for j, _ in fixed_mods) else 0)
+        return out
+    lab = LABEL[label]
+    nterm = {0.0, ACETYL} | ({lab, lab + ACETYL} if lab else set())
+    out, base, opts = [], 0.0, [0.0]
+    for i in range(len(pep) + 1):
+        out.append({n + base + o for n in nterm for o in opts})
+        if i < len(pep):
+            c = pep[i]
+            base += MASS[c] + (CAM if c == "C" else 0.0) + (lab if c == "K" else 0.0)
+            if c == "M":
+                opts = sorted({o + x for o in opts for x in (0.0, OX)})
+            if c == "S" and label == "TMT":
+                opts = sorted({o + x for o in opts for x in (0.0, lab)})
+    return out
+
+
+def find_all(h, n):
+    out, s = [], 0
+    while n:
+        i = h.find(n, s)
+        if i < 0:
+            return out
+        out.append(i); s = i + 1
+    return out
+
+
+def truth_cover(tag_rows, pep, pre):
+    pf = pep.replace("I", "L"); cov = set(); mis = False
+    for t, nt, ct, fh in tag_rows:
+        n = len(t)
+        fwd = [i for i in find_all(pf, t) if any(abs(m - nt) <= FLANK_TOL for m in pre[i])]
+        rev = [j for j in find_all(pf, t[::-1]) if any(abs(m - (ct + WATER)) <= FLANK_TOL for m in pre[j])]
+        for i in fwd + rev:
+            cov |= set(range(i, i + n))
+        mis |= bool((fh == "fwd" and rev and not fwd) or (fh == "rev" and fwd and not rev))
+    return len(cov), mis
+
+
+def near_palindrome(pep, k=7, d=2):
+    r = pep[::-1]
+    return any(sum(a != b for a, b in zip(pep[i:i + k], r[len(pep) - i - k:len(pep) - i])) <= d
+               for i in range(len(pep) - k + 1))
+
+
+def read_tags(path):
+    out = defaultdict(list)
+    for r in C.rows(path):
+        s = C.scan_of(r["spectrum"])
+        if s is None:
+            raise C.Invalid(f"{path}: spectrum without scan")
+        out[s].append((C.fold(r["tag"]), float(r["nterm_mass"]), float(r["cterm_mass"]), r["fasta_hit"]))
+    return out
+
+
+def lines(path):
+    if not os.path.exists(path):
+        raise C.Invalid(f"missing {path}")
+    with open(path) as f:
+        return f.readlines()
+
+
+def main():
+    runs_tsv, W, out = sys.argv[1:4]
+    runs = C.load_manifest(runs_tsv, COLS, {"heldout": sum(STRATA.values()), "nofasta": 6})
+    have = Counter(r["stratum"] for r in runs if r["role"] == "heldout")
+    if dict(have) != STRATA or Counter(r["stratum"] for r in runs if r["role"] == "nofasta") != Counter(
+            {s: 2 for s in STRATA}):
+        raise C.Invalid(f"strata {dict(have)}: the preregistration fixes {STRATA} and 2 no-FASTA runs each")
+    P = lambda arm, r, f: os.path.join(C.job_dir(W, arm, r), f)
+    inv = defaultdict(list); per = {}; strata = defaultdict(list); rep = defaultdict(Counter)
+    for r in runs:
+        run, st = r["run"], r["stratum"]
+        if r["role"] == "nofasta":
+            for f in ("tags.tsv", "census.tsv", "census_summary.tsv"):
+                if not C.same_nonempty(P("OFF", r, f), P("ON", r, f)):
+                    inv["NC1"].append(f"{run} {f}")
+            if any(l.startswith("census\tmirror_folded\t") for l in lines(P("ON", r, "census_summary.tsv"))):
+                inv["NC1"].append(f"{run}: mirror_folded row")
+            continue
+        for f in ("tags.tsv", "recon.tsv", "shortlist.tsv"):
+            if not C.same_nonempty(P("OFF", r, f), P("ON", r, f)):
+                inv["E2"].append(f"{run} {f}")
+        A, B = C.rows(P("OFF", r, "census.tsv")), C.rows(P("ON", r, "census.tsv"))
+        if list(A[0]) != list(B[0]) or len(A) != len(B) or any(x["spectrum"] != y["spectrum"] for x, y in zip(A, B)):
+            raise C.Invalid(f"{run}: census rows or header differ between arms")
+        cols, bad, nch = set(), 0, 0
+        for x, y in zip(A, B):
+            d = {c for c in x if x[c] != y[c]}
+            if d:
+                cols |= d; nch += 1
+                bad += (not x["res_cover"] or not y["res_cover"] or y["res_cover_exact"] != "0"
+                        or int(y["res_cover"]) > int(x["res_cover"]))
+        if cols - {"res_cover", "res_cover_exact"} or bad:
+            inv["E2"].append(f"{run}: columns {sorted(cols)}, {bad} changed rows not folded down")
+        SA, SB = lines(P("OFF", r, "census_summary.tsv")), lines(P("ON", r, "census_summary.tsv"))
+        mf = [l for l in SB if l.startswith("census\tmirror_folded\t")]
+        f5 = mf[0].rstrip("\n").split("\t") if len(mf) == 1 else []
+        if [l for l in SB if l not in mf] != SA or len(f5) != 5 or not f5[2].isdigit() \
+                or int(f5[2]) < nch:
+            inv["E2"].append(f"{run}: summary")
+        else:
+            rep[st]["mirror_folded"] += int(f5[2])
+        rep[st]["rows_changed"] += nch
+        T = C.truth(r)
+        C.join_check(run, T, {C.scan_of(x["spectrum"]) for x in A}, 300)
+        um = ursgal_mods(r["truth"], run) if r["truth_kind"] == "ursgal" else {}
+        tg = read_tags(P("OFF", r, "tags.tsv"))
+        o = Counter()
+        for x, y in zip(A, B):
+            s = C.scan_of(x["spectrum"])
+            if s not in T or not x["res_cover"]:
+                continue
+            pep = T[s][0]
+            if any(c not in MASS for c in pep) or (r["truth_kind"] == "ursgal" and um.get(s, 0) is None):
+                o["unscored"] += 1; continue
+            pre = prefix_sets(pep, r["label"], st, um.get(s) if r["truth_kind"] == "ursgal" else None)
+            L = len(pep); tc, mis = truth_cover(tg.get(s, []), pep, pre)
+            a, b = int(x["res_cover"]), int(y["res_cover"])
+            o["ids"] += 1; o["placed"] += tc > 0; o["over_off"] += a > L; o["over_on"] += b > L
+            o["new"] += b > L >= a; o["err_off"] += abs(a - tc); o["err_on"] += abs(b - tc)
+            o["mis"] += mis; o["palin"] += near_palindrome(pep)
+            chg = a != b or x["res_cover_exact"] != y["res_cover_exact"]
+            o["changed"] += chg
+            if chg and tc > 0:
+                o["chg_adj"] += 1; o["chg_mis"] += mis
+            if mis:
+                o["mis_changed"] += chg
+        if o["unscored"] > 0.05 * (o["ids"] + o["unscored"]):
+            raise C.Invalid(f"{run}: {o['unscored']} identified rows without a usable modification model")
+        if o["ids"] < 200 or o["placed"] < 0.5 * o["ids"]:
+            raise C.Invalid(f"{run}: {o['ids']} identified rows, {o['placed']} with a right tag (join or mod model)")
+        if o["new"]:
+            inv["E2"].append(f"{run}: {o['new']} new over-counts")
+        per[run] = dict(o); strata[st].append(run)
+
+    def pooled(rs):
+        c = Counter()
+        for x in rs:
+            c.update(per[x])
+        return c
+
+    allr = [x for v in strata.values() for x in v]
+    c = pooled(allr)
+    ratio = c["over_on"] / c["over_off"] if c["over_off"] else float("inf")
+    bs = C.boot(strata, lambda rs: (lambda b: b["over_on"] / b["over_off"] if b["over_off"] else float("inf"))(
+        pooled(rs)))
+    ub = bs[int(0.975 * len(bs)) - 1]
+    e3 = (c["err_on"] - c["err_off"]) / c["ids"]
+    e3s = {s: (pooled(v)["err_on"] - pooled(v)["err_off"]) / pooled(v)["ids"] for s, v in strata.items()}
+    prec = c["chg_mis"] / c["chg_adj"] if c["chg_adj"] else float("nan")
+    gates = {
+        "E1": {"over_off": c["over_off"], "over_on": c["over_on"], "ratio": ratio, "boot_ub": ub,
+               "decidable": c["over_off"] >= 100, "pass": c["over_off"] >= 100 and ratio <= 0.75 and ub < 1},
+        "E2": {"failures": inv["E2"], "pass": not inv["E2"]},
+        "E3": {"pooled": e3, "per_stratum": e3s, "pass": e3 <= 0.05 and all(v <= 0.10 for v in e3s.values())},
+        "E4": {"changed_adjudicable": c["chg_adj"], "with_misoriented_tag": c["chg_mis"], "precision": prec,
+               "decidable": c["chg_adj"] >= 50, "pass": c["chg_adj"] >= 50 and prec >= 0.5},
+        "NC1": {"failures": inv["NC1"], "pass": not inv["NC1"]},
+    }
+    verdict = "PASS" if all(g["pass"] for g in gates.values()) else (
+        "NOT_DECIDABLE" if not (gates["E1"]["decidable"] and gates["E4"]["decidable"]) else "FAIL")
+    reported = {"per_stratum": {s: dict(pooled(v)) for s, v in strata.items()},
+                "summary": {s: dict(x) for s, x in rep.items()},
+                "recall": c["mis_changed"] / c["mis"] if c["mis"] else None,
+                "near_palindrome_share": c["palin"] / c["ids"] if c["ids"] else None}
+    json.dump({"verdict": verdict, "gates": gates, "reported": reported, "per_run": per}, open(out, "w"),
+              indent=1, sort_keys=True)
+    print(verdict, json.dumps({k: v["pass"] for k, v in gates.items()}))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (C.Invalid, KeyError, ValueError, FileNotFoundError) as e:
+        print(f"INVALID input: {e!r}", file=sys.stderr)
+        sys.exit(2)
