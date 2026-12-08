@@ -996,7 +996,8 @@ later develop commit; FASTag 1.22.0 is the first release on it. FASTag 1.19.0 to
   pull request after main's first push on 685e029019. The move from 685e029019 to efc0382897 (19 develop
   commits; output/openms-pin-efc0/ in the project folder) ran the identity proof on node spock: FASTag main on
   both pins, plus the 1.21.3 and 1.21.6 release bundles as baselines; it changes `-out_spectra` mzPeak archives
-  (`mzpeak_index.json`: file content and software terms, OpenMS version) by design. The same move made the
+  (`mzpeak_index.json`: file content and software terms, OpenMS version) by design, and non-ASCII text in INI and
+  mzML files (OpenMS/OpenMS#11046; CHANGELOG 1.22.0). The same move made the
   macOS install relocatable (see "Two runners"), which changes the macOS recipe and so every non-Windows key.
 
 # CI: Release pull requests

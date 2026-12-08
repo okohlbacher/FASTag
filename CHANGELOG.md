@@ -3,8 +3,8 @@
 ## Unreleased (1.22.0)
 
 Output changes only for `-qc_psm_calibration` tables that were refused before, for interval ends that read
-`inf`, and in the metadata of `-out_spectra` mzPeak archives (the OpenMS pin, below); every other output is
-byte-identical to 1.21.6. The opt-in `-gap_groups` is removed (see Removed): a run
+`inf`, in the metadata of `-out_spectra` mzPeak archives, and for non-ASCII text in INI and mzML files (the OpenMS
+pin, below); every other output is byte-identical to 1.21.6. The opt-in `-gap_groups` is removed (see Removed): a run
 that gives it stops with exit code 6; an INI of 1.21 that holds it at its default loads with a warning.
 
 ### Changed
@@ -13,9 +13,16 @@ that gives it stops with exit code 6; an INI of 1.21 that holds it at its defaul
   `-out_spectra` mzPeak archive's `mzpeak_index.json` now declares the data file content (MS:1000524: the
   spectrum types of the run, e.g. MSn spectrum) and OpenMS as the software (MS:1003430, a software term,
   MS:1000531), and names the new OpenMS version; mzPeakValidator's two warnings `filecontent_must` and
-  `software_must` are gone. Peaks, spectrum metadata and every other output are unchanged (identity proof on
-  node spock against this source on the old pin and the 1.21.3 and 1.21.6 releases). OpenMS can now read SCIEX
-  `.wiff` (TripleTOF); FASTag still refuses it as `-in`, as before. The macOS OpenMS build is relocatable (no absolute library paths of
+  `software_must` are gone. Peaks, spectrum metadata and every other output of ASCII text are unchanged (identity
+  proof on node spock against this source on the old pin and the 1.21.3 and 1.21.6 releases). Non-ASCII text
+  (OpenMS/OpenMS#11046): an INI that `-params_out` or `-write_ini` writes now holds a non-ASCII character as a
+  numeric character reference (a path `dür/run.tsv` as `d&#252;r/run.tsv`), as the file's declared ISO-8859-1
+  encoding requires, so `-ini` and the app read the path back as written; an INI of 1.21 with such a path was read
+  back garbled (`dÃ¼r`) and still is. The same holds for non-ASCII native IDs and checksums in an `-out_spectra`
+  mzML. An mzML whose userParam names hold non-ASCII characters now stops a run that loads the whole file through
+  OpenMS (`-out_spectra`) with exit code 3 and OpenMS's message ("Meta value names must not contain non-ASCII
+  characters"); 1.21 read such a name garbled. The same file without `-out_spectra` gives the same tags as
+  before. OpenMS can now read SCIEX `.wiff` (TripleTOF); FASTag still refuses it as `-in`, as before. The macOS OpenMS build is relocatable (no absolute library paths of
   the build machine), so a test on the second Studio runner can no longer load the build runner's libraries
   (#340's cause). doc/CI.md "the OpenMS pin".
 - `-qc_psm_calibration` accepts a table saved with a UTF-8 byte-order mark or with lines of only spaces or tabs:
