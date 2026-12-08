@@ -64,6 +64,12 @@
 #   bc_columns BASE CAND  0 when BASE has fewer tab-separated columns than CAND and every line of BASE is the
 #                       line of CAND cut to BASE's columns (an appended-columns report; line-end CRs ignored);
 #                       prints "<base columns> <cand columns>". Callers use it only when bc_legacy holds.
+#   bc_delta122 BASE CAND  0 when BASE is a 1.16-1.21 -delta_out (16 columns) and CAND that table with exactly the
+#                       five columns 1.21.6 appended (composition, composition_error, family, isotope_of,
+#                       isotope_spectra; #314-#316): every line of CAND has 21 fields and cut to 16 is BASE's line
+#                       (line-end CRs ignored). Any baseline age; the rest of the file is compared by the caller.
+#   bc_delta_counts122 BASE CAND  0 when BASE (a 1.21 -delta_counts_out) is a byte prefix of CAND and the rest
+#                       starts with 1.21.6's fixed keys, in order, and ends with its check_* rows, all ok.
 #   bc_lacked_re        the options of BC_LACK as an ERE alternation (for masking -out_spectra provenance)
 #   bc_pre112           0 when the baseline predates 1.12.0 (lacks -complement_tolerance_unit and -complement_window):
 #                       no label_call rows
@@ -343,6 +349,33 @@ bc_columns() {
   [ "$(wc -l < "$1")" = "$(wc -l < "$2")" ] || return 1
   sed 's/\r$//' "$2" | cut -f1-"$nb" | cmp -s - <(sed 's/\r$//' "$1") || return 1
   echo "$nb $nc"
+}
+
+bc_delta122() {
+  local h
+  h=$(head -1 "$1" | sed 's/\r$//')
+  [ "$h" = "$(printf 'delta\tspectra\ttop_interps\tlocalized\tresidues\tunlocalized\tunimod\tpsimod\tisotope_error\tfragment_localized\tsequence_constrained\tambiguous\tprecursor_flank\tcharge_assumed\tclass\tisobars')" ] || return 1
+  [ "$(head -1 "$2" | sed 's/\r$//')" = "$h$(printf '\tcomposition\tcomposition_error\tfamily\tisotope_of\tisotope_spectra')" ] || return 1
+  [ "$(wc -l < "$1")" = "$(wc -l < "$2")" ] || return 1
+  sed 's/\r$//' "$2" | awk -F'\t' 'NF != 21 { bad = 1 } END { exit bad }' || return 1
+  sed 's/\r$//' "$2" | cut -f1-16 | cmp -s - <(sed 's/\r$//' "$1")
+}
+
+bc_delta_counts122() {
+  local nb
+  nb=$(wc -c < "$1" | tr -d ' ')
+  head -c "$nb" "$2" | cmp -s - "$1" || return 1
+  tail -c +"$((nb + 1))" "$2" | sed 's/\r$//' | awk -F'\t' '
+    BEGIN { n = split("shifted_samples labels composition_rows composition_spectra composition_ambiguous_rows composition_ambiguous_spectra isotope_variant_rows isotope_variant_spectra isotope_parent_min isotope_chance_spectra", k, " ")
+            split("check_isotope_parents_are_roots check_isotope_sum check_family_sum_eq_rows check_family_sum_le_samples check_sited_le_spectra", c, " ") }
+    NF != 2 { bad = 1 }
+    seen[$1]++ { bad = 1 }
+    $1 != "labels" && $1 !~ /^check_/ && $2 !~ /^[0-9]+$/ { bad = 1 }
+    $1 ~ /_n[0-9]+$/ && $1 ~ /_n0$/ { bad = 1 }
+    NR <= n && $1 != k[NR] { bad = 1 }
+    NR > n && $1 !~ /^(family|credit)_.+_(spectra|sited|n[0-9]+)$/ && $1 !~ /^check_/ { bad = 1 }
+    $1 ~ /^check_/ { ++nc; if ($1 != c[nc] || $2 != "ok") bad = 1 }
+    END { exit bad || nc != 5 }'
 }
 
 bc_lacked_re() { local r o=""; for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do o="${o:+$o|}${r%% *}"; done; printf '%s' "$o"; }

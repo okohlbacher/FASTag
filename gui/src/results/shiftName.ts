@@ -19,8 +19,13 @@
 //      itself. The closest reading wins;
 //   2. else the first common modification (COMMON_MODS) the unimod column
 //      lists, with its sites;
-//   3. else the first unimod entry, else the first PSI-MOD entry; '' when
+//   3. else (CLI 1.21.6, #314) the row's composition, when it has one reading
+//      (TMT6plex + Phospho), written as the unimod entry of that name when
+//      the row lists one (its sites kept);
+//   4. else the first unimod entry, else the first PSI-MOD entry; '' when
 //      the row has none.
+// An isotope variant of the CLI (1.21.6 isotope_of, #315) is named after its
+// parent row, "<parent's name> + isotope error +k" (bestShiftNames).
 
 /// One C13-C12 spacing (Da), as the CLI's isotope_error column uses it.
 export const C13_DA = 1.00336
@@ -101,6 +106,32 @@ export interface ShiftCells {
   unimod?: string
   psimod?: string
   isotope?: string
+  /// CLI 1.21.6: the composition column ('-' none; readings joined by ';' when ambiguous).
+  composition?: string
+}
+
+/// A mass-shift row as bestShiftNames reads it: its cells, its delta as
+/// printed and the CLI's isotope_of ("309.1320:13C+1", '-' none).
+export interface ShiftRowCells extends ShiftCells {
+  key: string
+  isotopeOf?: string
+}
+
+/// The best names of a table's rows: bestShiftName, and an isotope variant
+/// (isotope_of) named after its parent row when the parent has a name.
+export function bestShiftNames(rows: readonly ShiftRowCells[]): string[] {
+  const names = rows.map((r) => bestShiftName(r))
+  const at = new Map<string, number>()
+  rows.forEach((r, i) => at.set(r.key.trim(), i))
+  rows.forEach((r, i) => {
+    const m = /^(.+):13C\+(\d)$/.exec((r.isotopeOf ?? '').trim())
+    if (!m) return
+    const p = at.get(m[1])
+    const parent = p == null ? '' : names[p]
+    if (parent !== '' && !/^isotope error/.test(parent)) names[i] = `${parent} + ${isotopeName(Number(m[2]))}`
+    else if (p != null && Math.abs(rows[p].delta) < 1e-9) names[i] = isotopeName(Number(m[2]))
+  })
+  return names
 }
 
 /// The best name of a mass-shift row, without mass errors; '' when none.
@@ -128,5 +159,8 @@ export function bestShiftName(r: ShiftCells): string {
     }
     if (best) return (best as { name: string }).name
   }
-  return common ?? unimod[0] ?? firstName(r.psimod)
+  if (common) return common
+  const comp = (r.composition ?? '').trim()
+  if (comp !== '' && comp !== '-' && !comp.includes(';')) return unimod.find((n) => entryOf(n) === comp) ?? comp
+  return unimod[0] ?? firstName(r.psimod)
 }

@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { parseDelta } from './tables'
 import { pivotResidues, poolTables, sourceOf } from './shiftMatrix'
 import { topShift } from './overview'
-import { bestShiftName, cellNames } from './shiftName'
+import { bestShiftName, bestShiftNames, cellNames } from './shiftName'
 
 const DIR = 'src/fixtures/cli-1.16/pxd045734-lens/'
 const FILES = ['ah_4068_ZW_032115_UIF_N_57yo', 'ah_4068_ZW_032115_UIF_IC_57yo', 'sh_4096_ZW_041615_UIF_N_22yo', 'sh_4096_ZW_041615_UIF_IC_22yo']
@@ -96,5 +96,57 @@ describe('the best name where it shows', () => {
     const top = topShift(t)!
     expect(top.name).not.toContain(';')
     expect(top.name).not.toMatch(/ppm\)/)
+  })
+})
+
+// CLI 1.21.6 (#314-#316): the composition and isotope_of columns, on a real
+// table of PXD000865 0267 C11 (src/fixtures/cli-1.21.6/README.md).
+describe('bestShiftName: 1.21.6 compositions and isotope variants', () => {
+  const F = 'src/fixtures/cli-1.21.6/pxd000865-phospho/0267_F1_R1_P75412C11_TMT8.delta.tsv'
+  const t22 = parseDelta(readFileSync(F, 'utf8') as string, `/d/${F}`)
+  const row = (key: string): number => t22.keys.indexOf(key)
+  const names = bestShiftNames(
+    Array.from({ length: t22.rows }, (_, i) => ({
+      key: t22.keys[i],
+      delta: t22.delta[i],
+      unimod: t22.extra['unimod'][i],
+      psimod: t22.extra['psimod'][i],
+      isotope: t22.extra['isotope_error'][i],
+      composition: t22.extra['composition'][i],
+      isotopeOf: t22.extra['isotope_of'][i]
+    }))
+  )
+  it('parses the five appended columns', () => {
+    for (const c of ['composition', 'composition_error', 'family', 'isotope_of', 'isotope_spectra']) expect(t22.extra[c]).toHaveLength(t22.rows)
+    expect(t22.extra['composition'][row('309.1295')]).toBe('Phospho + TMT6plex')
+    expect(t22.extra['isotope_of'][row('310.1315')]).toBe('309.1295:13C+1')
+  })
+  it('names a row by its composition when no common Unimod name fits', () => {
+    expect(names[row('309.1295')]).toBe('Phospho + TMT6plex')
+    // Its unimod column's first entry is Biotin:Thermo-21328@N-term; the composition is the better reading.
+    expect(t22.extra['unimod'][row('389.0985')]).toMatch(/^Biotin:Thermo-21328/)
+    expect(names[row('389.0985')]).toBe('Phospho + Phospho + TMT6plex')
+  })
+  it('names an isotope variant after its parent', () => {
+    expect(names[row('310.1315')]).toBe('Phospho + TMT6plex + isotope error +1')
+  })
+  it('keeps a common Unimod name (with its sites) before the composition', () => {
+    const i = row('229.1615')
+    expect(t22.extra['composition'][i]).toBe('TMT6plex')
+    expect(names[i]).toBe(bestShiftName({ delta: t22.delta[i], unimod: t22.extra['unimod'][i] }) || 'TMT6plex')
+    expect(names[i]).toMatch(/^TMT6plex/)
+  })
+  it('does not name an ambiguous composition', () => {
+    const i = row('309.1235')
+    expect(t22.extra['composition'][i]).toContain(';')
+    expect(names[i]).not.toContain('Phospho + TMT6plex;')
+  })
+  it('the matrix and the Overview give the same names', () => {
+    const src = sourceOf(t22)!
+    expect(src.rows[row('389.0985')].name).toBe('Phospho + Phospho + TMT6plex')
+    expect(src.rows[row('310.1315')].name).toBe('Phospho + TMT6plex + isotope error +1')
+    const top = topShift(readFileSync(F, 'utf8') as string)!
+    expect(top.delta).toBe('309.1295')
+    expect(top.name).toBe('Phospho + TMT6plex')
   })
 })

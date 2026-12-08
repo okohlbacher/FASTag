@@ -83,7 +83,7 @@ endif()
 # anchored list, in the fixed order E, A, D, F (E data types and acquisition,
 # A identification and search hand-off, D organism and run chemistry, F quality
 # control).
-set(FASTAG_CORE_SOURCES src/FASTagger.cpp src/AveragineDeisotoper.cpp src/Digest.cpp src/DigestReport.cpp src/DigestQuality.cpp src/FastaFilter.cpp src/ProteomeIndex.cpp src/ReconIds.cpp src/ShiftSurvey.cpp src/TagRecon.cpp src/TaxDeconv.cpp src/TaxIndex.cpp src/TaxStats.cpp)
+set(FASTAG_CORE_SOURCES src/FASTagger.cpp src/AveragineDeisotoper.cpp src/Digest.cpp src/DigestReport.cpp src/DigestQuality.cpp src/FastaFilter.cpp src/ProteomeIndex.cpp src/ReconIds.cpp src/ShiftSurvey.cpp src/ShiftCompose.cpp src/TagRecon.cpp src/TaxDeconv.cpp src/TaxIndex.cpp src/TaxStats.cpp)
 # ---- 1.12 E: core sources ----
 set(FASTAG_CORE_SOURCES_E src/Acquisition.cpp src/Centroid.cpp src/PrecursorHypotheses.cpp)
 # ---- 1.12 A: core sources ----
@@ -513,11 +513,17 @@ if(FASTAG_BUILD_TESTS)
   add_executable(shift_survey_test test/shift_survey_test.cpp)
   target_link_libraries(shift_survey_test PRIVATE fastag_core)
   add_test(NAME shift_survey_test COMMAND shift_survey_test ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures)
+  # 1.21.6 (#314-#316): -delta_out compositions, isotope variants, families.
+  add_executable(shift_compose_test test/shift_compose_test.cpp)
+  target_link_libraries(shift_compose_test PRIVATE fastag_core)
+  add_test(NAME shift_compose_test COMMAND shift_compose_test ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures
+                                           ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
   add_test(NAME delta_sites_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/delta_sites_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
-                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/delta_sites.mgf)
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/delta_sites.mgf
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/delta_compose.mgf)
   set_tests_properties(delta_sites_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # F5: -recon_loc_detail, the evidence and tied sites of -recon_localize.
   add_test(NAME recon_loc_detail_cli_test

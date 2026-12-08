@@ -835,7 +835,7 @@ vendored.
 | `-delta_loc_model <model>` | strict | Advanced: how `-delta_out` localizes a sample's gap: `unique` (a site's distinct matched peaks: one peak supports one ion) or `strict` (`unique`, and a shifted ion's peak that is an H2O or NH3 loss satellite of an observed unshifted ion does not count). `-recon_out`'s `loc_*` columns always use `count` |
 | `-delta_loc_min_evidence <n>` | 2 | Advanced: the lead over the best rival site (in peaks) a gap needs to be fragment-localized; below it and above 0 it is ambiguous. `1` = 1.16a |
 | `-delta_loc_null <Th>` | 0 | Advanced: `-delta_spectra_out`'s `null_class`/`null_evidence`: each gapped sample is also localized on its spectrum's peaks moved by this many Th (the same peak density, no ladder), the false-localization null. `0` = off |
-| `-delta_counts_out <file>` | none | Advanced: the run's survey reconciliation as `key value` TSV: MS2 read, tagged (a selected-hypothesis tag reached placement), placed, clamped, samples (exact, gapped, terminal gap), the gaps' evidence classes, precursor-flank and charge-assumed counts, observation classes, rows and their spectra, and `check_*` rows (`ok`/`FAIL`) for the sums that must hold. Requires `-delta_out` |
+| `-delta_counts_out <file>` | none | Advanced: the run's survey reconciliation as `key value` TSV: MS2 read, tagged (a selected-hypothesis tag reached placement), placed, clamped, samples (exact, gapped, terminal gap), the gaps' evidence classes, precursor-flank and charge-assumed counts, observation classes, rows and their spectra, and `check_*` rows (`ok`/`FAIL`) for the sums that must hold; since 1.21.6 also the shifted samples, the run's label, composition and isotope-variant counts with the isotope parent minimum and its chance pairing, and per family and modification the spectra with that shift (`family_<name>_spectra`, `_sited`, `_n<k>`; `credit_<name>_spectra`, `_sited`), see Mass-shift survey. Requires `-delta_out` |
 | `-digest_out <file>` | none | Terminal residues of the tags (ungapped, E-value ≤ 1) at P4..P1 and P1'..P4', and the protease call they support with its margin, or `no_call` with the reason (see Digest, label and mass-gap reports) |
 | `-label_out <file>` | none | TMT, TMTpro and iTRAQ4 gaps at either tag end (N- and C-terminal counts pooled, each given in the description), the heavy Lys8/Arg10 shares and a label call (TMT, TMTpro/iTRAQ8, iTRAQ4, SILAC, label-free or `no_call`) |
 | `-massgap_out <file>` | none | The `-delta_out` gap distribution with Cys alkylation counts, gap peaks explained as combinations of up to 3 Unimod modifications, and SILAC labels among them. Requires placements: `-recon_out`, or a shortlist output (`-shortlist_out`, `-fasta_out` or `-search_config_out`) |
@@ -1197,6 +1197,11 @@ reported tag on the database.
 | `charge_assumed` | spectra whose precursor had no charge and was tagged as 2+; report rows with and without them |
 | `class` | the observation classes of the row's gaps, `class:count`, most frequent first (three at most): `extension`, `truncation`, `adduct`, `isotope`, `loss`, `fixed_loss`, `fixed_replacement`, `terminal`, `residue`, `substitution`, `unknown` (see Mass-shift survey) |
 | `isobars` | the exact isobars of the row's best name, `=`-separated (`Oxidation=Ala->Ser=Phe->Tyr`); `-` when it has none. Mass cannot choose among them |
+| `composition` | (1.21.6) the modifications of `-massgap_out`'s list, with the run's label, whose summed mass is within the name tolerance of `delta`, written as `-massgap_out` writes them (`Phospho + Phospho + TMT6plex`); mass only, sites not checked. Several readings separated by `;` are ambiguous (a reading with other modifications fits better than the one the priors prefer: `Phospho + TMT6plex;Sulfo + TMT6plex`). `-` for an isotope-variant row, under 0.5 Da, or when none fits (see Combined shifts) |
+| `composition_error` | (1.21.6) `delta` less the composition's mass, in ppm of the row's median peptide mass; `-` without a composition |
+| `family` | (1.21.6) the family the row's spectra count in: the one modification of the composition, taken n times (`Phospho` for Phospho, 2 x Phospho, TMT6plex + Phospho ...), or the label for a label-only row (`TMT6plex`); an isotope variant carries its parent's; `-` for an ambiguous or mixed composition (two different modifications) or none |
+| `isotope_of` | (1.21.6) a 13C isotope variant: its parent row and the number of 13C, `309.1320:13C+1`; `-` otherwise |
+| `isotope_spectra` | (1.21.6) the spectra of the row's isotope variants, which count with it; `0` otherwise |
 
 These columns are candidates, not identifications: nothing in them is
 FDR-controlled. See Mass-shift survey.
@@ -1369,6 +1374,53 @@ precursor's less one) it explains carrying the gap.
   precursor-derived flank. `charge_assumed` counts them per row. On the
   PXD045734 development runs they were 7.6% of the samples, and 10% of their
   gaps agreed with an open search (73% of the others').
+
+- **Combined shifts, isotope variants and families (1.21.6).** A shift is often
+  several modifications at once: on a TMT-labelled phosphopeptide sample
+  searched without TMT, the N-terminal label rides in the gap with the
+  phosphates (TMT6plex + Phospho, +309.129; + 2 x Phospho, +389.096). The
+  `composition` column reads a row as up to three modifications of
+  `-massgap_out`'s list (`data/digest/massgap_mods.tsv`, 38 Unimod entries) plus
+  up to two units of the run's label, within the name tolerance. The label is
+  TMT6plex, TMTpro (written `TMTpro/iTRAQ8plex`: 1.8 mDa apart) or iTRAQ4plex
+  when the rows at its mass hold at least 20 spectra and 2% of the shifted
+  ones (extension and truncation gaps left out). A reading with one
+  modification is always allowed; one with two or more (2 x Phospho, Oxidation
+  + Phospho) only when each of them is *seen*: the sole modification of
+  unambiguous rows holding at least 20 spectra (0.5% of the samples when more),
+  so chance sums of three modifications do not name a row. Among the readings
+  that fit, the fewest modifications, then label units, then the highest
+  prior product (as `-massgap_out`) win, unless a reading of the same size with
+  other modifications fits closer: then the row is ambiguous and counts in no
+  family (an exact Sulfo row is not credited to Phospho). A row at a parent
+  row + 1 or 2 x 1.00336 Da is that parent's **isotope variant** (a precursor
+  picked on its 13C peak) when all its gaps are on the precursor-derived flank,
+  its offset is within 9.67 mDa of the 13C step (half the 19.3 mDa to
+  deamidation's +0.984, whatever the tolerance) and nearer to it than to the
+  deamidation steps, no better localized Unimod name fits it, and the parent
+  has at least as many spectra as the variant (a row is never absorbed by a
+  smaller one, so an M+1 pick that outnumbers M stays a row of its own) and at
+  least the run's parent minimum. Each run checks its own chance pairing: the
+  same rule with the 13C step replaced by 0.90, 0.95, 1.05 and 1.10 Da (no
+  chemistry) pairs rows by chance, and the parent minimum is the first of 3, 5,
+  10, 20 spectra at which no such fake step groups more than a tenth of what
+  13C groups; when none does, the run groups no isotope variants
+  (`isotope_parent_min` 0 in `-delta_counts_out`, with `isotope_chance_spectra`
+  the fake pairing at the minimum chosen). Variants count with the parent
+  (`isotope_spectra`) and get no composition of their own. Catalogue entries that are themselves sums keep
+  their name (Dioxidation, Dimethyl, Met-loss+Acetyl are families of their own).
+  `-delta_counts_out` sums the rows by family (`family_Phospho_spectra`, by
+  units `_n1`, `_n2`, ...) and credits each spectrum once to every modification
+  of its composition (`credit_TMT6plex_spectra`), each also as `_sited`: the
+  spectra whose gap region has a shown Unimod site (Phospho: S, T, Y; TMT6plex:
+  K or the peptide's N-terminus) for every unit. These are **counts of spectra
+  with such a shift, not a share of the sample**: a modification is seen only
+  where the placed tag leaves the modified residues in the gap, so most
+  modified peptides of a run are placed exactly elsewhere or not at all. On
+  PXD000865 0267 C05 (phospho-enriched, TMT, 919 samples) 126 spectra carry a
+  Phospho-family shift (73 x 1, 35 x 2, 18 x 3), against 0 rows the `unimod`
+  column names Phospho; the authors' identifications call 67% of that run's
+  PSMs phospho.
 
 What the columns are not: a placement is a peptide window chosen by tag
 E-value and the smallest gap, not a validated peptide; a localized site is the

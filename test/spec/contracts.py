@@ -601,6 +601,33 @@ def i_delta_counts_consistent(ctx: Ctx, p: dict) -> list[str]:
         errs.append(f"delta_counts: ms2_read {a} >= ms2_tagged {b} >= ms2_placed {c} does not hold")
     if ms2_count(ctx) is not None and a != ms2_count(ctx):
         errs.append(f"delta_counts ms2_read={a}, stdout {ms2_count(ctx)} MS2 spectra")
+    # 1.21.6 (#314-#316): the families and the isotope variants against the table's own columns.
+    if "family" in hd and "isotope_of" in hd:
+        fi, si, oi = hd.index("family"), hd.index("spectra"), hd.index("isotope_of")
+        fam: dict[str, int] = {}
+        for r in drows:
+            if r[fi] != "-":
+                fam[r[fi]] = fam.get(r[fi], 0) + int(r[si])
+        got = {k[len("family_"):-len("_spectra")]: int(v) for k, v in kv.items()
+               if k.startswith("family_") and k.endswith("_spectra") and v.isdigit()}
+        if fam != got:
+            errs.append(f"delta_counts families {got} but the table's family column sums to {fam}")
+        # Credits: each parent row's spectra and its variants', once per modification of its single composition.
+        if "composition" in hd and "isotope_spectra" in hd:
+            ci, ii = hd.index("composition"), hd.index("isotope_spectra")
+            cred: dict[str, int] = {}
+            for r in drows:
+                if r[ci] != "-" and ";" not in r[ci]:
+                    for m in set(r[ci].split(" + ")):
+                        cred[m] = cred.get(m, 0) + int(r[si]) + int(r[ii])
+            gotc = {k[len("credit_"):-len("_spectra")]: int(v) for k, v in kv.items()
+                    if k.startswith("credit_") and k.endswith("_spectra") and v.isdigit()}
+            if cred != gotc:
+                errs.append(f"delta_counts credits {gotc} but the table's compositions give {cred}")
+        variants = sum(int(r[si]) for r in drows if r[oi] != "-")
+        if num("isotope_variant_spectra") != variants:
+            errs.append(f"delta_counts isotope_variant_spectra={kv.get('isotope_variant_spectra')} but the table's "
+                        f"isotope variants hold {variants}")
     return errs
 
 

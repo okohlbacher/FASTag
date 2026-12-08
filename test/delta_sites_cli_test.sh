@@ -30,6 +30,7 @@ BIN="$1"
 IN="$2"     # test/fixtures/Ecoli_MS2_small.mzML
 DB="$3"     # test/fixtures/Ecoli_MS2_small.fasta
 SYN="$4"    # test/fixtures/delta_sites.mgf
+COMP="$5"   # test/fixtures/delta_compose.mgf (1.21.6: compositions, isotope variants, families)
 if ! "$BIN" --help >/dev/null 2>&1; then
   echo "SKIP: binary cannot initialize (OpenMS share data unreachable?)" >&2
   exit 77
@@ -47,11 +48,19 @@ run() { "$BIN" "$@" > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag $*";
 # row FILE LO HI: the first row with LO <= delta <= HI
 row() { tr -d '\r' < "$1" | awk -F'\t' -v lo="$2" -v hi="$3" 'NR > 1 && $1 + 0 >= lo && $1 + 0 <= hi { print; exit }'; }
 invariants() {
-  head -1 "$1" | tr -d '\r' | grep -qx $'delta\tspectra\ttop_interps\tlocalized\tresidues\tunlocalized\tunimod\tpsimod\tisotope_error\tfragment_localized\tsequence_constrained\tambiguous\tprecursor_flank\tcharge_assumed\tclass\tisobars' \
+  head -1 "$1" | tr -d '\r' | grep -qx $'delta\tspectra\ttop_interps\tlocalized\tresidues\tunlocalized\tunimod\tpsimod\tisotope_error\tfragment_localized\tsequence_constrained\tambiguous\tprecursor_flank\tcharge_assumed\tclass\tisobars\tcomposition\tcomposition_error\tfamily\tisotope_of\tisotope_spectra' \
     || fail "$2: header $(head -1 "$1")"
   tr -d '\r' < "$1" | awk -F'\t' '
     NR == 1 { next }
-    NF != 16 { print "row " NR ": " NF " fields"; bad = 1; next }
+    NF != 21 { print "row " NR ": " NF " fields"; bad = 1; next }
+    # 1.21.6: composition (readings joined by ";", members by " + "), its error, family, isotope_of, isotope_spectra.
+    ($17 == "-") != ($18 == "-") { print "row " NR ": composition " $17 " with error " $18; bad = 1 }
+    $18 != "-" && $18 !~ /^[+-][0-9]+\.[0-9](ppm|mDa)$/ { print "row " NR ": composition_error " $18; bad = 1 }
+    $17 ~ /;/ && $19 != "-" { print "row " NR ": an ambiguous composition in family " $19; bad = 1 }
+    $20 != "-" && $20 !~ /^-?[0-9]+\.[0-9][0-9][0-9][0-9]:13C\+[12]$/ { print "row " NR ": isotope_of " $20; bad = 1 }
+    $20 != "-" && ($17 != "-" || $21 != 0) { print "row " NR ": an isotope variant with a composition or variants"; bad = 1 }
+    $21 !~ /^[0-9]+$/ { print "row " NR ": isotope_spectra " $21; bad = 1 }
+    ($1 + 0 < 0.5 && $1 + 0 > -0.5) && $17 != "-" { print "row " NR ": a composition under 0.5 Da"; bad = 1 }
     $10 + $11 != $4 { print "row " NR ": fragment_localized + sequence_constrained != localized"; bad = 1 }
     $12 > $6 { print "row " NR ": ambiguous > unlocalized"; bad = 1 }
     $13 > $2 || $14 > $2 { print "row " NR ": precursor_flank or charge_assumed > spectra"; bad = 1 }
@@ -70,6 +79,19 @@ invariants() {
       if ($9 != "-" && ($1 + 0 < 0.9 || ($1 + 0 > 1.1 && $1 + 0 < 1.9) || $1 + 0 > 2.1)) { print "row " NR ": isotope_error at " $1; bad = 1 }
     }
     END { exit bad }' || fail "$2: survey columns"
+  tr -d '\r' < "$1" | awk -F'\t' '
+    NR == 1 { next }
+    { row[$1] = 1; iso[$1] = $21; fam[$1] = $19 }
+    $20 != "-" { split($20, p, ":"); parent[NR] = p[1]; vfam[NR] = $19; vn[NR] = $2 }
+    END {
+      for (k in parent) {
+        if (!(parent[k] in row)) { print "variant line " k ": no parent row " parent[k]; bad = 1; continue }
+        got[parent[k]] += vn[k]
+        if (vfam[k] != fam[parent[k]]) { print "variant line " k ": family " vfam[k] " not its parent'"'"'s"; bad = 1 }
+      }
+      for (r in iso) if (iso[r] != got[r] + 0) { print "row " r ": isotope_spectra " iso[r] " != its variants " got[r] + 0; bad = 1 }
+      exit bad
+    }' || fail "$2: isotope variants"
 }
 # spectra_rows TABLE SPECTRA N NAME: the rows hold N spectra, each once; the
 # spectra file has N lines, each naming a row whose count it is part of.
@@ -94,6 +116,25 @@ spectra_rows() {
   tr -d '\r' < "$1" | awk -F'\t' 'NR > 1 { print $1 "\t" $2 }' | sort > "$TMP/rows"
   same "$TMP/rows" "$TMP/per_row" "$4: the spectra per row differ from the -delta_spectra_out lines"
 }
+# families TABLE COUNTS NAME: family_X_spectra = the spectra of the rows of family X (variants
+# included); credit_X_spectra = the spectra (with their variants') of the rows whose single
+# composition holds X; the 1.21.6 keys follow the 1.21 ones.
+families() {
+  tr -d '\r' < "$1" | awk -F'\t' '
+    NR == 1 { next }
+    $19 != "-" { printf "family_%s_spectra\t%d\n", $19, $2 }
+    $17 != "-" && $17 !~ /;/ {
+      n = split($17, m, " \\+ "); delete seen
+      for (i = 1; i <= n; ++i) if (!(m[i] in seen)) { seen[m[i]] = 1; printf "credit_%s_spectra\t%d\n", m[i], $2 + $21 }
+    }' | awk -F'\t' '{ s[$1] += $2 } END { for (k in s) print k "\t" s[k] }' | sort > "$TMP/fam.want"
+  tr -d '\r' < "$2" | grep -E $'^(family|credit)_.*_spectra\t' | sort > "$TMP/fam.got"
+  same "$TMP/fam.want" "$TMP/fam.got" "$3: family/credit counts differ from the table"
+  tr -d '\r' < "$2" | awk -F'\t' '
+    $1 == "check_rows_sum_eq_samples" { last = NR }
+    $1 == "shifted_samples" && NR != last + 1 { print "shifted_samples not right after the 1.21 keys"; bad = 1 }
+    $1 ~ /^(labels|composition_rows|isotope_variant_spectra)$/ { ++want }
+    END { exit bad || want != 3 }' || fail "$3: -delta_counts_out 1.21.6 keys"
+}
 # check NAME ARGS...: the invariants, -recon_out and the tags unchanged by
 # -delta_out, the same table with -recon_localize and at 1 and 4 threads.
 check_run() {
@@ -110,7 +151,9 @@ check_run() {
   tr -d '\r' < "$TMP/$name.cnt.tsv" | awk -F'\t' -v n="$n" '
     $1 ~ /^check_/ { ++checks; if ($2 != "ok") { print $1 " " $2; bad = 1 } }
     $1 == "samples" && $2 != n { print "samples " $2 " != " n; bad = 1 }
-    END { exit bad || checks < 6 }' || fail "$name: -delta_counts_out"
+    END { exit bad || checks < 11 }' || fail "$name: -delta_counts_out"
+  # 1.21.6: the families and credits of -delta_counts_out, rebuilt from the table.
+  families "$TMP/$name.d.tsv" "$TMP/$name.cnt.tsv" "$name"
   # The localization options change the site columns only, never the samples.
   run "$@" -threads 2 -out "$TMP/$name.o.tsv" -recon_out "$TMP/$name.ro.tsv" -delta_out "$TMP/$name.do.tsv" \
     -delta_loc_model unique -delta_loc_min_evidence 1
@@ -165,6 +208,40 @@ run "${SYNARGS[@]}" -threads 2 -out "$TMP/syn.n.tsv" -recon_out "$TMP/syn.rn.tsv
 tr -d '\r' < "$TMP/syn.sn.tsv" | awk -F'\t' 'NR > 1 && ($26 == "-" || $26 == "fragment") { bad = 1 } END { exit bad }' \
   || fail "-delta_loc_null: a gapped sample without a null class, or a fragment-localized null"
 # (1.21: -delta_name_tolerance is a constant; the Da name tolerance case was removed.)
+
+# ---- 1.21.6 (#314-#316): compositions, isotope variants, families on delta_compose.mgf
+# (TMT6plex on the N-terminus unsearched; TMT, TMT + Phospho, 2 x Phospho, and a 13C precursor pick).
+COMPARGS=(-in "$COMP" -recon_fasta "$DB" -extension 3)
+check_run comp "${COMPARGS[@]}"
+grep -q '^Delta compositions: 3 rows named (60 spectra), 0 ambiguous; isotope variants: 1 rows (6 spectra)' "$TMP/log" \
+  || fail "comp: log $(grep '^Delta compositions' "$TMP/log")"
+D="$TMP/comp.d.tsv"
+r=$(row "$D" 229.15 229.18); echo "$r" | cut -f17,19-21 | grep -qx $'TMT6plex\tTMT6plex\t-\t0' || fail "comp: TMT row $r"
+r=$(row "$D" 309.12 309.14); echo "$r" | cut -f17,19-21 | grep -qx $'Phospho + TMT6plex\tPhospho\t-\t6' || fail "comp: TMT+P row $r"
+p=$(echo "$r" | cut -f1)
+r=$(row "$D" 310.12 310.14); echo "$r" | cut -f17,19-21 | grep -qx -e $'-\tPhospho\t'"$p"$':13C+1\t0' || fail "comp: 13C row $r"
+r=$(row "$D" 159.92 159.94); echo "$r" | cut -f17,19 | grep -qx $'Phospho + Phospho\tPhospho' || fail "comp: 2P row $r"
+for kv in "labels TMT6plex" "family_Phospho_spectra 36" "family_Phospho_n1 30" "family_Phospho_n2 6" \
+          "family_TMT6plex_spectra 24" "credit_TMT6plex_spectra 54" "isotope_variant_spectra 6" \
+          "isotope_parent_min 3" "isotope_chance_spectra 0"; do
+  read -r k v <<< "$kv"
+  tr -d '\r' < "$TMP/comp.cnt.tsv" | grep -qx "$k"$'\t'"$v" || fail "comp: $k is not $v: $(grep "^$k" "$TMP/comp.cnt.tsv")"
+done
+# Without massgap_mods.tsv (-delta_out alone): a warning, no composition, the isotope variant still grouped.
+mkdir -p "$TMP/nodigest"
+FASTAG_DIGEST_DIR="$TMP/nodigest" run "${COMPARGS[@]}" -threads 2 -out "$TMP/nd.tsv" -recon_out "$TMP/nd.r.tsv" \
+  -delta_out "$TMP/nd.d.tsv" -delta_counts_out "$TMP/nd.c.tsv"
+grep -q 'massgap_mods.tsv not found' "$TMP/log" || fail "comp: no warning without massgap_mods.tsv"
+tr -d '\r' < "$TMP/nd.d.tsv" | awk -F'\t' 'NR > 1 && ($17 != "-" || $19 != "-") { bad = 1 } END { exit bad }' \
+  || fail "comp: a composition without massgap_mods.tsv"
+r=$(row "$TMP/nd.d.tsv" 310.12 310.14); echo "$r" | cut -f20 | grep -q ':13C+1$' || fail "comp: no isotope variant without the list"
+tr -d '\r' < "$TMP/comp.d.tsv" | cut -f1-16 > "$TMP/comp.d16"; tr -d '\r' < "$TMP/nd.d.tsv" | cut -f1-16 > "$TMP/nd.d16"
+same "$TMP/comp.d16" "$TMP/nd.d16" "comp: the list changed a 1.21 column"
+# With -massgap_out: the same -delta_out (one list for both) and a -massgap_out unaffected by -delta_out.
+run "${COMPARGS[@]}" -threads 2 -out "$TMP/mg.tsv" -recon_out "$TMP/mg.r.tsv" -delta_out "$TMP/mg.d.tsv" -massgap_out "$TMP/mg.m.tsv"
+same "$TMP/comp.d.tsv" "$TMP/mg.d.tsv" "comp: -massgap_out changed -delta_out"
+run "${COMPARGS[@]}" -threads 2 -out "$TMP/mg2.tsv" -recon_out "$TMP/mg2.r.tsv" -massgap_out "$TMP/mg2.m.tsv"
+same "$TMP/mg.m.tsv" "$TMP/mg2.m.tsv" "comp: -delta_out changed -massgap_out"
 
 # ---- the E. coli run (ion trap, Da tolerances, as digest_cli_test)
 check_run ecoli -in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -recon_fasta "$DB"
