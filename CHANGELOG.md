@@ -16,6 +16,13 @@ Output changes only for `-qc_psm_calibration` tables that were refused before an
   the 90 % interval as n/a in that case (also for older reports that say `inf`) instead of leaving it out. An mzQC
   report, also inside an mzPeak archive, has no PSM estimate (owner decision on #322, #332).
 
+- **CI: owner decisions of 2026-12-08 (#333).** On macOS, tests that were all killed by macOS for an invalid code
+  signature (and nothing else failed) run once more in the same step, with a warning; any other failure stays one.
+  The Windows backend tests are required through `merge gate (gui)`. The Studio runners' job-completed hook stops
+  processes a job left running from its workspace before removing it. doc/CI.md.
+- **CI: SignPath dropped (#336).** The dormant Windows signing path is removed; the Windows build is unsigned, as
+  every release so far. Asset names and release-candidate fields are unchanged. doc/SIGNING-macos-gui.md.
+
 ## 1.21.6 (2026-12-08)
 
 1.21.5 was tagged but not published (candidate lookup bug, fixed by #327); its changes are part of 1.21.6.
