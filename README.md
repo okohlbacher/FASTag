@@ -2666,7 +2666,12 @@ tags:
 | [PXD047793](https://www.ebi.ac.uk/pride/archive/projects/PXD047793) timsTOF, diaTracer pseudo-DDA mzML, 24.7 GB | **6.82 s, 479 MB**, 62,347,705 tags | 626.56 s, 70.0 GB |
 | [PXD028735](https://www.ebi.ac.uk/pride/archive/projects/PXD028735) raw diaPASEF mzML, 32.3 GB (`-acquisition_check warn`) | **10.76 s, 1.5 GB**, 864,815 tags | 388.60 s, reads 0 spectra |
 
-That is 92 times faster with 146 times less memory on PXD047793. FASTag 1.21.3
+On this one 3-million-spectrum timsTOF run (PXD047793, 24.7 GB), both tools at 128
+threads on the same node, FASTag is 92 times faster and uses 146 times less memory
+than DirecTag. That ratio is for this run, not a general figure: the gap depends on
+the file, the instrument and the thread count (on the 450 MB PXD000001 and 1.74 GB
+Astral runs of [doc/BENCHMARK-DirecTag.md](doc/BENCHMARK-DirecTag.md), measured
+earlier under x86-64 emulation at 8 threads, it was 2.15x and 6.25x). FASTag 1.21.3
 writes byte-identical tags to 1.14.0 and 1.15.0 on both files. On the same node
 the 1.15.0 release takes 5.07 s on PXD047793 and 4.68 s on PXD028735: the run
 probes added in 1.15.5 (the measured complement window under a Da tolerance and
