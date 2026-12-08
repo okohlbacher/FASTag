@@ -1,0 +1,23 @@
+
+7-Zip 23.01 (x64) : Copyright (c) 1999-2023 Igor Pavlov : 2023-06-20
+ 64-bit locale=en_US.UTF-8 Threads:224 OPEN_MAX:1024
+
+Scanning the drive for archives:
+1 file, 3165577465 bytes (3019 MiB)
+
+Extracting archive: /ceph/ibmi/abi/oliver/jpr-bench/data/PXD054073/HeLa_T2_DDA_E_A_nLC_timspro_R02.d.7z
+--
+Path = /ceph/ibmi/abi/oliver/jpr-bench/data/PXD054073/HeLa_T2_DDA_E_A_nLC_timspro_R02.d.7z
+Type = 7z
+Physical Size = 3165577465
+Headers Size = 1114
+Method = LZMA2:24
+Solid = +
+Blocks = 1
+
+Everything is Ok
+
+Folders: 3
+Files: 39
+Size:       3823055296
+Compressed: 3165577465

@@ -1,0 +1,59 @@
+2026-12-08 06:18:05> Platform information:
+2026-12-08 06:18:05> system        - Linux
+2026-12-08 06:18:05> release       - 6.8.0-147-generic
+2026-12-08 06:18:05> version       - #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026
+2026-12-08 06:18:05> machine       - x86_64
+2026-12-08 06:18:05> processor     - x86_64
+2026-12-08 06:18:05> cpu count     - 224
+2026-12-08 06:18:05> cpu frequency - 2574.28 Mhz
+2026-12-08 06:18:05> ram           - 1127.4/2267.6 Gb (available/total)
+2026-12-08 06:18:05> 
+2026-12-08 06:18:05> Python information:
+2026-12-08 06:18:05> alphabase  - 1.10.2
+2026-12-08 06:18:05> alpharaw   - 0.7.1
+2026-12-08 06:18:05> alphatims  - 1.1.1
+2026-12-08 06:18:05> bokeh      - 
+2026-12-08 06:18:05> click      - 8.1.8
+2026-12-08 06:18:05> datashader - 
+2026-12-08 06:18:05> h5py       - 3.14.0
+2026-12-08 06:18:05> hvplot     - 
+2026-12-08 06:18:05> jinja2     - 
+2026-12-08 06:18:05> numba      - 0.60.0
+2026-12-08 06:18:05> pandas     - 2.3.1
+2026-12-08 06:18:05> psutil     - 7.0.0
+2026-12-08 06:18:05> python     - 3.9.23
+2026-12-08 06:18:05> python-lzf - 
+2026-12-08 06:18:05> pyzstd     - 0.17.0
+2026-12-08 06:18:05> selenium   - 
+2026-12-08 06:18:05> tqdm       - 4.67.1
+2026-12-08 06:18:05> 
+2026-12-08 06:20:19> You are currently using AlphaTims version 1.1.1. However, the latest version of AlphaTims on GitHub is 1.1.2-dev0. Checkout https://github.com/MannLabs/alphatims.git for instructions on how to update AlphaTims...
+2026-12-08 06:20:19> 
+2026-12-08 06:20:19> Running CLI command `alphatims export mgf` with parameters:
+2026-12-08 06:20:19> bruker_raw_data             - /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:19> centroiding_window          - 5
+2026-12-08 06:20:19> disable_log_stream          - True
+2026-12-08 06:20:19> disable_overwrite           - False
+2026-12-08 06:20:19> keep_n_most_abundant_peaks  - -1
+2026-12-08 06:20:19> log_file                    - /scratch/kohlbach/directag-bench-2-stage/logs/T1.alphatims.log
+2026-12-08 06:20:19> output_folder               - /scratch/kohlbach/directag-bench-2-stage/tmp/T1/export
+2026-12-08 06:20:19> threads                     - 32
+2026-12-08 06:20:19> 
+2026-12-08 06:20:20> Importing data from /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:20> Using .d import for /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:20> Reading frame metadata for /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:20> Memory-mapped arrays are written to temporary directory /tmp/temp_mmap_9n_vosik. Cleanup of this folder is OS dependent and might need to be triggered manually!Current space: 507,568,295,936
+2026-12-08 06:20:20> Reading 24,692 frames with 226,827,880 detector events for /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:28> Indexing /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d...
+2026-12-08 06:20:28> Opening handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:28> Fetching mobility values from /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:28> Closing handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:28> Opening handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:28> Fetching mz values from /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:28> Closing handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:28> Indexing quadrupole dimension
+2026-12-08 06:20:28> Successfully imported data from /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d
+2026-12-08 06:20:30> Indexing spectra of /scratch/kohlbach/directag-bench-2-stage/tmp/T1/raw/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.d...
+2026-12-08 06:20:34> Exporting profile spectra to /scratch/kohlbach/directag-bench-2-stage/tmp/T1/export/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.mgf...
+2026-12-08 06:20:47> Succesfully wrote 84,886 spectra to /scratch/kohlbach/directag-bench-2-stage/tmp/T1/export/DDA_EVOSEP_JC_M2-UVM_S1-A2_1_17978.mgf.
+2026-12-08 06:20:47> Analysis done in 162.24 seconds.

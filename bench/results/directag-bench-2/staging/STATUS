@@ -1,0 +1,31 @@
+stage start 2026-12-08T06:16:06+01:00
+O1 done 2026-12-08T06:16:13+01:00 blocks 6103
+O2 done 2026-12-08T06:16:32+01:00 blocks 88360
+O3 done 2026-12-08T06:16:59+01:00 blocks 155126
+I1 done 2026-12-08T06:17:04+01:00 blocks 11471
+I2 done 2026-12-08T06:17:25+01:00 blocks 41835
+I3 done 2026-12-08T06:18:00+01:00 blocks 106734
+T1 done 2026-12-08T06:20:52+01:00 blocks 83062
+T2 done 2026-12-08T06:22:15+01:00 blocks 130611
+T3 done 2026-12-08T06:24:30+01:00 blocks 255223
+Q1 done 2026-12-08T06:24:30+01:00 blocks 11509
+Q2 done 2026-12-08T06:24:32+01:00 blocks 40385
+A1 done 2026-12-08T06:27:12+01:00 blocks 323827
+copy to dax 2026-12-08T06:27:40+01:00
+stage DONE 2026-12-08T06:29:09+01:00
+amendment 1: A1 removed, A2 added 2026-12-08T12:10:04+01:00
+stage start 2026-12-08T12:10:23+01:00
+O1 already done (marker verified)
+O2 already done (marker verified)
+O3 already done (marker verified)
+I1 already done (marker verified)
+I2 already done (marker verified)
+I3 already done (marker verified)
+T1 already done (marker verified)
+T2 already done (marker verified)
+T3 already done (marker verified)
+Q1 already done (marker verified)
+Q2 already done (marker verified)
+A2 done 2026-12-08T12:14:46+01:00 blocks 116624
+copy to dax 2026-12-08T12:16:25+01:00
+stage DONE 2026-12-08T12:17:24+01:00

@@ -52,6 +52,15 @@ that gives it stops with exit code 6; an INI of 1.21 that holds it at its defaul
   a protein database: it is the precursor mass minus the mass of the database peptide the tags are placed on; Help
   adds that a tag spells only a few residues, so the database supplies the rest of the peptide and its mass, and that
   a shipped proteome works too. The command line and its outputs are unchanged.
+- **Docs: DirecTag comparison on 12 public runs (#345).** README (Performance), doc/BENCHMARK-DirecTag.md and the
+  project page now lead with the preregistered benchmark directag-bench-2 (amendment 1): on 12 selected public runs
+  from five instrument classes, tagged from identical MGF files written before timing (conversion not timed), with
+  DirecTag's settings and both tools on the same 128 cores of one node, the DirecTag 1.4.21142/FASTag 1.21.6
+  wall-time ratio was 2.3× to 59× (median 27×) and the peak-memory ratio 0.84× to 14× (median 12×). On one core the
+  wall-time ratio was 2.8× to 9.5× (median 4.7×). FASTag used more peak memory than DirecTag on two small runs, one
+  at 128 threads and one at 32 and 128 threads. The former headline, that DirecTag took 92× the wall time and 146×
+  the peak memory of FASTag on one run (PXD047793), stays only as an example for that run. The preregistration, its
+  amendment, both sessions' records and summaries, and the staging logs are in bench/results/directag-bench-2.
 
 ### Removed
 

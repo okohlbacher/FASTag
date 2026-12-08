@@ -1,0 +1,59 @@
+2026-12-08 06:21:01> Platform information:
+2026-12-08 06:21:01> system        - Linux
+2026-12-08 06:21:01> release       - 6.8.0-147-generic
+2026-12-08 06:21:01> version       - #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026
+2026-12-08 06:21:01> machine       - x86_64
+2026-12-08 06:21:01> processor     - x86_64
+2026-12-08 06:21:01> cpu count     - 224
+2026-12-08 06:21:01> cpu frequency - 2786.23 Mhz
+2026-12-08 06:21:01> ram           - 1121.5/2267.6 Gb (available/total)
+2026-12-08 06:21:01> 
+2026-12-08 06:21:01> Python information:
+2026-12-08 06:21:01> alphabase  - 1.10.2
+2026-12-08 06:21:01> alpharaw   - 0.7.1
+2026-12-08 06:21:01> alphatims  - 1.1.1
+2026-12-08 06:21:01> bokeh      - 
+2026-12-08 06:21:01> click      - 8.1.8
+2026-12-08 06:21:01> datashader - 
+2026-12-08 06:21:01> h5py       - 3.14.0
+2026-12-08 06:21:01> hvplot     - 
+2026-12-08 06:21:01> jinja2     - 
+2026-12-08 06:21:01> numba      - 0.60.0
+2026-12-08 06:21:01> pandas     - 2.3.1
+2026-12-08 06:21:01> psutil     - 7.0.0
+2026-12-08 06:21:01> python     - 3.9.23
+2026-12-08 06:21:01> python-lzf - 
+2026-12-08 06:21:01> pyzstd     - 0.17.0
+2026-12-08 06:21:01> selenium   - 
+2026-12-08 06:21:01> tqdm       - 4.67.1
+2026-12-08 06:21:01> 
+2026-12-08 06:21:01> You are currently using AlphaTims version 1.1.1. However, the latest version of AlphaTims on GitHub is 1.1.2-dev0. Checkout https://github.com/MannLabs/alphatims.git for instructions on how to update AlphaTims...
+2026-12-08 06:21:01> 
+2026-12-08 06:21:01> Running CLI command `alphatims export mgf` with parameters:
+2026-12-08 06:21:01> bruker_raw_data             - /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:01> centroiding_window          - 5
+2026-12-08 06:21:01> disable_log_stream          - True
+2026-12-08 06:21:01> disable_overwrite           - False
+2026-12-08 06:21:01> keep_n_most_abundant_peaks  - -1
+2026-12-08 06:21:01> log_file                    - /scratch/kohlbach/directag-bench-2-stage/logs/T2.alphatims.log
+2026-12-08 06:21:01> output_folder               - /scratch/kohlbach/directag-bench-2-stage/tmp/T2/export
+2026-12-08 06:21:01> threads                     - 32
+2026-12-08 06:21:01> 
+2026-12-08 06:21:02> Importing data from /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:02> Using .d import for /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:02> Reading frame metadata for /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:03> Memory-mapped arrays are written to temporary directory /tmp/temp_mmap_2h4fwdyq. Cleanup of this folder is OS dependent and might need to be triggered manually!Current space: 507,568,295,936
+2026-12-08 06:21:03> Reading 69,472 frames with 1,075,086,654 detector events for /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:26> Indexing /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d...
+2026-12-08 06:21:26> Opening handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:26> Fetching mobility values from /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:26> Closing handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:26> Opening handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:26> Fetching mz values from /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:26> Closing handle for /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:26> Indexing quadrupole dimension
+2026-12-08 06:21:27> Successfully imported data from /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d
+2026-12-08 06:21:29> Indexing spectra of /scratch/kohlbach/directag-bench-2-stage/tmp/T2/raw/HeLa_T2_DDA_E_A_nLC_timspro_R02.d...
+2026-12-08 06:21:37> Exporting profile spectra to /scratch/kohlbach/directag-bench-2-stage/tmp/T2/export/HeLa_T2_DDA_E_A_nLC_timspro_R02.mgf...
+2026-12-08 06:22:03> Succesfully wrote 133,378 spectra to /scratch/kohlbach/directag-bench-2-stage/tmp/T2/export/HeLa_T2_DDA_E_A_nLC_timspro_R02.mgf.
+2026-12-08 06:22:03> Analysis done in 61.56 seconds.
