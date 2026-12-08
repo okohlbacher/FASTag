@@ -1666,8 +1666,8 @@ jobs:
           if-no-files-found: error
 
   # ------------------------------------------------------------ tests
-  # ctest in a job of its own, beside windows-x64 (which goes on to bundle,
-  # sign and build the app meanwhile). It compiles FASTag and its tests from
+  # ctest in a job of its own, beside windows-x64 (which goes on to bundle
+  # and build the app meanwhile). It compiles FASTag and its tests from
   # the same tree and toolchain, and keeps the name windows-x64 that
   # tested-tree.sh looks for in an earlier run on a v* tag. release-assets
   # and release-complete need it.
