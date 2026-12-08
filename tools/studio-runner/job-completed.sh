@@ -8,9 +8,13 @@
 # the shell init blocks, the fixed /tmp names of ci.yml (mac-studio only),
 # App Store Connect key material and any signing keychain of the job
 # (search list, default keychain); trims the
-# persistent caches of the job HOME when they outgrow their budget. Never
-# fails the job.
+# persistent caches of the job HOME when they outgrow their budget. Before
+# the workspace goes, processes the job left running from it are stopped.
+# Never fails the job.
 set -u
+# Best effort throughout: the runner runs hooks with bash -e -o pipefail, and
+# a failed clean-up command must not fail the job.
+set +e +o pipefail
 R=$(cd "$(dirname "$0")/.." && pwd -P)   # the runner root: this script is <runner>/hooks/job-completed.sh
 LOG="$R/_diag/hooks.log"
 mkdir -p "$R/_diag"
@@ -32,6 +36,140 @@ fi
 # A fixed path, never GITHUB_WORKSPACE: a step can rewrite that variable
 # (GITHUB_ENV) before the job-completed hook reads it.
 WS="$R/_work/FASTag/FASTag"
+# Processes the job left running from the workspace (owner decision
+# 2026-12-08): a cancelled step's child outlives the step's shell (ci.yml
+# 47905755644: the bundle's FASTag, started with cwd /tmp, was still in dyld
+# when the workspace went, and macOS wrote a crash report). Stopped before
+# the workspace is removed: every process of this account whose executable
+# or working directory is inside $WS (physical paths, at a directory
+# boundary), except this hook, its ancestors (Runner.Worker, the listener)
+# and its own children. SIGTERM, up to 5 s, then SIGKILL to those that a
+# fresh scan still finds there; each one checked again right before its
+# signal. Executable and working directory from the kernel (libproc on
+# macOS, /proc on Linux), never from argv. A failed process listing stops
+# nothing. Logged by name and pid only, never arguments or paths. Processes
+# outside $WS (Hermes, Ollama, Orca, the other runner) are never signalled.
+PY=''
+for p in "$R"/pristine/python-*-arm64/bin/python3 /usr/bin/python3; do [ -x "$p" ] && { PY=$p; break; }; done
+[ -n "$PY" ] || PY=$(command -v python3 2>/dev/null)
+if [ -d "$WS" ] && [ -n "$PY" ]; then
+  left=$("$PY" -I - "$WS" "$$" 2>&1 <<'STOP'
+import os, signal, subprocess, sys, time
+ws, hook = os.path.realpath(sys.argv[1]), int(sys.argv[2])
+me, uid = os.getpid(), os.getuid()
+if sys.platform == "darwin":
+    import ctypes
+    lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+    def exe(pid):
+        b = ctypes.create_string_buffer(4096)
+        n = lib.proc_pidpath(pid, b, 4096)
+        return b.value.decode(errors="replace") if n > 0 else None
+    def cwd(pid):
+        # struct proc_vnodepathinfo: pvi_cdir = {struct vnode_info (152 bytes), char vip_path[1024]}, pvi_rdir alike.
+        b = ctypes.create_string_buffer(2352)
+        n = lib.proc_pidinfo(pid, 9, ctypes.c_uint64(0), b, 2352)  # PROC_PIDVNODEPATHINFO
+        return b.raw[152:1176].split(b"\0", 1)[0].decode(errors="replace") if n == 2352 else None
+else:
+    def exe(pid):
+        try: return os.readlink(f"/proc/{pid}/exe")
+        except OSError: return None
+    def cwd(pid):
+        try: return os.readlink(f"/proc/{pid}/cwd")
+        except OSError: return None
+def inside(path):
+    if not path: return False
+    try: path = os.path.realpath(path)
+    except (OSError, ValueError): return False
+    return path == ws or path.startswith(ws + "/")
+def table():
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,uid="], capture_output=True, text=True, check=True).stdout
+    t = {}
+    for line in out.splitlines():
+        pid, ppid, u = (int(x) for x in line.split())
+        t[pid] = (ppid, u)
+    if me not in t or hook not in t:
+        raise RuntimeError("the process list misses this hook")
+    return t
+def chain(t, pid):
+    seen = []
+    while pid in t and pid not in seen and pid > 1:
+        seen.append(pid); pid = t[pid][0]
+    return seen
+def scan():
+    t = table()
+    spare = set(chain(t, me))          # this helper, the hook and their ancestors
+    if hook not in spare:
+        raise RuntimeError("the hook is not an ancestor of its helper")
+    found = []
+    for pid, (_, u) in t.items():
+        if u != uid or pid in spare or hook in chain(t, pid):   # another account, an ancestor, the hook's own children
+            continue
+        if inside(exe(pid)) or inside(cwd(pid)):
+            found.append(pid)
+    return found
+def name(pid):
+    e = exe(pid)
+    return os.path.basename(e) if e else "?"
+def alive(pid):
+    try: os.kill(pid, 0)
+    except ProcessLookupError: return False
+    except PermissionError: return True
+    # A zombie (exited, not yet reaped by its parent) counts as gone.
+    r = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True)
+    return r.returncode == 0 and not r.stdout.strip().startswith("Z")
+def signal_all(pids, sig):
+    # Each one checked again right before its signal, on a fresh process
+    # list: still this account's, not this hook's ancestor or child, still inside.
+    t = table()
+    spare = set(chain(t, me))
+    done = []
+    for pid in pids:
+        if pid not in t or t[pid][1] != uid or pid in spare or hook in chain(t, pid):
+            continue
+        if inside(exe(pid)) or inside(cwd(pid)):
+            try: os.kill(pid, sig); done.append(pid)
+            except (ProcessLookupError, PermissionError): pass
+    return done
+try:
+    found = scan()
+    if not found:
+        sys.exit(0)
+    names = {pid: name(pid) for pid in found}
+    termed = signal_all(found, signal.SIGTERM)
+except Exception as e:
+    print(f"leftover processes NOT CHECKED: {type(e).__name__}: {e}"); sys.exit(0)
+end = time.time() + 5
+while time.time() < end and any(alive(p) for p in termed):
+    time.sleep(0.2)
+killed = []
+try:
+    # One that appeared meanwhile (a child of a leftover) gets its SIGTERM
+    # and 2 s first, as the others did.
+    fresh = [p for p in scan() if p not in termed]
+    if fresh:
+        for pid in fresh: names.setdefault(pid, name(pid))
+        termed += signal_all(fresh, signal.SIGTERM)
+        end = time.time() + 2
+        while time.time() < end and any(alive(p) for p in fresh):
+            time.sleep(0.2)
+    again = scan()
+    for pid in again: names.setdefault(pid, name(pid))
+    killed = signal_all(again, signal.SIGKILL) if again else []
+except Exception as e:
+    print(f"leftover processes: a later scan failed ({type(e).__name__}: {e}), no SIGKILL")
+end = time.time() + 2
+while time.time() < end and any(alive(p) for p in killed):
+    time.sleep(0.2)
+left = [p for p in set(termed) | set(killed) if alive(p)]
+fmt = lambda ps: " ".join(f"{names.get(p, '?')}[{p}]" for p in sorted(ps))
+print(f"leftover processes stopped: {fmt(set(termed) - set(killed))}" + (f"; killed: {fmt(killed)}" if killed else "")
+      + (f" -- STILL RUNNING: {fmt(left)}" if left else ""))
+STOP
+)
+  [ -z "$left" ] || log "$(printf '%s' "$left" | tr '\n' ' ' | cut -c1-2000)"
+elif [ -d "$WS" ]; then
+  log "leftover processes NOT CHECKED: no python3"
+fi
 [ -d "$WS" ] && find "$WS" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
 H="$R/home"
 rm -rf "$H/micromamba" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
