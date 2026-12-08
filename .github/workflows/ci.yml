@@ -2946,6 +2946,7 @@ jobs:
         run: |
           bash .github/scripts/tests/release_scripts_test.sh
           bash .github/scripts/tests/notarize_test.sh
+          bash .github/scripts/tests/windows_unsigned_test.sh
           bash .github/scripts/tests/conda_explicit_test.sh
           bash .github/scripts/tests/studio_runner_test.sh
           bash .github/scripts/tests/studio_hooks_test.sh
@@ -2958,7 +2959,6 @@ jobs:
           bash .github/scripts/tests/tag_run_alarm_test.sh
           bash .github/scripts/tests/release_commit_test.sh
           bash .github/scripts/tests/semver_check_test.sh
-          bash .github/scripts/tests/windows_unsigned_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
