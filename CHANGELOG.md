@@ -32,7 +32,7 @@ that gives it stops with exit code 6; an INI of 1.21 that holds it at its defaul
   both pairs of an equal-mass group (AD and GE); at the default 20 ppm the budget splits such a group only from m/z
   x fragment charge of about 23,700, and at a Da tolerance there are no gapped tags. No replacement: every run is
   the run without the flag, so no output changes for a run that did not give it. A run that gave the flag at a wide
-  ppm window (600 ppm, say) may now keep one pair of such a group where it kept both. **Old INI files keep
+  ppm window (600 ppm, say) may now keep one pair of such a group where it kept both. **INI files of 1.21 keep
   working:** an INI or CTD written by FASTag 1.21 (`-write_ini`, `-params_out`) holds `gap_groups` at its default
   `false`; that item is ignored with one warning line, `Warning: -gap_groups is removed in 1.22.0: never validated,
   and no effect at the default settings; no replacement (ignored in <file>, which holds its old default false)`, and

@@ -56,7 +56,8 @@ export interface RemovedRow {
   oldDefault?: string
   /// 'ignore' (1.21.3, owner 2026-12-07): the CLI ignores an -ini item at
   /// oldDefault with a warning instead of refusing it; the app, to match,
-  /// names the dropped value in its summary line even at oldDefault.
+  /// names the dropped value in its summary line even at oldDefault,
+  /// unless it is empty or false (-gap_groups false of 1.21 goes silently).
   iniAtDefault?: string
 }
 

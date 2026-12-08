@@ -13,7 +13,8 @@
 #      ignored with one warning line and the run succeeds, the file untouched and no temporary copy left; another
 #      value in the INI, a JSON -ini and the command line (any value) still stop with exit 6
 #   6. (1.22.0, the same for -gap_groups at its 1.21 default false, a row without a replacement) the 1.21.2 INI
-#      loads with its two warnings; true in an INI, a JSON -ini and -gap_groups on the command line exit 6
+#      loads with its two warnings; true in an INI, a JSON -ini (with the pointing error) and -gap_groups (bare, or
+#      true, false, on, off) on the command line exit 6
 #
 #   removed_options_cli_test.sh <FASTag> <source dir>
 set -u
@@ -324,7 +325,7 @@ grep -qxF -- "Error: -gap_groups (in $TMP/t6/on.ini) was removed in 1.22.0 (neve
 sed 's/name="gap_groups" value="false" type="bool"/name="gap_groups" value="off" type="string"/' "$G121" > "$TMP/t6/off.ini"
 "$BIN" -in "$IN" -out "$TMP/t6/f.tsv" -ini "$TMP/t6/off.ini" > /dev/null 2> "$TMP/t6/f.err" </dev/null
 [ $? = 6 ] && [ "$(grep -c ' was removed in ' "$TMP/t6/f.err")" = 1 ] || { cat "$TMP/t6/f.err" >&2; fail "gap_groups off in an INI"; }
-for a in "-gap_groups" "-gap_groups true" "-gap_groups on" "-gap_groups off"; do
+for a in "-gap_groups" "-gap_groups true" "-gap_groups false" "-gap_groups on" "-gap_groups off"; do
   # shellcheck disable=SC2086
   "$BIN" -in "$IN" -out "$TMP/t6/c.tsv" $a > /dev/null 2> "$TMP/t6/c.err" </dev/null
   [ $? = 6 ] || { cat "$TMP/t6/c.err" >&2; fail "$a on the command line: not exit 6"; }
@@ -334,4 +335,8 @@ done
 printf '{\n  "gap_groups": false\n}\n' > "$TMP/t6/old.json"
 "$BIN" -in "$IN" -out "$TMP/t6/j.tsv" -ini "$TMP/t6/old.json" > /dev/null 2> "$TMP/t6/j.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/t6/j.err" >&2; fail "gap_groups false in a JSON -ini: not exit 6"; }
+# the pointing error, not TOPPBase's own refusal (also exit 6)
+grep -qxF -- "Error: -gap_groups (in $TMP/t6/old.json) was removed in 1.22.0 (never validated, and no effect at the default settings); no replacement." <(tr -d '\r' < "$TMP/t6/j.err") \
+  || { cat "$TMP/t6/j.err" >&2; fail "gap_groups false in a JSON -ini: the pointing error"; }
+grep -q "Unknown (or deprecated)" "$TMP/t6/j.err" && fail "gap_groups false in a JSON -ini: TOPPBase parsed it"
 echo "removed_options_cli_test: passed ($n rows: command line, INI, JSON, another tool's section, the build's INI; the ignored 1.21 defaults in an INI)"
