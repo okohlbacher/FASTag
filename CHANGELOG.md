@@ -39,6 +39,19 @@ that gives it stops with exit code 6; an INI of 1.21 that holds it at its defaul
   processes a job left running from its workspace before removing it. doc/CI.md.
 - **CI: SignPath dropped (#336).** The dormant Windows signing path is removed; the Windows build is unsigned, as
   every release so far. Asset names and release-candidate fields are unchanged. doc/SIGNING-macos-gui.md.
+- **App:** three changes from the owner's test of 1.21.6 on PXD000001 (owner feedback 2026-12-08). The Spectrum tab's
+  mass-error strip shows the step errors and summed line of every ladder line the plot draws (the b and the y line),
+  each in its line's colour (the other line's dots hollow), also for a tag not on every peak, and its caption names
+  each line as the plot does ("b", "as b?"); before, only the line of the tag drawn, and only when it lay on every
+  peak. Mass shifts: the gap chart opens on **±650 Da** (−650 to +650 Da, replacing −150 to +400 Da, so 2 × TMTpro and
+  2 × iTRAQ 8-plex at +608.4 Da are shown; Central 98 % when no gap lies there) whatever lies outside, and its caption
+  counts the gap peaks and spectra outside the range shown and says to choose All gaps to see them; before, one gap
+  beyond −150 to +400 Da opened it on every gap, and on PXD000001 a single placement at −4,778 Da squeezed the
+  TMT6plex peak into a corner. Two peak labels too close for one row (TMT6plex and 2 × TMT6plex at ±650 Da) share the
+  chart in two rows instead of one being dropped. Inputs (beside Protein database) and Help say why a mass shift needs
+  a protein database: it is the precursor mass minus the mass of the database peptide the tags are placed on; Help
+  adds that a tag spells only a few residues, so the database supplies the rest of the peptide and its mass, and that
+  a shipped proteome works too. The command line and its outputs are unchanged.
 
 ### Removed
 

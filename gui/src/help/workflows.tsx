@@ -306,8 +306,10 @@ export const WORKFLOWS: HelpPage = {
             In Inputs, <strong>Protein database</strong> is one required choice: <strong>Your FASTA</strong>,{' '}
             <strong>A shipped proteome</strong> (human, mouse, yeast or E. coli) or <strong>None: tags only, no mass
             shifts</strong>; a Filter database can stand in for your FASTA: choose <strong>Your FASTA</strong> to use it (None is then not
-            offered: remove the Filter database to run the tags only). Every shift report needs a database, the mass-gap report too:
-            its gaps are those of the placements. With None the run writes no shift report (the tags table, and any other report you chose), Run reads{' '}
+            offered: remove the Filter database to run the tags only). Every shift report needs a database, the mass-gap report too
+            (its gaps are those of the placements): a mass shift is the precursor mass minus the mass of the database peptide
+            the spectrum&apos;s tags are placed on. A tag spells only a few residues, so the database supplies the rest of the
+            peptide, and with it the peptide&apos;s mass. With no FASTA at hand, choose a shipped proteome. With None the run writes no shift report (the tags table, and any other report you chose), Run reads{' '}
             <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. When a
             species report of the same file is open, the line under the proteome choice says what it found: too little
             evidence, unreliable ion-trap calls or evidence it cannot see suggest nothing; a taxon ranked first is named
@@ -325,7 +327,7 @@ export const WORKFLOWS: HelpPage = {
             12, suggests a longer seed instead. It may help, but does not guarantee a match.
           </p>
           <ul>
-            <li>Switch the gap plot between <strong>Chart</strong> and <strong>Bins</strong> (a table of the plotted bins with a shift; the Mass-shift table below has sites and Unimod names). The chart still draws the zero bin, truncated, as a reference. Change the gap range to inspect outlying peaks; the chart reports peaks outside the shown range and any clipped zero peak. Arrow keys step through peaks when the chart is focused.</li>
+            <li>Switch the gap plot between <strong>Chart</strong> and <strong>Bins</strong> (a table of the plotted bins with a shift; the Mass-shift table below has sites and Unimod names). The chart still draws the zero bin, truncated, as a reference. It opens on <strong>±650 Da</strong> (−650 to +650 Da, where common modifications and labels lie, two labels on one peptide too, such as 2 × TMTpro at +608.4 Da; <strong>Central 98 %</strong> when no gap lies there). The caption counts the gap peaks and spectra outside the range shown and says where the zero bin is cut; <strong>All gaps</strong> shows every gap. Arrow keys step through peaks when the chart is focused.</li>
             <li>Unimod marks show known mass changes near a peak; the checkbox beside the chart shows all of them. A nearby mark, or an explanation FASTag gives for a peak, is a hypothesis, not an identified modification. Opening a delta table without its mass-gap report uses an explicitly labelled, assumed 0.5 Da matching window.</li>
             <li>In the placement table, <strong>Contains</strong> searches spectrum, tag, protein or peptide. <strong>|Δ| at least (Da)</strong> filters by the size of the gap in either direction. <strong>Interpretation</strong> selects modification, substitution or unexplained rows; <strong>One flank off</strong> keeps placements with a gap localized to one side of the tag.</li>
             <li>Every table of this tab (Bins, the Mass-shift table, By residue, the placements and Spectra per mass shift) lists only gaps of 0.5 Da or more in size (−0.98 Da is listed): a gap nearer 0 Da counts as unshifted (it shows no shift of 0.5 Da or more; it does not rule out a smaller modification or prove the placement right), and a line under each table gives the spectra, or placements, it leaves out. The files keep them, and the Placed spectra, Shifted (≥ 0.5 Da) and Placements counts above and the Overview count them as before.</li>

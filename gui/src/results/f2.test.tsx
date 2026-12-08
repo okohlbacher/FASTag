@@ -541,17 +541,24 @@ describe('review round 6', () => {
   })
 })
 
-describe('C-M9: the gap chart opens where the shifts are', () => {
+describe('the gap chart opens on ±650 Da (owner feedback 2026-12-08; C-M9 opened every gap)', () => {
   const bin = (gap: number, spectra = 1) => ({ gap, spectra })
-  it('every gap when the modification window would hide a listed shift or a report peak', () => {
-    // The E. coli example (1.16.5): its only shift is −798.3375 Da, one spectrum.
-    expect(initialRange([bin(-798.3375), bin(-0.013), bin(0.008, 2)], [])).toBe('all')
-    // A gap under 0.5 Da is no shift (the table's rule), so +0.10 does not keep the window.
-    expect(initialRange([bin(0.1, 5), bin(-798.3375)], [])).toBe('all')
-    expect(initialRange([bin(15.995, 3), bin(-798.3)], [])).toBe('all')
-    expect(initialRange([bin(15.995, 3), bin(229.163, 40)], [])).toBe('mods')
-    expect(initialRange([bin(15.995, 3), bin(980.1, 4)], [{ index: 1, delta: 980.1, spectra: 4, explainedBy: '', alternatives: [], context: '' }])).toBe('all')
-    expect(initialRange([bin(0.01)], [])).toBe('mods')
+  it('the ±650 Da window whatever lies outside it (the caption counts that); the central 98 % when no gap lies in it', () => {
+    // The E. coli example (1.16.5): its only shift is −798.3375 Da, one
+    // spectrum; C-M9 opened every gap for it.
+    expect(initialRange([bin(-798.3375), bin(-0.013), bin(0.008, 2)])).toBe('mods')
+    expect(initialRange([bin(0.1, 5), bin(-798.3375)])).toBe('mods')
+    expect(initialRange([bin(15.995, 3), bin(229.163, 40)])).toBe('mods')
+    expect(initialRange([bin(15.995, 3), bin(980.1, 4)])).toBe('mods')
+    expect(initialRange([bin(0.01)])).toBe('mods')
+    // The window's edges are in it, and 2 x TMTpro (+608.4 Da) too.
+    expect(initialRange([bin(-650), bin(980.1)])).toBe('mods')
+    expect(initialRange([bin(650)])).toBe('mods')
+    expect(initialRange([bin(608.4142, 3)])).toBe('mods')
+    // No gap in it: the central 98 %.
+    expect(initialRange([bin(-798.3375), bin(980.1, 4)])).toBe('central')
+    expect(initialRange([bin(700, 3)])).toBe('central')
+    expect(initialRange([bin(-650.01), bin(650.01)])).toBe('central')
   })
 })
 
