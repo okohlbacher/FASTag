@@ -79,7 +79,9 @@
 #                       with each line "file F S" whose S differs from REF_DIGEST's "file F R" written as "file F R"
 #                       when bc_appended_file F accepts CAND_DIR/F against the reference's own output: the first
 #                       REF_OUT_DIR/F whose sha256 is R (a kept output that is not the digested file is never
-#                       used). One line "appended F (<reference file>): <what>" per accepted file goes to stderr;
+#                       used). F must be a basename, CAND_DIR/F's sha256 must be S and it must hold no CR byte; a
+#                       digest of masked bytes (gate_new_cases.sh) whose masking changed F matches neither raw
+#                       file, so such a line stays different (fails closed). One line "appended F (<reference file>): <what>" per accepted file goes to stderr;
 #                       every other line is printed unchanged, so the caller compares the result with REF_DIGEST
 #                       as it would the digest itself. Returns 0 (1 when CAND_DIGEST cannot be read).
 #   bc_lacked_re        the options of BC_LACK as an ERE alternation (for masking -out_spectra provenance)
@@ -408,7 +410,10 @@ bc_digest_appended() {
   [ -r "$cand" ] || return 1
   while IFS= read -r l || [ -n "$l" ]; do
     read -r kind name sha rest <<< "$l"
-    if [ "$kind" = file ] && [ -n "$sha" ] && [ -z "$rest" ] && [ -f "$dir/$name" ]; then
+    # A basename only; the candidate file must be the digested one and hold no CR (the gates compare bytes: the
+    # CR-blind bc_delta122 alone would let a line-ending change through).
+    if [ "$kind" = file ] && [ -n "$sha" ] && [ -z "$rest" ] && [ "${name#*/}" = "$name" ] && [ -f "$dir/$name" ] \
+       && [ "$(bc_sha256 "$dir/$name")" = "$sha" ] && ! LC_ALL=C grep -q "$(printf '\r')" "$dir/$name"; then
       want=$(awk -v f="$name" '$1 == "file" && $2 == f && NF == 3 { print $3; exit }' "$ref" 2>/dev/null)
       if [ -n "$want" ] && [ "$want" != "$sha" ]; then
         for o in "$@"; do

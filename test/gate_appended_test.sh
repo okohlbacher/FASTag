@@ -53,11 +53,13 @@ good_counts() {
 run() { # want_accepted want_pass label
   cand_digest
   bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" \
-    > "$TMP/norm" 2> "$TMP/notes"
+    > "$TMP/norm" 2> "$TMP/notes" || { bad "$3: bc_digest_appended returned $?"; return; }
   local n pass=no
   n=$(grep -c '^appended ' "$TMP/notes")
   diff -q <(grep -v '^info ' "$TMP/ref/fasta_recon.digest") <(grep -v '^info ' "$TMP/norm") > /dev/null && pass=yes
-  grep -q '^info something$' "$TMP/norm" || { bad "$3: info line lost"; return; }
+  # every line but an accepted "file" line passes unchanged (info lines included)
+  diff -q <(grep -v '^file ' "$TMP/cand.digest") <(grep -v '^file ' "$TMP/norm") > /dev/null \
+    || { bad "$3: a non-file line changed"; return; }
   if [ "$n" = "$1" ] && [ "$pass" = "$2" ]; then ok "$3 ($n accepted, compares equal: $pass)"
   else bad "$3: want $1 accepted and equal=$2, got $n and $pass ($(tr '\n' ' ' < "$TMP/notes"))"; fi
 }
@@ -115,13 +117,36 @@ mv "$TMP/ref/out.away" "$TMP/ref/out"
 # A summary line that differs stays a difference.
 good_delta; good_counts
 cand_digest; sed -i.bak 's/^summary 2 MS2 spectra, 5 tags/summary 2 MS2 spectra, 6 tags/' "$TMP/cand.digest"
-bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" > "$TMP/norm" 2>/dev/null
-diff -q <(grep -v '^info ' "$TMP/ref/fasta_recon.digest") <(grep -v '^info ' "$TMP/norm") > /dev/null \
-  && bad "a changed summary line compared equal" || ok "a changed summary line stays a difference"
+if bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" \
+     > "$TMP/norm" 2>/dev/null && grep -q '^summary 2 MS2 spectra, 6 tags$' "$TMP/norm" && grep -q '^file delta.tsv ' "$TMP/norm"; then
+  diff -q <(grep -v '^info ' "$TMP/ref/fasta_recon.digest") <(grep -v '^info ' "$TMP/norm") > /dev/null \
+    && bad "a changed summary line compared equal" || ok "a changed summary line stays a difference"
+else bad "a changed summary line: bc_digest_appended failed or dropped lines"; fi
+
+# The digest's sha256 must be the candidate file's: a digest line that is not is never rewritten.
+good_delta; good_counts; cand_digest
+sed -i.bak 's/^file delta.tsv .*/file delta.tsv 0000/' "$TMP/cand.digest"
+bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" > "$TMP/norm" 2> "$TMP/notes"
+grep -q '^file delta.tsv 0000$' "$TMP/norm" && ! grep -q '^appended delta.tsv' "$TMP/notes" \
+  && ok "a digest sha256 that is not the file's is not rewritten" || bad "a stale digest sha256 was rewritten"
+
+# A CRLF candidate (bc_delta122 is CR-blind) and a name with a slash are refused.
+good_delta; sed "s/\$/$(printf '\r')/" "$TMP/cand/delta.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta.tsv"
+bc_delta122 "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" && ok "(bc_delta122 alone ignores CRs)" || ok "(bc_delta122 refuses CRs)"
+run 1 no "a CRLF -delta_out"
+good_delta; mkdir -p "$TMP/cand/sub" "$TMP/ref/out/fasta_recon/sub"
+cp "$TMP/cand/delta.tsv" "$TMP/cand/sub/x.delta.tsv"; cp "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/ref/out/fasta_recon/sub/x.delta.tsv"
+{ echo "file sub/x.delta.tsv $(sha "$TMP/ref/out/fasta_recon/sub/x.delta.tsv")"; } > "$TMP/ref/slash.digest"
+{ echo "file sub/x.delta.tsv $(sha "$TMP/cand/sub/x.delta.tsv")"; } > "$TMP/slash.digest"
+bc_digest_appended "$TMP/ref/slash.digest" "$TMP/slash.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" > "$TMP/norm" 2> "$TMP/notes"
+[ -s "$TMP/notes" ] && bad "a name with a slash was accepted" || ok "a name with a slash is refused"
 
 # bc_appended_file names only the two tables.
+good_delta
+bc_appended_file delta.tsv "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
+  && ok "bc_appended_file takes delta.tsv" || bad "bc_appended_file refused a good delta.tsv"
 bc_appended_file recon.tsv "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
-  && bad "bc_appended_file accepted recon.tsv" || ok "bc_appended_file refuses other names"
+  && bad "bc_appended_file accepted recon.tsv" || ok "bc_appended_file refuses other names (the same files as delta.tsv)"
 bc_appended_file run.delta.tsv "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
   && ok "bc_appended_file takes *.delta.tsv" || bad "bc_appended_file refused run.delta.tsv"
 
