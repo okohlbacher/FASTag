@@ -2702,8 +2702,10 @@ jobs:
       - *s12
       - *s13
       - *s14
-      # And the proof at run time: every image the built FASTag loads (dyld's
-      # own list) is this job's (environment, workspace) or the system's.
+      # And at run time: every image the built FASTag loads at start-up (dyld's
+      # own list) is this job's (environment, workspace) or the system's. An
+      # audit, not the guarantee: it sees a foreign library only while one
+      # exists; the step above (--check) is the deterministic part.
       - name: FASTag loads only this job's libraries (macOS)
         if: runner.os == 'macOS' && steps.test-reuse.outputs.reuse != 'true'
         shell: bash -el {0}

@@ -13,13 +13,15 @@
 #      executable now loads this job's libdep; --check passes;
 #   4. a second run changes nothing;
 #   5. this environment's lib already in the list: the foreign one is removed;
-#   6. a file that is not Mach-O (and a Java-class-like cafebabe file) is left alone.
+#   6. a file that is not Mach-O (and a Java-class-like cafebabe file) is left alone;
+#   7. two foreign environments in one file, and an extensionless executable
+#      under bin/: the first becomes this one's lib, the second goes.
 # Usage: macos_local_rpaths_test.sh SCRIPT [CXX]
 set -u
 [ "$(uname -s)" = Darwin ] || { echo "SKIP: not macOS"; exit 77; }
 S=${1:?script}
 CXX=${2:-${CXX:-c++}}
-for t in "$CXX" otool install_name_tool /usr/bin/codesign; do
+for t in "$CXX" /usr/bin/otool /usr/bin/install_name_tool /usr/bin/codesign; do
   command -v "$t" >/dev/null 2>&1 || { echo "SKIP: no $t"; exit 77; }
 done
 W=$(mktemp -d)
@@ -89,6 +91,23 @@ got=$(rp "$TOP")
 # 6. not Mach-O
 { grep -q 'not a Mach-O' "$WS/openms-install/lib/notes.txt" && cmp -s "$W/class.orig" "$WS/openms-install/lib/Some.class"; } \
   && ok "non-Mach-O files untouched" || bad "non-Mach-O files changed"
+
+# 7. two foreign environments, an executable
+O2=$W/elsewhere/micromamba/envs/other/lib; mkdir -p "$O2" "$WS/openms-install/bin"
+build_top "$TOP" "$OTHER/lib" "$O2" @loader_path/ || { echo "FAIL: cannot rebuild libtop"; exit 1; }
+"$CXX" -o "$WS/openms-install/bin/Tool" "$W/main.cc" -L"$WS/openms-install/lib" -ltop -Wl,-rpath,"$O2" -Wl,-rpath,@loader_path/../lib \
+  || { echo "FAIL: cannot build Tool"; exit 1; }
+bash "$S" "$WS/openms-install" "$OWN" "$WS" >/dev/null 2>&1 || bad "fix (two foreign envs): non-zero"
+got=$(rp "$TOP")
+[ "$got" = "$OWN/lib @loader_path/ " ] && ok "two foreign environments: the first replaced, the second removed" || bad "two foreign environments: '$got'"
+got=$(rp "$WS/openms-install/bin/Tool")
+[ "$got" = "$OWN/lib @loader_path/../lib " ] && ok "executable under bin/: rewritten" || bad "executable: '$got'"
+/usr/bin/codesign --verify "$WS/openms-install/bin/Tool" 2>/dev/null && ok "executable: validly signed" || bad "executable: signature"
+w=$("$WS/openms-install/bin/Tool" 2>&1)
+[ "$w" = own ] && ok "executable: loads this job's libdep" || bad "executable: expected 'own', got '$w'"
+# a path that climbs out of a root is foreign
+build_top "$TOP" "$WS/../../../FASTag.noindex/home/micromamba/envs/fastag/lib" @loader_path/ || { echo "FAIL: rebuild"; exit 1; }
+bash "$S" --check "$WS/openms-install" "$OWN" "$WS" >/dev/null 2>&1 && bad "a '..' path inside a root passed --check" || ok "a '..' path is not taken as inside a root"
 
 echo "macos_local_rpaths_test: $passed passed, $failed failed"
 [ "$failed" = 0 ]

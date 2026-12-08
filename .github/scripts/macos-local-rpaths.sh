@@ -24,9 +24,12 @@
 # CODESIGNING "Invalid Page" in the patched page of libxml2 (ci.yml 47864155360,
 # 47990606208).
 #
-# Tools: install_name_tool and otool from PATH (the job's cctools or Xcode's),
-# codesign from /usr/bin (the conda environment may ship sigtool's codesign);
-# INSTALL_NAME_TOOL, OTOOL, CODESIGN override them (tests).
+# Tools: Apple's, from /usr/bin (the activated conda environment ships cctools
+# and sigtool's codesign, whose behaviour is not this script's contract);
+# INSTALL_NAME_TOOL, OTOOL, CODESIGN override them. Each change is printed and
+# listed in the job summary: the OpenMS identity (recorded before this runs)
+# describes the pinned bytes, this step changes only LC_RPATHs and the ad-hoc
+# signature of the files it names.
 set -euo pipefail
 
 check_only=0
@@ -35,10 +38,12 @@ if [ "${1:-}" = --check ]; then check_only=1; shift; fi
 dir=$1 prefix=${2%/}; shift 2
 [ -d "$dir" ] || { echo "::error::macos-local-rpaths: no directory $dir"; exit 1; }
 [ -n "$prefix" ] && [ -d "$prefix/lib" ] || { echo "::error::macos-local-rpaths: no $prefix/lib (the conda environment)"; exit 1; }
-INT=${INSTALL_NAME_TOOL:-install_name_tool}
-OT=${OTOOL:-otool}
+INT=${INSTALL_NAME_TOOL:-/usr/bin/install_name_tool}
+OT=${OTOOL:-/usr/bin/otool}
 CS=${CODESIGN:-/usr/bin/codesign}
-[ -x "$CS" ] || CS=codesign
+for t in "$INT" "$OT" "$CS"; do
+  [ -x "$t" ] || { echo "::error::macos-local-rpaths: no $t"; exit 1; }
+done
 
 # The roots this job owns, as given and physically resolved (/var vs /private/var).
 roots=()
@@ -53,6 +58,7 @@ own() {
   local p=$1 r
   case "$p" in
     @*) return 0 ;;   # @loader_path, @executable_path, @rpath: relative to the image
+    */../*|*/..|*/./*|*/.) return 1 ;;   # not normalized: never taken as inside a root
     /*) ;;
     *) return 0 ;;    # relative to the process's working directory: not another runner's
   esac
@@ -117,7 +123,10 @@ while IFS= read -r -d '' f; do
   "$CS" --force --sign - "$f"
   "$CS" --verify "$f"
   changed=$((changed + 1))
-  for n in "${notes[@]}"; do echo "${f#"$dir"/}: $n"; done
+  for n in "${notes[@]}"; do
+    echo "${f#"$dir"/}: $n"
+    echo "- \`${f#"$dir"/}\`: \`$n\`" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  done
 done < <(find "$dir" -type f -print0)
 
 if [ "$check_only" = 1 ]; then
