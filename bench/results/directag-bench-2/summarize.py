@@ -263,14 +263,14 @@ def main():
                 if rs and st.median(rs) < 2:
                     quals.append(f"For {CLASS_NAMES[c]} at {t} thread{'s' if t > 1 else ''} the median wall-time "
                                  f"ratio was only {fmt(st.median(rs))}×.")
-            slow = [r["id"] for r in ratios if r["t"] == t and r["s"] < 1]
-            if slow:
-                quals.append(f"At {t} thread{'s' if t > 1 else ''} FASTag was slower than DirecTag on "
-                             f"{', '.join(slow)}.")
-            big = [r["id"] for r in ratios if r["t"] == t and r["m"] is not None and r["m"] < 1]
-            if big:
-                quals.append(f"At {t} thread{'s' if t > 1 else ''} FASTag used more peak memory than DirecTag on "
-                             f"{', '.join(big)}.")
+        for key, what in (("s", "was slower than DirecTag"), ("m", "used more peak memory than DirecTag")):
+            hits = {}
+            for r in ratios:
+                if r[key] is not None and r[key] < 1:
+                    hits.setdefault(r["id"], []).append(str(r["t"]))
+            if hits:
+                quals.append(f"FASTag {what} on " + ", ".join(f"{k} (threads {', '.join(v)})" for k, v in hits.items())
+                             + ".")
         if lbs:
             quals.append("Ratios marked + are lower bounds: DirecTag reached the 3 h limit.")
         if g_b2 is not None and (g_b2 > 1.5 or g_b2 < 1 / 1.5):
