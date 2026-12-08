@@ -3845,8 +3845,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       QC::PsmCalibration cal = QC::loadPsmCalibration(psm_user);
       if (!cal.error.empty())
-        OPENMS_LOG_WARN << "-qc_psm_calibration: " << cal.error << "; the estimate is reported n/a."
-                        << (cal.hint.empty() ? "" : " Likely cause: " + cal.hint + ".") << std::endl;
+        OPENMS_LOG_WARN << "-qc_psm_calibration: " << cal.error << "; the estimate is reported n/a." << std::endl;
       qc->setPsmEstimate(std::move(cal), bruker_in, psm_user);
     }
   }

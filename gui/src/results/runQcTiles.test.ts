@@ -3,7 +3,7 @@
 // only some reports have, and that no tile makes a verdict (owner decision 2).
 import { describe, expect, it } from 'vitest'
 import pxd from '../fixtures/cli-dev/pxd000001-qc/run.qc.tsv?raw'
-import { durationText, naReason, psmRows, sci } from './qcModel'
+import { PSM_INTERVAL_NA, durationText, naReason, psmRows, sci } from './qcModel'
 import { PSM_KEYS, runQcTiles, type RunQcTile } from './runQcTiles'
 import { QC_SECTION } from './tileLinks'
 
@@ -254,6 +254,33 @@ describe('the PSM estimate (opt-in)', () => {
   })
   it('without an interval shows none', () => {
     expect(tile(runQcTiles(tsv([psm[1]])), 'rq-psm').sub).toBeUndefined()
+  })
+  it('an interval end that is not a finite number is n/a (FASTag since #322; "inf" from older reports)', () => {
+    const na = 'The upper end of the estimate\'s 90 % interval (estimate x the class\'s factor). The value is not given: it is not a finite number (the class\'s factor in the calibration table, 1.7e+308, is too large).'
+    const cases: [string, string, string, string][] = [
+      ['n/a', '6103', na, 'It is not a finite number (the class\'s factor in the calibration table, 1.7e+308, is too large)'],
+      ['inf', '6103', `The upper end.${dev}`, PSM_INTERVAL_NA],
+      ['Infinity', '6103', 'x', PSM_INTERVAL_NA],
+      ['-inf', '6103', 'x', PSM_INTERVAL_NA],
+      ['nan', '6103', 'x', PSM_INTERVAL_NA]
+    ]
+    for (const [value, n, desc, reason] of cases) {
+      const rows = psm.map((r) => (r[0] === PSM_KEYS.high ? ([r[0], value, n, desc] as [string, string, string, string]) : r))
+      const t = tile(runQcTiles(tsv(rows)), 'rq-psm')
+      expect(t).toMatchObject({ value: '1,234', sub: '90 % interval n/a · development calibration' })
+      expect(t.na).toBeUndefined()
+      const m = psmRows(rows.map(([key, v, , d]) => ({ key, value: v, desc: d })))!
+      expect(m.find((x) => x.label === '90 % interval')).toMatchObject({ value: 'n/a', reason })
+      expect(m[0]).toMatchObject({ label: 'PSM estimate', value: '1,234', reason: null })
+      expect(`${t.sub} ${reason}`).not.toMatch(/\b(inf|infinity|nan|good|poor|bad|pass|fail|low|high|ok)\b/i)
+    }
+  })
+  it('a report without one of the interval rows shows no interval, as before', () => {
+    for (const missing of [PSM_KEYS.high, PSM_KEYS.low]) {
+      const rows = psm.filter((r) => r[0] !== missing)
+      expect(tile(runQcTiles(tsv(rows)), 'rq-psm').sub).toBe('development calibration')
+      expect(psmRows(rows.map(([key, v, , d]) => ({ key, value: v, desc: d })))!.some((x) => x.label === '90 % interval')).toBe(false)
+    }
   })
   it('v2 withholds the number of a run outside its class\'s range: said as where the run lies, no verdict (decision 2)', () => {
     const q = 'QC failure (low_peak_density): median MS2 peak count 42 < 49.83, far outside the FTMS range of the calibration table; the estimate would not hold. psm_estimate_unflagged keeps the number.'

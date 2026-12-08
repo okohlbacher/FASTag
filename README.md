@@ -2136,7 +2136,10 @@ them.
   `psm_estimate_validated` (0 for every class until one passes the
   preregistered held-out test). Astral, other TOF, mixed or unknown
   analysers (MGF), a run without MS2 or an unreadable table give `n/a` with
-  the reason. The interval is wide (a factor of about 8 either way): a
+  the reason; an interval end that is not a finite number (a class factor
+  near the largest double) is `n/a` too. The table may start with a UTF-8
+  byte-order mark and hold empty lines or lines of only spaces or tabs;
+  they are skipped. The interval is wide (a factor of about 8 either way): a
   planning figure, not a count of identifications. Never written to the mzQC
   file (no PSI-MS term means an estimate).
 

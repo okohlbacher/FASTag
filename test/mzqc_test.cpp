@@ -867,26 +867,76 @@ namespace
     CHECK(ok.error.empty() && ok.version == "v1" && ok.classes.size() == 1 && ok.classes[0].validated, "CRLF, extra column: %s",
           ok.error.c_str());
     CHECK(!Q::loadPsmCalibration("/no/such/psm_calibration.tsv").error.empty(), "missing file");
-    // #210 review: a BOM or a whitespace-only line still fails the load with the same error (the report names
-    // it), and the hint (stderr only) says why; an accepted table, or one failing for another reason, has none.
-    const std::string body = "# version: v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t1\n";
+    // Owner decision 2026-12-08 (#322): a UTF-8 BOM at the start and lines of only spaces or tabs are skipped; the
+    // table is then exactly the one without them (before: refused, "no column class" / "a malformed row").
+    const auto same = [](const Q::PsmCalibration& x, const Q::PsmCalibration& y) {
+      const auto eq = [](double u, double v) { return u == v || (std::isnan(u) && std::isnan(v)); };
+      if (x.version != y.version || x.error != y.error || x.model != y.model || x.classes.size() != y.classes.size())
+        return false;
+      for (std::size_t i = 0; i < x.classes.size(); ++i)
+      {
+        const Q::PsmCalibrationClass &u = x.classes[i], &v = y.classes[i];
+        if (u.name != v.name || u.p_tagged != v.p_tagged || u.p_untagged != v.p_untagged || u.factor != v.factor ||
+            u.validated != v.validated || u.p_sparse != v.p_sparse || u.sparse_peaks != v.sparse_peaks ||
+            !eq(u.min_tag_yield, v.min_tag_yield) || !eq(u.min_median_peaks, v.min_median_peaks) ||
+            !eq(u.min_ms2_time_span, v.min_ms2_time_span) || !eq(u.min_ms2, v.min_ms2) ||
+            !eq(u.max_ms1_ms2, v.max_ms1_ms2))
+          return false;
+      }
+      return true;
+    };
+    const std::string hdr = "class\tp_tagged\tp_untagged\tfactor\tvalidated\n";
+    const std::string body = "# version: v1\n" + hdr + "ITMS\t0.5\t0.1\t2\t1\nFTMS\t0.4\t0.05\t3\t0\n";
+    const Q::PsmCalibration clean = table(body);
+    CHECK(clean.error.empty() && clean.version == "v1" && clean.classes.size() == 2, "clean table: '%s'",
+          clean.error.c_str());
     const Q::PsmCalibration bom = table("\xEF\xBB\xBF" + body);
-    const Q::PsmCalibration nobom = table("# version: v1\nklass\tp_tagged\tp_untagged\tfactor\tvalidated\n");
-    CHECK(bom.classes.empty() && bom.error == nobom.error && bom.hint.find("byte-order mark") != std::string::npos &&
-              nobom.hint.empty(),
-          "BOM: error '%s' unchanged, hint '%s'", bom.error.c_str(), bom.hint.c_str());
-    const Q::PsmCalibration ws = table(body + " \t\r\n");
-    CHECK(!ws.error.empty() && ws.error.find("malformed row") != std::string::npos &&
-              ws.hint.find("line 4 holds only spaces or tabs") != std::string::npos,
-          "whitespace-only line: error '%s', hint '%s'", ws.error.c_str(), ws.hint.c_str());
-    const Q::PsmCalibration ws0 = table("  \n" + body);
-    CHECK(ws0.error.find("no column class") != std::string::npos && ws0.hint.find("line 1 ") != std::string::npos,
-          "whitespace-only first line: error '%s', hint '%s'", ws0.error.c_str(), ws0.hint.c_str());
-    const Q::PsmCalibration crlf_blank = table("# version: v1\r\n\r\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\r\nITMS\t0.5\t0.1\t2\t1\r\n");
-    CHECK(crlf_blank.error.empty() && crlf_blank.hint.empty() && crlf_blank.classes.size() == 1,
-          "a CRLF blank line loads as before: '%s'", crlf_blank.error.c_str());
-    const Q::PsmCalibration bad = table("# version: v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t1.5\t0.1\t2\t1\n");
-    CHECK(!bad.error.empty() && bad.hint.empty(), "another failure: no hint ('%s')", bad.hint.c_str());
+    CHECK(same(bom, clean), "BOM: '%s', version '%s'", bom.error.c_str(), bom.version.c_str());
+    // A BOM before the header (a table without a version line): the same verdict as without the BOM.
+    const Q::PsmCalibration nover = table(hdr + "ITMS\t0.5\t0.1\t2\t1\n");
+    const Q::PsmCalibration bom_hdr = table("\xEF\xBB\xBF" + hdr + "ITMS\t0.5\t0.1\t2\t1\n");
+    CHECK(nover.error.find("no '# version:' line") != std::string::npos && same(bom_hdr, nover),
+          "BOM before the header: '%s'", bom_hdr.error.c_str());
+    for (const std::string& t :
+         {"  \n" + body, "\t\n" + body, "# version: v1\n \t \n" + hdr + "\t\t\t\t\nITMS\t0.5\t0.1\t2\t1\n  \nFTMS\t0.4\t0.05\t3\t0\n",
+          body + " \t\r\n", body + "\t\t\t\t\n\n"})
+    {
+      const Q::PsmCalibration ws = table(t);
+      CHECK(same(ws, clean), "whitespace-only lines skipped: '%s'", ws.error.c_str());
+    }
+    const Q::PsmCalibration all = table("\xEF\xBB\xBF \r\n# version: v1\r\n\t\r\n" + std::string("class\tp_tagged\tp_untagged\tfactor\tvalidated\r\n") +
+                                        "ITMS\t0.5\t0.1\t2\t1\r\n \r\nFTMS\t0.4\t0.05\t3\t0\r\n");
+    CHECK(same(all, clean), "BOM + CRLF + whitespace lines: '%s'", all.error.c_str());
+    // v2: a blank line between two classes, and a VT/FF/CR-only line (codex review: "\r\r\n" leaves a CR).
+    const std::string v2h = "# version: v2\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\t"
+                            "min_tag_yield\tmax_ms1_ms2\n";
+    const std::string v2a = "ITMS\t0.5\t0.1\t0\t15\t2\t0\t0.01\t-\n", v2b = "FTMS\t0.4\t0.05\t0.01\t20\t3\t1\t-\t5\n";
+    const Q::PsmCalibration v2clean = table(v2h + v2a + v2b);
+    CHECK(v2clean.error.empty() && v2clean.model == 2 && v2clean.classes.size() == 2, "v2 clean: '%s'",
+          v2clean.error.c_str());
+    const Q::PsmCalibration v2ws = table("\xEF\xBB\xBF" + v2h + v2a + " \t\n\v\f\n\r\r\n" + v2b);
+    CHECK(same(v2ws, v2clean), "v2 with a BOM and blank lines between the classes: '%s'", v2ws.error.c_str());
+    // A BOM is skipped only at the start of the file; another failure still fails with its own error, and a valid
+    // class before a duplicate is not kept (failed() clears the classes).
+    const Q::PsmCalibration dup = table("\xEF\xBB\xBF# version: v1\n" + hdr + "ITMS\t0.5\t0.1\t2\t1\n\nITMS\t0.5\t0.1\t2\t1\n");
+    CHECK(dup.classes.empty() && dup.error.find("class ITMS listed twice") != std::string::npos, "duplicate: '%s'",
+          dup.error.c_str());
+    const Q::PsmCalibration bad = table("\xEF\xBB\xBF# version: v1\n" + hdr + "ITMS\t1.5\t0.1\t2\t1\n");
+    CHECK(bad.classes.empty() && bad.error.find("a malformed row: ITMS") != std::string::npos, "p > 1 after a BOM: '%s'",
+          bad.error.c_str());
+    const Q::PsmCalibration mid = table("# version: v1\n" + hdr + "\xEF\xBB\xBF\n");
+    CHECK(!mid.error.empty(), "a BOM line after the start is not skipped");
+    // A factor near DBL_MAX passes the loader; the interval's upper end then overflows (the report prints n/a).
+    const Q::PsmCalibration huge = table("# version: v1\n" + hdr + "ITMS\t0.5\t0.1\t1.7e308\t0\n");
+    CHECK(huge.error.empty(), "factor 1.7e308 loads: '%s'", huge.error.c_str());
+    {
+      std::array<std::uint64_t, Q::ANALYZER_COUNT> it{};
+      it[idx(Q::Analyzer::ITMS)] = 1000;
+      const Q::PsmEstimate e = Q::psmEstimate(it, 1000, 400, "", false, huge);
+      CHECK(e.why.empty() && std::isfinite(e.estimate) && std::isfinite(e.low) && std::isinf(e.high) &&
+                std::isfinite(e.fraction),
+            "factor 1.7e308: only the upper end is not finite (%g %g %g)", e.estimate, e.low, e.high);
+    }
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
     CHECK(Q::psmEstimate(by, 1000, 400, "", false, Q::PsmCalibration{"", {}, "x"}).why == "calibration", "unreadable table");

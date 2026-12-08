@@ -18,8 +18,9 @@
 #       with the option (every other row and the tag TSV unchanged), the
 #       two-bin value and interval from ms2_tagged_e001 and the table's ITMS
 #       class, n/a for MGF and for a table without a needed column; a table
-#       with a UTF-8 BOM or a whitespace-only line: n/a as before, the
-#       warning names the cause, the report does not
+#       with a UTF-8 BOM or whitespace-only lines gives the clean table's
+#       report byte for byte; a factor near DBL_MAX: psm_estimate_high n/a,
+#       never inf (TSV), and an .mzQC report has no PSM estimate at all
 #   (k) -qc_psm_calibration with a v2 table: v1's seven rows then five more
 #       (every other row and the tag TSV unchanged); the near-empty count and
 #       the three-bin number from the census (n_peaks < 15, best_evalue <=
@@ -173,28 +174,43 @@ printf 'class\tp_tagged\tfactor\tvalidated\nITMS\t0.5\t2\t0\n' > "$TMP/nocol.tsv
   || { cat "$TMP/nd.log" >&2; fail "(j) an unreadable calibration table made the run fail"; }
 qcd "$TMP/ndqc.tsv" psm_estimate | grep -q "calibration table could not be read (.*no column p_untagged)" \
   || fail "(j) table without p_untagged: $(qcd "$TMP/ndqc.tsv" psm_estimate)"
-# A table saved with a UTF-8 BOM, or with a line of only spaces, fails as before (the report is the one of a table
-# failing with the same error); only the warning on stderr names the cause (#210 review).
-printf '\357\273\277# version: test-v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/cal.tsv"
-"$BIN" -in "$IN" -out "$TMP/bom.tsv" "${LOOSE[@]}" -qc_out "$TMP/bomqc.tsv" -qc_psm_calibration "$TMP/cal.tsv" > "$TMP/bom.log" 2>&1 \
-  || { cat "$TMP/bom.log" >&2; fail "(j) a BOM table made the run fail"; }
-# (the BOM hides the version line too: the BOM'd line is read as the header, so no version is read)
-printf 'klass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/cal.tsv"
-"$BIN" -in "$IN" -out "$TMP/kl.tsv" "${LOOSE[@]}" -qc_out "$TMP/klqc.tsv" -qc_psm_calibration "$TMP/cal.tsv" > "$TMP/kl.log" 2>&1 \
-  || { cat "$TMP/kl.log" >&2; fail "(j) a table without class made the run fail"; }
-awk -F'\t' '$1 == "qc"' "$TMP/bomqc.tsv" > "$TMP/bomqc.rest"
-awk -F'\t' '$1 == "qc"' "$TMP/klqc.tsv" > "$TMP/klqc.rest"
-grep -q 'no column class' "$TMP/bomqc.rest" && cmp -s "$TMP/bomqc.rest" "$TMP/klqc.rest" \
-  || fail "(j) the BOM table's report differs from a table failing the same way"
-grep -q 'Likely cause: .*byte-order mark' "$TMP/bom.log" || fail "(j) the warning does not name the BOM"
-grep -q 'Likely cause' "$TMP/kl.log" && fail "(j) a hint without a BOM"
-grep -q 'byte-order' "$TMP/bomqc.tsv" && fail "(j) the hint reached the report"
-printf '# version: test-v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\n  \nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/ws.tsv"
-"$BIN" -in "$IN" -out "$TMP/ws.out" "${LOOSE[@]}" -qc_out "$TMP/wsqc.tsv" -qc_psm_calibration "$TMP/ws.tsv" > "$TMP/ws.log" 2>&1 \
-  || { cat "$TMP/ws.log" >&2; fail "(j) a whitespace line made the run fail"; }
-[ "$(qcv "$TMP/wsqc.tsv" psm_estimate)" = n/a ] || fail "(j) whitespace line: estimate $(qcv "$TMP/wsqc.tsv" psm_estimate)"
-grep -q 'Likely cause: .*line 3 holds only spaces or tabs' "$TMP/ws.log" || fail "(j) the warning does not name line 3"
-grep -q 'spaces or tabs' "$TMP/wsqc.tsv" && fail "(j) the whitespace hint reached the report"
+# A table saved with a UTF-8 BOM, or with lines of only spaces or tabs, is read as the same table without them
+# (owner decision 2026-12-08, #322; before: refused, n/a). The whole report is the clean table's, byte for byte
+# (the same calibration path, which the report names, written four ways), and no warning is given.
+cal() { printf "$1" > "$TMP/cal.tsv"
+  "$BIN" -in "$IN" -out "$TMP/cal.out" "${LOOSE[@]}" -qc_out "$TMP/$2.qc" -qc_psm_calibration "$TMP/cal.tsv" > "$TMP/$2.log" 2>&1 \
+    || { cat "$TMP/$2.log" >&2; fail "(j) the $2 table made the run fail"; }; }
+cal '# version: test-v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' clean
+cal '\357\273\277# version: test-v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' bom
+cal '  \n# version: test-v1\n\t\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\n \t \nITMS\t0.5\t0.1\t2\t0\n\t\t\t\t\n' ws
+cal '\357\273\277 \r\n# version: test-v1\r\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\r\n\t\r\nITMS\t0.5\t0.1\t2\t0\r\n' bomwscrlf
+[ "$(qcv "$TMP/clean.qc" psm_estimate_calibration)" = test-v1 ] && [ "$(qcv "$TMP/clean.qc" psm_estimate_class)" = ITMS ] \
+  && qcv "$TMP/clean.qc" psm_estimate | grep -q '^[0-9]' || fail "(j) the clean table gave no estimate"
+for k in bom ws bomwscrlf; do
+  cmp -s "$TMP/clean.qc" "$TMP/$k.qc" || { diff "$TMP/clean.qc" "$TMP/$k.qc" >&2; fail "(j) the $k table's report differs from the clean table's"; }
+  grep -q 'qc_psm_calibration' "$TMP/$k.log" && { cat "$TMP/$k.log" >&2; fail "(j) a warning for the $k table"; }
+done
+# A factor near DBL_MAX: the interval's upper end overflows and is n/a, never inf (owner decision 2026-12-08, #322),
+# with the MS2 count and the reason; the estimate, the lower end and the fraction keep their numbers. Before:
+# psm_estimate_high was "inf".
+printf '# version: test-v1\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t1.7e308\t0\n' > "$TMP/huge.tsv"
+run "$TMP/huge.log" -in "$IN" -out "$TMP/huge.out" "${LOOSE[@]}" -qc_out "$TMP/hugeqc.tsv" -qc_psm_calibration "$TMP/huge.tsv"
+row=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "psm_estimate_high" { print $3 "|" $4 "|" $5 }' "$TMP/hugeqc.tsv")
+want="n/a|$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "psm_estimate" { print $4 }' "$TMP/hugeqc.tsv")|The upper end of the estimate's 90 % interval (estimate x the class's factor). The value is not given: it is not a finite number (the class's factor in the calibration table, 1.7e+308, is too large)."
+[ "$row" = "$want" ] || fail "(j) factor 1.7e308: high row '$row'"
+[ "$(qcv "$TMP/hugeqc.tsv" psm_estimate)" = "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate)" ] || fail "(j) factor 1.7e308 changed the estimate"
+[ "$(qcv "$TMP/hugeqc.tsv" psm_estimate_fraction)" = "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_fraction)" ] || fail "(j) factor 1.7e308 changed the fraction"
+awk -v g="$(qcv "$TMP/hugeqc.tsv" psm_estimate_low)" 'BEGIN { exit !(g ~ /^[0-9][0-9.]*(e[-+][0-9]+)?$/ && g + 0 >= 0) }' \
+  || fail "(j) factor 1.7e308: low $(qcv "$TMP/hugeqc.tsv" psm_estimate_low)"
+awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $3 ~ /^-?(inf|nan)$/' "$TMP/hugeqc.tsv" | grep -q . && fail "(j) an inf or nan value in the report"
+# An .mzQC report has no PSM estimate (the option is ignored with a warning, G6): the same bytes with and without
+# the table (the mzPeak member run.mzQC is this document; mzpeak_roundtrip compares them).
+sde_was=${SOURCE_DATE_EPOCH-unset}
+export SOURCE_DATE_EPOCH=1764547200  # a fixed creationDate
+run "$TMP/m0.log" -in "$IN" -out "$TMP/m0.out" "${LOOSE[@]}" -qc_out "$TMP/m0.mzQC"
+run "$TMP/m1.log" -in "$IN" -out "$TMP/m1.out" "${LOOSE[@]}" -qc_out "$TMP/m1.mzQC" -qc_psm_calibration "$TMP/huge.tsv"
+sed 's/m1\./m0./g' "$TMP/m1.mzQC" | cmp -s "$TMP/m0.mzQC" - || { diff "$TMP/m0.mzQC" "$TMP/m1.mzQC" | head >&2; fail "(j) the mzQC changes with -qc_psm_calibration"; }
+if [ "$sde_was" = unset ]; then unset SOURCE_DATE_EPOCH; else SOURCE_DATE_EPOCH=$sde_was; fi
 
 # ---- (k) -qc_psm_calibration, a v2 table: three bins and the QC check --------------------
 # A tag-yield limit the fixture passes: the number is given.
@@ -227,11 +243,23 @@ for k in psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction; 
 done
 [ "$(qcv "$TMP/v2tqc.tsv" psm_estimate_qc_reasons)" = low_tag_yield ] || fail "(k) reasons $(qcv "$TMP/v2tqc.tsv" psm_estimate_qc_reasons)"
 qcv "$TMP/v2tqc.tsv" psm_estimate_unflagged | grep -q '^[0-9]' || fail "(k) unflagged on a QC failure"
+# A QC failure keeps qc_failure for every number even when the factor overflows the upper end (#322).
+printf '# version: test-ty\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\tmin_tag_yield\nITMS\t0.5\t0.1\t0\t15\t1.7e308\t0\t0.999\n' > "$TMP/v2tyh.tsv"
+run "$TMP/v2th" -in "$IN" -out "$TMP/v2th.tsv" "${LOOSE[@]}" -qc_out "$TMP/v2thqc.tsv" -qc_psm_calibration "$TMP/v2tyh.tsv"
+for k in psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction; do
+  [ "$(qcv "$TMP/v2thqc.tsv" $k)" = qc_failure ] || fail "(k) huge factor: $k = $(qcv "$TMP/v2thqc.tsv" $k) on a QC failure"
+done
 # A v2 table without limits: the run passes and the numbers are given.
 printf '# version: test-v2\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\nITMS\t0.5\t0.1\t0\t15\t2\t0\n' > "$TMP/v2nolim.tsv"
 run "$TMP/v2n" -in "$IN" -out "$TMP/v2n.tsv" "${LOOSE[@]}" -qc_out "$TMP/v2nqc.tsv" -qc_psm_calibration "$TMP/v2nolim.tsv"
 [ "$(qcv "$TMP/v2nqc.tsv" psm_estimate_qc)" = pass ] || fail "(k) no limits: $(qcv "$TMP/v2nqc.tsv" psm_estimate_qc)"
 [ "$(qcv "$TMP/v2nqc.tsv" psm_estimate_qc_reasons)" = none ] || fail "(k) no limits: reasons"
+# v2, passing, factor near DBL_MAX: psm_estimate_high n/a (#322), the unflagged number given.
+printf '# version: test-v2\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\nITMS\t0.5\t0.1\t0\t15\t1.7e308\t0\n' > "$TMP/v2h.tsv"
+run "$TMP/v2h" -in "$IN" -out "$TMP/v2h.out" "${LOOSE[@]}" -qc_out "$TMP/v2hqc.tsv" -qc_psm_calibration "$TMP/v2h.tsv"
+[ "$(qcv "$TMP/v2hqc.tsv" psm_estimate_high)" = n/a ] && [ "$(qcv "$TMP/v2hqc.tsv" psm_estimate_qc)" = pass ] \
+  && [ "$(qcv "$TMP/v2hqc.tsv" psm_estimate)" = "$(qcv "$TMP/v2nqc.tsv" psm_estimate)" ] \
+  || fail "(k) huge factor: high $(qcv "$TMP/v2hqc.tsv" psm_estimate_high), qc $(qcv "$TMP/v2hqc.tsv" psm_estimate_qc)"
 [ "$(qcv "$TMP/v2nqc.tsv" psm_estimate)" = "$(qcv "$TMP/v2nqc.tsv" psm_estimate_unflagged)" ] || fail "(k) pass: estimate != unflagged"
 awk -v g="$(qcv "$TMP/v2nqc.tsv" psm_estimate)" -v n="$c_n" -v t="$c_t" -v s="$c_s" -v st="$c_st" 'BEGIN { w = (t - st) * 0.5 + (n - t - s + st) * 0.1
   exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(k) test table estimate $(qcv "$TMP/v2nqc.tsv" psm_estimate)"
