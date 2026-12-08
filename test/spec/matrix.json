@@ -5309,7 +5309,7 @@
    "title": "Mass shifts: mass-gap chart (view, range, UniMod marks)",
    "tests": [
     "pw:p4c.spec.ts#the mass-gap chart: thin sticks, Unimod marks, legend",
-    "vitest:results/viewers.test.tsx#the three ranges: every gap",
+    "vitest:results/viewers.test.tsx#the three ranges:",
     "vitest:results/viewers.test.tsx#draws one thin stick per gap peak in range"
    ]
   },
