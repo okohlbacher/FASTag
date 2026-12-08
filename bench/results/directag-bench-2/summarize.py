@@ -1,149 +1,288 @@
 #!/usr/bin/env python3
-"""directag-bench-2: per-cell medians, ratios and the headline (PREREG.md section 7). Standard library only.
+"""directag-bench-2 analysis (PREREG.md section 7, frozen). Standard library only.
 
-usage: summarize.py runs.tsv raw.tsv out_dir [--ft-label LABEL]
+usage: summarize.py SESSION_DIR OUT_DIR
+SESSION_DIR holds raw.tsv, runs.tsv, inputs.tsv and STATUS as written by bench2.sh (one session = one campaign).
 
-Writes cells.tsv (one row per arm/tool/input/threads), ratios.tsv (arm A, one row per input/threads),
-classes.tsv (per class and thread count) and HEADLINE.md (the frozen wording, filled in).
+Writes cells.tsv, ratios.tsv, classes.tsv, tiers.tsv, b1.tsv, b2.tsv, accounting.tsv and HEADLINE.md. HEADLINE.md is
+either the complete publishable paragraph with every triggered qualifier, or a diagnostic saying why there is none.
 """
-import csv, statistics as st, sys, os
-from collections import defaultdict
+import csv, os, statistics as st, sys
+from decimal import Decimal, ROUND_HALF_UP
 
+CAP = 10800.0
+THREADS = (1, 8, 32, 128)
 CLASS_NAMES = {"orbitrap-hcd": "Orbitrap HCD", "iontrap-cid": "ion-trap CID", "timstof-ddapasef": "timsTOF ddaPASEF",
                "qtof": "Q-TOF", "astral": "Orbitrap Astral"}
+MIN_COHORT, MIN_CLASSES = 8, 4
 
 
-def fnum(x):
-    try:
-        return float(x)
-    except (TypeError, ValueError):
+def read(p):
+    return list(csv.DictReader(open(p), delimiter="\t"))
+
+
+def fmt(x):
+    """Displayed ratio: two significant figures, half up, in decimal arithmetic (PREREG 7.6)."""
+    d = Decimal(repr(x))
+    q = Decimal("0.1") if d < 10 else Decimal("1")
+    return str(d.quantize(q, rounding=ROUND_HALF_UP))
+
+
+def summ(vals):
+    """vals: list of (value, id) -> (median, (min, id), (max, id))."""
+    if not vals:
         return None
-
-
-def rnd(r):
-    """Ratios are rounded down: one decimal below 10, integers from 10 (PREREG 7.4)."""
-    if r is None:
-        return "n/a"
-    return f"{int(r * 10) / 10:.1f}" if r < 10 else f"{int(r)}"
+    v = sorted(vals)
+    return st.median(x for x, _ in v), v[0], v[-1]
 
 
 def main():
-    runs_p, raw_p, out = sys.argv[1:4]
-    ft_label = sys.argv[sys.argv.index("--ft-label") + 1] if "--ft-label" in sys.argv else None
+    sd, out = sys.argv[1], sys.argv[2]
     os.makedirs(out, exist_ok=True)
-    runs = list(csv.DictReader(open(runs_p), delimiter="\t"))
+    runs = read(os.path.join(sd, "runs.tsv"))
     meta = {r["id"]: r for r in runs}
-    raw = [r for r in csv.DictReader(open(raw_p), delimiter="\t") if r["arm"] != "warmup"]
-    if ft_label:
-        raw = [r for r in raw if r["tool"] != "fastag" or r["build"] == ft_label]
+    blocks = {r["file"][:-4]: int(r["mgf_blocks"]) for r in read(os.path.join(sd, "inputs.tsv"))
+              if r["file"].endswith(".mgf")}
+    raw = read(os.path.join(sd, "raw.tsv"))
+    complete = os.path.exists(os.path.join(sd, "COMPLETE"))
+    sessions = {r["session"] for r in raw}
+    assert len(sessions) == 1, f"raw.tsv mixes sessions {sessions}"
+    keys = [(r["arm"], r["tool"], r["id"], r["input"], r["threads"], r["rep"]) for r in raw]
+    assert len(keys) == len(set(keys)), "duplicate (arm, tool, id, input, threads, rep) rows"
+    ft_label = {r["build"] for r in raw if r["tool"] == "fastag"}
+    assert len(ft_label) == 1, f"FASTag builds {ft_label}"
+    ft_label = ft_label.pop()
 
-    # cells: a run counts when it exited 0 or was capped (capped runs enter with wall = cap; PREREG 6.5)
-    cells = defaultdict(list)
+    # readability from DirecTag 1.4.21142's warm-up (PREREG 6.3): confirmed unreadable / unresolved / readable
+    read_state = {}
     for r in raw:
-        ok = r["exit"] == "0" or r["capped"] == "1"
-        cells[(r["arm"], r["tool"], r["id"], int(r["threads"]))].append((ok, r))
-    cell = {}
+        if r["arm"] == "warmup" and r["tool"] == "directag":
+            sp = r["spectra_read"]
+            if r["status"] == "capped":
+                read_state[r["id"]] = "unresolved"
+            elif sp in ("NA", "") or int(sp) < int(0.9 * blocks[r["id"]]):
+                read_state[r["id"]] = "unreadable"
+            else:
+                read_state[r["id"]] = "readable"
+
+    # cells (PREREG 7.1): 3 reps; each rep ok or capped; capped reps sort as +inf; the cell is
+    #   exact     when the median rep is ok,
+    #   censored  when the median rep is capped (value = CAP, a lower bound on the time),
+    #   invalid   otherwise (fewer than 3 reps, or any rep failed: tool_fail, short_read, no_output, telemetry_fail)
+    def cells_of(rows):
+        cells = {}
+        groups = {}
+        for r in rows:
+            groups.setdefault((r["arm"], r["tool"], r["id"], int(r["threads"])), []).append(r)
+        for k, rs in groups.items():
+            if len(rs) != 3 or any(r["status"] not in ("ok", "capped") for r in rs):
+                cells[k] = dict(state="invalid", n=len(rs), statuses=",".join(sorted(r["status"] for r in rs)))
+                continue
+            order = sorted(rs, key=lambda r: float("inf") if r["status"] == "capped" else float(r["wall_s"]))
+            mid = order[1]
+            if mid["status"] == "capped":
+                cells[k] = dict(state="censored", wall=CAP, n=3, statuses="capped")
+                continue
+            ok = [r for r in rs if r["status"] == "ok"]
+            cells[k] = dict(state="exact", n=3, statuses=",".join(sorted(r["status"] for r in rs)),
+                            wall=float(mid["wall_s"]),
+                            cpu=st.median(float(r["user_s"]) + float(r["sys_s"]) for r in ok),
+                            rss=st.median(float(r["maxrss_kb"]) for r in ok) / 1024.0)
+        return cells
+
+    counted = [r for r in raw if r["arm"] != "warmup"]
+    cells = cells_of(counted)
     with open(os.path.join(out, "cells.tsv"), "w") as f:
         w = csv.writer(f, delimiter="\t")
-        w.writerow(["arm", "tool", "id", "class", "threads", "n", "n_ok", "capped", "wall_med_s", "cpu_med_s",
-                    "rss_med_mb", "spectra_read", "tag_lines"])
+        w.writerow(["arm", "tool", "id", "class", "threads", "state", "statuses", "wall_med_s", "cpu_med_s",
+                    "rss_med_mib"])
         for k in sorted(cells):
-            rs = [r for ok, r in cells[k] if ok]
-            if not rs:
-                cell[k] = None
-                w.writerow([*k[:3], meta[k[2]]["class"], k[3], len(cells[k]), 0, 0, "", "", "", "", ""])
+            c = cells[k]
+            w.writerow([*k[:3], meta[k[2]]["class"], k[3], c["state"], c["statuses"],
+                        f"{c['wall']:.2f}" if "wall" in c else "", f"{c['cpu']:.2f}" if "cpu" in c else "",
+                        f"{c['rss']:.1f}" if "rss" in c else ""])
+
+    # paired cohort (PREREG 7.2): readable inputs whose FASTag cells are exact at all four thread counts and whose
+    # DirecTag cells are exact or censored at all four
+    def cohort_of(cells):
+        co = []
+        for rid in meta:
+            if read_state.get(rid) == "unreadable":
                 continue
-            wall = st.median(fnum(r["wall_s"]) for r in rs)
-            cpu = st.median(fnum(r["user_s"]) + fnum(r["sys_s"]) for r in rs)
-            rss = st.median(fnum(r["maxrss_kb"]) for r in rs) / 1024
-            capped = sum(r["capped"] == "1" for r in rs)
-            cell[k] = dict(wall=wall, cpu=cpu, rss=rss, capped=capped)
-            w.writerow([*k[:3], meta[k[2]]["class"], k[3], len(cells[k]), len(rs), capped, f"{wall:.2f}",
-                        f"{cpu:.2f}", f"{rss:.1f}", rs[0]["spectra_read"], rs[0]["out_lines"]])
+            fa = [cells.get(("A", "fastag", rid, t)) for t in THREADS]
+            da = [cells.get(("A", "directag", rid, t)) for t in THREADS]
+            if all(c and c["state"] == "exact" for c in fa) and all(c and c["state"] in ("exact", "censored") for c in da):
+                co.append(rid)
+        return co
 
-    # readability (PREREG 6.3): DirecTag arm A rep 1 at 128 threads, exit 0 and >= 90 % of the MGF blocks
-    blocks = {}
-    for row in csv.DictReader(open(os.path.join(os.path.dirname(raw_p), "..", "inputs.tsv")), delimiter="\t"):
-        if row["file"].endswith(".mgf"):
-            blocks[row["file"][:-4]] = int(row["mgf_blocks"])
-    readable = {}
-    for r in raw:
-        if r["arm"] == "A" and r["tool"] == "directag" and r["threads"] == "128" and r["rep"] == "1":
-            sp = fnum(r["spectra_read"]) or 0
-            readable[r["id"]] = r["exit"] == "0" and blocks.get(r["id"], 0) > 0 and sp >= 0.9 * blocks[r["id"]]
+    def ratios_of(cells, co):
+        rs = []
+        for rid in co:
+            for t in THREADS:
+                fa, da = cells[("A", "fastag", rid, t)], cells[("A", "directag", rid, t)]
+                rs.append(dict(id=rid, cls=meta[rid]["class"], t=t, s=da["wall"] / fa["wall"],
+                               m=da["rss"] / fa["rss"] if "rss" in da else None,
+                               c=da["cpu"] / fa["cpu"] if "cpu" in da else None, lb=da["state"] == "censored"))
+        return rs
 
-    # ratios, arm A
-    ratios = []
+    cohort = cohort_of(cells)
+    ratios = ratios_of(cells, cohort)
     with open(os.path.join(out, "ratios.tsv"), "w") as f:
         w = csv.writer(f, delimiter="\t")
-        w.writerow(["id", "class", "tier", "threads", "speed", "memory", "cpu", "lower_bound"])
-        for rid in meta:
-            for t in (1, 8, 32, 128):
-                fa, da = cell.get(("A", "fastag", rid, t)), cell.get(("A", "directag", rid, t))
-                if not readable.get(rid) or not fa or not da:
-                    continue
-                s, m, c = da["wall"] / fa["wall"], da["rss"] / fa["rss"], da["cpu"] / fa["cpu"]
-                lb = da["capped"] > 0
-                ratios.append(dict(id=rid, cls=meta[rid]["class"], t=t, s=s, m=m, c=c, lb=lb))
-                w.writerow([rid, meta[rid]["class"], meta[rid]["tier"], t, f"{s:.2f}", f"{m:.2f}", f"{c:.2f}",
-                            int(lb)])
+        w.writerow(["id", "class", "threads", "speed_D_over_F", "rss_D_over_F", "cpu_D_over_F", "speed_lower_bound"])
+        for r in ratios:
+            w.writerow([r["id"], r["cls"], r["t"], f"{r['s']:.3f}", "" if r["m"] is None else f"{r['m']:.3f}",
+                        "" if r["c"] is None else f"{r['c']:.3f}", int(r["lb"])])
 
-    def summ(xs):
-        return (st.median(xs), min(xs), max(xs)) if xs else (None, None, None)
+    def group(sel, key):
+        vals = [(r[key], r["id"]) for r in ratios if sel(r) and r[key] is not None]
+        return summ(vals)
 
     with open(os.path.join(out, "classes.tsv"), "w") as f:
         w = csv.writer(f, delimiter="\t")
-        w.writerow(["class", "threads", "n", "speed_med", "speed_min", "speed_max", "mem_med", "mem_min", "mem_max",
-                    "cpu_med", "lower_bounds"])
+        w.writerow(["class", "threads", "n", "speed_med", "speed_min", "speed_max", "rss_med", "rss_min", "rss_max",
+                    "cpu_med", "cpu_min", "cpu_max"])
         for cls in list(CLASS_NAMES) + ["ALL"]:
-            for t in (1, 8, 32, 128):
-                rs = [r for r in ratios if r["t"] == t and (cls == "ALL" or r["cls"] == cls)]
-                if not rs:
+            for t in THREADS:
+                sel = lambda r: r["t"] == t and (cls == "ALL" or r["cls"] == cls)
+                n = sum(1 for r in ratios if sel(r))
+                if not n:
                     continue
-                s, m, c = summ([r["s"] for r in rs]), summ([r["m"] for r in rs]), summ([r["c"] for r in rs])
-                w.writerow([cls, t, len(rs), *(f"{v:.2f}" for v in s), *(f"{v:.2f}" for v in m), f"{c[0]:.2f}",
-                            sum(r["lb"] for r in rs)])
+                row = [cls, t, n]
+                for key in ("s", "m", "c"):
+                    g = group(sel, key)
+                    row += [f"{g[0]:.3f}", f"{g[1][0]:.3f}", f"{g[2][0]:.3f}"] if g else ["", "", ""]
+                w.writerow(row)
+        # sensitivity to weighting: median of class medians
+        for t in THREADS:
+            cm = [st.median(r["s"] for r in ratios if r["t"] == t and r["cls"] == c)
+                  for c in CLASS_NAMES if any(r["t"] == t and r["cls"] == c for r in ratios)]
+            if cm:
+                w.writerow(["MEDIAN_OF_CLASS_MEDIANS", t, len(cm), f"{st.median(cm):.3f}"] + [""] * 8)
 
-    # headline (PREREG 7.4)
-    n_all = len(meta)
-    n_r = sum(1 for rid in meta if readable.get(rid))
-    unread = [f"{rid} ({meta[rid]['accession']})" for rid in meta if not readable.get(rid)]
-    r128 = [r for r in ratios if r["t"] == 128]
-    r1 = [r for r in ratios if r["t"] == 1]
-    classes = sorted({r["cls"] for r in r128}, key=list(CLASS_NAMES).index)
-    s, m = summ([r["s"] for r in r128]), summ([r["m"] for r in r128])
-    s1 = summ([r["s"] for r in r1])
-    lines = ["# directag-bench-2 headline (generated by summarize.py)", ""]
-    if n_r < 6:
-        lines.append(f"Only {n_r} of {n_all} runs are readable by DirecTag: the general wording is not used "
-                     "(PREREG 7.5); the page keeps the per-run wording.")
+    # size tiers by MGF blocks (PREREG 7.7): small < 50,000, medium 50,000-150,000, large > 150,000
+    def tier(rid):
+        b = blocks[rid]
+        return "small" if b < 50000 else "medium" if b <= 150000 else "large"
+    with open(os.path.join(out, "tiers.tsv"), "w") as f:
+        w = csv.writer(f, delimiter="\t")
+        w.writerow(["tier", "threads", "n", "speed_med", "rss_med"])
+        for tr in ("small", "medium", "large"):
+            for t in THREADS:
+                rs = [r for r in ratios if r["t"] == t and tier(r["id"]) == tr]
+                if rs:
+                    w.writerow([tr, t, len(rs), f"{st.median(r['s'] for r in rs):.3f}",
+                                f"{st.median(r['m'] for r in rs if r['m'] is not None):.3f}"])
+
+    # B1: FASTag mzML / MGF wall ratio; B2: DirecTag 5211b18 / 1.4.21142 wall at 128 threads (PREREG 7.8)
+    with open(os.path.join(out, "b1.tsv"), "w") as f:
+        w = csv.writer(f, delimiter="\t")
+        w.writerow(["id", "threads", "fastag_mzml_over_mgf_wall"])
+        for rid in meta:
+            for t in THREADS:
+                a, b = cells.get(("A", "fastag", rid, t)), cells.get(("B1", "fastag", rid, t))
+                if a and b and a["state"] == b["state"] == "exact":
+                    w.writerow([rid, t, f"{b['wall'] / a['wall']:.3f}"])
+    b2 = []
+    for rid in cohort:
+        a, b = cells.get(("A", "directag", rid, 128)), cells.get(("B2", "directag2", rid, 128))
+        if a and b and a["state"] == b["state"] == "exact":
+            b2.append((b["wall"] / a["wall"], rid))
+    with open(os.path.join(out, "b2.tsv"), "w") as f:
+        w = csv.writer(f, delimiter="\t")
+        w.writerow(["id", "directag_5211b18_over_21142_wall_128t"])
+        for v, rid in b2:
+            w.writerow([rid, f"{v:.3f}"])
+    g_b2 = st.median(v for v, _ in b2) if b2 else None
+
+    # sensitivity (PREREG 7.9): drop reps that ran contended or with load per core after > 0.5; a cell needs its 3 reps
+    # to stay a cell, so an affected cell drops out and the cohort is recomputed
+    clean = [r for r in counted if r["contended"] == "0" and float(r["load_per_core_after"]) <= 0.5]
+    cells_s = cells_of(clean)
+    cohort_s = cohort_of(cells_s)
+    ratios_s = ratios_of(cells_s, cohort_s)
+    med = lambda rs, t: st.median(r["s"] for r in rs if r["t"] == t) if any(r["t"] == t for r in rs) else None
+    s128, s128_s = med(ratios, 128), med(ratios_s, 128)
+
+    # accounting: every planned input has one fate
+    fates = {}
+    for rid in meta:
+        if read_state.get(rid) == "unreadable":
+            fates[rid] = "DirecTag 1.4.21142 cannot read the MGF"
+        elif rid in cohort:
+            fates[rid] = "in cohort"
+        elif rid not in read_state:
+            fates[rid] = "not attempted"
+        else:
+            bad = [f"{k[1]} t{k[3]} {c['state']} ({c['statuses']})" for k, c in cells.items()
+                   if k[0] == "A" and k[2] == rid and c["state"] == "invalid"]
+            fates[rid] = "failed measurement: " + ("; ".join(bad) if bad else read_state.get(rid, "?"))
+    with open(os.path.join(out, "accounting.tsv"), "w") as f:
+        w = csv.writer(f, delimiter="\t")
+        w.writerow(["id", "accession", "class", "mgf_blocks", "fate"])
+        for rid in meta:
+            w.writerow([rid, meta[rid]["accession"], meta[rid]["class"], blocks.get(rid, ""), fates[rid]])
+
+    # headline (PREREG 7.4-7.5)
+    L = ["# directag-bench-2 headline (generated by summarize.py)", ""]
+    classes = [c for c in CLASS_NAMES if any(meta[rid]["class"] == c for rid in cohort)]
+    problems = []
+    if not complete:
+        problems.append("the session is not COMPLETE (bench2.sh grid check)")
+    if any(f in ("not attempted",) or f.startswith("failed") for f in fates.values()):
+        problems.append("not every input is accounted for as 'in cohort' or 'cannot read': " +
+                        "; ".join(f"{k}: {v}" for k, v in fates.items() if v not in ("in cohort",) and
+                                  not v.startswith("DirecTag")))
+    if len(cohort) < MIN_COHORT:
+        problems.append(f"cohort {len(cohort)} < {MIN_COHORT}")
+    if len(classes) < MIN_CLASSES:
+        problems.append(f"cohort covers {len(classes)} classes < {MIN_CLASSES}")
+    if problems:
+        L.append("NO GENERAL WORDING: " + " | ".join(problems))
     else:
-        sent = (f"On {n_r} public ProteomeXchange runs ({', '.join(CLASS_NAMES[c] for c in classes)}), with "
-                f"DirecTag's settings and both tools at 128 threads on the same node, FASTag was {rnd(s[1])}–"
-                f"{rnd(s[2])}× faster than DirecTag 1.4.21142 (median {rnd(s[0])}×) and used {rnd(m[1])}–"
-                f"{rnd(m[2])}× less peak memory (median {rnd(m[0])}×).")
-        if s1[0] is not None:
-            sent += f" At 1 thread it was {rnd(s1[1])}–{rnd(s1[2])}× faster (median {rnd(s1[0])}×)."
+        s = group(lambda r: r["t"] == 128, "s"); m = group(lambda r: r["t"] == 128, "m")
+        s1 = group(lambda r: r["t"] == 1, "s")
+        lbs = {r["id"] for r in ratios if r["lb"] and r["t"] in (1, 128)}
+        def ep(x, rid, lb_ok=True):
+            return f"{fmt(x)}{'+' if lb_ok and rid in lbs else ''}× ({rid})"
+        unread = [rid for rid, f in fates.items() if f.startswith("DirecTag")]
+        sent = (f"On {len(cohort)} public ProteomeXchange runs ({', '.join(CLASS_NAMES[c] for c in classes)}), tagged "
+                f"from identical MGF files written before timing (conversion not timed), with DirecTag's settings and "
+                f"both tools on the same 128 cores of one node, FASTag ({ft_label}) took {ep(*s[1])} to {ep(*s[2])} "
+                f"less wall time than DirecTag 1.4.21142 (median {fmt(s[0])}×), and DirecTag's peak memory was "
+                f"{ep(*m[1], lb_ok=False)} to {ep(*m[2], lb_ok=False)} FASTag's (median {fmt(m[0])}×). "
+                f"On one core the wall-time ratio was {ep(*s1[1])} to {ep(*s1[2])} (median {fmt(s1[0])}×).")
+        quals = []
         if unread:
-            sent += f" DirecTag could not read {len(unread)} of the {n_all} runs."
-        lines.append(sent)
-        for t in (1, 8, 32, 128):
-            for cls in classes:
-                rs = [r["s"] for r in ratios if r["t"] == t and r["cls"] == cls]
+            named = ", ".join(u + " " + meta[u]["accession"] for u in unread)
+            quals.append(f"DirecTag 1.4.21142 could not read the MGF of {len(unread)} of the {len(meta)} runs "
+                         f"({named}).")
+        for t in THREADS:
+            for c in classes:
+                rs = [r["s"] for r in ratios if r["t"] == t and r["cls"] == c]
                 if rs and st.median(rs) < 2:
-                    lines.append(f"Required qualifier (PREREG 7.4c): {CLASS_NAMES[cls]} median speed ratio at {t} "
-                                 f"thread(s) is {st.median(rs):.2f}×; the wording must name it.")
-            rs = [r["s"] for r in ratios if r["t"] == t]
-            if rs and min(rs) < 1:
-                lines.append(f"Required qualifier (PREREG 7.4d): at {t} thread(s) FASTag was slower than DirecTag on "
-                             f"{sum(x < 1 for x in rs)} run(s); the wording must say so.")
-        if any(r["lb"] for r in ratios):
-            lines.append("Some DirecTag runs hit the wall cap: their ratios are lower bounds (PREREG 6.5).")
-    if unread:
-        lines.append("")
-        lines.append("Not readable by DirecTag 1.4.21142: " + ", ".join(unread))
-    open(os.path.join(out, "HEADLINE.md"), "w").write("\n".join(lines) + "\n")
-    print("\n".join(lines))
+                    quals.append(f"For {CLASS_NAMES[c]} at {t} thread{'s' if t > 1 else ''} the median wall-time "
+                                 f"ratio was only {fmt(st.median(rs))}×.")
+            slow = [r["id"] for r in ratios if r["t"] == t and r["s"] < 1]
+            if slow:
+                quals.append(f"At {t} thread{'s' if t > 1 else ''} FASTag was slower than DirecTag on "
+                             f"{', '.join(slow)}.")
+            big = [r["id"] for r in ratios if r["t"] == t and r["m"] is not None and r["m"] < 1]
+            if big:
+                quals.append(f"At {t} thread{'s' if t > 1 else ''} FASTag used more peak memory than DirecTag on "
+                             f"{', '.join(big)}.")
+        if lbs:
+            quals.append("Ratios marked + are lower bounds: DirecTag reached the 3 h limit.")
+        if g_b2 is not None and (g_b2 > 1.5 or g_b2 < 1 / 1.5):
+            quals.append(f"A 2024 ProteoWizard build of DirecTag (5211b18) took {fmt(g_b2)}× the wall time of "
+                         f"1.4.21142 at 128 threads (median over {len(b2)} runs).")
+        if s128 and s128_s and abs(s128_s / s128 - 1) > 0.25:
+            quals.append(f"Without runs on a busy node the 128-thread median would be {fmt(s128_s)}× "
+                         f"(over {len(cohort_s)} runs).")
+        L.append(sent + (" " + " ".join(quals) if quals else ""))
+    L += ["", "| id | class | fate |", "|---|---|---|"] + [f"| {k} | {meta[k]['class']} | {v} |" for k, v in fates.items()]
+    open(os.path.join(out, "HEADLINE.md"), "w").write("\n".join(L) + "\n")
+    print("\n".join(L))
 
 
 if __name__ == "__main__":
