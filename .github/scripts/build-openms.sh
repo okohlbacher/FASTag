@@ -54,14 +54,20 @@ cmake --build openms-build --parallel "$(getconf _NPROCESSORS_ONLN 2>/dev/null |
 cmake --install openms-build
 # macOS: the install must carry no absolute LC_RPATH (see above); fails closed,
 # before the OpenMS identity is recorded and the install cached.
+# The file list first, so a failed find stops here instead of checking a
+# partial list; a failed `file` or `otool` stops too (set -e on assignments).
 if [ "$RUNNER_OS" = macOS ]; then
-  bad=0
+  bad=0 n=0 list=$(mktemp)
+  find "$GITHUB_WORKSPACE/openms-install" -type f -print0 > "$list"
   while IFS= read -r -d '' f; do
-    case $(/usr/bin/file -b "$f") in *Mach-O*) ;; *) continue ;; esac
-    rp=$(/usr/bin/otool -l "$f" | awk '/LC_RPATH/{g=1;next} g&&/^ *path /{print $2; g=0}')
+    kind=$(/usr/bin/file -b "$f")
+    case $kind in *Mach-O*) n=$((n + 1)) ;; *) continue ;; esac
+    rp=$(/usr/bin/otool -l "$f" | awk '/LC_RPATH/{g=1;next} g&&/^ *path /{sub(/^ *path /,""); sub(/ \(offset [0-9]+\)$/,""); print; g=0}')
     abs=$(printf '%s\n' "$rp" | grep '^/' || true)
     [ -z "$abs" ] || { echo "::error::absolute LC_RPATH in $f: $abs"; bad=1; }
-  done < <(find "$GITHUB_WORKSPACE/openms-install" -type f -print0)
+  done < "$list"
+  rm -f "$list"
+  [ "$n" -gt 0 ] || { echo "::error::no Mach-O file under openms-install"; exit 1; }
   [ "$bad" = 0 ] || exit 1
-  echo "openms-install: no absolute LC_RPATH"
+  echo "openms-install: $n Mach-O files, no absolute LC_RPATH"
 fi
