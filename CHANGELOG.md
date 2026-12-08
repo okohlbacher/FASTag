@@ -49,9 +49,9 @@ that gives it stops with exit code 6; an INI of 1.21 that holds it at its defaul
   beyond −150 to +400 Da opened it on every gap, and on PXD000001 a single placement at −4,778 Da squeezed the
   TMT6plex peak into a corner. Two peak labels too close for one row (TMT6plex and 2 × TMT6plex at ±650 Da) share the
   chart in two rows instead of one being dropped. Inputs (beside Protein database) and Help say why a mass shift needs
-  a protein database: it is the precursor mass minus the mass of the database peptide the tags are placed on, and a
-  tag spells only a few residues, so the database supplies the rest of the peptide and its mass; a shipped proteome
-  works too. The command line and its outputs are unchanged.
+  a protein database: it is the precursor mass minus the mass of the database peptide the tags are placed on; Help
+  adds that a tag spells only a few residues, so the database supplies the rest of the peptide and its mass, and that
+  a shipped proteome works too. The command line and its outputs are unchanged.
 
 ### Removed
 
