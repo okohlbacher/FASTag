@@ -481,7 +481,14 @@ Set up like the first, in its own folder, as its own LaunchAgent, same user
   identity record and the cache save, which see the pinned bytes), and "FASTag
   loads only this job's libraries (macOS)" checks dyld's list of loaded images
   after the build. The build job is left as it is: its paths are its own and
-  its bundle step rewrites them.
+  its bundle step rewrites them. Since the OpenMS pin efc0382897 the macOS
+  install itself is relocatable: `build-openms.sh` configures
+  `CMAKE_INSTALL_RPATH=@loader_path/` and
+  `CMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF` on macOS and fails if any Mach-O of
+  the install keeps an absolute LC_RPATH, so libOpenMS finds its conda
+  libraries through FASTag's own rpaths and the rewrite step finds nothing to
+  change. The step and its load check stay until one release has shipped
+  with that prebuild; then the step can go (BACKLOG).
 
 ### The promoted macOS smoke on mac-studio-test (owner 2026-12-07)
 
@@ -916,8 +923,12 @@ owner-only signing, a conda lock.
 # CI: the OpenMS pin
 
 FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.yml` (the two move in lockstep).
-It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of the mzQC reader
-(OpenMS/OpenMS#11039, squash-merged 2026-12-03), not a later develop commit. FASTag 1.18.0 and 1.18.1 were built on
+It is `efc0382897d4f8c3af48f6cf02cc29228392c656`: OpenMS develop at the merge of the mzPeak CV terms
+(OpenMS/OpenMS#11069, squash-merged 2026-12-08: `MzPeakFile::store()` writes the data file content, MS:1000524,
+and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `software_must` warnings are gone), not a
+later develop commit; FASTag 1.22.0 is the first release on it. FASTag 1.19.0 to 1.21.6 were built on
+`685e02901ade751836c3ea899c12a2268be579fe`, the merge of the mzQC reader (OpenMS/OpenMS#11039, squash-merged
+2026-12-03). FASTag 1.18.0 and 1.18.1 were built on
 `8024a93964`, that pull request's head before its last commit (an MSVC C4100 build fix) plus develop `db4a504491`
 (built on the pull request's head rather than waiting for the upstream merge).
 
@@ -982,7 +993,12 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   unreachable) ran the gate on a Mac: FASTag main on OpenMS 8024a93964 against the same source on 685e029019, both
   OpenMS built alike, the full ctest with `FASTAG_BASELINE_REQUIRED=1`. Outputs were identical except the OpenMS
   version in an mzPeak archive's `mzpeak_index.json`, which every pin move changes. Its pins are in the follow-up
-  pull request after main's first push on 685e029019.
+  pull request after main's first push on 685e029019. The move from 685e029019 to efc0382897 (19 develop
+  commits; output/openms-pin-efc0/ in the project folder) ran the identity proof on node spock: FASTag main on
+  both pins, plus the 1.21.3 and 1.21.6 release bundles as baselines; it changes `-out_spectra` mzPeak archives
+  (`mzpeak_index.json`: file content and software terms, OpenMS version) by design, and non-ASCII text in INI and
+  mzML files (OpenMS/OpenMS#11046; CHANGELOG 1.22.0). The same move made the
+  macOS install relocatable (see "Two runners"), which changes the macOS recipe and so every non-Windows key.
 
 # CI: Release pull requests
 
