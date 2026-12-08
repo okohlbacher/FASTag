@@ -89,6 +89,37 @@ for round in 1 2 3 4 5; do
   cmp -s "$TMP/two.ftz" "$TMP/toy.ftz" || fail "three concurrent packs left a wrong output (round $round)"
 done
 [ -z "$(ls "$TMP" | grep 'buildtaxdb-[0-9]')" ] || fail "a staging file was left behind"
+# The plain build is staged and renamed into place too (never written into
+# the final name, which a running FASTag may have mapped): a rebuild onto an
+# existing output gives the same bytes as the first build, and a hard link
+# of the old file keeps the old bytes (the name was replaced, the file not
+# rewritten).
+printf 'not an index\n' > "$TMP/rebuilt.taxdb"
+ln -f "$TMP/rebuilt.taxdb" "$TMP/rebuilt-old.taxdb"
+"$BUILDTAXDB" "$TMP/prot" "$TMP/rebuilt.taxdb" 5 > "$TMP/rebuild.log" 2>&1 || { cat "$TMP/rebuild.log" >&2; fail "a rebuild onto an existing output"; }
+cmp -s "$TMP/rebuilt.taxdb" "$TMP/toy.taxdb" || fail "a rebuild onto an existing output differs from the first build"
+[ "$(cat "$TMP/rebuilt-old.taxdb")" = "not an index" ] || fail "the rebuild wrote into the existing file instead of replacing its name"
+[ -z "$(ls "$TMP" | grep 'buildtaxdb-[0-9]')" ] || fail "the plain build left a staging file behind"
+# An output that is a symlink replaces the file it points to (the link stays),
+# and a replaced file keeps its permissions (POSIX), as FASTag's own outputs.
+mkdir -p "$TMP/real"
+printf 'old\n' > "$TMP/real/linked.taxdb"
+if ln -s "real/linked.taxdb" "$TMP/link.taxdb" 2> /dev/null && [ -L "$TMP/link.taxdb" ]; then
+  "$BUILDTAXDB" "$TMP/prot" "$TMP/link.taxdb" 5 > "$TMP/link.log" 2>&1 || { cat "$TMP/link.log" >&2; fail "a build onto a symlink"; }
+  [ -L "$TMP/link.taxdb" ] || fail "a build onto a symlink replaced the link instead of the file it points to"
+  cmp -s "$TMP/real/linked.taxdb" "$TMP/toy.taxdb" || fail "a build onto a symlink did not write the file it points to"
+  [ -z "$(ls "$TMP/real" | grep 'buildtaxdb-[0-9]')" ] || fail "a build onto a symlink left a staging file"
+fi
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *)
+    printf 'old\n' > "$TMP/private.taxdb"
+    chmod 0600 "$TMP/private.taxdb"
+    "$BUILDTAXDB" "$TMP/prot" "$TMP/private.taxdb" 5 > /dev/null 2>&1 || fail "a build onto a mode-0600 output"
+    mode=$(stat -c %a "$TMP/private.taxdb" 2> /dev/null || stat -f %Lp "$TMP/private.taxdb")
+    [ "$mode" = 600 ] || fail "a rebuilt output has mode $mode, the file it replaced had 600"
+    ;;
+esac
 cp "$TMP/toy.ftz" "$TMP/alias.ftz"
 "$BUILDTAXDB" --unpack "$TMP/alias.ftz" "$TMP/alias.ftz" > /dev/null 2>&1 && fail "--unpack onto its own input was not refused"
 cmp -s "$TMP/alias.ftz" "$TMP/toy.ftz" || fail "--unpack onto itself damaged the input"

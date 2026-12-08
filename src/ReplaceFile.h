@@ -23,6 +23,43 @@
 // Either the whole new file is at @p to or the earlier one is (or none, when
 // there was none): never a mix, never a missing target in between.
 //
+// Who can still hold a target too long on Windows (audit 2026-12-07; the
+// replace fails after the retries, with replaceFileFailure()'s message, and
+// nothing is damaged):
+//   - FASTag's own input readers: std::ifstream and IndexedMzMLReader's
+//     positioned reads open without FILE_SHARE_DELETE, ON PURPOSE for the
+//     spectrum readers. They open the input several times (the index, then
+//     one handle per worker clone, MgfReader likewise, the late checksum), and
+//     every open trusts offsets taken from the first: while one handle blocks
+//     a replace, all of them read the same file. With share-delete a replace
+//     between two opens would mix two files. (POSIX has that gap: rename(2)
+//     never waits for readers. Open item in BACKLOG.) The other readers of a
+//     file FASTag replaces (taxonomy header probes, the -ini scan) read for
+//     milliseconds, within the retry.
+//   - OpenMS and its libraries: Xerces (mzML, idXML, -ini; FILE_SHARE_READ
+//     only), std::ifstream (FASTA, mzQC, the SHA-1 of an MGF input), libzip
+//     (mzPeak members), the vendor readers. Upstream; documented, not fixable
+//     here.
+//   - Other programs (a spreadsheet, an editor, a sync client).
+// Not a holder: a mapped .taxdb/.ftz (TaxIndex maps with FILE_SHARE_DELETE).
+// The POSIX-semantics rename replaces a mapped target and the mapping keeps
+// the old bytes (replace_file_test "mapped target: replaced" on the hosted
+// Windows Server 2022 runner, PR #320; windows.yml's "Windows replace
+// probes" step prints it on every run). The MoveFileExW fallback (FAT, some
+// shares) would refuse it.
+// The GUI is no such holder: Rust's std opens with READ | WRITE | DELETE
+// sharing, the results browser with READ | DELETE (browser.rs open_read), the
+// WebView reads no files, and the CLI's log reaches the GUI through pipes.
+//
+// One retry budget (~1.5 s) for every target, outputs and caches alike
+// (decided 2026-12-07): the holders a retry can wait out (a scanner, the
+// indexer, a concurrent FASTag's short read) have stayed below it in CI;
+// those it cannot (the above) hold for minutes, where a longer wait only
+// delays the same failure, and during OutputGuard's commit every second per
+// output also delays the app's Cancel. A failed cache publish costs nothing
+// lasting (the run decodes in memory; the next run tries again). Revisit if
+// replaceFileFailure()'s hint shows up for a large output.
+//
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
 // $Maintainer: Oliver Kohlbacher $
@@ -30,6 +67,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string>
 
 namespace FASTag
 {
@@ -40,4 +78,11 @@ namespace FASTag
   /// errno (POSIX) or GetLastError() (Windows).
   bool replaceFileAtomic(const std::filesystem::path& from, const std::filesystem::path& to,
                          bool write_through = false) noexcept;
+
+  /// Why the replaceFileAtomic() that just failed failed, for a message: the
+  /// OS reason (read at once: call it before anything else can change errno
+  /// or GetLastError()). On Windows, after the errors it retried (access
+  /// denied, sharing or lock violation), also the likely cause and the cure:
+  /// another program holding @p to open. Allocates: never in a rollback.
+  std::string replaceFileFailure(const std::filesystem::path& to);
 }

@@ -32,12 +32,16 @@
 # A GitHub API error is "not known", never "no run": asked again at the next
 # poll, and GATES_UNKNOWN_MAX (5) polls in a row that cannot tell fail with
 # the reason (also in gui mode). An HTTP 502 once read as "nothing there"
-# kept a gate waiting 99 minutes.
+# kept a gate waiting 99 minutes. Job lists are read with every page, and an
+# empty or odd page is not known either.
 #
 # recheck (right before the publish): the accepted run's latest attempt is
 # still <attempt>, its [job] (default release-complete) passed, and the run,
 # if completed, succeeded. Anything else (a re-run started, failed or is
-# going): exit 1, and the release stays a draft.
+# going): exit 1, and the release stays a draft. A read that fails (or an
+# empty or odd 200 body) is asked again, RECHECK_TRIES (5) times,
+# RECHECK_SLEEP*i s apart (10: about 100 s); then exit 3, "unknown (GitHub
+# API error)", never "no longer passed".
 #
 # gui (the GUI release gate, owner decision 2026-12-04, doc/CI.md "The GUI
 # release gate"): a release is published only after a gui-matrix.yml run
@@ -61,12 +65,67 @@ api() { gh api -H "Accept: application/vnd.github+json" "$@"; }
 if [ "${1:-}" = recheck ]; then
   WF="${2:?workflow file}"; RUN="${3:?run id}"; ATT="${4:?attempt}"; JOB="${5:-release-complete}"; REPO="${GITHUB_REPOSITORY:?}"
   [[ "$RUN" =~ ^[0-9]+$ && "$ATT" =~ ^[0-9]+$ ]] || { echo "::error::recheck: odd run/attempt '$RUN' '$ATT'"; exit 2; }
-  st=$(api "repos/$REPO/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status) \(.conclusion)"') || { echo "::error::recheck: cannot read $WF run $RUN"; exit 1; }
-  read -r latest status conclusion <<< "$st"
-  [ "$latest" = "$ATT" ] || { echo "::error::$WF run $RUN is at attempt $latest, not the gated attempt $ATT: not publishing"; exit 1; }
-  ok=$(api "repos/$REPO/actions/runs/$RUN/attempts/$ATT/jobs?per_page=100" \
-    | jq -r --arg j "$JOB" '[.jobs[] | select(.name == $j and .conclusion == "success")] | length') || ok=0
-  [ "${ok:-0}" -ge 1 ] || { echo "::error::$WF run $RUN attempt $ATT: $JOB no longer passed: not publishing"; exit 1; }
+  TRIES=${RECHECK_TRIES:-5}; [[ "$TRIES" =~ ^[1-9][0-9]*$ ]] || TRIES=5
+  ERRF=$(mktemp); trap 'rm -f "$ERRF"' EXIT
+  # An answer that cannot be read is "unknown" (exit 3), never "no longer passed": an HTTP 502 here once failed the
+  # 1.21.4 publish as "gui release gate no longer passed".
+  unknown() {
+    echo "::error::$WF run $RUN attempt $ATT: unknown ($1 after $TRIES tries: $(tail -1 "$ERRF" 2>/dev/null | tr -d '\r')): not known whether $JOB still stands; not publishing. A GitHub API error, not a failed gate: re-run the failed jobs of this run (gh run rerun <this run> --failed) once the API answers."
+    exit 3
+  }
+  # read_try <out-var> <check> <command...>: up to TRIES tries, RECHECK_SLEEP*i s apart; rc 1 when none answered.
+  # <check> is a regex the whole answer must match (an empty or odd 200 body is not an answer).
+  read_try() {
+    local _v=$1 _re=$2 _i _o; shift 2
+    for ((_i = 1; _i <= TRIES; _i++)); do
+      if _o=$("$@" 2> "$ERRF") && [[ "$_o" =~ $_re ]]; then printf -v "$_v" '%s' "$_o"; return 0; fi
+      [ -s "$ERRF" ] || echo "odd answer: '${_o:0:200}'" > "$ERRF"
+      [ "$_i" = "$TRIES" ] || sleep $((_i * ${RECHECK_SLEEP:-10}))
+    done
+    return 1
+  }
+  # Gate job of the workflow that accepted this run, for the recovery text (a superseded attempt needs that job
+  # re-run: `--failed` keeps its outputs, which name the old attempt).
+  case "$WF" in gui-matrix.yml) GATEJOB="GUI release gate" ;; *) GATEJOB="$WF release gates" ;; esac
+  superseded() {
+    echo "::error::$WF run $RUN is at attempt $1, not the gated attempt $ATT (re-run since it was accepted): not publishing. Re-run the job '$GATEJOB' of this run (it re-runs release-complete), or the whole run; not --failed, which keeps the old attempt."
+    exit 1
+  }
+  # shellcheck disable=SC2329  # called through read_try
+  run_state() { api "repos/$REPO/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status) \(.conclusion)"'; }
+  # Every page a job list; the job's state in that attempt: success (every entry of that name passed), absent, or
+  # the first other conclusion ("pending" when it has none: inconsistent for an attempt that was accepted).
+  # shellcheck disable=SC2329  # called through read_try
+  jobs_state() {
+    api "repos/$REPO/actions/runs/$RUN/attempts/$ATT/jobs?per_page=100" --paginate \
+      | jq -ers --arg j "$JOB" 'if length == 0 or any(.[]; (.jobs | type) != "array") then error("no job list")
+          else [.[].jobs[] | select(.name == $j)] as $m
+            | if ($m | length) == 0 then "absent" elif all($m[]; .conclusion == "success") then "success"
+              else ([$m[] | select(.conclusion != "success") | .conclusion // "pending"][0]) end end'
+  }
+  # One observation: the run, the jobs of the attempt, the run again (a re-run starting in between must not pass).
+  # An inconsistent one (attempt below the gated one: a lagging read; a completed run without a conclusion; the job
+  # without a conclusion; the two run reads disagreeing) is asked again like an API error.
+  st="" st2="" js=""   # set by read_try (printf -v)
+  for ((k = 1; k <= TRIES; k++)); do
+    read_try st '^[0-9]+ [a-z_]+ ' run_state || unknown "the run could not be read"
+    read -r latest status conclusion <<< "$st"
+    [ "$latest" -le "$ATT" ] || superseded "$latest"
+    # Consistent: completed with a conclusion, or not completed (queued, in_progress, waiting, ...) without one.
+    if [ "$latest" = "$ATT" ] && { { [ "$status" = completed ] && [ "$conclusion" != null ]; } || { [ "$status" != completed ] && [ "$conclusion" = null ]; }; }; then
+      read_try js '^[a-z_]+$' jobs_state || unknown "the jobs of the attempt could not be read"
+      read_try st2 '^[0-9]+ [a-z_]+ ' run_state || unknown "the run could not be read again"
+      [ "${st2%% *}" -le "$ATT" ] || superseded "${st2%% *}"
+      if [ "$st2" = "$st" ] && [ "$js" != pending ]; then break; fi
+      echo "inconsistent answers (run '$st', then '$st2'; $JOB $js): asking again" > "$ERRF"
+    else
+      echo "inconsistent answer: run '$st' for gated attempt $ATT" > "$ERRF"
+    fi
+    cat "$ERRF"
+    [ "$k" -lt "$TRIES" ] || unknown "the run gave no consistent answer"
+    sleep $((k * ${RECHECK_SLEEP:-10}))
+  done
+  [ "$js" = success ] || { echo "::error::$WF run $RUN attempt $ATT: $JOB no longer passed ($js): not publishing"; exit 1; }
   if [ "$status" = completed ] && [ "$conclusion" != success ]; then
     echo "::error::$WF run $RUN attempt $ATT completed $conclusion: not publishing"; exit 1
   fi
@@ -83,18 +142,27 @@ if [ "${1:-}" = gui ]; then
   # lists up to 100 runs); a failed lookup is not cached and counts as
   # unknown (the run may be ours: keep waiting), never as another tree.
   TC=$(mktemp -d); trap 'rm -rf "$TC"' EXIT
+  # tree_of <commit>: its tree; rc 1 not known (gh's error in $TC/terr; a 404 too: a commit a run was started on
+  # exists, so a 404 is a lagging replica, not "another tree").
   tree_of() {
-    [[ "$1" =~ ^[0-9A-Za-z]+$ ]] || return 1   # a commit id: also a safe file name
+    [[ "$1" =~ ^[0-9A-Za-z]+$ ]] || { echo "odd commit id '$1'" > "$TC/terr"; return 1; }   # also a safe file name
     if [ ! -s "$TC/$1" ]; then
-      if api "repos/$REPO/git/commits/$1" --jq '.tree.sha' > "$TC/$1.tmp" 2>/dev/null && [ -s "$TC/$1.tmp" ]; then
+      if api "repos/$REPO/git/commits/$1" --jq '.tree.sha' > "$TC/$1.tmp" 2> "$TC/terr" && [[ "$(cat "$TC/$1.tmp")" =~ ^[0-9a-f]{40}$ ]]; then
         mv "$TC/$1.tmp" "$TC/$1"
       else
-        rm -f "$TC/$1.tmp"; return 1
+        rm -f "$TC/$1.tmp"
+        [ -s "$TC/terr" ] || echo "odd answer for commit $1" > "$TC/terr"
+        return 1
       fi
     fi
     cat "$TC/$1"
   }
-  TREE=$(tree_of "$SHA") && [[ "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::gui gate: cannot read the tree of $SHA"; exit 1; }
+  # The tag's own tree: asked three times (one HTTP 502 must not fail the gate).
+  for i in 1 2 3; do
+    TREE=$(tree_of "$SHA") && break
+    [ "$i" = 3 ] || sleep $((i * ${GATES_POLL:-60} / 6))
+  done
+  [[ "${TREE:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::gui gate: cannot read the tree of $SHA (GitHub API: $(tail -1 "$TC/terr" 2>/dev/null)): unknown; not publishing"; exit 1; }
   end=$(( $(date +%s) + WAIT ))
   unknown=0
   while :; do
@@ -104,8 +172,8 @@ if [ "${1:-}" = gui ]; then
     # receipt of a run of this tree; GATES_UNKNOWN_MAX such polls in a row
     # fail -- unless another run of the tree is still running (a run that
     # cannot be read must not cut off one that may still pass; the deadline
-    # bounds that). (A run whose commit cannot be read is waited for until
-    # the deadline: it may be of another tree.)
+    # bounds that). (A run whose commit cannot be read is waited for, and
+    # counts as not known: it may be of this tree.)
     going=0; why=""; listfail=0; running=0
     # The body must be a run list: an empty or odd 2xx body is "not known", never "no runs".
     if ! runs=$(api "repos/$REPO/actions/workflows/$GWF/runs?event=workflow_dispatch&per_page=100" 2> "$TC/err" \
@@ -115,10 +183,15 @@ if [ "${1:-}" = gui ]; then
     fi
     while read -r id attempt status conclusion head; do
       [ -n "$id" ] || continue
-      if ! t=$(tree_of "$head"); then going=$((going + 1)); continue; fi
+      if ! t=$(tree_of "$head"); then
+        # Not known: waited for (it may be this tree's run), and counted toward GATES_UNKNOWN_MAX.
+        why="the commit ${head:0:12} of $GWF run $id could not be read (GitHub API: $(tail -1 "$TC/terr" 2>/dev/null))"
+        going=$((going + 1)); continue
+      fi
       [ "$t" = "$TREE" ] || continue
-      if ! ok=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" 2> "$TC/err" \
-                | jq -er --arg j "$GJOB" '.jobs | arrays | [.[] | select(.name == $j and .conclusion == "success")] | length'); then
+      if ! ok=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --paginate 2> "$TC/err" \
+                | jq -ers --arg j "$GJOB" 'if length == 0 or any(.[]; (.jobs | type) != "array") then error("no job list")
+                                           else [.[].jobs[] | select(.name == $j and .conclusion == "success")] | length end'); then
         why="the jobs of $GWF run $id attempt $attempt could not be read (GitHub API: $(tr '\n' ' ' < "$TC/err"))"
         going=$((going + 1)); continue
       fi
@@ -186,9 +259,10 @@ ERRF=$(mktemp); trap 'rm -f "$ERRF"' EXIT
 receipt() {
   local id=$1 attempt=$2 rc_state names
   WHY=""
-  rc_state=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" 2> "$ERRF" \
-    | jq -er '.jobs | arrays | ([.[] | select(.name == "release-complete")][0]) as $j
-              | if $j == null then "absent" elif $j.conclusion == null then "pending" else $j.conclusion end') \
+  rc_state=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --paginate 2> "$ERRF" \
+    | jq -ers 'if length == 0 or any(.[]; (.jobs | type) != "array") then error("no job list") else
+              ([.[].jobs[] | select(.name == "release-complete")][0]) as $j
+              | if $j == null then "absent" elif $j.conclusion == null then "pending" else $j.conclusion end end') \
     || { WHY="the jobs of $WF run $id attempt $attempt could not be read: $(tr '\n' ' ' < "$ERRF")"; return 2; }
   case "$rc_state" in
     success) ;;
@@ -279,7 +353,7 @@ while :; do
       fi
       if [ "$sr" = 0 ]; then
         if [ "$c" != success ]; then
-          echo "::error::$WF run $id of $REL (attempt $attempt) completed ($c) without passing its release gates; not publishing"
+          echo "::error::$WF run $id of $REL (attempt $attempt) completed ($c) without passing its release gates; not publishing. Re-run its failed jobs too (gh run rerun $id --failed; e.g. its job version found no draft when this run's version had failed), then this job."
           exit 1
         fi
         # No release-complete job, or no receipt: final only when the previous poll saw the same (a lagging listing).

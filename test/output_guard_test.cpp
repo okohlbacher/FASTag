@@ -457,6 +457,10 @@ int main(int argc, char** argv)
       check(!ok, "a rename that fails fails the commit (variant " + std::to_string(variant) + ")");
       check(contains(err, "Cannot rename") && contains(err, "No output of this run was kept"),
             "the rename failure message: " + err);
+      // The reader that held D through the retries: the OS reason, then who
+      // may hold it and what to do (ReplaceFile.h replaceFileFailure).
+      if (variant == 1)
+        check(contains(err, "has d.tsv open, close it and run again"), "the held-target hint: " + err);
       check(slurp(A) == "old a\n" && slurp(B) == "old b\n" && slurp(D) == "old d\n" && !fs::exists(C),
             "every earlier file is back after a failed rename (variant " + std::to_string(variant) + ")");
       check(leftovers(tdir).empty(), "no temporary or backup file after a failed rename: " + joined(leftovers(tdir)));

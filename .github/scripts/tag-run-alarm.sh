@@ -129,10 +129,18 @@ if [ -z "$why" ]; then
   elif [ "$cur" != "$ATTEMPT completed" ]; then why="the run is at attempt/status '$cur' already (re-run by someone else)"
   elif gh api -X POST "repos/$R/actions/runs/$RUN_ID/rerun-failed-jobs" > /dev/null 2> "$T/perr"; then rerun=1
   else
-    sleep "$RETRY_S"
-    now=$(api "repos/$R/actions/runs/$RUN_ID" --jq .run_attempt) || now=""
+    # The POST may have started the rerun anyway (a 5xx, a dropped connection): read the run back, a few times (the
+    # new attempt can show late); never POST again. A 4xx answer with the old attempt still there is a refusal;
+    # anything else is not known.
+    now=""
+    for _ in 1 2 3; do
+      sleep "$RETRY_S"
+      now=$(api "repos/$R/actions/runs/$RUN_ID" --jq .run_attempt) || now=""
+      [ "$now" = $((ATTEMPT + 1)) ] && break
+    done
     if [ "$now" = $((ATTEMPT + 1)) ]; then rerun=1
-    else why="the automatic rerun was refused: $(tail -1 "$T/perr")"
+    elif [ "$now" = "$ATTEMPT" ] && grep -qE 'HTTP 4[0-9][0-9]' "$T/perr"; then why="the automatic rerun was refused: $(tail -1 "$T/perr")"
+    else why="unknown whether the automatic rerun started (the POST answered: $(tail -1 "$T/perr"); the run then read attempt '${now:-unreadable}')"
     fi
   fi
 fi

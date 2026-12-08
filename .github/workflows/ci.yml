@@ -212,6 +212,10 @@ jobs:
   version:
     name: release version
     runs-on: ubuntu-24.04
+    # The candidate lookup (release-candidate.sh: <= 10 minutes of retries) and,
+    # in windows.yml, the wait for ci.yml's draft (600 s) end well inside this;
+    # without it a stalled call would hold the job for GitHub's 360 minutes.
+    timeout-minutes: 30
     permissions:
       # write: the one creator of the release draft (release-draft.sh create)
       contents: write
@@ -2717,11 +2721,14 @@ jobs:
           "$U" --version
           echo "FASTAG_UV=$U" >> "$GITHUB_ENV"
       - name: Test
+        id: ctest
         if: steps.test-reuse.outputs.reuse != 'true'
         shell: bash -el {0}
         run: |
           # pipefail, as in Configure: this shell has errexit but not pipefail.
           set -o pipefail
+          # The step's start, for "Why macOS killed a test process" below.
+          date +%s > "$RUNNER_TEMP/ctest-start"
           # One test per core: the tests are independent (their own temp
           # directories; fixtures, RUN_SERIAL and COST in CMakeLists.txt).
           # The required-test checks below read the per-test result lines,
@@ -2755,6 +2762,16 @@ jobs:
             grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
           done
+
+      # A test process killed with SIGKILL on macOS ("<pid> Killed: 9" in
+      # ctest.log): the crash report macOS wrote of that pid says why (on
+      # mac-studio-test, 2026-12-07: a CODESIGNING "Invalid Page" kill in a
+      # conda dylib). A warning per pid; read only, never changes the result
+      # (doc/CI.md "Flake proofs").
+      - name: Why macOS killed a test process
+        if: failure() && runner.os == 'macOS' && steps.ctest.outcome == 'failure'
+        shell: bash
+        run: python3 .github/scripts/macos_kill_reasons.py ctest.log --since "$(cat "$RUNNER_TEMP/ctest-start" 2>/dev/null || echo 0)" || true
 
       # ctest's mzpeak_validate reports (the round-trip archives), pass or fail.
       - name: Collect the ctest validator reports
@@ -2994,9 +3011,9 @@ jobs:
   # - every lib test (P1 PR a): path handling differs there (a root-relative
   #   \data\x.tsv is not absolute; ResolvedOutputs, GUI-DESIGN 6.3), and the
   #   GUI ships for Windows. No OpenMS and no CLI: the run-lifecycle tests that
-  #   drive the sh stub are cfg(unix). Informational (step-level
-  #   continue-on-error) until it has been green once, except the Open and
-  #   Reveal tests (reveal::), which are required.
+  #   drive the sh stub are cfg(unix). Required since 653d1734 (2026-11-25:
+  #   the four Windows path failures in ini::, inspect::, spectrum:: fixed);
+  #   the reveal:: and browser:: steps also name the tests that must pass.
   # pwsh, not bash: Git Bash's link.exe shadows MSVC's linker (windows.yml,
   # "Build the desktop app").
   gui-windows:
@@ -3051,7 +3068,7 @@ jobs:
       # depend on the Windows share modes (open_read: no writer while a read
       # holds the file). The whole module must pass, and each named test must
       # report ok, so a rename or a filter that matches nothing fails; the
-      # full suite below stays informational.
+      # full suite below is required as well.
       - name: Backend browser tests (Windows)
         working-directory: gui/src-tauri
         shell: pwsh
@@ -5137,8 +5154,15 @@ jobs:
           PROMOTED: ${{ needs.version.outputs.promote }}
           RUN: ${{ needs.version.outputs.candidate_run }}
           MSHA: ${{ needs.version.outputs.manifest_sha256 }}
+          WRUN: ${{ needs.windows-gates.outputs.run }}
+          WATT: ${{ needs.windows-gates.outputs.attempt }}
         run: |
           set -euo pipefail
+          # The Windows receipt downloaded here is the one windows-gates accepted (the run and attempt the final
+          # recheck asks about), and names this release id.
+          jq -e --argjson run "$WRUN" --argjson att "$WATT" --argjson rid "$ID" \
+              '.run == $run and .run_attempt == $att and .release_id == $rid' expect/windows/gates.json > /dev/null \
+            || { echo "::error::the windows-gates receipt here ($(jq -c '{run, run_attempt, release_id}' expect/windows/gates.json)) is not the accepted run $WRUN attempt $WATT for release $ID"; exit 1; }
           mkdir -p expect
           if [ "$PROMOTED" = true ]; then
             bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
@@ -5213,7 +5237,21 @@ jobs:
           [ "$PUBLISH" = true ] || { echo "not a tag push: the checks passed, the release stays a draft"; exit 0; }
           # tag_name too: a draft made through the API can carry a placeholder tag
           # (untagged-...), which publishing alone keeps (v1.16.5).
-          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -f tag_name="$REL" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"'
+          # An error answer is not "not published": the PATCH may have been applied (a 502 after the write).
+          # Read the release back (three tries); published with this tag counts, anything else fails.
+          # An answer that does not say draft false (an odd 200 body) is read back the same way.
+          if ! pub=$(gh api -X PATCH "repos/$GH_REPO/releases/$ID" -f tag_name="$REL" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"') \
+             || [ "${pub% (draft false)}" = "$pub" ]; then
+            echo "the PATCH answered '${pub:-nothing}': reading the release back"
+            for i in 1 2 3; do
+              sleep $((i * 10))
+              st=$(gh api "repos/$GH_REPO/releases/$ID" --jq '"\(.draft) \(.tag_name)"') || continue
+              [ "$st" = "false $REL" ] && { echo "published (the PATCH's answer was lost; read back: draft false, tag $REL)"; exit 0; }
+              [ "$st" = "true $REL" ] || [ "${st#true untagged-}" != "$st" ] && break
+            done
+            echo "::error::the publish PATCH failed and release $ID does not read as published (${st:-unreadable})"; exit 1
+          fi
+          echo "$pub"
 
   # ------------------------------------------------- Homebrew tap (macOS)
   # okohlbacher/homebrew-fastag carries two casks (fastag = the desktop app,

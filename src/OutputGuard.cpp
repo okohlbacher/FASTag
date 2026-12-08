@@ -246,7 +246,7 @@ namespace FASTag
     bool replaceFile(const fs::path& from, const fs::path& to, std::string& why)
     {
       if (FASTag::replaceFileAtomic(from, to, true)) return true;
-      why = lastError();
+      why = FASTag::replaceFileFailure(to);
       return false;
     }
 

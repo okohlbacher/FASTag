@@ -311,6 +311,31 @@ describe('D5: file order first, ranked order swapped in', () => {
     expect([...tags()].sort()).toEqual(FILE.map((r) => r[1]).sort())
   })
 
+  // The tauri-driver run spec read the first row as '…' twice (2026-12-05,
+  // 12-07): "Showing" stays through the swap while the rows wait for the
+  // ranked page. The spec waits for a row with aria-selected, which only a
+  // row with data carries (e2e-tauri/app.test.mjs firstRow).
+  it('keeps "Showing" through the swap; its rows are "…" without aria-selected until the ranked page is back', async () => {
+    const mock = rankingMock()
+    render(<ResultsTable path="/d/x.tags.tsv" />)
+    await screen.findByText(/Ranking by E-value/)
+    const first = (): Element | null => document.querySelector('.rt-rows > [role="row"][aria-rowindex="2"]')
+    const loaded = (): Element | null => document.querySelector('.rt-rows > [role="row"][aria-rowindex="2"][aria-selected]')
+    expect(loaded()?.textContent).toContain('AQRQAAN')
+    // The ranked page is held until released.
+    const query = mock.resultsQuery
+    const held: Array<() => void> = []
+    mock.resultsQuery = (...a: Parameters<typeof query>) => new Promise<ResultsPage>((res) => held.push(() => res(query(...a))))
+    mock.rankedNow = true
+    await act(async () => mock.emitBrowser({ kind: 'ranked', generation: 1, column: 'evalue' }))
+    expect(document.body.textContent).toMatch(/Showing 3 of 3/)
+    expect(first()?.textContent).toBe('…')
+    expect(loaded()).toBeNull()
+    expect(held.length).toBeGreaterThan(0)
+    await act(async () => held.splice(0).forEach((r) => r()))
+    await waitFor(() => expect(loaded()?.textContent).toContain('LNDLAAK'))
+  })
+
   it('keeps the active row: the swap asks for its new place', async () => {
     const mock = rankingMock()
     render(<ResultsTable path="/d/x.tags.tsv" />)

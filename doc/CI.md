@@ -756,6 +756,17 @@ untested fallback. Since then:
   receipt at all fails on the second poll (a listing may lag). Every verdict,
   and taking a receipt, needs the run read directly at the same attempt: a
   re-run started since the list keeps the wait going.
+- **Re-running only ci.yml's tag run is safe** (since #264). Its job version
+  finds the same draft (by tag, or by name while the API lists it as
+  `untagged-...`), and the Windows receipt names windows.yml's own run and
+  attempt and that draft's id, never ci.yml's attempt, so windows-gates takes
+  it again (rehearsed: promote_to dry runs 47665607765 attempt 2, 2026-12-06,
+  and 47903055346 attempt 2, 2026-12-07: a full re-run of ci.yml alone, one
+  draft, same id). The receipt stays keyed to the draft id: it ties Windows'
+  own digest check to the draft that is published. Not covered by a ci.yml
+  re-run: a windows.yml tag run that failed (for example its version found no
+  draft because ci.yml's version had failed): windows-gates then fails at once
+  and says to re-run that run's failed jobs too.
 - **API errors are "not known", never "absent".** `wait-release-gates.sh`
   asks again at the next poll; 5 polls in a row that cannot tell
   (`GATES_UNKNOWN_MAX`: the run list, or the jobs, artifacts or receipt of
@@ -763,14 +774,52 @@ untested fallback. Since then:
   gh's error, unless another run that may still pass is running (a
   promote_to pair, a newer gui-matrix run of the tree): then the deadline
   bounds the wait. A readable poll resets the count. An empty or odd 200 body is
-  not known either. A run whose commit cannot be read is still waited for
-  until the deadline (it may be of another tree).
+  not known either. A run whose commit cannot be read is waited for and counts
+  as not known (it may be of the tag's tree). Job lists are read with every
+  page.
+- **The publish recheck has three answers** (`wait-release-gates.sh recheck`,
+  right before the PATCH). Stands: exit 0. No longer stands (a newer attempt
+  of the accepted run, its gate job not passed, the run completed red): exit
+  1; for a newer attempt the error says to re-run the job "windows.yml release
+  gates" (or "GUI release gate") or the whole run, never `--failed`, which
+  keeps that job's outputs naming the old attempt. Unknown (the run or its
+  jobs not readable after 5 tries, 10-40 s apart, or inconsistent: an attempt
+  below the gated one, a job without a conclusion, the run changing between
+  its two reads): exit 3, "unknown (GitHub API error ...)", then `gh run rerun
+  <run> --failed` once the API answers. Until 1.21.4 one HTTP 502 here read as
+  "gui release gate no longer passed". A failed publish PATCH is read back:
+  published with the tag counts (the answer was lost), anything else fails.
+  release-complete also checks that the Windows receipt it downloaded is the
+  accepted run and attempt.
+- **The same rule in the other release scripts** (2026-12-07 sweep of every
+  `|| x=0`, `|| x=""`, `|| true`, `2>/dev/null` after gh): `release-draft.sh`
+  (list and is-draft read 3 times; every page must be a release array, so an
+  empty 200 body can no longer make a second draft; is-draft must read
+  `true` or `false`), `release-upload.sh` (the asset list), `fetch-artifact.sh`
+  (its listing runs with pipefail and every page must be an artifact list: no
+  longer "0 artifacts" on a 502), `openms-prebuilt.sh` (404 = no prebuilt;
+  any other error fails the job instead of an hour's source build that a
+  candidate's identity check then rejects; the release is created only on a
+  404), `tools/fetch_test_cli.sh` (run lists and artifact pages validated; an
+  API error never selects an older run or the release; five failed lists in
+  a row are unknown; a promoted release still a draft at the end of
+  RELEASE_WAIT is an error, not a download; downloads bounded by
+  `FETCH_CLI_DL_TIMEOUT`, 300 s, three tries), `tag-run-alarm.sh` (an unclear
+  rerun POST is read back and reported as unknown, never as refused),
+  `tools/release-preflight.sh` (a candidate's tree from the API, not the
+  local clone). Kept as they are, because they fail toward the safe side:
+  `tested-tree.sh` (runs the tests), `release-commit.sh` and `docs-only.sh`
+  (full CI), the alarm's issue fallback (a duplicate beats a missed alarm),
+  the archive request (never fails a release). Both version jobs have
+  `timeout-minutes: 30`; gui-matrix's 120-minute jobs that wait for a pull
+  request's build use `CLI_RUN_WAIT: 75`.
 - **codesign retries.** Every `codesign ... --timestamp` in ci.yml goes
   through `.github/scripts/codesign-retry.sh`: 3 tries, 20 and 40 s apart
   (Apple's timestamp server, 1.21.0). It prints no arguments; codesign's own
   messages pass through as before (GitHub masks the identity secret). `notarize.sh` already submits up to 3
   times and waits by submission ID.
-- **Tests.** `release_scripts_test.sh` (cases "A1", "A2": a mismatched green
+- **Tests.** `release_scripts_test.sh` (cases "U": every API-error answer
+  above, each failing against the scripts before the sweep; "A1", "A2": a mismatched green
   receipt fails fast, an API error is asked again and then fails, a lookup
   failure fails closed, force_rebuild still rebuilds through job version's
   own step, a candidate found by `head_sha`) and `notarize_test.sh`
@@ -967,6 +1016,18 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   builds as the ctest job does and runs only those tests (step "Repeat one test (flake proof, ctest_repeat)";
   not "Test", so a tag never reuses it as its test run; the build job does not run, and no other dispatch input
   may be set). A selected test that skips (exit 77) fails the proof.
+- **A test killed by macOS ("Killed: 9").** After a failed Test step on macOS, the step "Why macOS killed a
+  test process" (`.github/scripts/macos_kill_reasons.py`) prints a warning per `<pid> Killed: 9` of ctest.log
+  with the crash report macOS wrote of that pid (read from the job account's own
+  `~/Library/Logs/DiagnosticReports`, not `$HOME`): signal, termination namespace and indicator, and the file
+  name of the faulting image, or that there is none (out of memory, a timeout or a kill by hand leave none).
+  It never changes the result. First case (mac-studio-test, 2026-12-07, ci.yml 47864155360 attempt 1):
+  nontryptic_cli_test's FASTag, `SIGKILL (Code Signature Invalid)`, `CODESIGNING "Invalid Page"` in `__TEXT`
+  of the job's conda `libxml2.16.dylib` at start-up, while dozens of FASTag starts before and after in the
+  same job loaded it fine. Not the test running beside it (vendor_bundle_gatekeeper_test writes only
+  synthetic files in a temporary folder and runs no codesign), not memory; no writer of that file was
+  found, and macOS kept no kernel line saying whether the page had changed on disk. A kill during a
+  script's first `--help` makes the test SKIP (77), so the step does not run then.
 - **The nightly (test-matrix.yml) runs a release CLI on its own tag's spec.** Its Windows leg (always a release:
   ci.yml keeps no runnable Windows bundle) ran main's cases against the latest release and failed every night on
   options and manifests main has and the release has not (1.16.10-1.21.0); with every other leg it also XPASSed

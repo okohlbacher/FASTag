@@ -86,13 +86,18 @@ candidates() {
     list=""; unk=""; run=""
     for q in "head_sha=$SHA&" ""; do
       if out=$(gh api "repos/okohlbacher/FASTag/actions/workflows/$wf/runs?event=workflow_dispatch&${q}per_page=100" \
-            --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | "\(.id) \(.head_sha)"' 2> "$T/err"); then
+            --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | "\(.id) \(.head_sha) \(.head_commit.tree_id // "")"' 2> "$T/err"); then
         list="$list$out"$'\n'
       else unk="listing its runs: $(tr '\n' ' ' < "$T/err")"; fi
     done
-    while read -r id sha; do
+    while read -r id sha rtree; do
       [ -n "$id" ] || continue
-      [ "$(git rev-parse "$sha^{tree}" 2>/dev/null)" = "$TREE" ] || continue
+      # The run's tree from the API (head_commit.tree_id); only without it, the local clone's. A commit missing
+      # from this clone is "not known", not another tree.
+      if [ -z "$rtree" ]; then
+        rtree=$(git rev-parse -q --verify "$sha^{tree}" 2>/dev/null) || { unk="commit ${sha:0:12} of run $id has no tree in the answer and is not in this clone (git fetch)"; continue; }
+      fi
+      [ "$rtree" = "$TREE" ] || continue
       if c=$(gh api "repos/okohlbacher/FASTag/actions/runs/$id/jobs?per_page=100&filter=latest" \
                --jq ".jobs[] | select(.name == \"$job\") | .conclusion" 2> "$T/err"); then
         [ "$c" = success ] && { run=$id; break; }
