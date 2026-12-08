@@ -56,7 +56,8 @@ pub(crate) struct Row {
     /// for a value row): a saved value equal to it goes without being named.
     pub old_default: String,
     /// "ignore" (1.21.3, owner 2026-12-07): the CLI ignores an -ini item at
-    /// old_default with a warning; the app names the dropped value even then.
+    /// old_default with a warning; the app names the dropped value even then,
+    /// unless it is empty or false (-gap_groups false of 1.21 goes silently).
     pub ini_at_default: String,
 }
 

@@ -783,84 +783,50 @@ int main()
     std::printf("18. a full gap budget cuts isobaric groups by spelling (SL over VT, DQ over NE)\n");
   }
 
-  // 18b. -gap_groups on: the budget never splits an isobaric group
+  // 18b. A full gap budget and an E-value cutoff
   //
-  // The cases of 18: the cut falls between SL and VT (DQ and NE). With
-  // Param::gap_groups the group whose first composition fits is admitted
-  // whole, so the gap carries 10 spellings, both members in both orders.
-  // Where the budget does not bind (0.02 Da) the switch changes nothing:
-  // the same rows, spellings and E-values.
+  // The cases of 18 at 1 Da, where the budget binds. With an E-value cutoff
+  // the seed count comes from the graph's stored spelling count
+  // (Graph::gspell, Reach) instead of emit()'s pushes; both must count the
+  // same spellings, or every E-value of the spectrum moves. A cutoff at the
+  // median E prunes, and each surviving tag must carry the E-value of the
+  // unpruned run.
   {
-    struct Case { std::string pep, first, second; };
-    const auto rev = [](std::string x) { std::reverse(x.begin(), x.end()); return x; };
-    for (const Case& c : {Case{"GAVTWGR", "SL", "VT"}, Case{"GANEWGR", "DQ", "NE"}})
+    for (const std::string pep : {"GAVTWGR", "GANEWGR"})
     {
-      const AASequence aa = AASequence::fromString(c.pep);
+      const AASequence aa = AASequence::fromString(pep);
       double pmz = 0;
-      synth(c.pep, 0, 1, pmz);
+      synth(pep, 0, 1, pmz);
       MSSpectrum y;
       for (size_t i = 1; i < aa.size(); ++i)
         if (i != 4 && i != 6) y.emplace_back(aa.getSuffix(i).getMonoWeight(Residue::YIon, 1), 0.5 + 0.02 * i);
       y.sortByPosition();
-      const double from = aa.getSuffix(3).getMonoWeight(Residue::YIon, 1);
 
       FASTag::Param p;
       p.frag_tol = 1.0; p.tol_ppm = false; p.complement_tol = 0.02;
       p.tag_length = 2; p.max_gaps = 1; p.max_tag_count = 0; p.max_evalue = 0;
-      p.gap_groups = true;
       const FASTag::Tables tab(p);
-      std::set<std::string> at_gap;
-      for (const auto& t : FASTag::tagSpectrum(y, pmz, 2, p, tab))
-        if (t.gapped && t.charge == 1 && std::fabs(t.low_mz - from) < 1e-6) at_gap.insert(t.seq);
-      std::string got;
-      for (const auto& s : at_gap) got += " " + s;
-      CHECK(at_gap.size() == 10, "%s: %zu spellings at the gap with gap_groups, want 8 + the rest of the group:%s",
-            c.pep.c_str(), at_gap.size(), got.c_str());
-      for (const std::string& g : {c.first, c.second})
-        CHECK(at_gap.count(g) && at_gap.count(rev(g)), "%s: gap_groups must keep %s (both orders):%s",
-              c.pep.c_str(), g.c_str(), got.c_str());
-
-      // With an E-value cutoff the seed count comes from the graph's stored
-      // spelling count (Graph::gspell, Reach) instead of emit()'s pushes; both
-      // must count the whole group, or every E-value of the spectrum moves.
-      // A cutoff at the median E prunes, and each surviving tag must carry
-      // the E-value of the unpruned run.
+      const auto all = FASTag::tagSpectrum(y, pmz, 2, p, tab);
+      std::vector<double> es;
+      for (const auto& t : all) es.push_back(t.evalue);
+      std::sort(es.begin(), es.end());
+      FASTag::Param cut = p;
+      cut.max_evalue = es.empty() ? 1.0 : es[es.size() / 2];
+      const FASTag::Tables tc(cut);
+      size_t n_cut = 0, n_bad = 0;
+      for (const auto& t : FASTag::tagSpectrum(y, pmz, 2, cut, tc))
       {
-        const auto all = FASTag::tagSpectrum(y, pmz, 2, p, tab);
-        std::vector<double> es;
-        for (const auto& t : all) es.push_back(t.evalue);
-        std::sort(es.begin(), es.end());
-        FASTag::Param cut = p;
-        cut.max_evalue = es.empty() ? 1.0 : es[es.size() / 2];
-        const FASTag::Tables tc(cut);
-        size_t n_cut = 0, n_bad = 0;
-        for (const auto& t : FASTag::tagSpectrum(y, pmz, 2, cut, tc))
-        {
-          ++n_cut;
-          bool found = false;
-          for (const auto& u : all)
-            if (u.seq == t.seq && u.charge == t.charge && std::fabs(u.low_mz - t.low_mz) < 1e-9)
-              found = found || u.evalue == t.evalue;
-          n_bad += !found;
-        }
-        CHECK(n_cut > 0 && n_bad == 0, "%s: with a cutoff %zu of %zu tags differ from the unpruned E-values",
-              c.pep.c_str(), n_bad, n_cut);
+        ++n_cut;
+        bool found = false;
+        for (const auto& u : all)
+          if (u.seq == t.seq && u.charge == t.charge && std::fabs(u.low_mz - t.low_mz) < 1e-9)
+            found = found || u.evalue == t.evalue;
+        n_bad += !found;
       }
-
-      // Tight window: the budget never binds, the switch is a no-op.
-      FASTag::Param q = p;
-      q.frag_tol = 0.02;
-      FASTag::Param r = q;
-      r.gap_groups = false;
-      const FASTag::Tables tq(q), tr(r);
-      const auto a = FASTag::tagSpectrum(y, pmz, 2, q, tq), b = FASTag::tagSpectrum(y, pmz, 2, r, tr);
-      bool same = a.size() == b.size();
-      for (size_t i = 0; same && i < a.size(); ++i)
-        same = a[i].seq == b[i].seq && a[i].evalue == b[i].evalue && a[i].charge == b[i].charge;
-      CHECK(same, "%s: at 0.02 Da gap_groups must not change the tags (%zu vs %zu rows)",
-            c.pep.c_str(), a.size(), b.size());
+      CHECK(n_cut > 0 && n_bad == 0, "%s: with a cutoff %zu of %zu tags differ from the unpruned E-values",
+            pep.c_str(), n_bad, n_cut);
     }
-    std::printf("18b. gap_groups keeps isobaric groups whole at the budget (SL and VT, DQ and NE)\n");
+    std::printf("18b. a full gap budget gives the same E-values with and without a cutoff\n");
   }
 
   // 19. m/z fidelity is calibrated per peak in ppm: no m/z dependence

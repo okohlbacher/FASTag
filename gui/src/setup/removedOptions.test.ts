@@ -73,6 +73,20 @@ describe('removed options', () => {
     expect(REMOVED.find((r) => r.name === 'alkylation_alias_budget')).toMatchObject({ oldDefault: '0.0', iniAtDefault: 'ignore', app: 'drop' })
   })
 
+  it('-gap_groups (1.22.0, the real row): a saved true is dropped and named, false goes without a word', () => {
+    expect(REMOVED.filter((r) => r.name === 'gap_groups')).toEqual([
+      expect.objectContaining({ value: '', replacement: '', removedIn: '1.22.0', app: 'drop', oldDefault: 'false', iniAtDefault: 'ignore' })
+    ])
+    const on = mapRemoved({ gap_groups: true, gaps: '1' }, '1.21.6')
+    expect(on.values).toEqual({ gaps: '1' })
+    expect(removedSummary(on.changes)).toBe('Settings from an older FASTag: dropped (removed in 1.22.0): -gap_groups.')
+    const off = mapRemoved({ gap_groups: false, gaps: '1' }, '1.21.6')
+    expect(off.values).toEqual({ gaps: '1' })
+    expect(removedSummary(off.changes)).toBe('')
+    // A record of 1.22.0 or later has no gap_groups to map.
+    expect(mapRemoved({ gap_groups: true }, '1.22.0').changes).toEqual([])
+  })
+
   it('names at most six options', () => {
     const rows = Array.from({ length: 9 }, (_, i) => row(`o${i}`, '', 'drop'))
     const m = mapRemoved(Object.fromEntries(rows.map((r) => [r.name, '1'])), null, rows)

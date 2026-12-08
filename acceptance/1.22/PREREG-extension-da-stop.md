@@ -2,8 +2,9 @@
 
 Status: **DRAFT r2, not frozen** (2026-12-08; revised after review, §9). No held-out RAW has been fetched and no
 FASTag run of a held-out project exists. Frozen when the tag `prereg/extension-da-stop-1` names a commit that holds
-this file, `extension-da-stop/` with `runs.tsv` and `FROZEN.sha256` (§8), and `optins-common/`. Frozen together with
-PREREG-gap-groups (shared runs, §3). RAWs are fetched only after the freeze. Scored once. Later changes are dated
+this file, `extension-da-stop/` with `runs.tsv` and `FROZEN.sha256` (§8), and `optins-common/`. Was to be frozen together
+with PREREG-gap-groups (shared runs, §3), which is withdrawn (option removed in 1.22.0, owner 2026-12-08): this
+protocol is frozen on its own. RAWs are fetched only after the freeze. Scored once. Later changes are dated
 amendments; an amendment after any held-out output was opened says so.
 
 Owner decision 2026-12-05 (Q23) and 2026-12-08: each 1.21 opt-in gets a preregistered held-out test before
@@ -174,7 +175,7 @@ arms with a longer tag under the stop; scans tagged in one arm only).
 3. **Dry run on development data** with the frozen scripts: 4 Kuster 0247 ITMS runs (Tabb truth) as held-out rows
    and the C1 runs, through `run.sh`; **plus** both production truth readers (`msms`, `mzid`) on the real author files
    of S1-S4 (truth only). Its numbers go to §9; they do not move thresholds.
-4. Joint freeze with PREREG-gap-groups.
+4. Freeze (PREREG-gap-groups, planned as a joint freeze, is withdrawn: option removed in 1.22.0).
 
 ## 9. Review of the draft and changes (2026-12-08)
 

@@ -98,10 +98,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // One gap only. Each additional gap multiplies the branching and asserts
   // another unobserved split, and a two-gap tag would be mostly inference.
   setMaxInt_("gaps", 1);
-  registerFlag_("gap_groups",
-                "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 10 spellings "
-                "instead of 8, so both of two equal-mass pairs (AD, GE) are kept, not one. Matters only for wide "
-                "gap windows (ppm at high m/z and fragment charge 2+)", true);
   // Negated, because a TOPP flag is false unless given and deisotoping is on
   // by default. `-no_deisotope` follows TOPPBase's own `-no_progress`.
   registerFlag_("no_deisotope",

@@ -92,16 +92,6 @@ namespace FASTag
     /// candidates, and the measured tag quality does not depend on them
     /// (gaps-da, PXD001945). A ppm tolerance ignores it. effectiveGaps().
     bool   gaps_da        = true;   ///< the library default keeps the tagging of 1.16.5 and earlier; the CLI's is off
-    /// Keep isobaric gap spellings whole at the per-gap spelling budget (8
-    /// spellings, in pair-mass order). Off, a full budget can admit one
-    /// composition of an isobaric group (AD) and drop the other (GE), which
-    /// the spectrum cannot tell apart; on, a group is admitted whole once its
-    /// first composition fits, so a gap can carry up to 10 spellings (over the
-    /// base residues; fixed modifications that make more pairs isobaric make
-    /// larger groups, at most 2 x 190 spellings). Only
-    /// wide gap windows reach the budget (Da tolerances with gaps_da, high-m/z
-    /// multiply charged fragments at ppm). Off reproduces 1.17.0.
-    bool   gap_groups     = false;
     /// Collapse isotope clusters (charges 1-3) to their monoisotopic peak
     /// before selecting peaks, and move multiply-charged fragments onto the
     /// singly-charged scale.

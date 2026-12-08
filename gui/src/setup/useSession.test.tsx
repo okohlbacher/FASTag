@@ -54,8 +54,9 @@ describe('useSession', () => {
     expect(result.current.values['tag_length']).toEqual(['5'])
     expect(result.current.values).not.toHaveProperty('pick_unknown_type')
     // A last-used record holds every option, the removed ones at their old defaults too: those go without a word.
-    // 1.21.3: -alkylation_alias_budget at its 1.21 default 0.0 is named too (iniAtDefault ignore, as the CLI warns)
-    expect(result.current.removedNote).toBe('Settings from an older FASTag: dropped (removed in 1.21.3): -alkylation_alias_budget; dropped (removed in 1.21): -pick_profile auto, -pick_unknown_type.')
+    // 1.21.3: -alkylation_alias_budget at its 1.21 default 0.0 is named too (iniAtDefault ignore, as the CLI warns);
+    // 1.22.0: -gap_groups too: the record holds 1.20's off, not the 1.21 default false (a 1.20 INI with it stops the CLI)
+    expect(result.current.removedNote).toBe('Settings from an older FASTag: dropped (removed in 1.21.3): -alkylation_alias_budget; dropped (removed in 1.22.0): -gap_groups; dropped (removed in 1.21): -pick_profile auto, -pick_unknown_type.')
     await act(async () => result.current.applyPreset('Lab default'))
     expect(result.current.values['tag_length']).toEqual(['6'])
     expect(result.current.removedNote).toBe('Settings from an older FASTag: dropped (removed in 1.21): -label_discovery_depth, -label_discovery_out, -pick_profile auto.')

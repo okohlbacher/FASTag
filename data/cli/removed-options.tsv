@@ -11,7 +11,8 @@
 #   reason       why, a short phrase (the error message quotes it)
 #   value        "-" for the option itself; "type:<t>" for an INI item of the old type <t> (the option's type changed;
 #                "type:flag": a former flag given without a value on the command line);
-#                otherwise the removed value of a kept option
+#                otherwise the removed value of a kept option (when the option itself is removed later, its
+#                value rows go: its own row covers every value; 1.22.0: -gap_groups on|off of 1.21)
 #   app          how the app maps a saved value: drop (the default applies); rename:<new> (the same value under the
 #                new name, unless it is the old default, or <new> holds a value other than its default);
 #                set:<new>=<value> (when the saved value is not empty or false); when:<old>:<new>=<value> (only
@@ -28,7 +29,8 @@
 #                is ignored with a one-line warning instead of stopping the run (the CLI gives TOPPBase a copy of
 #                the file without it); any other value, the command line and a JSON -ini still stop with exit 6,
 #                and so do the forms -write_ini never writes: a UTF-16 file, an ITEM with an end tag.
-#                The app names such a dropped value in its summary line even at old_default. "-": no tolerance
+#                The app names such a dropped value in its summary line even at old_default, unless it is empty or
+#                false (as any value that goes: 1.22.0 -gap_groups false goes without a word). "-": no tolerance
 name	value	replacement	removed_in	reason	app	old_default	ini_at_default
 label_discovery_out	-	-	1.21	no effect since 1.14: failed its held-out test	drop	-	-
 label_discovery_max_flank	-	-	1.21	no effect since 1.14: failed its held-out test	drop	700.0	-
@@ -133,6 +135,5 @@ tolerance_by_analyzer	-	-uniform_tolerance (for off)	1.21	a flag since 1.21: the
 subsume_tags	-	-keep_subsumed_tags (for off)	1.21	a flag since 1.21: subsumed tags are left out by default	when:off:keep_subsumed_tags=true	on	-
 extension_da_stop	on	-extension_da_stop (a flag)	1.21	a flag since 1.21	set:extension_da_stop=true	-	-
 extension_da_stop	off	nothing (off is the default)	1.21	a flag since 1.21	drop	off	-
-gap_groups	on	-gap_groups (a flag)	1.21	a flag since 1.21	set:gap_groups=true	-	-
-gap_groups	off	nothing (off is the default)	1.21	a flag since 1.21	drop	off	-
 alkylation_alias_budget	-	-alkylation_alias_needs_database to turn it off	1.21.3	the alias budget is now the default	drop	0.0	ignore
+gap_groups	-	-	1.22.0	never validated, and no effect at the default settings	drop	false	ignore

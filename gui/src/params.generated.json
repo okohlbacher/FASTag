@@ -476,14 +476,6 @@
       ]
     },
     {
-      "name": "gap_groups",
-      "type": "bool",
-      "default": "false",
-      "description": "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 10 spellings instead of 8, so both of two equal-mass pairs (AD, GE) are kept, not one. Matters only for wide gap windows (ppm at high m/z and fragment charge 2+)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
       "name": "gap_penalty",
       "type": "double",
       "default": "100.0",
@@ -2281,24 +2273,6 @@
       "oldDefault": "off"
     },
     {
-      "name": "gap_groups",
-      "value": "on",
-      "replacement": "-gap_groups (a flag)",
-      "removedIn": "1.21",
-      "reason": "a flag since 1.21",
-      "app": "set:gap_groups=true",
-      "oldDefault": ""
-    },
-    {
-      "name": "gap_groups",
-      "value": "off",
-      "replacement": "nothing (off is the default)",
-      "removedIn": "1.21",
-      "reason": "a flag since 1.21",
-      "app": "drop",
-      "oldDefault": "off"
-    },
-    {
       "name": "alkylation_alias_budget",
       "value": "",
       "replacement": "-alkylation_alias_needs_database to turn it off",
@@ -2306,6 +2280,16 @@
       "reason": "the alias budget is now the default",
       "app": "drop",
       "oldDefault": "0.0",
+      "iniAtDefault": "ignore"
+    },
+    {
+      "name": "gap_groups",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.22.0",
+      "reason": "never validated, and no effect at the default settings",
+      "app": "drop",
+      "oldDefault": "false",
       "iniAtDefault": "ignore"
     }
   ],
