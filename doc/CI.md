@@ -382,9 +382,24 @@ finished with nothing to fall back for, and the loop ends there.
     path_helper, which would give the Command Line Tools' Python 3.9 as
     `python3`. The gate uses `/usr/bin/jq`, which ships with
     macOS 15 and later; without it every job is denied.
-  - Job-completed: removes the workspace and the micromamba environment,
-    resets the seeded Python, and trims the download caches when the job
-    HOME passes 25 GB.
+  - Job-completed: first stops the processes the job left running from the
+    workspace (owner decision 2026-12-08; a cancelled step's child outlives
+    the step's shell: ci.yml 47905755644's bundled FASTag, cwd `/tmp`, was
+    still in dyld when the workspace went, and macOS wrote a harmless crash
+    report). Every process of the account whose executable or working
+    directory is inside `_work/FASTag/FASTag` (physical paths, from libproc,
+    never argv), except the hook, its ancestors (Runner.Worker, the listener)
+    and its own children: SIGTERM, up to 5 s, then SIGKILL to those a fresh
+    scan still finds there, each checked again right before its signal; a
+    failing process listing signals nothing ("NOT CHECKED"). Logged by name
+    and pid only (`leftover processes stopped: FASTag[41816]`). Anything
+    outside the workspace (Hermes, Ollama, Orca, the other runner) is never
+    signalled; the residual race (a pid that exits and is reused within
+    microseconds between the check and the signal) is accepted. Then it
+    removes the workspace and the micromamba environment, resets the seeded
+    Python, and trims the download caches when the job HOME passes 25 GB.
+    Every command is best effort (`set +e`): a failed clean-up never fails
+    the job.
   - Log: `_diag/hooks.log`.
 - **Toolchains** (user-level, no sudo):
   - rustup with stable Rust in the job HOME;
@@ -946,7 +961,16 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   `code=false` skipped them: documentation only, the release pull request), `merge gate (windows-x64)` (windows.yml:
   `release version` succeeded, and the ctest job passed, or was skipped because it decided `code=false`) and
   `merge gate (gui)` (gui-matrix.yml: `plan` succeeded, and gui-linux and gui-replay-linux passed when it chose
-  them and were skipped when it did not; the macOS and Windows jobs of a labelled run are not required). Each gate
+  them and were skipped when it did not; gui-windows-backend passed when `plan` said `code=true` and was skipped
+  when it said `code=false`, any other value fails; the macOS and Windows app jobs of a labelled run are not
+  required). **gui-windows-backend** (owner decision 2026-12-08) is ci.yml's job gui-windows (the Windows backend
+  tests: `cargo test --lib`, the named reveal:: and browser:: tests, the job object lifetime), step for step, run
+  by gui-matrix.yml on every pull request with code, labelled or not: a job cannot need a job of another
+  workflow, and a lookup of ci.yml's run by head commit cannot tell two pull requests of one commit apart. ci.yml
+  runs its copy on pushes, tags and dispatches only. `plan`'s `code` is false exactly where ci.yml's job version
+  says `code=false` (the release pull request at a version-bump commit, documentation only).
+  `.github/scripts/tests/gui_gate_test.sh` keeps the two jobs' steps equal and runs the gate's verdict with every
+  result. Each gate
   compares a skip with its planner's decision, so a chosen job that never ran fails it. Why gates and not the jobs
   themselves: a job
   skipped because its planner failed counts as passed; a skipped matrix job reports as `${{ matrix.name }} build`
@@ -1016,18 +1040,30 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   builds as the ctest job does and runs only those tests (step "Repeat one test (flake proof, ctest_repeat)";
   not "Test", so a tag never reuses it as its test run; the build job does not run, and no other dispatch input
   may be set). A selected test that skips (exit 77) fails the proof.
-- **A test killed by macOS ("Killed: 9").** After a failed Test step on macOS, the step "Why macOS killed a
-  test process" (`.github/scripts/macos_kill_reasons.py`) prints a warning per `<pid> Killed: 9` of ctest.log
+- **A test killed by macOS ("Killed: 9").** When ctest fails on macOS, the Test step itself
+  (`.github/scripts/macos_kill_reasons.py`) prints a warning per `<pid> Killed: 9` of ctest.log
   with the crash report macOS wrote of that pid (read from the job account's own
   `~/Library/Logs/DiagnosticReports`, not `$HOME`): signal, termination namespace and indicator, and the file
   name of the faulting image, or that there is none (out of memory, a timeout or a kill by hand leave none).
-  It never changes the result. First case (mac-studio-test, 2026-12-07, ci.yml 47864155360 attempt 1):
+  **Once re-run of code-signing kills** (owner decision 2026-12-08): when every failed test was killed for an
+  invalid code signature and nothing else failed, exactly those tests run once more (`ctest -R '^(a|b)$'`, into
+  ctest-rerun.log), with a warning naming them; passed there, the step passes with a second warning; a failed
+  re-run fails the step (its kills reported too); never a second re-run. Eligible only when (`--rerun-list`, fails
+  closed): the log is complete (ctest's summary line and its list of failed tests, equal to the failed result
+  lines); every failed test's result is a plain `***Failed` (never Timeout, Exception, Not Run); its output has at
+  least one `Killed: 9` and no failed check (`FAIL`, a Python traceback or assertion) before the first one; every
+  such pid has a crash report with `SIGKILL` and "Code Signature Invalid" or namespace CODESIGNING; every name is a
+  plain test name. After a re-run, a required test (the Passed-line list) counts as passed only by its own line:
+  in ctest-rerun.log if it was re-run, else in ctest.log (a skip, or a fixture the re-run pulled in, still fails).
+  tested-tree.sh's reuse on a tag takes a Test step passed this way like any other. Tests:
+  `test/macos_kill_reasons_test.py` (the rule) and `.github/scripts/tests/ctest_rerun_test.sh` (the step itself,
+  from ci.yml, with a stub ctest). First case (mac-studio-test, 2026-12-07, ci.yml 47864155360 attempt 1):
   nontryptic_cli_test's FASTag, `SIGKILL (Code Signature Invalid)`, `CODESIGNING "Invalid Page"` in `__TEXT`
   of the job's conda `libxml2.16.dylib` at start-up, while dozens of FASTag starts before and after in the
   same job loaded it fine. Not the test running beside it (vendor_bundle_gatekeeper_test writes only
   synthetic files in a temporary folder and runs no codesign), not memory; no writer of that file was
   found, and macOS kept no kernel line saying whether the page had changed on disk. A kill during a
-  script's first `--help` makes the test SKIP (77), so the step does not run then.
+  script's first `--help` makes the test SKIP (77): no warning and no re-run then.
 - **The nightly (test-matrix.yml) runs a release CLI on its own tag's spec.** Its Windows leg (always a release:
   ci.yml keeps no runnable Windows bundle) ran main's cases against the latest release and failed every night on
   options and manifests main has and the release has not (1.16.10-1.21.0); with every other leg it also XPASSed
