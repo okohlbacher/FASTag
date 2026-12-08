@@ -24,8 +24,13 @@ echo "stage start $(date -Is)" >> $S/STATUS
 blocks() { grep -c '^BEGIN IONS' "$1" || true; }
 ends()   { grep -c '^END IONS' "$1" || true; }
 tail -n +2 "$RUNS" | while IFS=$'\t' read -r id class tier acc dep route src mz tol inst note; do
-  [ -e $S/done/$id ] && { echo "$id already done" >> $S/STATUS; continue; }
   out=$S/in/$id.mgf
+  # a done marker holds route, source path and sha256, and the outputs' sha256; it counts only if all still match
+  if [ -e $S/done/$id ] && [ "$(cat $S/done/$id)" = "$(echo "$route $src $(sha256sum < "$src" | cut -d' ' -f1)"; \
+       cd $S/in && sha256sum $id.mgf $( [ "$mz" != "-" ] && echo $id.mzML ) 2>/dev/null)" ]; then
+    echo "$id already done (marker verified)" >> $S/STATUS; continue
+  fi
+  rm -f $S/done/$id
   rm -f $out $out.part $S/in/$id.mzML $S/in/$id.mzML.part
   sha256sum "$src" > $S/logs/$id.source.sha256
   case $route in
@@ -57,12 +62,13 @@ tail -n +2 "$RUNS" | while IFS=$'\t' read -r id class tier acc dep route src mz 
   [ "$nb" -gt 0 ] && [ "$nb" = "$ne" ] || { echo "$id: MGF blocks $nb, ends $ne" >&2; exit 5; }
   mv $out.part $out
   [ -e $S/in/$id.mzML.part ] && mv $S/in/$id.mzML.part $S/in/$id.mzML
-  touch $S/done/$id
+  ( echo "$route $src $(cut -d' ' -f1 $S/logs/$id.source.sha256)"; \
+    cd $S/in && sha256sum $id.mgf $( [ "$mz" != "-" ] && echo $id.mzML ) ) > $S/done/$id
   echo "$id done $(date -Is) blocks $nb" >> $S/STATUS
 done
 # the planned set, nothing else
 expected=$(tail -n +2 "$RUNS" | awk -F'\t' '{print $1".mgf"; if ($8!="-") print $1".mzML"}' | sort)
-present=$(cd $S/in && ls | sort)
+present=$(cd $S/in && ls -A | sort)
 [ "$expected" = "$present" ] || { echo "staged set differs from runs.tsv" >&2; diff <(echo "$expected") <(echo "$present") >&2; exit 6; }
 ( cd $S/in && sha256sum * > $S/inputs.sha256 )
 {

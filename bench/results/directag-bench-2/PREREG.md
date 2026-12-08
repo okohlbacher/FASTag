@@ -1,8 +1,8 @@
 # PREREG: directag-bench-2, FASTag against DirecTag on a panel of public runs, 1 to 128 threads
 
-Status: **revised after review** (2026-12-08; codex gpt-6.2-astra and kimi, `output/directag2-review/`; §11). Frozen
-when the tag `prereg/directag-bench-2` names the commit that holds this file, `runs.tsv`, `stage2.sh`, `bench2.sh`
-and `summarize.py`; `SHA256SUMS` lists them. No input of `runs.tsv` has been timed by either tool for this benchmark.
+Status: **revised after two review rounds** (2026-12-08; codex gpt-6.2-astra and kimi, `output/directag2-review/`;
+§11). Frozen when the tag `prereg/directag-bench-2` names the commit that holds this file, `runs.tsv`, `stage2.sh`,
+`bench2.sh`, `summarize.py` and `candidates-probe.tsv`; `SHA256SUMS` lists them and `bench2.sh` checks them. No input of `runs.tsv` has been timed by either tool for this benchmark.
 Later changes are dated amendments in §12; an amendment made after any timing of this benchmark has been read says so.
 
 ## 1. Question and the claim it decides
@@ -98,39 +98,50 @@ directag -TagLength 3 -MaxTagCount 50 -MaxPeakCount 100 -FragmentMzTolerance TOL
 TOL = 0.5 Da for the ion-trap runs (I1–I3), 0.02 Da otherwise, the same value for both tools (an MGF carries no
 analyser, so FASTag's per-analyser tolerance cannot act). No other option. LC_ALL=C, OPENBLAS_NUM_THREADS=1.
 
-## 6. Protocol (`bench2.sh`)
+## 6. Protocol (`bench2.sh SESSION`)
 
-1. **Session.** One campaign = one new folder `sessions/<name>`; the harness refuses an existing one. It first checks
-   the digests of §2, that the staged inputs are exactly those of `runs.tsv` and match `inputs.sha256`, and copies
-   `runs.tsv`, `inputs.tsv` and `inputs.sha256` into the session.
-2. **Caches.** Each DirecTag run starts with its build's rank-sum cache copied (and compared) into the run folder. The
-   5211b18 cache is written by one uncounted run of that build on I1 (0.5 Da, 128 threads) before the first input;
-   the session aborts if that run fails or writes no cache.
+1. **Session and preflight.** One campaign = one new folder `sessions/<name>`, created atomically; an existing name
+   is refused. The run list is the `runs.tsv` next to the script. Before anything else the harness checks the frozen
+   files against `SHA256SUMS`, the digests of §2 (FASTag.bin, and that `$FT` is the wrapper of that FASTag.bin), that
+   the files in `in/`, the entries of `inputs.sha256` and the MGF entries of `inputs.tsv` are each exactly the set
+   `runs.tsv` implies, and the input digests; it copies `runs.tsv`, `inputs.tsv`, `inputs.sha256` and `SHA256SUMS`
+   into the session and measures from those copies. Any failure aborts the session (`ABORTED`).
+2. **Caches.** Each DirecTag run starts with its build's rank-sum cache copied and compared into the run folder. The
+   5211b18 cache is written by one uncounted run of that build on I1 (0.5 Da, 128 threads) in a temporary folder,
+   published by rename, and its sha256 written to a marker; it is reused only while the marker matches. The session
+   aborts if that run fails or writes no cache.
 3. **Per input**: read the MGF once (page cache); one uncounted warm-up of each tool at 128 threads. **DirecTag's
-   warm-up decides readability**: unreadable iff it was not capped and reported reading fewer than 90 % of the MGF's
-   blocks (or no count). An unreadable input gets no DirecTag runs in arm A; a capped warm-up leaves the input in
-   the sweep (unresolved). FASTag's sweep always runs.
+   warm-up decides readability**: `unreadable` needs positive reader evidence, i.e. a reported count below 90 % of the
+   MGF's blocks (10 × count < 9 × blocks), or no count and a reader error in the log (`unescapeXML`, `Invalid
+   cvParam`, `SAXParser`, `Unsupported`, `cannot/could not/unable to read`, `parse error`, `Compression error`); a
+   capped warm-up, or a failed one without such evidence, is `unresolved` and the sweep runs; otherwise `readable`.
+   An unreadable input gets no DirecTag runs in arm A; FASTag's sweep always runs. The same rule decides B2 for the
+   5211b18 build.
 4. **Arms.**
    - **A (primary)**: FASTag and DirecTag 1.4.21142 on the MGF, threads 128, 32, 8, 1, 3 reps each; which tool runs
      first alternates by input and rep (input i, rep r: FASTag first iff i + r is even).
    - **B1 (secondary)**: FASTag on the run's mzML (O1–O3, I1–I3, A1), after its own warm-up, same threads, 3 reps.
-   - **B2 (secondary)**: DirecTag 5211b18 on the MGF, 128 threads, after its own warm-up (which decides its
-     readability by the same rule), 3 reps.
-5. **CPU set.** A run with T threads is pinned (`taskset`) to the same T physical cores for both tools: the first T
-   CPUs from CPU 8 up whose thread-sibling list starts with themselves (for T = 128: 96 cores of socket 0 from CPU 8
-   and 32 of socket 1). CPUs 0–7 are left to the system.
-6. **Gate.** Before each run wait until the 1-minute load per logical CPU is below 0.25 **and** the run's CPU set was
-   less than 5 % busy over 5 s; after 30 min the run starts anyway and is marked `contended`. Load before and after
-   is recorded.
-7. **Caps and status.** Every run runs under `timeout -k 60 10800` (TERM at 3 h, KILL 60 s later). The shell status
-   is kept. Status of a run: `capped` (timeout status 124, or 137 with wall ≥ 3 h); `telemetry_fail` (no wall, CPU or
-   RSS in `time.txt`); `tool_fail` (exit ≠ 0); `short_read` (DirecTag reported fewer spectra than the MGF's blocks;
-   FASTag fewer than 98 % of them, since it skips spectra without peaks: 11,463 of 11,471 on I1 in the pilot);
-   `no_output` (no tag record); else `ok`. Measures from `/usr/bin/time -v`: wall time, CPU = user + system, peak
-   RSS (`ru_maxrss`, of the tool process; both tools are single multithreaded processes), plus spectra read, tag
-   records (FASTag: TSV rows without the header; DirecTag: `T` records) and the tag file's sha256 (then deleted).
-8. **Completeness.** After the last input the harness checks that every planned row exists and writes `COMPLETE` or
-   `INCOMPLETE` (with the missing rows).
+   - **B2 (secondary)**: DirecTag 5211b18 on the MGF, 128 threads, after its own warm-up, 3 reps.
+5. **CPU set.** A run with T threads is pinned (`taskset`) to the same T CPUs for both tools: from CPU 8 up, the
+   first CPU of each SMT pair (one per physical core); for T = 128 that is CPUs 8–95 (88 cores of socket 0) and
+   96–135 (40 of socket 1). CPUs 0–7 are left to the system. The harness aborts if it cannot find T such CPUs and
+   records the sets (`cpusets.tsv`).
+6. **Gate.** Before each run wait until the 1-minute load per logical CPU is below 0.25 **and** the run's CPUs and
+   their SMT siblings were less than 5 % busy over 5 s; after 30 min the run starts anyway and is marked `contended`.
+   Load before and after is recorded.
+7. **Caps and status.** Every run runs under `timeout -k 60 10800` (TERM at 3 h, KILL 60 s later); the shell status is
+   kept. Status of a run, in this order: `capped` (shell status 124 or 137 **and** wall ≥ 10,800 s);
+   `telemetry_fail` (wall, CPU or RSS missing from `time.txt`, or not > 0); `tool_fail` (shell status ≠ 0);
+   `count_mismatch` (no count; DirecTag: count ≠ the MGF's blocks; FASTag: count < 98 % or > 100 % of them, in integer
+   arithmetic, since it skips spectra without peaks: 11,463 of 11,471 on I1 in the pilot; B1 compares the mzML run's
+   count with the same MGF blocks); `no_output` (FASTag: no TSV with the `spectrum	tag` header and at least one row of
+   12 fields; DirecTag: no `T` record); else `ok`. Measures from `/usr/bin/time -v`: wall time, CPU = user + system,
+   peak RSS (`ru_maxrss`, of the tool process; both tools are single multithreaded processes), plus spectra read, tag
+   records and the tag file's sha256 (then deleted).
+8. **Completeness.** After the last input the harness compares the rows of `raw.tsv` with the planned set (all
+   warm-ups, arm A for both tools except DirecTag on unreadable inputs, B1, B2 except where the 5211b18 warm-up is
+   unreadable) and writes `COMPLETE` only if nothing is missing, extra or duplicated and the session did not abort;
+   otherwise `INCOMPLETE` (with the rows in `grid-check.txt`).
 
 No adaptive reduction of reps. Expected duration about 12–16 h (DirecTag dominates: on PXD066701, 376,281 Astral
 MS2, the 5211b18 build took 763 s at 1 thread and 138 s at 64; scaling study 2026-11-11).
@@ -141,42 +152,53 @@ MS2, the 5211b18 build took 763 s at 1 thread and 138 s at 64; scaling study 202
    wall time with capped reps last; the cell is **exact** when its median rep is `ok` (wall = that rep's wall; CPU and
    RSS = medians over its `ok` reps), **censored** when its median rep is capped (wall = 10,800 s, a lower bound),
    otherwise invalid.
-2. **Cohort**: inputs not unreadable whose four FASTag arm-A cells are exact and whose four DirecTag arm-A cells are
-   exact or censored. Every input has one fate: in cohort, DirecTag cannot read the MGF, or failed measurement (with
-   the failing cells), listed in `accounting.tsv` and under the headline.
+2. **Cohort**: inputs whose DirecTag warm-up was readable or unresolved, whose four FASTag arm-A cells are exact and
+   whose four DirecTag arm-A cells are exact or censored. Every input has one fate: in cohort, DirecTag cannot read
+   the MGF, not attempted, or failed measurement (with every failing or missing cell), in `accounting.tsv` and under
+   the headline.
 3. **Ratios** (cohort, per input and thread count): wall = DirecTag / FASTag; peak RSS = DirecTag / FASTag; CPU =
-   DirecTag / FASTag. A ratio from a censored DirecTag cell is a lower bound (marked +); its RSS and CPU ratios are
-   not computed.
-4. **Summaries**: per class, per size tier and over the cohort, for each thread count: median and range (min, max,
-   with the runs that attain them), every input weighted equally; the median of class medians as a weighting check.
+   DirecTag / FASTag. A wall ratio from a censored DirecTag cell is a lower bound; its RSS and CPU ratios are not
+   computed, so memory and CPU summaries can have fewer runs than the wall summary, and say so. **Bounds in
+   summaries**: a lower bound can only rise, so a median or a maximum is a lower bound (printed `≥`) if any member is,
+   and a minimum is if the run attaining it is.
+4. **Summaries** (`classes.tsv`): per class, per size tier and over the cohort, for each thread count and each ratio:
+   n, median, range with the runs attaining it, and whether the median is a lower bound; every input weighted
+   equally; the median of class medians (wall and RSS) as a weighting check.
 5. **The general wording is produced only if** the session is `COMPLETE`, every input is in the cohort or cannot be
    read, the cohort has at least 8 runs, and it covers at least 4 of the 5 classes. Otherwise `HEADLINE.md` says why,
-   and the page keeps per-run statements.
-6. **Wording** (generated verbatim by `summarize.py`, ratios to two significant figures, half up, decimal):
-   > On {N} public ProteomeXchange runs ({classes}), tagged from identical MGF files written before timing
-   > (conversion not timed), with DirecTag's settings and both tools on the same 128 cores of one node, FASTag
-   > ({version}) took {min}× ({run}) to {max}× ({run}) less wall time than DirecTag 1.4.21142 (median {med}×), and
-   > DirecTag's peak memory was {min}× ({run}) to {max}× ({run}) FASTag's (median {med}×). On one core the
-   > wall-time ratio was {min}× ({run}) to {max}× ({run}) (median {med}×).
+   and the page keeps per-run statements. A session whose FASTag build is not `fastag-1.21.6` is marked
+   PROVISIONAL and its wording is not for publication.
+6. **Wording** (generated verbatim by `summarize.py`; ratios to two significant figures, half up, decimal
+   arithmetic, e.g. 0.84, 31, 150):
+   > On these {N} selected public ProteomeXchange runs ({classes}), tagged from identical MGF files written before
+   > timing (conversion not timed), with DirecTag's settings and both tools on the same 128 cores of one node, the
+   > DirecTag 1.4.21142/FASTag ({version}) wall-time ratio was {min}× ({run}) to {max}× ({run}) (median {med}×), and
+   > the DirecTag/FASTag peak-memory ratio {min}× ({run}) to {max}× ({run}) (median {med}×)[ over the {n} runs where
+   > DirecTag finished]. On one core the wall-time ratio was {min}× ({run}) to {max}× ({run}) (median {med}×).
 
    followed by every triggered qualifier, in this order: the runs DirecTag could not read; each class whose median
-   wall ratio is below 2× at any thread count; every run and thread count where FASTag was slower, or used more peak
-   memory; the lower-bound note; the B2 note (7.8); the sensitivity note (7.9). The page and README may shorten the
-   paragraph only by dropping the class list and run names, never a qualifier, and only after the owner has seen it.
+   wall ratio is below 2× at any thread count (said "at least" when that median is a lower bound); every run and
+   thread count where FASTag took longer or used more peak memory than DirecTag; the lower-bound note naming the
+   censored runs and thread counts; the B2 note (7.8); the sensitivity note (7.9). The page and README may shorten
+   the paragraph only by dropping the class list and run names, never a qualifier, and only after the owner has seen
+   it.
 7. **Size tiers** by MGF blocks: small < 50,000; medium 50,000–150,000; large > 150,000.
 8. **Secondary arms.** B1: FASTag mzML wall / MGF wall per input and thread count (`b1.tsv`), not in the wording. B2:
    per cohort input with exact cells, 5211b18 wall / 1.4.21142 wall at 128 threads; g = median of these ratios; if g
-   > 1.5 or g < 1/1.5 the wording adds "A 2024 ProteoWizard build of DirecTag took g× the wall time of 1.4.21142".
+   > 1.5 or g < 1/1.5 the wording adds "A 2024 ProteoWizard build of DirecTag (5211b18) took g× the wall time of
+   1.4.21142"; if no input has both cells exact, it says that no comparison was available.
 9. **Sensitivity**: drop every rep marked `contended` or with load per core after the run > 0.5; cells keep the
    3-rep rule, so an affected cell drops out and the cohort is recomputed. If the 128-thread median wall ratio of
-   that cohort differs from the primary one by more than 25 % (|s′/s − 1| > 0.25), the wording adds it.
+   that cohort differs from the primary one by more than 25 % (|s′/s − 1| > 0.25), the wording adds it; if that
+   cohort is empty, the wording says so.
 
 ## 8. What is published
 
 `raw.tsv` (one row per run, warm-ups and failed or capped runs included), `STATUS`, `preflight.txt`,
-`binary.sha256`, `frozen-files.sha256`, `grid-check.txt`, `inputs.sha256`, `inputs.tsv`, the staging logs, `lscpu.txt`
-and every output of `summarize.py`, in `bench/results/directag-bench-2/` (one folder per session). The result goes to
-the owner first; the page and README change only after the owner has seen it.
+`binary.sha256`, `frozen-SHA256SUMS`, `cpusets.tsv`, `readability.tsv`, `grid-check.txt`, `inputs.sha256`,
+`inputs.tsv`, the staging logs, `lscpu.txt` and every output of `summarize.py`, in
+`bench/results/directag-bench-2/` (one folder per session). The result goes to the owner first; the page and README
+change only after the owner has seen it.
 
 ## 9. Not decided by this benchmark
 
@@ -202,7 +224,7 @@ Accuracy; end-to-end conversion cost; other DirecTag builds or settings; other n
 
 ## 11. Review (2026-12-08, before freezing)
 
-Codex (gpt-6.2-astra) and kimi reviewed commit 341604b; both: "freeze after fixes", keep the common MGF, the panel and
+Round one: codex (gpt-6.2-astra) and kimi reviewed commit 341604b; both: "freeze after fixes", keep the common MGF, the panel and
 per-input ratios. Adopted: `runs.tsv` was gitignored (`*.tsv`) and is now committed; readability no longer conflates
 a crash or cap after reading with "cannot read" (warm-up based, capped = unresolved); every counted rep is validated
 (read count, output, telemetry) for both tools; caps from the timeout status, bounds only for censored DirecTag
@@ -214,6 +236,18 @@ first-tool order alternates by input, both tools get warm-ups, CPU pinning and a
 n = 1 rule is dropped; the wording states the MGF condition and the panel scope. Not adopted: equal class weighting
 as the primary summary (reported as a check); a stratified random selection (the panel is declared a convenience
 panel instead).
+
+Round two (commit 8266aae; `codex2.md`, `kimi2.md`): both "freeze after the listed fixes", round-one items fixed or
+partly fixed. Adopted: the completeness check covers warm-ups and B2 and rejects extra or duplicate rows; "cannot read"
+needs positive reader evidence, other failures stay unresolved, and B2 uses the same rule; caps need wall ≥ 3 h for
+status 124 as for 137; integer thresholds, an exact DirecTag count, a FASTag count within 98–100 %, a TSV header and
+12-field rows, positive telemetry; the 5211b18 cache is published atomically behind a digest marker; preflight checks
+the frozen files, the wrapper, and the exact entry sets of `inputs.sha256` and `inputs.tsv`, and measures from the
+session copies; staging markers bind route, source digest and output digests; the gate watches SMT siblings and the
+CPU count is asserted (the socket split in §6.5 corrected to 88/40); bounds are propagated to medians and range
+endpoints; memory and CPU summaries state their own n; true two-significant-figure rounding; the wording says "these
+N selected runs" and "DirecTag/FASTag wall-time ratio"; missing B2 or sensitivity comparisons are stated; a non-release
+session is marked provisional; class and tier tables carry the attaining runs.
 
 ## 12. Amendments
 
