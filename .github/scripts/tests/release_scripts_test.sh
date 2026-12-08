@@ -231,6 +231,18 @@ echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS",
   > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
 rc true "S1: a run whose macOS test ran on the studio's test runner is a candidate"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "mac-studio-test"}, {"name": "promoted macOS images", "status": "completed", "conclusion": "skipped", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": null, "runner_id": null, "steps": []}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+rc true "S1: a skipped self-hosted job that never got a runner (the tag-only macOS smoke, v1.21.5) does not disqualify"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "promoted macOS images", "status": "completed", "conclusion": "skipped", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "other-box", "runner_id": 7, "steps": []}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+rc false "S1: a 'skipped' self-hosted job that names another runner still disqualifies"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "status": "completed", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": null, "runner_id": null, "steps": []}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+rc false "S1: a self-hosted job that ran without a runner name is never a candidate"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "other-box"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
   > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
 rc false "S1: the studio-test label on another runner is never a candidate"

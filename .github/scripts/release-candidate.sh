@@ -150,9 +150,14 @@ lookup() {
     # it. The test runner builds no release file: rc-manifest.py refuses a
     # part from it. The manifest
     # says the same per file (rc-manifest.py); this asks the API, not the
-    # run's own record. An API error skips the run (not known).
+    # run's own record. An API error skips the run (not known). A job that
+    # never ran (skipped: no runner, no steps) built nothing and is passed
+    # over: since #319 every dispatch run holds the skipped tag-only job
+    # "promoted macOS images" with the studio-test labels and no runner
+    # (v1.21.5's tag run found no candidate for that reason).
     hosted=$(api_retry "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --paginate --jq '
       .jobs | arrays | ((.[] | select((.labels // []) | any(. == "self-hosted"))
+              | select(.conclusion == "skipped" and (.runner_name // "") == "" and .runner_id == null and ((.steps // []) | length) == 0 | not)
               | select((((.labels // []) | any(. == "studio")) and .runner_name == "mac-studio")
                        or (((.labels // []) | any(. == "studio-test")) and .runner_name == "mac-studio-test") | not) | .name), "#read")') \
       && grep -qx '#read' <<< "$hosted" && hosted=$(grep -vx '#read' <<< "$hosted" || true) \
