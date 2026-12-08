@@ -193,11 +193,11 @@ test('feedback: a non-modal panel over the Spectrum tab, movable and collapsible
   await expect(spectrumTab).toHaveAttribute('aria-selected', 'true')
   await expect(panel.getByLabel('Title')).toHaveValue('Ladder labels cut off')
 
-  // Dragged by its title bar, and kept in the window. React renders a
-  // pointermove's update in a scheduled task, not inside the event, so a
-  // reading straight after mouse.up can still see the step before the last
-  // one (webkit, run 47961036171: 514 for 464, 50 px = one of the six
-  // steps; the failure screenshot shows the panel at 464): poll the position.
+  // Dragged by its title bar, and kept in the window. A reading straight
+  // after mouse.up can still see the step before the last one (webkit, run
+  // 47961036171: 514 for 464, 50 px = one of the six steps; the failure
+  // screenshot shows the panel at 464), most likely because React renders a
+  // pointermove's update in a scheduled task, not inside the event: poll.
   const at = async (): Promise<number[]> => {
     const r = (await panel.boundingBox())!
     return [Math.round(r.x), Math.round(r.y)]
