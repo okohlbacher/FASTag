@@ -131,7 +131,9 @@ grep -q '^file delta.tsv 0000$' "$TMP/norm" && ! grep -q '^appended delta.tsv' "
   && ok "a digest sha256 that is not the file's is not rewritten" || bad "a stale digest sha256 was rewritten"
 
 # A CRLF candidate (bc_delta122 is CR-blind) and a name with a slash are refused.
-good_delta; sed "s/\$/$(printf '\r')/" "$TMP/cand/delta.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta.tsv"
+good_delta; awk '{ printf "%s\r\n", $0 }' "$TMP/cand/delta.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta.tsv"
+[ "$(bc_crs "$TMP/cand/delta.tsv")" = 3 ] && ok "the CRLF file holds 3 CRs (bc_crs)" \
+  || bad "the CRLF file: bc_crs counts $(bc_crs "$TMP/cand/delta.tsv") CRs, want 3"
 bc_delta122 "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" && ok "(bc_delta122 alone ignores CRs)" || ok "(bc_delta122 refuses CRs)"
 run 1 no "a CRLF -delta_out"
 good_delta; mkdir -p "$TMP/cand/sub" "$TMP/ref/out/fasta_recon/sub"

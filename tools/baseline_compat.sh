@@ -402,6 +402,9 @@ bc_appended_file() {
   esac
 }
 
+# bc_crs FILE: the number of CR bytes in FILE (tr, not grep: Git for Windows' grep drops a CR before a newline)
+bc_crs() { LC_ALL=C tr -dc '\r' < "$1" | wc -c | tr -d ' '; }
+
 bc_sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 
 bc_digest_appended() {
@@ -413,7 +416,7 @@ bc_digest_appended() {
     # A basename only; the candidate file must be the digested one and hold no CR (the gates compare bytes: the
     # CR-blind bc_delta122 alone would let a line-ending change through).
     if [ "$kind" = file ] && [ -n "$sha" ] && [ -z "$rest" ] && [ "${name#*/}" = "$name" ] && [ -f "$dir/$name" ] \
-       && [ "$(bc_sha256 "$dir/$name")" = "$sha" ] && ! LC_ALL=C grep -q "$(printf '\r')" "$dir/$name"; then
+       && [ "$(bc_sha256 "$dir/$name")" = "$sha" ] && [ "$(bc_crs "$dir/$name")" = 0 ]; then
       want=$(awk -v f="$name" '$1 == "file" && $2 == f && NF == 3 { print $3; exit }' "$ref" 2>/dev/null)
       if [ -n "$want" ] && [ "$want" != "$sha" ]; then
         for o in "$@"; do
