@@ -976,8 +976,11 @@ later develop commit; FASTag 1.22.0 is the first release on it. FASTag 1.19.0 to
      pins: commit 7b48404e (main run 46987422299) and, for Windows, main run 46987422230, job "windows-x64 build".
      685e029019's: Linux from main run 47198530851 (jobs "linux-x64" and "linux-arm64"), Windows from 47198530917
      ("windows-x64 build"), both at aa664c91; macOS from 47274146965 ("macos-arm64 build") at 72e0cf02, after the
-     Studio's OpenMS build was fixed (#231). `gh run view --log` needs a finished run; for a job of a running one,
-     `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<job>/logs`.
+     Studio's OpenMS build was fixed (#231). efc0382897's: main run 48069301309 at 3615a32f (the merge of #342):
+     linux-x64 from job "linux-x64", linux-arm64 from "linux-arm64 build", macos-arm64 from "macos-arm64 build"
+     (relocatable: no absolute LC_RPATH); Windows from main run 48069301061, "windows-x64 build". `gh run view
+     --log` needs a finished run; for a finished job of a running one, `gh api --allow-escape-sequences
+     repos/<owner>/<repo>/actions/jobs/<job>/logs` (a job still running answers BlobNotFound, 2026-12-08).
   A main push fails when its own OpenMS cache save did not land (step "OpenMS cache saved": the key must be in
   main's cache within 20 minutes, then the runner's cache action must find it, lookup only): actions/cache only
   warns on a failed save, and a green main run without the cache entry leaves the pin step above nothing to
