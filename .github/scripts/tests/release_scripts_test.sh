@@ -412,6 +412,14 @@ echo '{"workflow_runs": []}' > "$F/repos_o_r_actions_workflows_7_runs_event_work
 rm -f "$F/repos_o_r_actions_workflows_ci.yml.json"
 rcc 2 "the workflow id unreadable: not known"
 cfix; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+run_env VERSION=1.2.3 GITHUB_OUTPUT="$F/out" GITHUB_STEP_SUMMARY=/dev/null RC_WORKFLOW=ci.yml RC_LOOKUP_WAIT=0 bash "$S/release-candidate.sh" "$F/rc" > "$F/log" 2>&1
+[ $? != 0 ] && grep -q "RC_WORKFLOW needs RC_CHECK_ONLY=1" "$F/log" && ok "release-candidate: RC_WORKFLOW without check mode is refused (a tag run asks for its own workflow)" || bad "release-candidate: RC_WORKFLOW alone" "$F/log"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"jobs": [{"name": "release candidate", "labels": ["ubuntu-24.04"]}], "total_count": 2}' > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["macos-15"]}], "total_count": 999}' > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.page2.json"
+rc false "pages: pages that disagree on total_count are not known"
+grep -q 'could not read the runners of run 801' "$F/log" && ok "release-candidate: pages: ... named" || bad "release-candidate: total_count mismatch" "$F/log"
+cfix; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 env GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GH_TOKEN=x VERSION=1.2.3 GITHUB_OUTPUT="$F/out" RC_CHECK_ONLY=1 RC_WORKFLOW='../x' \
   bash "$S/release-candidate.sh" "$F/rc" > "$F/log" 2>&1
 [ $? = 2 ] && grep -q "odd RC_WORKFLOW" "$F/log" && ok "release-candidate check: an odd RC_WORKFLOW is refused" || bad "release-candidate check: odd RC_WORKFLOW" "$F/log"
@@ -1018,6 +1026,13 @@ ftc2 push v1.2.3 v1.2.3; touch "$F/repos_o_r_actions_runs_901.fail"
 env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" \
   bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
 [ $? != 0 ] && grep -q 'not known whether it is a tag.s run' "$F/log" && ok "U: fetch_test_cli: the run's event unreadable: unknown, an error" || bad "U: fetch_test_cli event unknown" "$F/log"
+ftc2 push v1.2.3 v1.2.3; touch "$F/repos_o_r_actions_runs_901.empty"
+env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" \
+  bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
+[ $? != 0 ] && grep -q 'not known whether it is a tag.s run' "$F/log" && ok "U: fetch_test_cli: an empty 200 run answer is unknown, not 'not a tag run'" || bad "U: fetch_test_cli event empty" "$F/log"
+fixtures; touch "$F/repos_o_r_actions_runs_906.empty"; arts 906 FASTag-linux-x64-portable
+ftc CLI_RUN_ID=906 CLI_SHA="$CS"
+[ "$(cat "$F/rc")" != 0 ] && grep -q 'ci.yml run 906: unknown' "$F/log" && ok "U: fetch_test_cli: an empty 200 pinned-run answer is unknown, not 'not a green run'" || bad "U: fetch_test_cli pinned empty" "$F/log"
 # A promoted release still a draft when RELEASE_WAIT runs out: an error naming it, no download of the tag.
 fixtures; printf '{"workflow_runs": [{"id": 901, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}}]}' "$CS" "$R" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
 echo '{"status": "completed", "conclusion": "success"}' > "$F/runview_901.json"; arts 901 other-artifact

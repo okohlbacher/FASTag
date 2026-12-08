@@ -44,7 +44,7 @@ SH
 cat > "$W/bin/fake-rc" <<'SH'
 #!/usr/bin/env bash
 F=${GH_FIXTURES:?}
-echo "$RC_WORKFLOW sha=$GITHUB_SHA v=$VERSION meta=${RC_META:-} check=${RC_CHECK_ONLY:-}" >> "$F/lookups"
+m=${RC_META:-}; echo "$RC_WORKFLOW sha=$GITHUB_SHA v=$VERSION meta=${m//$'\n'/,} check=${RC_CHECK_ONLY:-}" >> "$F/lookups"
 [ -f "$F/rc.$RC_WORKFLOW" ] || exec bash "$REAL_RC" "$@"
 read -r code run < "$F/rc.$RC_WORKFLOW"
 if [ "$code" = 0 ]; then printf 'promote=true\nrun_id=%s\n' "$run" >> "$GITHUB_OUTPUT"; else echo "reason=fake $code" >> "$GITHUB_OUTPUT"; fi
@@ -59,6 +59,7 @@ read -r a b < "$F/gui.check"
 case "$a" in
   0) echo "run=$b" >> "$GITHUB_OUTPUT"; echo "fake gui gate: run $b"; exit 0 ;;
   none) echo "::error::no gui-matrix.yml candidate run (...) passed on tree x of v, and none is running: not publishing"; exit 1 ;;
+  unknown) echo "::error::gui gate: the gui-matrix.yml runs could not be listed (GitHub API: 502), 1 polls in a row; not known whether the GUI matrix passed on tree x: not publishing"; exit 1 ;;
   *) echo "::error::no gui-matrix.yml run of tree x passed within 0 s; the release stays a draft"; exit 1 ;;
 esac
 SH
@@ -90,6 +91,11 @@ fixtures() {
   events owner
   pushes "$SHA@2026-12-06T10:00:00Z"
   echo "0 11" > "$F/rc.ci.yml"; echo "0 12" > "$F/rc.windows.yml"; echo "0 13" > "$F/gui.check"
+  winyml "''"
+}
+winyml() {  # windows.yml at SHA with this SIGNPATH_PROJECT_SLUG value (as written in the file)
+  printf '{"content": "%s"}' "$(printf 'env:\n  # SIGNPATH_PROJECT_SLUG: a comment\n  SIGNPATH_PROJECT_SLUG: %s\n' "$1" | base64 | tr -d '\n')" \
+    > "$(fx "repos/o/r/contents/.github/workflows/windows.yml?ref=$SHA")"
 }
 pr() {  # state merged_at labels [head-repo head-ref]
   local j
@@ -124,7 +130,7 @@ decide() {  # expect-exit expect-result case-name [env...]
   local want_rc=$1 want=$2 name=$3; shift 3
   : > "$F/out"; : > "$F/lookups"
   env GITHUB_REPOSITORY=o/r GITHUB_OUTPUT="$F/out" GITHUB_STEP_SUMMARY=/dev/null FINISH_MSG="$F/msg" GH_TOKEN=ro \
-    RELEASE_OWNER=owner VERSION=$BR TRIGGER=gate RETRY_S=0 POLL_S=1 WAIT_S=2 "$@" \
+    RELEASE_OWNER=owner VERSION=$BR TRIGGER=gate RETRY_S=0 POLL_S=1 WAIT_S=2 SIGNPATH_SECRETS=false "$@" \
     bash "$S/release-finish.sh" decide > "$F/log" 2>&1
   local rc=$?
   if [ "$rc" = "$want_rc" ] && { [ -z "$want" ] || grep -qx "result=$want" "$F/out"; }; then ok "decide: $name"; else bad "decide: $name (rc $rc)" "$F/log"; fi
@@ -214,7 +220,7 @@ fixtures; echo 1 > "$F/rc.windows.yml"; decide 1 "" "windows.yml: the tag run's 
 # 2026-12-08: the tag run's own lookups decide promotability (the newest-50 copy could say "unpromotable" for a
 # candidate the tag run takes by head_sha).
 fixtures; decide 0 apply "the lookups are asked with the head commit, the version, ci.yml's RC_META, check mode"
-grep -qx "ci.yml sha=$SHA v=$V meta=macos_signed=true check=1" "$F/lookups" && grep -qx "windows.yml sha=$SHA v=$V meta= check=1" "$F/lookups" \
+grep -qx "ci.yml sha=$SHA v=$V meta=macos_signed=true check=1" "$F/lookups" && grep -qx "windows.yml sha=$SHA v=$V meta=windows_signing_policy=none,windows_signer=none check=1" "$F/lookups" \
   && grep -q "^gui gui v$V .*/gui 0 sha=$SHA\$" "$F/lookups" && ok "decide: lookup arguments" || bad "decide: lookup arguments" "$F/lookups"
 grep -q '^          RC_META: macos_signed=true$' "$S/../workflows/ci.yml" \
   && ok "decide: ci.yml's tag run still asks with RC_META macos_signed=true (the finisher's copy)" || bad "decide: ci.yml RC_META drifted"
@@ -227,6 +233,23 @@ fixtures; echo 3 > "$F/rc.ci.yml"; decide 1 "" "gate: a run of the tree still go
 fixtures; echo 3 > "$F/rc.ci.yml"; ( sleep 1; echo "0 11" > "$F/rc.ci.yml" ) &
 decide 0 apply "gate: the lookup turns promotable during the wait: apply" WAIT_S=10
 wait
+# windows.yml's signing policy and signer, as its tag run will ask for them (kimi diff review: they were left out).
+fixtures; winyml "'my-project'"; decide 0 apply "SignPath secrets and project slug set: release-signing, the expected signer" SIGNPATH_SECRETS=true
+grep -qx "windows.yml sha=$SHA v=$V meta=windows_signing_policy=release-signing,windows_signer=SignPath Foundation check=1" "$F/lookups" \
+  && ok "decide: ... (default signer)" || bad "decide: signing meta" "$F/lookups"
+fixtures; winyml "'my-project'"; decide 0 apply "a configured signer is asked for" SIGNPATH_SECRETS=true WINDOWS_SIGNER="Some CA"
+grep -qx "windows.yml sha=$SHA v=$V meta=windows_signing_policy=release-signing,windows_signer=Some CA check=1" "$F/lookups" && ok "decide: ... Some CA" || bad "decide: signer" "$F/lookups"
+fixtures; decide 0 apply "secrets set but no project slug (windows.yml as today): none, none" SIGNPATH_SECRETS=true
+grep -q "meta=windows_signing_policy=none,windows_signer=none" "$F/lookups" && ok "decide: ... none" || bad "decide: slug empty" "$F/lookups"
+fixtures; winyml "'my-project'"; decide 0 apply "a slug but no secrets: none, none"
+grep -q "meta=windows_signing_policy=none,windows_signer=none" "$F/lookups" && ok "decide: ... none" || bad "decide: no secrets" "$F/lookups"
+fixtures; decide 1 "" "SIGNPATH_SECRETS not given: cannot tell, fail" SIGNPATH_SECRETS=
+fixtures; rm "$(fx "repos/o/r/contents/.github/workflows/windows.yml?ref=$SHA")"; decide 1 "" "windows.yml unreadable: fail"
+fixtures; printf '{"content": "%s"}' "$(base64 < "$S/../workflows/windows.yml" | tr -d '\n')" > "$(fx "repos/o/r/contents/.github/workflows/windows.yml?ref=$SHA")"
+decide 0 apply "this repository's windows.yml parses (its slug: empty, so none, none)" SIGNPATH_SECRETS=true
+grep -q "meta=windows_signing_policy=none,windows_signer=none" "$F/lookups" && ok "decide: ... none" || bad "decide: real windows.yml" "$F/log"
+fixtures; echo unknown > "$F/gui.check"; decide 1 "" "GUI receipt lookup: an API error is unknown (fail, rerun), not pending" TRIGGER=dispatch
+grep -q "unknown, not absent" "$F/msg" && ok "decide: ... named unknown" || bad "decide: gui unknown" "$F/log"
 fixtures; echo none > "$F/gui.check"; decide 1 "" "GUI gate green but the publisher's receipt lookup takes no run: unpromotable, fail"
 grep -q unpromotable "$F/msg" && ok "decide: ... (unpromotable)" || bad "decide: gui unpromotable" "$F/msg"
 fixtures; echo going > "$F/gui.check"; decide 0 not-ready "GUI receipt lookup cannot tell yet: not ready (dispatch)" TRIGGER=dispatch
@@ -278,6 +301,9 @@ realgui() {  # gui-matrix.yml run 13 of TREE at SHA with its receipt (the receip
   echo "{\"tree\": \"$TREE\", \"commit\": \"$SHA\", \"cli_sha\": \"$SHA\", \"run\": 13, \"run_attempt\": ${1:-1}}" > "$F/artifacts/13/gui-release-gate/gates.json"
 }
 fixtures; realgui; decide 0 apply "integration: the real GUI gate lookup takes run 13's receipt"
+fixtures; realgui; touch "$F/$(key "repos/o/r/actions/workflows/gui-matrix.yml/runs?event=workflow_dispatch&per_page=100").fail"
+decide 1 "" "integration: the real GUI lookup's API error is unknown, fail" TRIGGER=dispatch
+grep -q "unknown, not absent" "$F/msg" && ok "decide: ... named unknown" || bad "decide: real gui unknown" "$F/log"
 fixtures; realgui 2; decide 1 "" "integration: a GUI receipt naming another attempt is not taken: unpromotable, fail"
 grep -q unpromotable "$F/msg" && ok "decide: ... named" || bad "decide: real gui other attempt" "$F/log"
 fixtures; jq '.labels = [{"name": "hold,release-approved,manual"}]' "$(fx repos/o/r/pulls/5)" > "$F/p" && mv "$F/p" "$(fx repos/o/r/pulls/5)"
@@ -293,7 +319,7 @@ w=0; for d in "$W"/f*; do [ -s "$d/merges" ] && w=1; [ -s "$d/git" ] && w=1; don
 apply() {  # expect-exit case-name [env...]
   local want_rc=$1 name=$2; shift 2
   env GITHUB_REPOSITORY=o/r GITHUB_STEP_SUMMARY="$F/sum" FINISH_MSG="$F/msg" GH_TOKEN=ro RELEASE_OWNER=owner GIT=fakegit RETRY_S=0 \
-    PR=5 SHA=$SHA TAG=v$V VERSION=$V "$@" bash "$S/release-finish.sh" apply > "$F/log" 2>&1
+    PR=5 SHA=$SHA TAG=v$V VERSION=$V SIGNPATH_SECRETS=false "$@" bash "$S/release-finish.sh" apply > "$F/log" 2>&1
   local rc=$?
   [ "$rc" = "$want_rc" ] && ok "apply: $name" || bad "apply: $name (rc $rc)" "$F/log"
 }

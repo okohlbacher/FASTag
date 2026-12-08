@@ -102,6 +102,10 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
           TAG_OVERRIDE: ${{ inputs.tag }}
           RELEASE_OWNER: ${{ vars.RELEASE_OWNER || github.repository_owner }}
+          # windows.yml's tag run signs (and asks its candidate for that policy) only with these set: a boolean,
+          # never the secrets themselves; and the signer it expects.
+          SIGNPATH_SECRETS: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORG_ID != '' }}
+          WINDOWS_SIGNER: ${{ vars.WINDOWS_SIGNER || 'SignPath Foundation' }}
         run: |
           FINISH_MSG="$RUNNER_TEMP/finish.msg" FINISH_PR="$RUNNER_TEMP/finish.pr" bash .github/scripts/release-finish.sh decide
       - name: Tell the release PR why it stopped
@@ -153,6 +157,8 @@ jobs:
           VERSION: ${{ needs.decide.outputs.version }}
           MERGE: ${{ needs.decide.outputs.merge }}
           TAGIT: ${{ needs.decide.outputs.tagit }}
+          SIGNPATH_SECRETS: ${{ secrets.SIGNPATH_API_TOKEN != '' && secrets.SIGNPATH_ORG_ID != '' }}
+          WINDOWS_SIGNER: ${{ vars.WINDOWS_SIGNER || 'SignPath Foundation' }}
         run: FINISH_MSG="$RUNNER_TEMP/finish.msg" bash .github/scripts/release-finish.sh apply
       - name: Tell the release PR why it stopped
         if: failure()

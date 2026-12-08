@@ -82,6 +82,8 @@ for v in GITHUB_REPOSITORY GITHUB_SHA GH_TOKEN VERSION; do
   [ -n "${!v:-}" ] || no "$v is not set" 2
 done
 if [ -n "${RC_WORKFLOW:-}" ]; then
+  # Only with RC_CHECK_ONLY: a tag or promote_to run always asks for its own workflow and leaves itself out.
+  [ -n "$CHECK" ] || no "RC_WORKFLOW needs RC_CHECK_ONLY=1" 2
   [[ "$RC_WORKFLOW" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || no "odd RC_WORKFLOW '$RC_WORKFLOW'" 2
   GITHUB_RUN_ID=0   # no run of our own to leave out
 else
@@ -182,6 +184,7 @@ lookup() {
     # each must be a job list with total_count, and the jobs of all pages together must number total_count.
     hosted=$(api_retry "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --paginate \
       | jq -ers 'if length == 0 or any(.[]; (.jobs | type) != "array" or (.total_count | type) != "number")
+                   or (.[0].total_count as $n | any(.[]; .total_count != $n))
                    or ([.[].jobs[]] | length) != .[0].total_count then error("not a complete job list") else
               [.[].jobs[]] | ((.[] | select((.labels // []) | any(. == "self-hosted"))
               | select(.conclusion == "skipped" and (.runner_name // "") == "" and .runner_id == null and ((.steps // []) | length) == 0 | not)

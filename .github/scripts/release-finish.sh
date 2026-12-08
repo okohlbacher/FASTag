@@ -40,9 +40,15 @@
 #      gui-matrix.yml wait-release-gates.sh gui with no wait (the receipt of
 #      the tree, commit, run and attempt). Not promotable: "unpromotable",
 #      fail; not known (an API error): fail, rerun; a run of the tree still
-#      going: pending. Not checked here: windows.yml's signing policy and
-#      signer in the manifest (they depend on secrets this job does not hold;
-#      the tag run still checks them and fails closed).
+#      going: pending. windows.yml's tag run asks with its signing policy
+#      and signer (RC_META); decide derives them the same way: from
+#      windows.yml's SIGNPATH_PROJECT_SLUG at the head commit and
+#      SIGNPATH_SECRETS (true when the SignPath API token and organisation id
+#      are set: a boolean the workflow computes, never a secret) and
+#      WINDOWS_SIGNER (vars.WINDOWS_SIGNER, default "SignPath Foundation").
+#      Without SIGNPATH_SECRETS that cannot be told: fail. The lookups are
+#      main's copies (this script's directory), the tag run uses the tag
+#      tree's: equal as long as the release branch carries main's scripts.
 #   4. the tag: on another commit, or lightweight -> fail (never moved). PR
 #      merged and the annotated tag on the head commit -> noop (label or not);
 #   5. the label release-approved is on the PR, its newest "labeled" event
@@ -163,6 +169,23 @@ if [ "$MODE" = decide ]; then
   say "CMakeLists.txt at ${SHA:0:12}: version $V"
 
   # 3. the candidates of the tree
+  # windows.yml's tag run's RC_META (windows.yml, step "Release intent, promotion and the draft"): it signs only when
+  # the SignPath secrets AND windows.yml's SIGNPATH_PROJECT_SLUG are set; then policy release-signing (a tag has no
+  # signing_policy input) and the expected signer, else none and none.
+  case "${SIGNPATH_SECRETS:-}" in
+    true|false) ;;
+    *) fail "SIGNPATH_SECRETS is '${SIGNPATH_SECRETS:-}', not true or false: cannot tell the Windows signing policy the tag run will ask for" ;;
+  esac
+  wy=$(api "repos/$R/contents/.github/workflows/windows.yml?ref=$SHA" .content) || fail "cannot read windows.yml at $SHA"
+  slug=$(printf '%s' "$wy" | python3 -c 'import base64,re,sys; t=base64.b64decode(sys.stdin.read()).decode(); m=re.search(r"^  SIGNPATH_PROJECT_SLUG: (.*)$", t, re.M); print(m[1].strip().strip("\x27\"") if m else "#none")') \
+    || fail "cannot parse windows.yml at $SHA"
+  [ "$slug" != "#none" ] || fail "windows.yml at ${SHA:0:12} has no SIGNPATH_PROJECT_SLUG line: cannot tell the Windows signing policy"
+  if [ "$SIGNPATH_SECRETS" = true ] && [ -n "$slug" ]; then
+    WIN_META=$(printf 'windows_signing_policy=release-signing\nwindows_signer=%s' "${WINDOWS_SIGNER:-SignPath Foundation}")
+  else
+    WIN_META=$(printf 'windows_signing_policy=none\nwindows_signer=none')
+  fi
+  say "windows.yml's tag run will ask for: $(tr '\n' ' ' <<< "$WIN_META")"
   # promo WF RUN: may the tag run take this workflow's candidates of the tree? (the tag run's own lookups, see the
   # header) -> ok RUN | unpromotable RUN | pending | unknown
   RC_SCRIPT=${RC_SCRIPT:-$HERE/release-candidate.sh}; GUI_SCRIPT=${GUI_SCRIPT:-$HERE/wait-release-gates.sh}
@@ -174,11 +197,15 @@ if [ "$MODE" = decide ]; then
         bash "$GUI_SCRIPT" gui "v$V" "$T/gui" 0 > "$T/promo.log" 2>&1; rc=$?
       if [ $rc = 0 ]; then got=$(sed -n 's/^run=//p' "$T/promo.out" | tail -1); echo "ok ${got:-$id}"
       elif grep -q 'none is running' "$T/promo.log"; then echo "unpromotable $id"
+      # An API error (its "not known" / "cannot read the tree" exit) is unknown, not pending.
+      elif grep -q 'not known whether\|cannot read the tree' "$T/promo.log"; then echo unknown
       else echo pending; fi
     else
-      # ci.yml's tag run asks with RC_META macos_signed=true (ci.yml, step "Release intent, promotion and the draft").
+      # ci.yml's tag run asks with RC_META macos_signed=true (ci.yml, step "Release intent, promotion and the draft");
+      # windows.yml's with WIN_META (above).
+      local meta=macos_signed=true; [ "$wf" = windows.yml ] && meta=$WIN_META
       GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA VERSION=$V GITHUB_OUTPUT="$T/promo.out" GITHUB_STEP_SUMMARY=/dev/null \
-        RC_CHECK_ONLY=1 RC_WORKFLOW=$wf RC_META="$([ "$wf" = ci.yml ] && echo macos_signed=true)" RC_API_SLEEP=$RETRY_S \
+        RC_CHECK_ONLY=1 RC_WORKFLOW=$wf RC_META="$meta" RC_API_SLEEP=$RETRY_S \
         bash "$RC_SCRIPT" "$T/rc" > "$T/promo.log" 2>&1; rc=$?
       case $rc in
         0) got=$(sed -n 's/^run_id=//p' "$T/promo.out" | tail -1); echo "ok ${got:-$id}" ;;
