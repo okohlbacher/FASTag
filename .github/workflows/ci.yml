@@ -1574,8 +1574,8 @@ jobs:
       # access that one time. There is no staple step below because there is
       # nothing for it to attach to.
       #
-      # Gated the same way as the release-upload step above and the
-      # SignPath step in windows.yml: `secrets.X != ''` directly in an `if:`
+      # Gated the same way as the release-upload step above:
+      # `secrets.X != ''` directly in an `if:`
       # makes the WHOLE workflow invalid (a 0-job startup_failure on every
       # push), so the secret is mapped into a step env: (legal) and the
       # presence check becomes a step OUTPUT that downstream steps gate on.
@@ -2958,6 +2958,7 @@ jobs:
           bash .github/scripts/tests/tag_run_alarm_test.sh
           bash .github/scripts/tests/release_commit_test.sh
           bash .github/scripts/tests/semver_check_test.sh
+          bash .github/scripts/tests/windows_unsigned_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |

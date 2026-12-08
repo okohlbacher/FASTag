@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 //
 // Version resource of FASTag.exe, configured by CMakeLists.txt on Windows.
-// SignPath signs the binary only when ProductName and ProductVersion match
-// its artifact configuration (doc/SIGNING-macos-gui.md); the NSIS installer
-// carries the same two values from gui/src-tauri/tauri.conf.json.
+// ProductName and ProductVersion show in the file's properties (windows.yml
+// checks them on every push); the NSIS installer carries the same two values
+// from gui/src-tauri/tauri.conf.json.
 
 #include <winver.h>
 

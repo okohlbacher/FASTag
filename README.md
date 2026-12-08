@@ -262,8 +262,7 @@ only WebKitGTK API 4.0. Use the command line there; it keeps the older floor of
 glibc 2.28, so the CLI tarball also runs on RHEL/Rocky 8 and 9 and other older
 systems.
 
-**Windows builds are not yet code-signed** — the signing path is wired up but
-the SignPath project is not live — so SmartScreen will warn on first run.
+**Windows builds are not code-signed**, so SmartScreen will warn on first run.
 
 **Building from source** needs OpenMS 3.7 (develop), a C++23 compiler with OpenMP and
 CMake ≥ 3.28. Releases are built against OpenMS develop at the merge of the mzQC reader
