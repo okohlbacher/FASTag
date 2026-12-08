@@ -202,23 +202,44 @@ supported but not validated.
 <h2>Why use it</h2>
 
 <div class="stats">
-  <div><div class="n">92&times;</div><div class="l">faster than DirecTag on one 3-million-spectrum timsTOF run (PXD047793, 24.7 GB), both at 128 threads on the same node</div></div>
-  <div><div class="n">146&times;</div><div class="l">less peak memory than DirecTag on the same run (479 MB against 70.0 GB)</div></div>
+  <div><div class="n">27&times;</div><div class="l">median wall-time ratio DirecTag/FASTag over 12 selected public runs, 5 instrument classes, 128 threads (2.3&ndash;59&times;; on one core 4.7&times;)</div></div>
+  <div><div class="n">12&times;</div><div class="l">median peak-memory ratio DirecTag/FASTag, same runs (0.84&ndash;14&times;; on two small runs FASTag used more memory)</div></div>
   <div><div class="n">93.1%</div><div class="l">of Mascot-identified spectra get a valid tag ranked first at the defaults (PXD000001)</div></div>
 </div>
 
-<p>Measured against DirecTag 1.4.21142 on public ProteomeXchange runs, with FASTag 1.21.3 and
-settings matched to DirecTag (tag length 3, 50 tags, 100 peaks, no gaps, no deisotoping). Times and
-memory: 128 threads, same node (two AMD EPYC 9654, idle), median of 3 runs, wall clock and peak memory for
-the whole run, including writing the tags. The two ratios above are for this one run, not a general
-figure: the gap depends on the file, the instrument and the thread count. The PXD000001 rows are
-accuracy, not timing:</p>
+<p>From the preregistered benchmark
+<a href="https://github.com/okohlbacher/FASTag/blob/main/bench/results/directag-bench-2/RESULT.md">directag-bench-2</a>
+(with its amendment 1), FASTag 1.21.6 against DirecTag 1.4.21142: on 12 selected public
+ProteomeXchange runs from five instrument classes, tagged from identical MGF files written before
+timing (conversion not timed), with DirecTag's settings (tag length 3, 50 tags, 100 peaks, no gaps, no
+deisotoping) and both tools on the same 128 cores of one node (two AMD EPYC 9654), the DirecTag/FASTag
+wall-time ratio was 2.3&times; to 59&times; (median 27&times;), and the peak-memory ratio 0.84&times; to
+14&times; (median 12&times;). On one core the wall-time ratio was 2.8&times; to 9.5&times; (median
+4.7&times;). FASTag used more peak memory than DirecTag on two small runs, one at 128 threads and one at
+32 and 128 threads (under 100 MB for both tools). Times and memory are medians of 3 repetitions, wall
+clock and peak memory for the whole run, including writing the tags. The runs were picked by hand, so the figures
+describe these runs, not every instrument or file; the one Astral run was chosen by a fixed rule after a
+first session had been read, and without it the medians are 24&times;, 4.6&times; and 12&times;.
+DirecTag/FASTag ratio, median (range over the runs):</p>
+
+<table>
+<thead><tr><th>class</th><th>wall time, 128 threads</th><th>wall time, 1 thread</th><th>peak memory, 128 threads</th></tr></thead>
+<tbody>
+<tr><td>Orbitrap HCD, 3 runs</td><td class="num">24&times; (3.1&ndash;34)</td><td class="num">3.9&times; (2.8&ndash;4.5)</td><td class="num">12&times; (0.97&ndash;14)</td></tr>
+<tr><td>Ion-trap CID, 3 runs</td><td class="num">20&times; (8.2&ndash;35)</td><td class="num">8.3&times; (6.1&ndash;8.3)</td><td class="num">12&times; (5.6&ndash;14)</td></tr>
+<tr><td>timsTOF ddaPASEF, 3 runs</td><td class="num">30&times; (22&ndash;45)</td><td class="num">4.6&times; (4.4&ndash;4.8)</td><td class="num">12&times; (10&ndash;14)</td></tr>
+<tr><td>Q-TOF, 2 runs</td><td class="num">17&times; (2.3&ndash;31)</td><td class="num">6.5&times; (3.5&ndash;9.5)</td><td class="num">7.2&times; (0.84&ndash;14)</td></tr>
+<tr><td>Orbitrap Astral, 1 run</td><td class="num">59&times;</td><td class="num">5.0&times;</td><td class="num">12&times;</td></tr>
+<tr><td><strong>All 12 runs</strong></td><td class="num"><strong>27&times; (2.3&ndash;59)</strong></td><td class="num"><strong>4.7&times; (2.8&ndash;9.5)</strong></td><td class="num"><strong>12&times; (0.84&ndash;14)</strong></td></tr>
+<tr><td>11 runs, without the Astral run</td><td class="num">24&times; (2.3&ndash;45)</td><td class="num">4.6&times; (2.8&ndash;9.5)</td><td class="num">12&times; (0.84&ndash;14)</td></tr>
+</tbody>
+</table>
+
+<p>Accuracy at the DirecTag-matched settings on PXD000001 (Orbitrap HCD, Mascot truth):</p>
 
 <table>
 <thead><tr><th></th><th>FASTag</th><th>DirecTag</th></tr></thead>
 <tbody>
-<tr><td>PXD047793, timsTOF diaTracer pseudo-MS2, 3.09 M spectra, 24.7 GB</td><td class="num"><strong class="win">6.82 s, 479 MB</strong></td><td class="num">626.56 s, 70.0 GB</td></tr>
-<tr><td>PXD028735, raw timsTOF diaPASEF, 151,648 spectra (check set to warn; not a recommended use)</td><td class="num"><strong class="win">10.76 s, 864,815 tags</strong></td><td class="num">388.6 s, 0 spectra read</td></tr>
 <tr><td>Valid tag ranked first (PXD000001)</td><td class="num"><strong class="win">90.91%</strong></td><td class="num">88.69%</td></tr>
 <tr><td>Valid tag within top 50 (PXD000001)</td><td class="num">98.62%</td><td class="num">98.62%</td></tr>
 </tbody>
@@ -227,13 +248,13 @@ accuracy, not timing:</p>
 <p>FASTag's own defaults (gaps, deisotoping) rank a valid tag first more often than the
 DirecTag-matched settings: 93.1% vs 90.9% on PXD000001 (Orbitrap, Mascot truth), 67.3% vs 64.8% on
 PXD054073 (timsTOF ddaPASEF) and 53.8% vs 48.0% on PXD076528 (Astral DDA; both against Sage at 1% FDR).
-DirecTag's times and memory are from the same node with the same inputs, the same day (2026-12-07); its PXD000001
-accuracy is from the 2026-09-07 run
+DirecTag's PXD000001 accuracy is from the 2026-09-07 run
 (<a href="https://github.com/okohlbacher/FASTag/blob/main/doc/BENCHMARK-DirecTag.md">BENCHMARK-DirecTag.md</a>).
-Every number here, with
-the scripts, input checksums and per-run rows:
-<a href="https://github.com/okohlbacher/FASTag/tree/main/bench/results/site-why-1.21.3">speed</a> and
-<a href="https://github.com/okohlbacher/FASTag/tree/main/bench/results/accuracy-1.21.3">accuracy</a>.</p>
+Every number here, with its protocol, scripts and per-run figures:
+<a href="https://github.com/okohlbacher/FASTag/tree/main/bench/results/directag-bench-2">speed</a> and
+<a href="https://github.com/okohlbacher/FASTag/tree/main/bench/results/accuracy-1.21.3">accuracy</a>;
+per class, per size and one large timsTOF run measured on its own:
+<a href="https://github.com/okohlbacher/FASTag#performance">README, Performance</a>.</p>
 
 <p>On the default path memory is flat in the file size rather than proportional to it, so a run
 is bounded by threads, not by input (<code>-out_spectra</code> and a few reports keep per-run
