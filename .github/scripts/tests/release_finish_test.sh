@@ -91,11 +91,6 @@ fixtures() {
   events owner
   pushes "$SHA@2026-12-06T10:00:00Z"
   echo "0 11" > "$F/rc.ci.yml"; echo "0 12" > "$F/rc.windows.yml"; echo "0 13" > "$F/gui.check"
-  winyml "''"
-}
-winyml() {  # windows.yml at SHA with this SIGNPATH_PROJECT_SLUG value (as written in the file)
-  printf '{"content": "%s"}' "$(printf 'env:\n  # SIGNPATH_PROJECT_SLUG: a comment\n  SIGNPATH_PROJECT_SLUG: %s\n' "$1" | base64 | tr -d '\n')" \
-    > "$(fx "repos/o/r/contents/.github/workflows/windows.yml?ref=$SHA")"
 }
 pr() {  # state merged_at labels [head-repo head-ref]
   local j
@@ -130,7 +125,7 @@ decide() {  # expect-exit expect-result case-name [env...]
   local want_rc=$1 want=$2 name=$3; shift 3
   : > "$F/out"; : > "$F/lookups"
   env GITHUB_REPOSITORY=o/r GITHUB_OUTPUT="$F/out" GITHUB_STEP_SUMMARY=/dev/null FINISH_MSG="$F/msg" GH_TOKEN=ro \
-    RELEASE_OWNER=owner VERSION=$BR TRIGGER=gate RETRY_S=0 POLL_S=1 WAIT_S=2 SIGNPATH_SECRETS=false "$@" \
+    RELEASE_OWNER=owner VERSION=$BR TRIGGER=gate RETRY_S=0 POLL_S=1 WAIT_S=2 "$@" \
     bash "$S/release-finish.sh" decide > "$F/log" 2>&1
   local rc=$?
   if [ "$rc" = "$want_rc" ] && { [ -z "$want" ] || grep -qx "result=$want" "$F/out"; }; then ok "decide: $name"; else bad "decide: $name (rc $rc)" "$F/log"; fi
@@ -233,21 +228,15 @@ fixtures; echo 3 > "$F/rc.ci.yml"; decide 1 "" "gate: a run of the tree still go
 fixtures; echo 3 > "$F/rc.ci.yml"; ( sleep 1; echo "0 11" > "$F/rc.ci.yml" ) &
 decide 0 apply "gate: the lookup turns promotable during the wait: apply" WAIT_S=10
 wait
-# windows.yml's signing policy and signer, as its tag run will ask for them (kimi diff review: they were left out).
-fixtures; winyml "'my-project'"; decide 0 apply "SignPath secrets and project slug set: release-signing, the expected signer" SIGNPATH_SECRETS=true
-grep -qx "windows.yml sha=$SHA v=$V meta=windows_signing_policy=release-signing,windows_signer=SignPath Foundation check=1" "$F/lookups" \
-  && ok "decide: ... (default signer)" || bad "decide: signing meta" "$F/lookups"
-fixtures; winyml "'my-project'"; decide 0 apply "a configured signer is asked for" SIGNPATH_SECRETS=true WINDOWS_SIGNER="Some CA"
-grep -qx "windows.yml sha=$SHA v=$V meta=windows_signing_policy=release-signing,windows_signer=Some CA check=1" "$F/lookups" && ok "decide: ... Some CA" || bad "decide: signer" "$F/lookups"
-fixtures; decide 0 apply "secrets set but no project slug (windows.yml as today): none, none" SIGNPATH_SECRETS=true
-grep -q "meta=windows_signing_policy=none,windows_signer=none" "$F/lookups" && ok "decide: ... none" || bad "decide: slug empty" "$F/lookups"
-fixtures; winyml "'my-project'"; decide 0 apply "a slug but no secrets: none, none"
-grep -q "meta=windows_signing_policy=none,windows_signer=none" "$F/lookups" && ok "decide: ... none" || bad "decide: no secrets" "$F/lookups"
-fixtures; decide 1 "" "SIGNPATH_SECRETS not given: cannot tell, fail" SIGNPATH_SECRETS=
-fixtures; rm "$(fx "repos/o/r/contents/.github/workflows/windows.yml?ref=$SHA")"; decide 1 "" "windows.yml unreadable: fail"
-fixtures; printf '{"content": "%s"}' "$(base64 < "$S/../workflows/windows.yml" | tr -d '\n')" > "$(fx "repos/o/r/contents/.github/workflows/windows.yml?ref=$SHA")"
-decide 0 apply "this repository's windows.yml parses (its slug: empty, so none, none)" SIGNPATH_SECRETS=true
-grep -q "meta=windows_signing_policy=none,windows_signer=none" "$F/lookups" && ok "decide: ... none" || bad "decide: real windows.yml" "$F/log"
+# windows.yml's tag run asks its lookup with signing policy none and signer none (kimi diff review: the finisher
+# left the policy out). The finisher asks the same; this fails if windows.yml grows a signing path again (then the
+# finisher must derive it as windows.yml does). Holds with SignPath's empty slug (until #336) and without SignPath.
+WY="$S/../workflows/windows.yml"
+grep -qF "RC_META=\$(printf 'windows_signing_policy=%s\nwindows_signer=%s' \"\$policy\" \"\$signer\")" "$WY" \
+  && grep -Eq '^ +policy=none$' "$WY" && grep -Eq '^ +signer=none' "$WY" \
+  && { ! grep -Eq '^  SIGNPATH_PROJECT_SLUG:' "$WY" || grep -Eq "^  SIGNPATH_PROJECT_SLUG: ''$" "$WY"; } \
+  && ok "decide: windows.yml's tag run still asks with policy none, signer none (no signing path)" \
+  || bad "decide: windows.yml's signing policy changed: release-finish.sh's WIN_META must follow it"
 fixtures; echo unknown > "$F/gui.check"; decide 1 "" "GUI receipt lookup: an API error is unknown (fail, rerun), not pending" TRIGGER=dispatch
 grep -q "unknown, not absent" "$F/msg" && ok "decide: ... named unknown" || bad "decide: gui unknown" "$F/log"
 fixtures; echo none > "$F/gui.check"; decide 1 "" "GUI gate green but the publisher's receipt lookup takes no run: unpromotable, fail"
@@ -319,7 +308,7 @@ w=0; for d in "$W"/f*; do [ -s "$d/merges" ] && w=1; [ -s "$d/git" ] && w=1; don
 apply() {  # expect-exit case-name [env...]
   local want_rc=$1 name=$2; shift 2
   env GITHUB_REPOSITORY=o/r GITHUB_STEP_SUMMARY="$F/sum" FINISH_MSG="$F/msg" GH_TOKEN=ro RELEASE_OWNER=owner GIT=fakegit RETRY_S=0 \
-    PR=5 SHA=$SHA TAG=v$V VERSION=$V SIGNPATH_SECRETS=false "$@" bash "$S/release-finish.sh" apply > "$F/log" 2>&1
+    PR=5 SHA=$SHA TAG=v$V VERSION=$V "$@" bash "$S/release-finish.sh" apply > "$F/log" 2>&1
   local rc=$?
   [ "$rc" = "$want_rc" ] && ok "apply: $name" || bad "apply: $name (rc $rc)" "$F/log"
 }

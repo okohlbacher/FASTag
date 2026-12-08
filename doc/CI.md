@@ -1265,10 +1265,9 @@ Two workflows take a release from green candidates to a verified release without
   runner, latest attempt; exit 0 / 1 none / 2 not known / 3 a run of the tree still going). gui-matrix.yml:
   `wait-release-gates.sh gui vX.Y.Z <dir> 0` (the publisher's receipt lookup). None: "unpromotable", fail; an API
   error: fail, rerun. The copy it replaced (newest 50 completed dispatch runs, manifest only) could call a
-  promotable candidate unpromotable and miss an expired payload. windows.yml's lookup is asked with the signing
-  policy and signer its tag run will ask for: release-signing and `vars.WINDOWS_SIGNER` only when windows.yml's
-  `SIGNPATH_PROJECT_SLUG` (at the head commit) and the SignPath secrets are set, else none and none; the workflow
-  passes `SIGNPATH_SECRETS`, a boolean computed from the secrets, never the secrets. The lookups are main's
+  promotable candidate unpromotable and miss an expired payload. windows.yml's lookup is asked with signing policy
+  none and signer none, as its tag run asks (Windows ships unsigned; release_finish_test.sh fails if windows.yml
+  grows a signing path again). The lookups are main's
   copies; the tag run uses the tag tree's: the same as long as the release branch carries main's scripts. apply
   re-runs decide, so it has `actions: read` too.
 
