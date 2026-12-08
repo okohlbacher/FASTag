@@ -1,22 +1,31 @@
 # Changelog
 
-## Unreleased
+## 1.21.5 (2026-12-08)
+
+Maintenance release. **Output is byte-identical to 1.21.4**; defaults and options are unchanged.
 
 ### Fixed
 
 - `-qc_psm_calibration`: when the table cannot be read because it starts with a UTF-8 byte-order mark or holds a
   line of only spaces or tabs, the warning on stderr now says so. The table is refused as before and the report is
-  unchanged.
+  unchanged (#322).
 - A `-qc_out` TSV report no longer collects what only the mzQC document reads (native ids, selected-ion m/z, MS2
-  TIC and signal-to-noise). The report does not change.
-- The acquisition check no longer reads a Bruker `.d` or `.d.zip` path as if it were an mzML header.
+  TIC and signal-to-noise). The report does not change (#322).
+- The acquisition check no longer reads a Bruker `.d` or `.d.zip` path as if it were an mzML header (#322).
 - `buildtaxdb <proteomes> <out.taxdb>` writes the index beside the output and renames it into place, as `--pack` and
   `--unpack` do: a FASTag run that has the old index open no longer sees it truncated (Linux, macOS) or makes the
   build fail at the very end (Windows), and a full disk no longer leaves a half-written index. As for FASTag's own
   outputs, an output that is a symlink now replaces the file it points to (also for `--pack` and `--unpack`, which
-  replaced the link), and a replaced file keeps its permissions.
+  replaced the link), and a replaced file keeps its permissions (#320).
 - Windows: when an output cannot replace the earlier file because another program keeps that file open, the error
-  now says so and what to do, after the operating system's reason.
+  now says so and what to do, after the operating system's reason (#320).
+
+### Documentation
+
+- CI and release checks: the tag run's macOS install check runs on the project's own Mac in a clean room (#319);
+  the release scripts treat a GitHub API error as unknown and retry instead of failing (#323); two flaky app tests
+  are fixed (#321); Windows tests cover the output replacement (#320); doc/CI.md describes the Homebrew tap update
+  (#318).
 
 ## 1.21.4 (2026-12-07)
 
