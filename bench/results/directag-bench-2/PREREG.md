@@ -22,8 +22,11 @@ measure accuracy (accuracy-1.21.3, doc/BENCHMARK-DirecTag.md) or end-to-end work
 
 ## 2. Tools (frozen)
 
-- **FASTag 1.21.6**: release asset `FASTag-1.21.6-linux-x64.tar.gz`, sha256 checked against the GitHub release
-  digest when it is unpacked on dax; `bench2.sh` then pins `FASTag.bin` by its sha256 (`FT_SHA256`). If v1.21.6 is
+- **FASTag 1.21.6**: release asset `FASTag-1.21.6-linux-x64.tar.gz` (published 2026-12-08 05:14 CET), sha256
+  `1c1e733975138a0923bac044db72a8e8d18dcda413669b97aa8aaeca3a834918`, equal to the GitHub release digest, unpacked on
+  dax at `/scratch/kohlbach/directag-bench-2/opt/fastag-1.21.6`; `FASTag.bin` sha256
+  `2ef28440f2e9719140bc37a1c5303cea2b5bcf39bfe6c86c96de39d117971387` (`FT_SHA256`), version line `1.21.6 (OpenMS
+  3.7.0-pre-HEAD-2026-12-03)`. The release was out before freezing, so the fallback below is not expected to apply. If v1.21.6 is
   not published when staging is done, a first session runs the head of `main` built on dax (`FT_LABEL =
   fastag-main-<sha>`), and a second session with the 1.21.6 release re-runs **both tools** under the same protocol;
   the headline comes from the 1.21.6 session alone, and both sessions are published.
@@ -220,7 +223,8 @@ Accuracy; end-to-end conversion cost; other DirecTag builds or settings; other n
 - Harness smoke test (2026-12-08, dax, session `smoke1` in `/scratch/kohlbach/db2-smoke`): the full grid on one
   non-panel input (PXD069532 Sample_2.mgf) with FASTag 1.21.3, to check pinning, gating, parsing, statuses, the
   5211b18 cache step and the completeness check. It found two harness bugs (the busy-fraction awk, the session's
-  `runs.tsv` name), fixed before freezing. Its times were not compared.
+  `runs.tsv` name), fixed before freezing. Its times were not compared. The round-two harness ran the same grid
+  again (session `smoke3`, COMPLETE, grid check 0 missing/extra/duplicate) before freezing.
 
 ## 11. Review (2026-12-08, before freezing)
 
