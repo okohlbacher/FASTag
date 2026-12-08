@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (1.22.0)
+## 1.22.0 (2026-12-09)
 
 Output changes only for `-qc_psm_calibration` tables that were refused before, for interval ends that read
 `inf`, in the metadata of `-out_spectra` mzPeak archives, and for non-ASCII text in INI and mzML files (the OpenMS
@@ -39,7 +39,7 @@ that gives it stops with exit code 6; an INI of 1.21 that holds it at its defaul
   processes a job left running from its workspace before removing it. doc/CI.md.
 - **CI: SignPath dropped (#336).** The dormant Windows signing path is removed; the Windows build is unsigned, as
   every release so far. Asset names and release-candidate fields are unchanged. doc/SIGNING-macos-gui.md.
-- **App:** three changes from the owner's test of 1.21.6 on PXD000001 (owner feedback 2026-12-08). The Spectrum tab's
+- **App:** three changes from the owner's test of 1.21.6 on PXD000001 (owner feedback 2026-12-08, #343). The Spectrum tab's
   mass-error strip shows the step errors and summed line of every ladder line the plot draws (the b and the y line),
   each in its line's colour (the other line's dots hollow), also for a tag not on every peak, and its caption names
   each line as the plot does ("b", "as b?"); before, only the line of the tag drawn, and only when it lay on every
