@@ -46,6 +46,8 @@ namespace FASTag
       /// The chance control's fake steps (Da): no chemistry is 0.90-1.10 Da from another shift so often.
       std::vector<double> fake_steps = {0.90, 0.95, 1.05, 1.10};
       double chance_limit = 0.10;   ///< fake-step pairing allowed, as a share of the 13C grouping
+      /// Further steps grouped at every ladder rung tried, for Result::control only (a proof's fake steps); no effect.
+      std::vector<double> control_steps;
       double iso_cap = 0.00967;     ///< Da: half the 13C - deamidation separation
       double shift_min = 0.5;       ///< Da: rows nearer 0 get no composition
     };
@@ -100,6 +102,14 @@ namespace FASTag
       int family_units = 0;         ///< units of the family's modification
     };
 
+    /// One isotope grouping compose() ran: the parent minimum, the step (Da), and what it grouped.
+    struct ControlRow
+    {
+      std::uint64_t parent_min = 0;
+      double step = 0.0;
+      std::uint64_t rows = 0, spectra = 0;  ///< variant rows and their spectra
+    };
+
     /// compose()'s result.
     struct Result
     {
@@ -109,6 +119,8 @@ namespace FASTag
       std::uint64_t shifted = 0;    ///< samples in rows with |delta| >= shift_min
       std::uint64_t iso_parent_min = 0;  ///< the parent minimum the chance control chose; 0 = no grouping
       std::uint64_t iso_chance = 0;      ///< the fake-step pairing (spectra, most of any step) at that minimum
+      /// Every grouping run, in order: per ladder rung tried, 13C, the fake steps, the control steps.
+      std::vector<ControlRow> control;
     };
 
     /**

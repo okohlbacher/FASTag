@@ -6598,7 +6598,27 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         std::vector<bool> is_label;
         for (const FD::GapMod& m : compose_mods)
           is_label.push_back(m.name == "TMT6plex" || m.name == "TMTpro" || m.name == "iTRAQ4plex");
+        // Proof hook (PREREG-delta-shifts, like FASTAG_SPECIES_DUMP): FASTAG_DELTA_ISO_STEPS adds fake steps to
+        // the isotope chance control, recorded only; FASTAG_DELTA_ISO_DUMP writes every grouping run. No output changes.
+        if (const char* st = std::getenv("FASTAG_DELTA_ISO_STEPS"))
+        {
+          std::stringstream ss(st);
+          std::string x;
+          while (std::getline(ss, x, ',')) if (!x.empty()) cs.control_steps.push_back(std::strtod(x.c_str(), nullptr));
+        }
         comp = SC::compose(d_in, compose_mods, is_label, cs);
+        if (const char* dp = std::getenv("FASTAG_DELTA_ISO_DUMP"))
+        {
+          std::ofstream dump(dp);
+          dump << "parent_min\tstep\trows\tspectra\tchosen\n";
+          for (const SC::ControlRow& c : comp.control)
+          {
+            char num[32];
+            std::snprintf(num, sizeof num, "%.6f", c.step);
+            dump << c.parent_min << '\t' << num << '\t' << c.rows << '\t' << c.spectra << '\t'
+                 << (c.parent_min == comp.iso_parent_min ? 1 : 0) << '\n';
+          }
+        }
         const size_t nr = d_lines.size();
         for (size_t i = 0; i < nr; ++i)
         {

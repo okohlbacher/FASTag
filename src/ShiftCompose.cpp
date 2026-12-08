@@ -143,10 +143,12 @@ namespace FASTag
         }
         return link;
       };
-      auto grouped = [&](const std::vector<Link>& link) {
-        std::uint64_t g = 0;
+      // Grouped spectra, recorded for the control report (Result::control).
+      auto grouped = [&](const std::vector<Link>& link, std::uint64_t pm, double unit) {
+        std::uint64_t g = 0, r = 0;
         for (std::size_t i = 0; i < n; ++i)
-          if (link[i].parent >= 0) g += rows[i].spectra;
+          if (link[i].parent >= 0) { g += rows[i].spectra; ++r; }
+        res.control.push_back(ControlRow{pm, unit, r, g});
         return g;
       };
       // The run's own chance control: the smallest parent minimum of the ladder whose fake-step
@@ -155,9 +157,11 @@ namespace FASTag
       for (std::uint64_t pm : s.parent_ladder)
       {
         const std::vector<Link> link = group(C13, pm);
-        const std::uint64_t real = grouped(link);
+        const std::uint64_t real = grouped(link, pm, C13);
         std::uint64_t chance = 0;
-        for (double st : s.fake_steps) chance = std::max(chance, grouped(group(st, pm)));
+        for (double st : s.fake_steps) chance = std::max(chance, grouped(group(st, pm), pm, st));
+        // Extra steps (a proof's own fake steps), recorded only.
+        for (double st : s.control_steps) grouped(group(st, pm), pm, st);
         if (real == 0 || static_cast<double>(chance) > s.chance_limit * static_cast<double>(real)) continue;
         res.iso_parent_min = pm;
         res.iso_chance = chance;

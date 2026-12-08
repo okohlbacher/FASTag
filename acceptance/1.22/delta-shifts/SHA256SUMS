@@ -1,0 +1,9 @@
+27d6bb49021376e1502a930c62aa78503f1cc1db23b87abf7f25d95f50463b44  PREREG-delta-shifts.md
+de9c816e43c0f986b842af1645a57a856b3a462a8c18982d0f7e50b6d7aa266c  delta-shifts/score.py
+00b1e667b83c43b8a883cd645df6c84efab98642ea8d6f92d5ddc2114453e12f  delta-shifts/run.sh
+63de69a9743389aaead4c5769e146aa14fd344c8368f2eecebba6f6949d6687e  delta-shifts/runs.tsv
+bd4a937f92cd44f7289db4585d084d0a12661033ffaeaffee6d2c847cc3d551a  ../../src/ShiftCompose.cpp
+95940ef7d52e211ac76e6629528db4bde0992ed5f999a6ebbb48f89243fdbb41  ../../src/ShiftCompose.h
+3110507fdc4c8131e5f3b9f4a5efc6e38785c022ea10a70ab78372c430d6fa8d  ../../src/FASTag.cpp
+285c1b16cf6a945b70e6e8036fb52bf3fb3ae0b15ef450b7f20b4079da62207c  ../../src/CliParam.h
+c1ec6f57718c4f9ea84a975d9ef35a34ca542fcfcc7026aa21ff50f109caa106  ../../data/digest/massgap_mods.tsv

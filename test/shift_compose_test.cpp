@@ -229,6 +229,15 @@ int main(int argc, char** argv)
     check(y.iso_parent_min == 0, "no parent minimum passes the chance control: grouping off");
     check(y.rows[1].parent < 0 && y.rows[0].isotope_spectra == 0, "with grouping off no row is a variant");
     check(r.iso_parent_min == 3 && r.iso_chance == 0, "the C05-like rows: parent minimum 3, no fake pairing");
+    // The control report: the ladder rungs tried (13C first, then the fake steps), and the proof's extra steps.
+    check(x.control.size() == 3 * 5 && x.control[0].step == C13 && x.control[0].parent_min == 3 &&
+              x.control[10].parent_min == 10 && x.control[10].spectra == 10,
+          "the control report lists every grouping tried, the chosen rung's 13C grouping 10 spectra");
+    SC::Settings s2 = s;
+    s2.control_steps = {0.85, 1.15};
+    const SC::Result z = SC::compose(rr, mods, is_label, s2);
+    check(z.control.size() == 3 * 7 && z.iso_parent_min == x.iso_parent_min && z.rows[1].parent == x.rows[1].parent,
+          "control steps are recorded and change nothing");
   }
   check(SC::modName(FD::GapMod{"TMTpro", "TMTpro (K)", 0.5, 304.207146}) == "TMTpro/iTRAQ8plex",
         "TMTpro is written with iTRAQ8plex (1.8 mDa apart)");
