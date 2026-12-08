@@ -9,7 +9,13 @@
 #     nothing;
 #   - a disk image left mounted under the runner's work folder is detached
 #     at job start and job end (macOS only: hdiutil);
-#   - only mac-studio removes the fixed /tmp names of ci.yml's build steps.
+#   - only mac-studio removes the fixed /tmp names of ci.yml's build steps;
+#   - job-completed stops the processes the job left running from the
+#     workspace (executable or working directory inside it; one ignoring
+#     SIGTERM is killed), logged by name and pid only, while a process
+#     outside it, one in another runner's workspace and the hook's own
+#     ancestors (whose working directory is the workspace) are left alone,
+#     and a failing process listing signals nothing.
 # The hooks kill their Runner.Worker ancestor on a refusal; the copies here
 # match a name no process has, so that a refusal never kills the CI job
 # running this test (checked: exactly one line changed).
@@ -154,6 +160,54 @@ if [ "$(uname)" = Darwin ] && command -v hdiutil > /dev/null; then
   hdiutil detach "$W/elsewhere" -force > /dev/null 2>&1
 else
   echo "skip disk-image cases (no hdiutil: not macOS)"
+fi
+# Leftover processes of the workspace (owner decision 2026-12-08).
+# bg FILE DIR CMD...: CMD started in DIR, detached (reparented, as a
+# cancelled step's orphan is), its pid in FILE.
+bg() { local f=$1 dir=$2; shift 2; ( cd "$dir" && { "$@" > /dev/null 2>&1 & echo $! > "$f"; } ); }
+gone() { ! kill -0 "$1" 2>/dev/null || ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }
+if [ -x /usr/bin/python3 ]; then
+  for name in mac-studio mac-studio-test; do
+    job=test-macos; [ "$name" = mac-studio ] && job=build-macos
+    d=$(runner "$name"); ws="$d/_work/FASTag/FASTag"; sib="$W/$name-x/_work/FASTag/FASTag"
+    mkdir -p "$ws/dist/FASTag" "$sib" "$W/outside"
+    cp /bin/sleep "$ws/dist/FASTag/FASTag"
+    [ "$(uname)" != Darwin ] || codesign -f -s - "$ws/dist/FASTag/FASTag" > /dev/null 2>&1
+    bg "$W/p-exe" /tmp "$ws/dist/FASTag/FASTag" 300                       # the 2026-12-07 case: cwd /tmp, executable inside
+    bg "$W/p-cwd" "$ws" sleep 301                                          # cwd inside
+    bg "$W/p-term" "$ws/dist" bash -c 'trap "" TERM; while :; do sleep 1; done'   # ignores SIGTERM
+    bg "$W/p-out" "$W/outside" sleep 302                                   # outside
+    bg "$W/p-sib" "$sib" sleep 303                                         # another runner's workspace
+    sleep 1
+    t0=$(date +%s)
+    ( cd "$ws" && hook "$d" job-completed "$job" ); rc=$?
+    secs=$(( $(date +%s) - t0 ))
+    [ "$rc" = 0 ] && ok "$name job-completed: exits 0 with its working directory in the workspace" || bad "$name job-completed exit $rc" "$W/out"
+    gone "$(cat "$W/p-exe")" && gone "$(cat "$W/p-cwd")" && gone "$(cat "$W/p-term")" \
+      && ok "$name job-completed: stops the workspace's leftovers (executable inside, cwd inside, one ignoring SIGTERM)" \
+      || bad "$name job-completed: stops the workspace's leftovers" "$d/_diag/hooks.log"
+    ! gone "$(cat "$W/p-out")" && ! gone "$(cat "$W/p-sib")" \
+      && ok "$name job-completed: leaves a process outside and one in another runner's workspace alone" \
+      || bad "$name job-completed: leaves other processes alone" "$d/_diag/hooks.log"
+    l=$(grep 'leftover processes' "$d/_diag/hooks.log")
+    grep -q "stopped: .*FASTag\[$(cat "$W/p-exe")\]" <<< "$l" && grep -q "sleep\[$(cat "$W/p-cwd")\]" <<< "$l" \
+      && grep -q "killed: .*bash\[$(cat "$W/p-term")\]" <<< "$l" && ! grep -q -e "$W" -e ' 30[0-9]' -e 'trap' <<< "$l" \
+      && ok "$name job-completed: logged by name and pid, no paths or arguments" || bad "$name job-completed: the log line" "$d/_diag/hooks.log"
+    [ "$secs" -lt 30 ] && ok "$name job-completed: done in ${secs} s" || bad "$name job-completed took ${secs} s"
+    [ -z "$(ls -A "$ws")" ] && ok "$name job-completed: the workspace is emptied after" || bad "$name job-completed: workspace emptied"
+    kill "$(cat "$W/p-out")" "$(cat "$W/p-sib")" 2>/dev/null
+  done
+  # A process listing that fails: nothing is signalled, the hook still exits 0.
+  d=$(runner mac-studio-test); ws="$d/_work/FASTag/FASTag"
+  bg "$W/p-cwd" "$ws" sleep 304
+  printf '#!/bin/sh\nexit 1\n' > "$W/bin/ps"; chmod +x "$W/bin/ps"
+  ( cd "$ws" && hook "$d" job-completed test-macos ); rc=$?
+  rm -f "$W/bin/ps"
+  [ "$rc" = 0 ] && ! gone "$(cat "$W/p-cwd")" && grep -q 'leftover processes NOT CHECKED' "$d/_diag/hooks.log" \
+    && ok "a failing process listing: nothing signalled, logged, exit 0" || bad "a failing process listing" "$d/_diag/hooks.log"
+  kill "$(cat "$W/p-cwd")" 2>/dev/null
+else
+  echo "skip leftover-process cases (no /usr/bin/python3)"
 fi
 echo "studio_hooks_test: $passed passed, $failed failed"
 [ "$failed" = 0 ]

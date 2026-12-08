@@ -6,7 +6,7 @@
 # 3.28: the floor .github/env/openms.yml (and so every CI and release build)
 # guarantees; README, BUILDING.md and BOM.md state the same.
 cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
-project(FASTag VERSION 1.21.5 LANGUAGES CXX)
+project(FASTag VERSION 1.21.6 LANGUAGES CXX)
 # Policy CMP0155 (NEW from 3.28) would scan every C++23 source for module
 # imports, which needs clang-scan-deps beside clang; FASTag uses no modules.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -1197,8 +1197,9 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/vendor_bundle.py)
   set_tests_properties(vendor_bundle_gatekeeper_test PROPERTIES SKIP_RETURN_CODE 77)
 
-  # ci.yml's "Why macOS killed a test process" (.github/scripts/macos_kill_reasons.py)
-  # on a synthetic ctest.log and crash reports: the CODESIGNING kill of 2026-12-07.
+  # ci.yml's step Test on macOS (.github/scripts/macos_kill_reasons.py: why macOS killed a
+  # test process, and --rerun-list, the once re-run of code-signing kills) on a synthetic
+  # ctest.log and crash reports: the CODESIGNING kill of 2026-12-07.
   add_test(NAME macos_kill_reasons_test
            COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$0\" \"\$1\""
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/macos_kill_reasons_test.py
