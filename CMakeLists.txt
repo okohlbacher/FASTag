@@ -796,6 +796,11 @@ if(FASTAG_BUILD_TESTS)
   add_test(NAME baseline_interface_report_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/baseline_interface_report_test.sh
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_interface_report.sh)
+  # The node gates' appended-columns rule (/ceph gate.sh, tools/gate_new_cases.sh): 1.21.6's -delta_out and
+  # -delta_counts_out pass against older refs only with the reference's columns and keys byte for byte.
+  add_test(NAME gate_appended_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gate_appended_test.sh
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_compat.sh)
 
   # 1.12 CLI tests against the real binary, one anchored block per cluster in
   # the order E, A, D, F. A cluster adds its add_test calls only inside its
