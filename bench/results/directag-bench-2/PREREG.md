@@ -255,4 +255,43 @@ session is marked provisional; class and tier tables carry the attaining runs.
 
 ## 12. Amendments
 
-None.
+### Amendment 1 (2026-12-08, after the timings of session main-1216 had been read; tag `prereg/directag-bench-2a`)
+
+**What happened.** Session `main-1216` (frozen tag `prereg/directag-bench-2`, FASTag 1.21.6, dax, 2026-12-08 06:30 to
+10:19 CET) ended COMPLETE (grid check 0 missing, extra or duplicate). Under §7.5 it produced **no general wording**:
+FASTag refused every A1 run (`FASTAG_REFUSED reason=raw_dia`). A1 (PXD080350 `Astral_MSP2501323_GV32_N1`) is a
+narrow-window DIA run: its MS2 cycle through the same 300 isolation windows of 2 m/z (381.4–980.7 m/z), all
+uncharged. The §4 rule (isolation width ≤ 2 m/z in the first MS2) did not catch that, so A1 should never have been
+in the panel; this is a selection error, not a measurement result. The other 11 runs passed FASTag's acquisition
+check as DDA in `main-1216` (no refusal). **The timings of `main-1216` for all 12 runs have been read** (DirecTag/FASTag
+ratios of the 11 other runs, reported to the owner); `main-1216` is kept unchanged as an immutable record and
+published with the result.
+
+**Owner decision (2026-12-08):** replace A1 by a public Orbitrap Astral DDA run chosen by a mechanical rule and verified
+as DDA before any timing, then run a new full session; every other frozen rule stays as it is.
+
+**Replacement rule (mechanical, applied once).** Candidates: the Orbitrap Astral rows of the frozen candidate frame
+`candidates-probe.tsv` (13 rows) whose first-MS2 filter string carries Thermo's data-dependent flag (` d ` before
+`Full ms2`). Among them, take the one with the most spectra that passes both checks on its mirror mzML: (1) FASTag
+1.21.6's own acquisition check reports DDA (no refusal); (2) a header scan of the first 60 MB finds at least 50 % of
+the MS2 with distinct precursor m/z (two decimals) and at least 90 % with a charge state. If no candidate passes, the
+panel has 11 runs without an Astral class and the other rules apply unchanged. The rule uses no timing.
+
+**Result of the rule (2026-12-08, `data`, untimed).** One candidate carries the flag: PXD061848
+`2023107_Demo_Beatson_TMT_11SPD_F7` (Orbitrap Astral, TMT, 144,791 spectra, isolation 0.5 m/z). (1) FASTag 1.21.6:
+"Acquisition check: DDA (no repeating window scheme (periodicity 0.02 over 2259 repeat gaps, cycle 5, 1719 distinct
+precursor m/z, 0% uncharged, 4000 MS2 probed))"; that verification run tagged the file at 16 threads, and only its
+check and count lines were read (116,619 MS2). (2) Header scan: 1,220 MS2, 987 distinct precursor m/z (81 %), 1,220
+with a charge state (100 %), all with the ` d ` flag. It becomes run **A2** (class astral, tier by MGF blocks per §7.7,
+route `fc-mgf`, mzML for arm B1, 0.02 Da). Every mention of A1 in §4 and §6.4 now reads A2.
+
+**What else changes.** Only `runs.tsv` (the A1 row replaced by A2) and `SHA256SUMS`. A new session re-measures **all 12
+runs, both tools**, under the frozen `bench2.sh` and `summarize.py`; the headline comes from that session alone, not
+from `main-1216`, and no row of `main-1216` is reused. Staging of A2 uses the frozen `stage2.sh` (the other 11 inputs
+are unchanged and their staging markers are verified, not redone); A1's staged files are removed from the input set.
+
+**Bias.** The swap is decided by a rule that reads only acquisition metadata, applied to a candidate frame frozen
+before any timing, and the replacement was fixed before it was timed. The 11 runs whose ratios were read stay in the
+panel as they are and are measured again. What the reading of `main-1216` could still influence is the decision to
+re-run at all rather than to keep the no-wording outcome; that decision is the owner's, recorded here, and both
+sessions are published.
