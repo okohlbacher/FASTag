@@ -73,13 +73,13 @@ is tagged by both tools from the same MGF, written once before timing:
 
 | route | runs | how |
 |---|---|---|
-| `fc-mgf` | O1–O3, I1–I3, Q2, A1 | FileConverter `-in <mzML> -out <id>.mgf -out_type mgf` from the mzML in `runs.tsv` (O1: the deposited mzML; Q2: msconvert 3.0.26175 of the deposited wiff; others: the mirror's FileConverter conversion of the deposited RAW) |
+| `fc-mgf` | O1–O3, I1–I3, A1 | FileConverter `-in <mzML> -out <id>.mgf -out_type mgf` from the mzML in `runs.tsv` (O1: the deposited mzML; others: the mirror's FileConverter conversion of the deposited RAW) |
 | `alphatims-mgf` | T1–T3 | the deposited `.d` (zip or 7z; exactly one `.d` with `analysis.tdf`) → `alphatims export mgf --centroiding_window 5 --keep_n_most_abundant_peaks -1` → `mgf-filter` (exported and kept block counts recorded) |
-| `deposited-mgf` | Q1 | the deposited MGF as is |
+| `deposited-mgf` | Q1, Q2 | the deposited MGF as is (Q2: FileConverter refused the msconvert 3.0.26175 mzML of this run, a spectrum exceeding its 10,000-peak MGF limit, found in staging before freezing) |
 
 Every output is written to a `.part` path, checked (BEGIN/END IONS counts equal and > 0), then renamed; an
 interrupted run is redone, never resumed. Source files are hashed. The staged set must equal the set `runs.tsv`
-implies (12 MGFs, 8 mzMLs for arm B1), is copied to dax `/scratch/kohlbach/directag-bench-2/in` with `rsync
+implies (12 MGFs, 7 mzMLs for arm B1), is copied to dax `/scratch/kohlbach/directag-bench-2/in` with `rsync
 --delete`, and is verified there by sha256 (`inputs.sha256`) with its MGF block counts (`inputs.tsv`).
 
 The MGF removes work that DirecTag does on mzML (its ProteoWizard read and centroiding pass) and moves FASTag off its
@@ -113,7 +113,7 @@ analyser, so FASTag's per-analyser tolerance cannot act). No other option. LC_AL
 4. **Arms.**
    - **A (primary)**: FASTag and DirecTag 1.4.21142 on the MGF, threads 128, 32, 8, 1, 3 reps each; which tool runs
      first alternates by input and rep (input i, rep r: FASTag first iff i + r is even).
-   - **B1 (secondary)**: FASTag on the run's mzML (O1–O3, I1–I3, Q2, A1), after its own warm-up, same threads, 3 reps.
+   - **B1 (secondary)**: FASTag on the run's mzML (O1–O3, I1–I3, A1), after its own warm-up, same threads, 3 reps.
    - **B2 (secondary)**: DirecTag 5211b18 on the MGF, 128 threads, after its own warm-up (which decides its
      readability by the same rule), 3 reps.
 5. **CPU set.** A run with T threads is pinned (`taskset`) to the same T physical cores for both tools: the first T
@@ -193,8 +193,12 @@ Accuracy; end-to-end conversion cost; other DirecTag builds or settings; other n
   250403_P2572A_Tragelaphus_strepsiceros. FASTag 1.21.3 read every input (11,463 MS2 from the I1 MGF).
 - Header probes of the mirror's mzML (instrument, first MS2 filter, isolation width, spectrum count) and the
   ddaPASEF check of T1 and T3 (`analysis.tdf`).
-- Staging with the pre-review `stage2.sh` started on `data` on 2026-12-08 04:57 CET (conversions only); its outputs
-  are discarded and the inputs staged again with the frozen script.
+- Staging with the pre-review `stage2.sh` started on `data` on 2026-12-08 04:57 CET (conversions only; it stopped at
+  Q2, see §4); its outputs are discarded and the inputs staged again with the frozen script.
+- Harness smoke test (2026-12-08, dax, session `smoke1` in `/scratch/kohlbach/db2-smoke`): the full grid on one
+  non-panel input (PXD069532 Sample_2.mgf) with FASTag 1.21.3, to check pinning, gating, parsing, statuses, the
+  5211b18 cache step and the completeness check. It found two harness bugs (the busy-fraction awk, the session's
+  `runs.tsv` name), fixed before freezing. Its times were not compared.
 
 ## 11. Review (2026-12-08, before freezing)
 

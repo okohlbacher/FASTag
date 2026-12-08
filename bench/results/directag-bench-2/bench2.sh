@@ -36,7 +36,7 @@ expected=$(tail -n +2 "$RUNS" | awk -F'\t' '{print $1".mgf"; if ($8!="-") print 
 present=$(cd $B/in && ls | sort)
 [ "$expected" = "$present" ] || die "input set differs from runs.tsv: $(diff <(echo "$expected") <(echo "$present") | tr '\n' ' ')"
 ( cd $B/in && sha256sum -c $B/inputs.sha256 ) >> $W/preflight.txt 2>&1 || die "input digests"
-cp "$RUNS" $B/inputs.sha256 $B/inputs.tsv $W/
+cp "$RUNS" $W/runs.tsv; cp $B/inputs.sha256 $B/inputs.tsv $W/
 sha256sum "$RUNS" "$0" > $W/frozen-files.sha256
 # the 5211b18 cache: written once, before any timing, by an uncounted run of that build on I1 (PREREG 6.2)
 if [ ! -s $DT2CACHE ]; then
@@ -66,13 +66,13 @@ busy() { # comma list -> mean busy fraction over 5 s
   a=$(grep -E '^cpu[0-9]+ ' /proc/stat); sleep 5; b=$(grep -E '^cpu[0-9]+ ' /proc/stat)
   awk -v set="$1" 'BEGIN{n=split(set,s,","); for(i=1;i<=n;i++) want["cpu" s[i]]=1}
     NR==FNR{ if($1 in want){t=0; for(i=2;i<=NF;i++) t+=$i; T0[$1]=t; I0[$1]=$5+$6}; next }
-    { if($1 in want){t=0; for(i=2;i<=NF;i++) t+=$i; dt=t-T0[$1]; di=$5+$6-I0[$1]; if(dt>0){s+= (dt-di)/dt; k++}} }
-    END{ printf "%.4f", (k? s/k : 1) }' <(echo "$a") <(echo "$b")
+    { if($1 in want){t=0; for(i=2;i<=NF;i++) t+=$i; dt=t-T0[$1]; di=$5+$6-I0[$1]; if(dt>0){acc+= (dt-di)/dt; k++}} }
+    END{ printf "%.4f", (k? acc/k : 1) }' <(echo "$a") <(echo "$b")
 }
 gate() { # cpuset -> "wait_s busy contended"
   local w0=$(date +%s) l bz
   while :; do
-    l=$(cut -d' ' -f1 /proc/loadavg); bz=$(busy "$1")
+    l=$(cut -d' ' -f1 /proc/loadavg); bz=$(busy "$1"); [ -n "$bz" ] || bz=1
     awk -v l=$l -v n=$N -v g=$GATE -v b=$bz -v m=$BUSY 'BEGIN{exit !((l/n)<g && b<m)}' && { echo "$(( $(date +%s) - w0 )) $bz 0"; return; }
     [ $(( $(date +%s) - w0 )) -gt $GATE_MAX_WAIT ] && { echo "$(( $(date +%s) - w0 )) $bz 1"; return; }
     sleep 10
