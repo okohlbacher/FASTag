@@ -2677,12 +2677,49 @@ jobs:
           # The shared Configure, Build and validator steps read this.
           grep -q '^reuse=true$' "$GITHUB_OUTPUT" && echo "TESTS_REUSED=true" >> "$GITHUB_ENV" || true
 
+      # macOS: the restored OpenMS searches only this job's own directories.
+      # The pinned macOS install was built on the Studio's runner mac-studio, so
+      # libOpenMS*.dylib search that runner's conda environment
+      # (~/gh-runners/FASTag.noindex/home/micromamba/envs/fastag/lib) first. The
+      # test runner mac-studio-test is the same macOS user: while a build job
+      # of mac-studio had its environment, this job's FASTag loaded libxml2,
+      # libcurl, ... from THAT environment, and a FASTag starting while that
+      # runner's micromamba re-linked libxml2.16.dylib was killed ("Code
+      # Signature Invalid", "Invalid Page"; 2026-12-07/08, doc/CI.md "Two
+      # runners"). Another runner's environment lib becomes this job's, any
+      # other foreign absolute LC_RPATH goes, changed files are re-signed ad
+      # hoc; nothing foreign may remain. After the OpenMS identity was recorded
+      # and the cache saved (both see the pinned bytes); test jobs only (the
+      # build job's paths are its own, and its bundle step rewrites them).
+      - name: OpenMS searches only this job's directories (macOS)
+        if: runner.os == 'macOS' && steps.test-reuse.outputs.reuse != 'true'
+        shell: bash -el {0}
+        run: bash .github/scripts/macos-local-rpaths.sh openms-install "$CONDA_PREFIX" "$GITHUB_WORKSPACE"
+
       - *s09
       - *s10
       - *s11
       - *s12
       - *s13
       - *s14
+      # And the proof at run time: every image the built FASTag loads (dyld's
+      # own list) is this job's (environment, workspace) or the system's.
+      - name: FASTag loads only this job's libraries (macOS)
+        if: runner.os == 'macOS' && steps.test-reuse.outputs.reuse != 'true'
+        shell: bash -el {0}
+        run: |
+          set -euo pipefail
+          DYLD_PRINT_LIBRARIES=1 build/FASTag --help > /dev/null 2> "$RUNNER_TEMP/dyld.log" || true
+          grep -q '/libOpenMS\.dylib$' "$RUNNER_TEMP/dyld.log" \
+            || { echo "::error::dyld printed no libOpenMS (DYLD_PRINT_LIBRARIES not honoured?)"; head -20 "$RUNNER_TEMP/dyld.log"; exit 1; }
+          P=$(cd "$CONDA_PREFIX" && pwd -P) W=$(cd "$GITHUB_WORKSPACE" && pwd -P)
+          sed -n 's/^dyld\[[0-9]*\]: \(<[0-9A-Fa-f-]*> \)\{0,1\}\(\/.*\)$/\2/p' "$RUNNER_TEMP/dyld.log" | sort -u > "$RUNNER_TEMP/dyld.paths"
+          bad=$(awk -v a="$CONDA_PREFIX/" -v b="$P/" -v c="$GITHUB_WORKSPACE/" -v d="$W/" \
+            'index($0, a) != 1 && index($0, b) != 1 && index($0, c) != 1 && index($0, d) != 1 && index($0, "/usr/lib/") != 1 && index($0, "/System/") != 1' \
+            "$RUNNER_TEMP/dyld.paths")
+          [ -z "$bad" ] || { echo "::error::FASTag loads libraries from outside this job:"; echo "$bad"; exit 1; }
+          echo "FASTag loads $(wc -l < "$RUNNER_TEMP/dyld.paths") images, every one this job's or the system's; libxml2:"
+          grep 'libxml2' "$RUNNER_TEMP/dyld.paths" || true
       - *s15
       - *s15s
       - *s16
