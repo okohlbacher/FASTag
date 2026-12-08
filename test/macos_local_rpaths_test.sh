@@ -16,6 +16,8 @@
 #   6. a file that is not Mach-O (and a Java-class-like cafebabe file) is left alone;
 #   7. two foreign environments in one file, and an extensionless executable
 #      under bin/: the first becomes this one's lib, the second goes.
+# Run inside an activated conda env too (INSTALL_NAME_TOOL/OTOOL set to cctools'
+# names, as conda's activation does): the script must not take them.
 # Usage: macos_local_rpaths_test.sh SCRIPT [CXX]
 set -u
 [ "$(uname -s)" = Darwin ] || { echo "SKIP: not macOS"; exit 77; }
@@ -24,6 +26,7 @@ CXX=${2:-${CXX:-c++}}
 for t in "$CXX" /usr/bin/otool /usr/bin/install_name_tool /usr/bin/codesign; do
   command -v "$t" >/dev/null 2>&1 || { echo "SKIP: no $t"; exit 77; }
 done
+export INSTALL_NAME_TOOL=arm64-apple-darwin20.0.0-install_name_tool OTOOL=arm64-apple-darwin20.0.0-otool
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 W=$(cd "$W" && pwd -P)
@@ -111,7 +114,7 @@ out=$(bash "$S" --check "$WS/openms-install" "$OWN" "$WS" 2>&1); rc=$?
 { [ $rc = 1 ] && grep -q "searches $WS/\.\./" <<<"$out"; } && ok "a '..' path is not taken as inside a root" \
   || { bad "a '..' path: rc $rc"; echo "$out"; }
 # a failing otool is an error, never "no rpaths"
-out=$(OTOOL=/usr/bin/false bash "$S" --check "$WS/openms-install" "$OWN" "$WS" 2>&1); rc=$?
+out=$(RPATHS_OTOOL=/usr/bin/false bash "$S" --check "$WS/openms-install" "$OWN" "$WS" 2>&1); rc=$?
 { [ $rc = 1 ] && grep -q "otool -l failed" <<<"$out"; } && ok "a failing otool fails the check" || { bad "failing otool: rc $rc"; echo "$out"; }
 # a fat file is refused, not half-checked
 lipo -create "$TOP" -output "$WS/openms-install/lib/libfat.dylib" 2>/dev/null || cp "$TOP" "$WS/openms-install/lib/libfat.dylib"

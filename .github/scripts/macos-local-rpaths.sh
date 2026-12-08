@@ -26,7 +26,9 @@
 #
 # Tools: Apple's, from /usr/bin (the activated conda environment ships cctools
 # and sigtool's codesign, whose behaviour is not this script's contract);
-# INSTALL_NAME_TOOL, OTOOL, CODESIGN override them. Each change is printed and
+# RPATHS_INSTALL_NAME_TOOL, RPATHS_OTOOL, RPATHS_CODESIGN override them (tests). Not
+# INSTALL_NAME_TOOL/OTOOL: conda's cctools activation exports those, naming its own
+# arm64-apple-darwin20.0.0-* tools (the first CI run of this script met exactly that). Each change is printed and
 # listed in the job summary: the OpenMS identity (recorded before this runs)
 # describes the pinned bytes, this step changes only LC_RPATHs and the ad-hoc
 # signature of the files it names.
@@ -38,9 +40,9 @@ if [ "${1:-}" = --check ]; then check_only=1; shift; fi
 dir=$1 prefix=${2%/}; shift 2
 [ -d "$dir" ] || { echo "::error::macos-local-rpaths: no directory $dir"; exit 1; }
 [ -n "$prefix" ] && [ -d "$prefix/lib" ] || { echo "::error::macos-local-rpaths: no $prefix/lib (the conda environment)"; exit 1; }
-INT=${INSTALL_NAME_TOOL:-/usr/bin/install_name_tool}
-OT=${OTOOL:-/usr/bin/otool}
-CS=${CODESIGN:-/usr/bin/codesign}
+INT=${RPATHS_INSTALL_NAME_TOOL:-/usr/bin/install_name_tool}
+OT=${RPATHS_OTOOL:-/usr/bin/otool}
+CS=${RPATHS_CODESIGN:-/usr/bin/codesign}
 for t in "$INT" "$OT" "$CS"; do
   [ -x "$t" ] || { echo "::error::macos-local-rpaths: no $t"; exit 1; }
 done
