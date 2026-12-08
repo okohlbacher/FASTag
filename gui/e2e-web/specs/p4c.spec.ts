@@ -103,7 +103,7 @@ test('the mass-gap chart: thin sticks, Unimod marks, legend, hover and keyboard 
   // ±600 Da though this run has shifts beyond it; the caption counts them
   // and All gaps is one click away.
   await expect(chart.getByRole('button', { name: '±600 Da' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(chart.locator('.footnote')).toContainText('69 gap peaks (69 spectra) lie outside this range: All gaps shows them.')
+  await expect(chart.locator('.footnote')).toContainText('69 gap peaks (69 spectra) lie outside this range: choose All gaps to see them.')
   // Thin marks: 2 px sticks; hairline marks.
   expect(await chart.locator('.mg-stick').first().evaluate((e) => getComputedStyle(e).strokeWidth)).toBe('2px')
   expect(await chart.locator('.mg-mark').first().evaluate((e) => getComputedStyle(e).strokeWidth)).toBe('1px')

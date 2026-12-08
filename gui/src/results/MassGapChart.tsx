@@ -58,6 +58,26 @@ const PH = H - M.t - M.b
 
 const MIN_HIT = 2
 
+// Direct labels: an estimated width per character of .mg-label (11 px,
+// tabular figures), the space kept between two labels, and the two rows.
+const LABEL_CHAR = 6.2
+const LABEL_SEP = 8
+const LABEL_ROW_Y = [M.t - 10, M.t - 23]
+/// Where a direct label at @p x is drawn: kept inside the plot, anchored at
+/// its start or end near an edge.
+function labelAt(x: number): { at: number; anchor: 'start' | 'middle' | 'end' } {
+  return {
+    at: Math.min(W - M.r, Math.max(M.l, x)),
+    anchor: x < M.l + 80 ? 'start' : x > W - M.r - 80 ? 'end' : 'middle'
+  }
+}
+/// The x extent of a direct label at @p x, as drawn by labelAt.
+function labelSpan(x: number, text: string): [number, number] {
+  const w = text.length * LABEL_CHAR
+  const { at, anchor } = labelAt(x)
+  return anchor === 'start' ? [at, at + w] : anchor === 'end' ? [at - w, at] : [at - w / 2, at + w / 2]
+}
+
 const da = (v: number, d = 4): string => (v > 0 ? `+${fmt(v, d)}` : v < 0 ? `−${fmt(-v, d)}` : '0')
 
 /// The modification window (Da either side of 0): common modifications,
@@ -93,10 +113,10 @@ export function gapDomain(bins: GapBin[], range: GapRange): [number, number] {
 
 /// The range the chart opens at: the modification window, unless no gap
 /// lies in it (then the central 98 %). The caption counts the gap peaks and
-/// spectra outside the range shown, and says that All gaps shows them (owner
-/// feedback 2026-12-08). Before, one shift outside the window (C-M9) opened
-/// every gap: on PXD000001 one placement at −4,778 Da squeezed the TMT6plex
-/// peak at +229 Da into a corner.
+/// spectra outside the range shown, and says to choose All gaps to see them
+/// (owner feedback 2026-12-08). Before, one shift outside the window (C-M9)
+/// opened every gap: on PXD000001 one placement at −4,778 Da squeezed the
+/// TMT6plex peak at +229 Da into a corner.
 export function initialRange(bins: GapBin[]): GapRange {
   const [lo, hi] = gapDomain(bins, 'mods')
   return bins.some((b) => b.gap >= lo && b.gap <= hi) ? 'mods' : 'central'
@@ -144,7 +164,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
   const [range, setRange] = useState<GapRange>(() => initialRange(bins))
   const [view, setView] = useState<'chart' | 'table'>('chart')
   // Only the marks near a gap peak by default: every bundled delta (all lie
-  // within −150 to +400 Da, inside every range) would swamp a run's few bars.
+  // within ±400 Da, inside the ±600 Da window) would swamp a run's few bars.
   const [allMarks, setAllMarks] = useState(false)
   const [active, setActive] = useState<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
@@ -180,12 +200,16 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
   const marks = allMarks ? marksIn(lo, hi) : marksIn(lo, hi).filter((m) => hit.has(m.name))
 
   // Direct labels, sparingly: the CLI's explained peaks, then the fullest
-  // shifted bins that sit on a mark; at most 5, never two within 70 px.
-  const labels: { x: number; text: string }[] = []
+  // shifted bins that sit on a mark; at most 4, in two rows. A label goes in
+  // the lower row when it clears the labels there, else in the upper; one
+  // within 1 Da of a label placed names the same mass and is left out. At
+  // ±600 Da, TMT6plex (+229.163) and 2 × TMT6plex (+458.326) lie 140 units
+  // apart, too close for one row (owner feedback 2026-12-08).
+  const labels: { x: number; mass: number; text: string; row: number; span: [number, number] }[] = []
   const candidates = [
     ...peaks
       .filter((p) => p.delta != null && p.delta >= lo && p.delta <= hi && p.explainedBy !== 'none')
-      .map((p) => ({ x: x(p.delta!), text: `${da(p.delta!, 3)} ${p.explainedBy}` })),
+      .map((p) => ({ x: x(p.delta!), mass: p.delta!, text: `${da(p.delta!, 3)} ${p.explainedBy}` })),
     // A bin is named from the CLI's own assignment (its recon interpretations);
     // a bundled delta names it only when the window is the CLI's (a mass-gap
     // report); with an assumed window the label is the mass alone.
@@ -194,13 +218,16 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
       .sort((a, b) => b.h - a.h)
       .map((d) => {
         const name = binName(d.bin) ?? (windowAssumed ? null : d.mark!.name)
-        return { x: d.x, text: name ? `${da(d.bin.gap, 3)} ${name}` : da(d.bin.gap, 3) }
+        return { x: d.x, mass: d.bin.gap, text: name ? `${da(d.bin.gap, 3)} ${name}` : da(d.bin.gap, 3) }
       })
   ]
   for (const c of candidates) {
     if (labels.length >= 4) break
-    if (labels.some((l) => Math.abs(l.x - c.x) < 140)) continue
-    labels.push(c)
+    if (labels.some((l) => Math.abs(l.mass - c.mass) < 1)) continue
+    const span = labelSpan(c.x, c.text)
+    const row = [0, 1].find((r) => labels.every((l) => l.row !== r || span[1] + LABEL_SEP <= l.span[0] || span[0] - LABEL_SEP >= l.span[1]))
+    if (row === undefined) continue
+    labels.push({ ...c, row, span })
   }
 
   const shown = active ?? hover
@@ -260,7 +287,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
     `shown ${da(lo, 0)} to ${da(hi, 0)} Da` +
     (zero ? `; the zero bin (${fmt(zero.bin.spectra)}) is cut at ${fmt(yTop)}` : '') +
     (outside
-      ? `; ${fmt(outside)} gap ${outside === 1 ? 'peak' : 'peaks'} (${fmt(outsideSpectra)} ${outsideSpectra === 1 ? 'spectrum' : 'spectra'}) ${outside === 1 ? 'lies' : 'lie'} outside this range: All gaps shows ${outside === 1 ? 'it' : 'them'}`
+      ? `; ${fmt(outside)} gap ${outside === 1 ? 'peak' : 'peaks'} (${fmt(outsideSpectra)} ${outsideSpectra === 1 ? 'spectrum' : 'spectra'}) ${outside === 1 ? 'lies' : 'lie'} outside this range: choose All gaps to see ${outside === 1 ? 'it' : 'them'}`
       : '')
 
   const tableCols: Column[] = [
@@ -433,13 +460,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
                   </text>
                 ))}
               {labels.map((l) => (
-                <text
-                  key={`l${l.x}`}
-                  className="mg-label"
-                  x={Math.min(W - M.r, Math.max(M.l, l.x))}
-                  y={M.t - 10}
-                  textAnchor={l.x < M.l + 80 ? 'start' : l.x > W - M.r - 80 ? 'end' : 'middle'}
-                >
+                <text key={`l${l.x}`} className="mg-label" x={labelAt(l.x).at} y={LABEL_ROW_Y[l.row]} textAnchor={labelAt(l.x).anchor} data-row={l.row}>
                   {l.text}
                 </text>
               ))}

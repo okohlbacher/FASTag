@@ -23,6 +23,7 @@ import ext2Massgap from '../fixtures/cli/v112-pxd014764-recon-ext2/run.massgap.t
 import ecoliMassgap from '../fixtures/cli/v1111-ecoli-recon-loc/run.massgap.tsv?raw'
 import ecoliMzTab from '../fixtures/cli/v1111-ecoli-recon-loc/run.recon.mzTab?raw'
 import ecoliRecon from '../fixtures/cli/v1111-ecoli-recon-loc/run.recon.tsv?raw'
+import pxd1Delta from '../fixtures/cli-1.16/pxd000001-survey/run.delta.tsv?raw'
 import { parseDelta } from './tables'
 
 const P = {
@@ -45,7 +46,7 @@ describe('MassGapChart', () => {
     // Owner feedback 2026-12-08 (was C-M9: every gap once a shift lay beyond
     // −150 to +400 Da): the chart opens on ±600 Da though 69 of the 273 gap
     // peaks (−4181 Da and others, one spectrum each) lie outside; the caption
-    // counts them and says that All gaps shows them.
+    // counts them and says to choose All gaps to see them.
     expect(initialRange(bins)).toBe('mods')
     const [lo, hi] = gapDomain(bins, 'mods') // the default range
     expect([lo, hi]).toEqual([-600, 600])
@@ -55,7 +56,7 @@ describe('MassGapChart', () => {
     expect(screen.getByRole('button', { name: '±600 Da' }).getAttribute('aria-pressed')).toBe('true')
     expect(container.querySelectorAll('.mg-stick').length).toBe(inRange.length)
     expect(container.querySelector('.footnote')?.textContent).toMatch(
-      /^475 placed spectra in 273 gap peaks; shown −600 to \+600 Da; the zero bin \(139\) is cut at \d+; 69 gap peaks \(69 spectra\) lie outside this range: All gaps shows them\. A mark is a hypothesis/
+      /^475 placed spectra in 273 gap peaks; shown −600 to \+600 Da; the zero bin \(139\) is cut at \d+; 69 gap peaks \(69 spectra\) lie outside this range: choose All gaps to see them\. A mark is a hypothesis/
     )
     // The 0.0000 bin holds 139 of 475; the scale comes from the shifted bins.
     expect(container.querySelector('.mg-stick.cut')).not.toBeNull()
@@ -144,10 +145,31 @@ describe('MassGapChart', () => {
       { gap: 229.1629, key: '229.1629', spectra: 40 },
       { gap: 458.3259, key: '458.3259', spectra: 6 }
     ]
-    const { container } = render(<MassGapChart bins={bins} window={0.02} source="d" />)
+    // The mass-gap report names TMT6plex and a pair of it (max_mods allows two).
+    const peak = (index: number, delta: number, spectra: number, explainedBy: string) => ({ index, delta, spectra, explainedBy, alternatives: [], context: '' })
+    const peaks = [peak(1, 229.163, 40, 'TMT6plex'), peak(2, 458.326, 6, 'TMT6plex + TMT6plex')]
+    const { container } = render(<MassGapChart bins={bins} peaks={peaks} window={0.02} source="d" />)
     expect(screen.getByRole('button', { name: '±600 Da' }).getAttribute('aria-pressed')).toBe('true')
     expect(container.querySelectorAll('.mg-stick').length).toBe(3)
-    expect(container.querySelector('.footnote')?.textContent).toMatch(/; shown −600 to \+600 Da; .*; 1 gap peak \(1 spectrum\) lies outside this range: All gaps shows it\. /)
+    expect(container.querySelector('.footnote')?.textContent).toMatch(/; shown −600 to \+600 Da; .*; 1 gap peak \(1 spectrum\) lies outside this range: choose All gaps to see it\. /)
+    // Both peaks labelled: 140 units apart at ±600 Da, too close for one row,
+    // so the second goes in the row above.
+    expect([...container.querySelectorAll('.mg-label')].map((t) => [t.textContent, t.getAttribute('data-row')])).toEqual([
+      ['+229.163 TMT6plex', '0'],
+      ['+458.326 TMT6plex + TMT6plex', '1']
+    ])
+  })
+
+  it('PXD000001 as the CLI wrote it (cli-1.16 delta table): ±600 Da, the 19 gap peaks outside counted', () => {
+    const d = parseDelta(pxd1Delta, P.delta)
+    const bins: GapBin[] = Array.from(d.delta, (gap, i) => ({ gap, key: d.keys[i], spectra: d.spectra[i], interps: d.interps[i] }))
+    expect(initialRange(bins)).toBe('mods')
+    const { container } = render(<MassGapChart bins={bins} window={0.02} source="run.delta.tsv" />)
+    expect(container.querySelector('.footnote')?.textContent).toMatch(
+      /^847 placed spectra in 222 gap peaks; shown −600 to \+600 Da; .*19 gap peaks \(20 spectra\) lie outside this range: choose All gaps to see them\. /
+    )
+    // The TMT6plex sticks and the pair at +458.3 Da are drawn.
+    expect(container.querySelectorAll('.mg-stick').length).toBe(222 - 19)
   })
 })
 
