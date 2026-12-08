@@ -202,15 +202,17 @@ supported but not validated.
 <h2>Why use it</h2>
 
 <div class="stats">
-  <div><div class="n">92&times;</div><div class="l">faster than DirecTag on PXD047793 (3.09 M spectra)</div></div>
-  <div><div class="n">479 MB</div><div class="l">peak memory on a 24.7 GB run (DirecTag: 70.0 GB)</div></div>
+  <div><div class="n">92&times;</div><div class="l">faster than DirecTag on one 3-million-spectrum timsTOF run (PXD047793, 24.7 GB), both at 128 threads on the same node</div></div>
+  <div><div class="n">146&times;</div><div class="l">less peak memory than DirecTag on the same run (479 MB against 70.0 GB)</div></div>
   <div><div class="n">93.1%</div><div class="l">of Mascot-identified spectra get a valid tag ranked first at the defaults (PXD000001)</div></div>
 </div>
 
 <p>Measured against DirecTag 1.4.21142 on public ProteomeXchange runs, with FASTag 1.21.3 and
 settings matched to DirecTag (tag length 3, 50 tags, 100 peaks, no gaps, no deisotoping). Times and
 memory: 128 threads, same node (two AMD EPYC 9654, idle), median of 3 runs, wall clock and peak memory for
-the whole run, including writing the tags. The PXD000001 rows are accuracy, not timing:</p>
+the whole run, including writing the tags. The two ratios above are for this one run, not a general
+figure: the gap depends on the file, the instrument and the thread count. The PXD000001 rows are
+accuracy, not timing:</p>
 
 <table>
 <thead><tr><th></th><th>FASTag</th><th>DirecTag</th></tr></thead>
