@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016  # jq programs in single quotes
+# shellcheck disable=SC2016,SC2015  # jq programs in single quotes; A && B || C: C on either failing
 # release-finish.sh: the server-side finish of a release (doc/CI.md, "Release
 # finish and post-release"; .github/workflows/release-finish.yml).
 #
@@ -30,9 +30,23 @@
 #      is retried and then fails (never read as "absent"). Runs still going:
 #      on the gate trigger waited for up to WAIT_S, otherwise "not ready".
 #      A completed red run with no green or running one of the tree: fail.
-#      For ci.yml and windows.yml the tag run must also be able to promote it
-#      (release-candidate.sh): among the newest 50 completed dispatch runs,
-#      its release-candidate-manifest unexpired; else "unpromotable": fail.
+#      The tag run must also be able to take what passed, asked with the tag
+#      run's own lookups (not a copy of them, which drifted: the newest-50
+#      rule of 2026-12-06 could call a promotable candidate unpromotable):
+#      for ci.yml and windows.yml release-candidate.sh in RC_CHECK_ONLY mode
+#      for the head commit (its runs and its parents' by head_sha, the newest
+#      100 dispatch runs; every run tried, manifest verified and downloaded,
+#      payloads unexpired, no foreign self-hosted runner, latest attempt), for
+#      gui-matrix.yml wait-release-gates.sh gui with no wait (the receipt of
+#      the tree, commit, run and attempt). Not promotable: "unpromotable",
+#      fail; not known (an API error): fail, rerun; a run of the tree still
+#      going: pending. windows.yml's tag run asks with signing policy none
+#      and signer none (Windows ships unsigned: SIGNPATH_PROJECT_SLUG was
+#      empty, and the owner dropped SignPath, #336); so does decide
+#      (release_finish_test.sh fails if windows.yml grows a signing path).
+#      The lookups are main's copies (this script's directory), the tag run
+#      uses the tag tree's: equal as long as the release branch carries
+#      main's scripts.
 #   4. the tag: on another commit, or lightweight -> fail (never moved). PR
 #      merged and the annotated tag on the head commit -> noop (label or not);
 #   5. the label release-approved is on the PR, its newest "labeled" event
@@ -60,6 +74,7 @@
 set -uo pipefail
 MODE=${1:?usage: release-finish.sh decide|apply}
 R=${GITHUB_REPOSITORY:?}
+HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${GITHUB_OUTPUT:-/dev/null}
 SUM=${GITHUB_STEP_SUMMARY:-/dev/null}
 MSG=${FINISH_MSG:-/dev/null}
@@ -90,17 +105,19 @@ comment() {  # comment PR BODY: 1 when the comment could not be posted (warned)
 }
 
 # tag_commit TAG: the commit the tag names ("" when absent), with the tag's
-# kind in $T/tagkind (annotated or lightweight); return 1 unknown.
+# kind in $T/tagkind (annotated or lightweight); return 1 unknown. Only a 404
+# of the ref is "absent": an empty or odd answer, or a 404 while peeling an
+# existing tag, is unknown (an empty body once would have read as "no tag").
 tag_commit() {
   local ref t s rc
   : > "$T/tagkind"
   ref=$(api "repos/$R/git/ref/tags/$1" '"\(.object.type) \(.object.sha)"'); rc=$?
   [ $rc = 4 ] && { echo ""; return 0; }
-  [ $rc = 0 ] || return 1
+  [ $rc = 0 ] && [[ "$ref" =~ ^(tag|commit)\ [0-9a-f]{40}$ ]] || return 1
   read -r t s <<< "$ref"
   if [ "$t" = tag ]; then echo annotated > "$T/tagkind"; else echo lightweight > "$T/tagkind"; fi
   while [ "$t" = tag ]; do   # annotated: peel
-    ref=$(api "repos/$R/git/tags/$s" '"\(.object.type) \(.object.sha)"') || return 1
+    ref=$(api "repos/$R/git/tags/$s" '"\(.object.type) \(.object.sha)"') && [[ "$ref" =~ ^(tag|commit)\ [0-9a-f]{40}$ ]] || return 1
     read -r t s <<< "$ref"
   done
   echo "$s"
@@ -150,25 +167,58 @@ if [ "$MODE" = decide ]; then
   say "CMakeLists.txt at ${SHA:0:12}: version $V"
 
   # 3. the candidates of the tree
-  # state SPEC -> ok RUN | pending | red | absent | unknown
+  # windows.yml's tag run's RC_META (windows.yml, step "Release intent, promotion and the draft"): unsigned.
+  WIN_META=$(printf 'windows_signing_policy=none\nwindows_signer=none')
+  # promo WF RUN: may the tag run take this workflow's candidates of the tree? (the tag run's own lookups, see the
+  # header) -> ok RUN | unpromotable RUN | pending | unknown
+  RC_SCRIPT=${RC_SCRIPT:-$HERE/release-candidate.sh}; GUI_SCRIPT=${GUI_SCRIPT:-$HERE/wait-release-gates.sh}
+  promo() {
+    local wf=$1 id=$2 rc got
+    : > "$T/promo.out"
+    if [ "$wf" = gui-matrix.yml ]; then
+      GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GITHUB_OUTPUT="$T/promo.out" GATES_UNKNOWN_MAX=1 GATES_POLL=$((RETRY_S * 12)) \
+        bash "$GUI_SCRIPT" gui "v$V" "$T/gui" 0 > "$T/promo.log" 2>&1; rc=$?
+      if [ $rc = 0 ]; then got=$(sed -n 's/^run=//p' "$T/promo.out" | tail -1); echo "ok ${got:-$id}"
+      elif grep -q 'none is running' "$T/promo.log"; then echo "unpromotable $id"
+      # An API error (its "not known" / "cannot read the tree" exit) is unknown, not pending.
+      elif grep -q 'not known whether\|cannot read the tree' "$T/promo.log"; then echo unknown
+      else echo pending; fi
+    else
+      # ci.yml's tag run asks with RC_META macos_signed=true (ci.yml, step "Release intent, promotion and the draft");
+      # windows.yml's with WIN_META (above).
+      local meta=macos_signed=true; [ "$wf" = windows.yml ] && meta=$WIN_META
+      GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA VERSION=$V GITHUB_OUTPUT="$T/promo.out" GITHUB_STEP_SUMMARY=/dev/null \
+        RC_CHECK_ONLY=1 RC_WORKFLOW=$wf RC_META="$meta" RC_API_SLEEP=$RETRY_S \
+        bash "$RC_SCRIPT" "$T/rc" > "$T/promo.log" 2>&1; rc=$?
+      case $rc in
+        0) got=$(sed -n 's/^run_id=//p' "$T/promo.out" | tail -1); echo "ok ${got:-$id}" ;;
+        1) echo "unpromotable $id" ;;
+        3) echo pending ;;
+        *) echo unknown ;;
+      esac
+    fi
+    echo "$wf: the tag run's lookup: $(grep -v '^ *$' "$T/promo.log" | tail -1)" >&2
+  }
+  # state SPEC -> ok RUN | pending | red | absent | unknown | unpromotable RUN
+  # (Each list is one page with a "#read" mark: an empty or odd 200 body is unknown, never "no run" or "red".)
   cand() {
     local wf=${1%%:*} job=${1#*:} runs id status concl jc any_pending=0 any_done=0
     runs=$(api "repos/$R/actions/workflows/$wf/runs?event=workflow_dispatch&branch=$BR&per_page=100" \
-      ".workflow_runs[] | select(.head_commit.tree_id == \"$TREE\") | \"\(.id) \(.status) \(.conclusion)\"") || { echo unknown; return; }
+      "(.workflow_runs | arrays) as \$r | (\$r[] | select(.head_commit.tree_id == \"$TREE\") | \"\(.id) \(.status) \(.conclusion)\"), \"#read\"") \
+      && grep -qx '#read' <<< "$runs" || { echo unknown; return; }
     while read -r id status concl; do
-      [ -n "$id" ] || continue
+      [ -n "$id" ] && [ "$id" != '#read' ] || continue
       if [ "$status" != completed ]; then any_pending=1; continue; fi
       any_done=1
       [ "$concl" = success ] || continue
-      jc=$(api "repos/$R/actions/runs/$id/jobs?per_page=100&filter=latest" ".jobs[] | select(.name == \"$job\") | .conclusion") || { echo unknown; return; }
-      [ "$jc" = success ] || continue
-      [ "$wf" = gui-matrix.yml ] && { echo "ok $id"; return; }
-      # The tag run must be able to promote it (release-candidate.sh): among
-      # the workflow's newest 50 completed dispatch runs, manifest unexpired.
-      win=$(api "repos/$R/actions/workflows/$wf/runs?event=workflow_dispatch&status=completed&per_page=50" "[.workflow_runs[].id] | index($id) != null") || { echo unknown; return; }
-      man=$(api "repos/$R/actions/runs/$id/artifacts?per_page=100&name=release-candidate-manifest" '[.artifacts[] | select(.expired == false)] | length') || { echo unknown; return; }
-      if [ "$win" = true ] && [ "${man:-0}" -ge 1 ]; then echo "ok $id"; return; fi
-      echo "unpromotable $id"; return
+      jc=$(api "repos/$R/actions/runs/$id/jobs?per_page=100&filter=latest" "(.jobs | arrays) as \$j | (\$j[] | select(.name == \"$job\") | .conclusion), \"#read\"") \
+        && grep -qx '#read' <<< "$jc" || { echo unknown; return; }
+      jc=$(grep -vx '#read' <<< "$jc" || true)
+      # Every job of that name passed (two of one name, one failed: not passed).
+      [ -n "$jc" ] && ! grep -vqx success <<< "$jc" || continue
+      # A green run of the tree on the branch: may the tag run take it (or another of the tree)? Its lookup
+      # looks at every run, so its answer stands for this workflow.
+      promo "$wf" "$id"; return
     done <<< "$runs"
     if [ $any_pending = 1 ]; then echo pending
     elif [ $any_done = 1 ]; then echo red
@@ -191,7 +241,7 @@ if [ "$MODE" = decide ]; then
     [ "$worst" = unknown ] && fail "the candidates of tree ${TREE:0:12}: GitHub's API did not answer (unknown, not absent): rerun this workflow"
     if [ "$worst" = red ]; then
       for i in 0 1 2; do say "${SPECS[$i]%%:*} \"${SPECS[$i]#*:}\": ${states[$i]}"; done
-      fail "a candidate of tree ${TREE:0:12} failed, or passed but the tag could not promote it (outside the newest 50 dispatch runs, or its release-candidate-manifest expired: unpromotable), and none of that workflow passed or is running: dispatch new candidates or rerun the failed jobs"
+      fail "a candidate of tree ${TREE:0:12} failed, or passed but the tag run's own lookup would not take it (unpromotable: e.g. its manifest or a payload expired, a job ran on a foreign self-hosted runner, a re-run superseded it, or the GUI gate's receipt does not match; the log names the reason), and none of that workflow passed or is running: dispatch new candidates or rerun the failed jobs"
     fi
     [ $notok = 0 ] && break
     if [ "$TRIG" = gate ] && [ "$worst" = pending ] && [ "$waited" -lt "$WAIT_S" ]; then

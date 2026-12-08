@@ -229,8 +229,9 @@ test('cold start: Continue, Choose file…, Run', { timeout: 300000 }, () =>
  *  whose page is on its way is one "…" cell until it is back (read that way
  *  twice, 2026-12-05 and 12-07). A row with data carries aria-selected, the
  *  placeholder does not; its text is read in the same call that finds it. */
+const FIRST_DATA_ROW = '.rt-rows > [role=row][aria-rowindex="2"][aria-selected]'
 async function firstRow(s, timeoutMs = 20000) {
-  const read = `const r = document.querySelector('.rt-rows > [role=row][aria-rowindex="2"][aria-selected]')
+  const read = `const r = document.querySelector('${FIRST_DATA_ROW}')
     return r ? r.innerText.trim() : ''`
   try {
     return await until('the first row of the table to hold data', () => s.exec(read), timeoutMs)
@@ -239,6 +240,40 @@ async function firstRow(s, timeoutMs = 20000) {
       .exec("const r = document.querySelector('.rt-rows > [role=row]'); const e = document.querySelector('.view[data-view=\"results\"] [role=alert]'); return { row: r ? r.innerText : null, alert: e ? e.textContent : null }")
       .catch((e) => ({ error: String(e) }))
     throw new Error(`${err.message}; the table shows ${JSON.stringify(shown)}`)
+  }
+}
+
+/** Choose a data row of the table and return its spectrum (the first cell's
+ *  title): the row Open in Spectrum opens. Rows are keyed by position, so a
+ *  ranked swap between finding a row, reading it and clicking it can change
+ *  which row that element shows (or make it a placeholder, whose click does
+ *  nothing); a click on the row that is already active takes the choice back.
+ *  So: one call reads the active row and the first data row together; with an
+ *  active row its spectrum is the answer (the choice is by file row, it
+ *  survives a swap); without one, and with no ranking under way, the first
+ *  data row is clicked once, and no second click is made until that one has
+ *  had time to land (never on an active row). */
+async function chooseRow(s, timeoutMs = 20000) {
+  const look = `const cell = (r) => r ? r.querySelector('[role=gridcell]')?.getAttribute('title') ?? null : null
+    const a = document.querySelector('.rt-rows > .rt-row.active[aria-selected="true"]')
+    const f = document.querySelector('${FIRST_DATA_ROW}')
+    return { active: cell(a), first: f, firstTitle: cell(f), ranking: !!document.querySelector('.rt-rank'),
+      row: (document.querySelector('.rt-rows > [role=row]')?.innerText ?? '').slice(0, 200) }`
+  const end = Date.now() + timeoutMs
+  let clickedAt = 0
+  let last = null
+  for (;;) {
+    last = await s.exec(look)
+    if (last.active) return last.active
+    const settled = Date.now() - clickedAt > 5000
+    if (settled && !last.ranking && last.first && last.firstTitle) {
+      await s.click(last.first[ELEMENT] ?? Object.values(last.first)[0])
+      clickedAt = Date.now()
+    }
+    if (Date.now() > end) {
+      throw new Error(`timed out after ${timeoutMs} ms choosing a row of the table: ${JSON.stringify({ ...last, first: !!last.first })}`)
+    }
+    await new Promise((r) => setTimeout(r, 100))
   }
 }
 
@@ -368,7 +403,9 @@ test('table: time to first rows on a generated 1M-row file (recorded)', { timeou
     const open = await s.button('Open tags…')
     const t0 = Date.now()
     await s.click(open)
-    await until('the first row', () => s.exec("return !!document.querySelector('.rt-rows [role=row]')"), 60000, 10)
+    // The first DATA row (aria-selected; a placeholder row of a page on its way, one "…" cell, has none: it once
+    // counted as "first rows", the same read as the "…" flake firstRow() fixed in #321).
+    await until('the first row', () => s.exec(`return !!document.querySelector('${FIRST_DATA_ROW}')`), 60000, 10)
     const firstRows = Date.now() - t0
     await s.waitText(/Showing 1,000,000 of 1,000,000/, 120000)
     gates.firstRowsMs1M = firstRows
@@ -399,12 +436,8 @@ test('spectrum: a row of the Tags table opens in the Spectrum tab with its ladde
       await view(s, 'results')
       await s.click(await s.button('Open tags…'))
       await s.waitText(/Showing 2,028 of 2,028/, 60000)
-      const row = await until('the first row', async () => {
-        const el = await s.exec("return document.querySelector('.rt-rows .rt-row')")
-        return el && (el[ELEMENT] ?? Object.values(el)[0])
-      })
-      const spectrum = await s.exec("return document.querySelector('.rt-rows .rt-row [role=gridcell]').getAttribute('title')")
-      await s.click(row)
+      // The row and its spectrum together, once chosen (no read-then-click race with the ranked swap).
+      const spectrum = await chooseRow(s)
       if (!support.supported) {
         // A CLI without -dump_spectrum: no tab, and the row action says so.
         assert.equal(await s.exec("return [...document.querySelectorAll('[role=tab]')].some((t) => t.textContent === 'Spectrum')"), false)

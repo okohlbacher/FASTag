@@ -33,12 +33,38 @@ case " $* " in
   *" fetch "*) echo "${@: -1}" > "$F/fetched";;
   *" push "*) [ -f "$F/push.fail" ] && exit 1
      t=${*: -1}; t=${t#refs/tags/}
-     echo '{"object": {"type": "tag", "sha": "tagobj1"}}' > "$F/repos_o_r_git_ref_tags_$t.json"
-     echo "{\"object\": {\"type\": \"commit\", \"sha\": \"$(cat "$F/fetched")\"}}" > "$F/repos_o_r_git_tags_tagobj1.json";;
+     echo '{"object": {"type": "tag", "sha": "ffffffffffffffffffffffffffffffffffffffff"}}' > "$F/repos_o_r_git_ref_tags_$t.json"
+     echo "{\"object\": {\"type\": \"commit\", \"sha\": \"$(cat "$F/fetched")\"}}" > "$F/repos_o_r_git_tags_ffffffffffffffffffffffffffffffffffffffff.json";;
 esac
 exit 0
 SH
-chmod +x "$W/bin/gh" "$W/bin/fakegit"
+# The tag run's lookups (release-candidate.sh in check mode, wait-release-gates.sh gui): answered from
+# $F/rc.<workflow> ("<exit> [run]") and $F/gui.check ("0 <run>" | none | going); without that file the real script
+# runs (the integration cases below). Every call is recorded in $F/lookups.
+cat > "$W/bin/fake-rc" <<'SH'
+#!/usr/bin/env bash
+F=${GH_FIXTURES:?}
+m=${RC_META:-}; echo "$RC_WORKFLOW sha=$GITHUB_SHA v=$VERSION meta=${m//$'\n'/,} check=${RC_CHECK_ONLY:-}" >> "$F/lookups"
+[ -f "$F/rc.$RC_WORKFLOW" ] || exec bash "$REAL_RC" "$@"
+read -r code run < "$F/rc.$RC_WORKFLOW"
+if [ "$code" = 0 ]; then printf 'promote=true\nrun_id=%s\n' "$run" >> "$GITHUB_OUTPUT"; else echo "reason=fake $code" >> "$GITHUB_OUTPUT"; fi
+echo "fake lookup of $RC_WORKFLOW: exit $code"; exit "$code"
+SH
+cat > "$W/bin/fake-gui" <<'SH'
+#!/usr/bin/env bash
+F=${GH_FIXTURES:?}
+echo "gui $* sha=$GITHUB_SHA" >> "$F/lookups"
+[ -f "$F/gui.check" ] || exec bash "$REAL_GUI" "$@"
+read -r a b < "$F/gui.check"
+case "$a" in
+  0) echo "run=$b" >> "$GITHUB_OUTPUT"; echo "fake gui gate: run $b"; exit 0 ;;
+  none) echo "::error::no gui-matrix.yml candidate run (...) passed on tree x of v, and none is running: not publishing"; exit 1 ;;
+  unknown) echo "::error::gui gate: the gui-matrix.yml runs could not be listed (GitHub API: 502), 1 polls in a row; not known whether the GUI matrix passed on tree x: not publishing"; exit 1 ;;
+  *) echo "::error::no gui-matrix.yml run of tree x passed within 0 s; the release stays a draft"; exit 1 ;;
+esac
+SH
+chmod +x "$W/bin/gh" "$W/bin/fakegit" "$W/bin/fake-rc" "$W/bin/fake-gui"
+export RC_SCRIPT="$W/bin/fake-rc" GUI_SCRIPT="$W/bin/fake-gui" REAL_RC="$S/release-candidate.sh" REAL_GUI="$S/wait-release-gates.sh"
 export PATH="$W/bin:$PATH"
 pass=0; fail=0
 ok() { pass=$((pass + 1)); echo "ok   $1"; }
@@ -64,6 +90,7 @@ fixtures() {
   runs gui-matrix.yml "13:completed:success:$TREE"; jobs 13 "gui release gate" success
   events owner
   pushes "$SHA@2026-12-06T10:00:00Z"
+  echo "0 11" > "$F/rc.ci.yml"; echo "0 12" > "$F/rc.windows.yml"; echo "0 13" > "$F/gui.check"
 }
 pr() {  # state merged_at labels [head-repo head-ref]
   local j
@@ -72,15 +99,12 @@ pr() {  # state merged_at labels [head-repo head-ref]
   echo "$j" > "$(fx repos/o/r/pulls/5)"
   echo "[$j]" > "$(fx "repos/o/r/pulls?head=o:$BR&base=main&state=all&per_page=10")"
 }
-runs() {  # wf id:status:conclusion:tree ... (also the promotion window: the newest 50, and live manifests)
-  local wf=$1 j='{"workflow_runs": [' w='{"workflow_runs": [' sep=""; shift
+runs() {  # wf id:status:conclusion:tree ... (the release branch's dispatch runs)
+  local wf=$1 j='{"workflow_runs": [' sep=""; shift
   for r in "$@"; do IFS=: read -r id st co tr <<< "$r"
-    j="$j$sep{\"id\": $id, \"status\": \"$st\", \"conclusion\": \"$co\", \"head_commit\": {\"tree_id\": \"$tr\"}}"; w="$w$sep{\"id\": $id}"; sep=,
-    manifest "$id" false; done
+    j="$j$sep{\"id\": $id, \"status\": \"$st\", \"conclusion\": \"$co\", \"head_commit\": {\"tree_id\": \"$tr\"}}"; sep=,; done
   echo "$j]}" > "$(fx "repos/o/r/actions/workflows/$wf/runs?event=workflow_dispatch&branch=$BR&per_page=100")"
-  echo "$w]}" > "$(fx "repos/o/r/actions/workflows/$wf/runs?event=workflow_dispatch&status=completed&per_page=50")"
 }
-manifest() { echo "{\"artifacts\": [{\"name\": \"release-candidate-manifest\", \"expired\": $2}]}" > "$(fx "repos/o/r/actions/runs/$1/artifacts?per_page=100&name=release-candidate-manifest")"; }
 jobs() { echo "{\"jobs\": [{\"name\": \"$2\", \"conclusion\": \"$3\"}]}" > "$(fx "repos/o/r/actions/runs/$1/jobs?per_page=100&filter=latest")"; }
 events() {  # labelers of release-approved, oldest first, as login[@time] (default 11:00Z)
   local j='[' sep="" a t
@@ -94,12 +118,12 @@ pushes() {  # sha@time ..., newest first (the activity API's order)
   echo "$j]" > "$(fx "repos/o/r/activity?ref=refs/heads/$BR&per_page=100")"
 }
 tagon() {  # tag commit (annotated)
-  echo '{"object": {"type": "tag", "sha": "tagobj9"}}' > "$(fx "repos/o/r/git/ref/tags/$1")"
-  echo "{\"object\": {\"type\": \"commit\", \"sha\": \"$2\"}}" > "$(fx repos/o/r/git/tags/tagobj9)"
+  echo '{"object": {"type": "tag", "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}}' > "$(fx "repos/o/r/git/ref/tags/$1")"
+  echo "{\"object\": {\"type\": \"commit\", \"sha\": \"$2\"}}" > "$(fx repos/o/r/git/tags/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee)"
 }
 decide() {  # expect-exit expect-result case-name [env...]
   local want_rc=$1 want=$2 name=$3; shift 3
-  : > "$F/out"
+  : > "$F/out"; : > "$F/lookups"
   env GITHUB_REPOSITORY=o/r GITHUB_OUTPUT="$F/out" GITHUB_STEP_SUMMARY=/dev/null FINISH_MSG="$F/msg" GH_TOKEN=ro \
     RELEASE_OWNER=owner VERSION=$BR TRIGGER=gate RETRY_S=0 POLL_S=1 WAIT_S=2 "$@" \
     bash "$S/release-finish.sh" decide > "$F/log" 2>&1
@@ -185,10 +209,92 @@ decide 0 dry-run "dry run with a tag override on a finished release: would tag" 
 grep -q "would tag v$V-rehearsal" "$F/log" && grep -q 'would stop here: label' "$F/log" && ok "decide: dry run names the tag and the missing label" || bad "decide: dry-run text" "$F/log"
 fixtures; decide 1 "" "tag override outside a dry run: refused" TAG_OVERRIDE=v9
 # candidates the tag run could not promote
-fixtures; manifest 11 true; decide 1 "" "ci.yml candidate whose manifest expired: unpromotable, fail"
-grep -q unpromotable "$F/msg" && ok "decide: says why (unpromotable)" || bad "decide: unpromotable msg" "$F/msg"
-fixtures; echo '{"workflow_runs": [{"id": 99}]}' > "$(fx "repos/o/r/actions/workflows/windows.yml/runs?event=workflow_dispatch&status=completed&per_page=50")"
-decide 1 "" "windows candidate outside the newest 50 dispatch runs: fail"
+fixtures; echo 1 > "$F/rc.ci.yml"; decide 1 "" "ci.yml: the tag run's lookup takes no candidate (manifest expired, ...): unpromotable, fail"
+grep -q unpromotable "$F/msg" && grep -q "fake lookup of ci.yml: exit 1" "$F/log" && ok "decide: says why (unpromotable; the lookup's last line in the log)" || bad "decide: unpromotable msg" "$F/log"
+fixtures; echo 1 > "$F/rc.windows.yml"; decide 1 "" "windows.yml: the tag run's lookup takes no candidate: fail"
+# 2026-12-08: the tag run's own lookups decide promotability (the newest-50 copy could say "unpromotable" for a
+# candidate the tag run takes by head_sha).
+fixtures; decide 0 apply "the lookups are asked with the head commit, the version, ci.yml's RC_META, check mode"
+grep -qx "ci.yml sha=$SHA v=$V meta=macos_signed=true check=1" "$F/lookups" && grep -qx "windows.yml sha=$SHA v=$V meta=windows_signing_policy=none,windows_signer=none check=1" "$F/lookups" \
+  && grep -q "^gui gui v$V .*/gui 0 sha=$SHA\$" "$F/lookups" && ok "decide: lookup arguments" || bad "decide: lookup arguments" "$F/lookups"
+grep -q '^          RC_META: macos_signed=true$' "$S/../workflows/ci.yml" \
+  && ok "decide: ci.yml's tag run still asks with RC_META macos_signed=true (the finisher's copy)" || bad "decide: ci.yml RC_META drifted"
+fixtures; echo "0 9" > "$F/rc.ci.yml"; decide 0 apply "the lookup takes an older run of the tree than the branch's newest green one"
+grep -q 'ci.yml "release candidate" of tree .*: passed in run 9$' "$F/log" && ok "decide: names the run the tag will promote" || bad "decide: promoted run named" "$F/log"
+fixtures; echo 2 > "$F/rc.windows.yml"; decide 1 "" "the lookup cannot tell (API error): unknown, fail (rerun)"
+grep -q "unknown, not absent" "$F/msg" && ok "decide: ... named unknown" || bad "decide: lookup unknown msg" "$F/msg"
+fixtures; echo 3 > "$F/rc.ci.yml"; decide 0 not-ready "dispatch: the lookup waits on a run of the tree still going: not ready" TRIGGER=dispatch
+fixtures; echo 3 > "$F/rc.ci.yml"; decide 1 "" "gate: a run of the tree still going past WAIT_S: fail"
+fixtures; echo 3 > "$F/rc.ci.yml"; ( sleep 1; echo "0 11" > "$F/rc.ci.yml" ) &
+decide 0 apply "gate: the lookup turns promotable during the wait: apply" WAIT_S=10
+wait
+# windows.yml's tag run asks its lookup with signing policy none and signer none (kimi diff review: the finisher
+# left the policy out). The finisher asks the same; this fails if windows.yml grows a signing path again (then the
+# finisher must derive it as windows.yml does). Holds with SignPath's empty slug (until #336) and without SignPath.
+WY="$S/../workflows/windows.yml"
+grep -qF "RC_META=\$(printf 'windows_signing_policy=%s\nwindows_signer=%s' \"\$policy\" \"\$signer\")" "$WY" \
+  && grep -Eq '^ +policy=none$' "$WY" && grep -Eq '^ +signer=none' "$WY" \
+  && { ! grep -Eq '^  SIGNPATH_PROJECT_SLUG:' "$WY" || grep -Eq "^  SIGNPATH_PROJECT_SLUG: ''$" "$WY"; } \
+  && ok "decide: windows.yml's tag run still asks with policy none, signer none (no signing path)" \
+  || bad "decide: windows.yml's signing policy changed: release-finish.sh's WIN_META must follow it"
+fixtures; echo unknown > "$F/gui.check"; decide 1 "" "GUI receipt lookup: an API error is unknown (fail, rerun), not pending" TRIGGER=dispatch
+grep -q "unknown, not absent" "$F/msg" && ok "decide: ... named unknown" || bad "decide: gui unknown" "$F/log"
+fixtures; echo none > "$F/gui.check"; decide 1 "" "GUI gate green but the publisher's receipt lookup takes no run: unpromotable, fail"
+grep -q unpromotable "$F/msg" && ok "decide: ... (unpromotable)" || bad "decide: gui unpromotable" "$F/msg"
+fixtures; echo going > "$F/gui.check"; decide 0 not-ready "GUI receipt lookup cannot tell yet: not ready (dispatch)" TRIGGER=dispatch
+fixtures; echo "0 77" > "$F/gui.check"; decide 0 apply "the GUI run the publisher takes is named"
+grep -q 'gui-matrix.yml "gui release gate" of tree .*: passed in run 77$' "$F/log" && ok "decide: ... run 77" || bad "decide: gui run named" "$F/log"
+# Empty or odd 200 bodies are unknown, never absent/red (#323 review leftovers).
+fixtures; touch "$F/$(key "repos/o/r/actions/workflows/ci.yml/runs?event=workflow_dispatch&branch=$BR&per_page=100").empty"
+decide 1 "" "an empty 200 run list is unknown, not absent" TRIGGER=dispatch
+grep -q "unknown, not absent" "$F/msg" && ok "decide: ... named" || bad "decide: empty run list" "$F/msg"
+fixtures; touch "$F/$(key "repos/o/r/actions/runs/11/jobs?per_page=100&filter=latest").empty"
+decide 1 "" "an empty 200 jobs body is unknown, not red" TRIGGER=dispatch
+grep -q "unknown, not absent" "$F/msg" && ok "decide: ... named" || bad "decide: empty jobs" "$F/msg"
+fixtures; echo '{"jobs": [{"name": "release candidate", "conclusion": "success"}, {"name": "release candidate", "conclusion": "failure"}]}' > "$(fx "repos/o/r/actions/runs/11/jobs?per_page=100&filter=latest")"
+decide 1 "" "two jobs of the name, one failed: not passed"
+fixtures; touch "$F/$(key repos/o/r/git/ref/tags/v$V).empty"; decide 1 "" "an empty 200 tag ref is unknown, never 'no tag'"
+grep -q "cannot read tag v$V" "$F/msg" && ok "decide: ... named" || bad "decide: empty tag ref" "$F/msg"
+fixtures; echo '{"object": {"type": "tag", "sha": "nothex"}}' > "$(fx repos/o/r/git/ref/tags/v$V)"; decide 1 "" "an odd tag ref answer is unknown"
+fixtures; echo '{"object": {"type": "tag", "sha": "9999999999999999999999999999999999999999"}}' > "$(fx repos/o/r/git/ref/tags/v$V)"
+decide 1 "" "a 404 while peeling an existing tag is unknown, never absent"
+# Integration: the real release-candidate.sh (check mode) and the real GUI gate lookup behind the finisher.
+PYB=$(command -v python3)
+realrc() {  # a promotable ci.yml candidate run 11 of TREE at SHA, for the real release-candidate.sh (A1 expired: $1=true)
+  rm -f "$F/rc.ci.yml"
+  local M="$F/m"; mkdir -p "$M/A1" "$F/artids"
+  echo deb > "$M/A1/x.deb"
+  "$PYB" "$S/rc-manifest.py" part --job gui-linux --artifact A1 --group linux-x64 --runner github-hosted --out "$M/p1.json" "fastag-gui_${V}_amd64.deb=$M/A1/x.deb" > /dev/null
+  "$PYB" "$S/rc-manifest.py" merge --out "$M/m.json" --meta tree=$TREE --meta version=$V --meta run_id=11 --meta workflow_id=71 --meta run_attempt=1 \
+    --meta macos_signed=true "$M/p1.json" > /dev/null
+  mkdir -p "$F/artifacts/11/release-candidate-manifest"; cp "$M/m.json" "$F/artifacts/11/release-candidate-manifest/manifest.json"
+  echo '{"id": 71}' > "$(fx repos/o/r/actions/workflows/ci.yml)"
+  echo "{\"workflow_runs\": [{\"id\": 11, \"head_commit\": {\"tree_id\": \"$TREE\"}}]}" > "$(fx "repos/o/r/actions/workflows/71/runs?event=workflow_dispatch&head_sha=$SHA&per_page=100")"
+  echo '{"workflow_runs": []}' > "$(fx "repos/o/r/actions/workflows/71/runs?event=workflow_dispatch&per_page=100")"
+  echo "{\"id\": 11, \"run_attempt\": 1, \"status\": \"completed\", \"head_branch\": \"$BR\", \"head_sha\": \"$SHA\", \"head_commit\": {\"tree_id\": \"$TREE\"}}" > "$(fx repos/o/r/actions/runs/11)"
+  echo '{"jobs": [{"name": "release candidate", "conclusion": "success"}]}' > "$(fx "repos/o/r/actions/runs/11/attempts/1/jobs?per_page=100")"
+  echo '{"jobs": [{"name": "release candidate", "labels": ["ubuntu-24.04"]}], "total_count": 1}' > "$(fx "repos/o/r/actions/runs/11/jobs?filter=all&per_page=100")"
+  echo "{\"artifacts\": [{\"id\": 111, \"name\": \"release-candidate-manifest\", \"expired\": false}, {\"id\": 112, \"name\": \"A1\", \"expired\": ${1:-false}}]}" > "$(fx "repos/o/r/actions/runs/11/artifacts?per_page=100")"
+  echo "11/release-candidate-manifest" > "$F/artids/111"
+}
+fixtures; realrc; decide 0 apply "integration: the real release-candidate.sh promotes ci.yml's candidate (check mode)" RC_LOOKUP_WAIT=0
+grep -q "ci.yml: the tag run's lookup: Promotion check: tree .*candidate run 11 " "$F/log" && ok "decide: ... its own log line" || bad "decide: real rc log" "$F/log"
+fixtures; realrc true; decide 1 "" "integration: the real release-candidate.sh: a payload expired: unpromotable" RC_LOOKUP_WAIT=0
+grep -q unpromotable "$F/msg" && ok "decide: ... named" || bad "decide: real rc expired" "$F/log"
+realgui() {  # gui-matrix.yml run 13 of TREE at SHA with its receipt (the receipt names attempt ${1:-1})
+  rm -f "$F/gui.check"; mkdir -p "$F/artids" "$F/artifacts/13/gui-release-gate"
+  echo "{\"workflow_runs\": [{\"id\": 13, \"run_attempt\": 1, \"status\": \"completed\", \"conclusion\": \"success\", \"head_sha\": \"$SHA\"}]}" > "$(fx "repos/o/r/actions/workflows/gui-matrix.yml/runs?event=workflow_dispatch&per_page=100")"
+  echo '{"jobs": [{"name": "gui release gate", "conclusion": "success"}]}' > "$(fx "repos/o/r/actions/runs/13/attempts/1/jobs?per_page=100")"
+  echo '{"artifacts": [{"id": 131, "name": "gui-release-gate", "expired": false}]}' > "$(fx "repos/o/r/actions/runs/13/artifacts?per_page=100")"
+  echo "13/gui-release-gate" > "$F/artids/131"
+  echo "{\"tree\": \"$TREE\", \"commit\": \"$SHA\", \"cli_sha\": \"$SHA\", \"run\": 13, \"run_attempt\": ${1:-1}}" > "$F/artifacts/13/gui-release-gate/gates.json"
+}
+fixtures; realgui; decide 0 apply "integration: the real GUI gate lookup takes run 13's receipt"
+fixtures; realgui; touch "$F/$(key "repos/o/r/actions/workflows/gui-matrix.yml/runs?event=workflow_dispatch&per_page=100").fail"
+decide 1 "" "integration: the real GUI lookup's API error is unknown, fail" TRIGGER=dispatch
+grep -q "unknown, not absent" "$F/msg" && ok "decide: ... named unknown" || bad "decide: real gui unknown" "$F/log"
+fixtures; realgui 2; decide 1 "" "integration: a GUI receipt naming another attempt is not taken: unpromotable, fail"
+grep -q unpromotable "$F/msg" && ok "decide: ... named" || bad "decide: real gui other attempt" "$F/log"
 fixtures; jq '.labels = [{"name": "hold,release-approved,manual"}]' "$(fx repos/o/r/pulls/5)" > "$F/p" && mv "$F/p" "$(fx repos/o/r/pulls/5)"
 decide 0 not-ready "a label merely containing release-approved does not count" PR=5
 fixtures; events owner@2026-12-06T11:00:00Z mallory@2026-12-06T12:00:00Z

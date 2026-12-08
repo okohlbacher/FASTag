@@ -8,7 +8,10 @@
 #             file "<name>.failn" holding N: a 502 for the next N calls; a file
 #             "<name>.failseq" ("1101"): call k fails when character k is 1 (then
 #             answers); a file "<name>.empty": an empty 200 body; a file
-#             "<name>.then.json": replaces <name>.json after it was served once.
+#             "<name>.then.json": replaces <name>.json after it was served once;
+#             with --paginate, "<name>.page2.json" is served as a second page
+#             (through --jq on its own, as gh does per page; an empty or lost
+#             later page: no page2 file, a total_count above the jobs served).
 #             These fault files apply to every GET, the release endpoints
 #             below included (a hook bypassed there proved nothing).
 #   gh release view <tag> --json isDraft -q Q -> $GH_FIXTURES/releaseview_<tag>.json
@@ -169,4 +172,5 @@ PY
 esac
 [ -f "$f" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
 out < "$f"
+if [ "$pag" = 1 ] && [ -f "${f%.json}.page2.json" ]; then out < "${f%.json}.page2.json"; fi
 if [ -f "${f%.json}.then.json" ]; then mv "${f%.json}.then.json" "$f"; fi

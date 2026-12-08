@@ -203,9 +203,11 @@ cand() {  # run-id manifest-run-id
   sed "s/\"run_id\": \"801\"/\"run_id\": \"$2\"/" "$M/m.json" > "$F/artifacts/$1/release-candidate-manifest/manifest.json"
   jobs "release candidate" "Merge" success > "$F/repos_o_r_actions_runs_$1_attempts_1_jobs_per_page_100.json"
   echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["macos-15"]}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
-    > "$F/repos_o_r_actions_runs_$1_jobs_filter_all_per_page_100.json"
+    | alljobs "$1"
   arts "$1" release-candidate-manifest A1 A2
 }
+# The runs' jobs of every attempt (one page; total_count as the API gives it: the script checks that every page came).
+alljobs() { jq -c '. + {total_count: (.jobs | length)}' > "$F/repos_o_r_actions_runs_$1_jobs_filter_all_per_page_100.json"; }
 LIST=repos_o_r_actions_workflows_7_runs_event_workflow_dispatch_per_page_100.json
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 rc true "a candidate of the tree with a matching manifest"
@@ -224,31 +226,31 @@ jobs "release candidate" "Merge" success > "$F/repos_o_r_actions_runs_803_attemp
 rc true "a newer run without its manifest is skipped, the older candidate counts"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
-  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+  | alljobs 801
 rc true "S1: a run whose macOS jobs ran on the studio is a candidate"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "mac-studio-test"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
-  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+  | alljobs 801
 rc true "S1: a run whose macOS test ran on the studio's test runner is a candidate"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "mac-studio-test"}, {"name": "promoted macOS images", "status": "completed", "conclusion": "skipped", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": null, "runner_id": null, "steps": []}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
-  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+  | alljobs 801
 rc true "S1: a skipped self-hosted job that never got a runner (the tag-only macOS smoke, v1.21.5) does not disqualify"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "promoted macOS images", "status": "completed", "conclusion": "skipped", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "other-box", "runner_id": 7, "steps": []}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
-  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+  | alljobs 801
 rc false "S1: a 'skipped' self-hosted job that names another runner still disqualifies"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "status": "completed", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": null, "runner_id": null, "steps": []}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
-  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+  | alljobs 801
 rc false "S1: a self-hosted job that ran without a runner name is never a candidate"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "macos-arm64", "labels": ["self-hosted", "macOS", "ARM64", "studio-test"], "runner_name": "other-box"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
-  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+  | alljobs 801
 rc false "S1: the studio-test label on another runner is never a candidate"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "other-box"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
-  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+  | alljobs 801
 rc false "S1: a run with a job on another self-hosted runner is never a candidate"
 grep -q 'ran jobs on a self-hosted runner' "$F/log" && ok "release-candidate: S1: ... for that reason" || bad "release-candidate: S1: ... for that reason" "$F/log"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
@@ -352,6 +354,75 @@ vstep FORCE=false && bad "A2: version step: a tag without a candidate fails" "$F
        && ok "A2: version step: a tag without a candidate fails before any draft, writing no release= (the release jobs stay skipped)" || bad "A2: tag without candidate" "$F/log"; }
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 vstep FORCE=false && grep -qx promote=true "$F/out" && grep -q '^release_id=[0-9]' "$F/out" && ok "A2: version step: a tag with its candidate promotes" || bad "A2: tag promotes" "$F/log"
+
+# 2026-12-08 (#323 review leftovers): the runner check reads every page whole. A job list split over two pages
+# counts both; a lost or odd later page is "not known" (it was fail-open: a good first page stood for all).
+JA='{"jobs": [{"name": "release candidate", "labels": ["ubuntu-24.04"]}], "total_count": 2}'
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo "$JA" > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}], "total_count": 2}' > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.page2.json"
+rc true "pages: a job list over two pages (studio job on page 2) is read whole"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo "$JA" > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "other-box"}], "total_count": 2}' > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.page2.json"
+rc false "pages: a foreign self-hosted job on page 2 disqualifies"
+grep -q 'ran jobs on a self-hosted runner' "$F/log" && ok "release-candidate: pages: ... named" || bad "release-candidate: page 2 foreign" "$F/log"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo "$JA" > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+rc false "pages: a lost or empty later page (fewer jobs than total_count) is not known, never 'no foreign job'"
+grep -q 'could not read the runners of run 801' "$F/log" && ok "release-candidate: pages: ... named" || bad "release-candidate: lost page" "$F/log"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo "$JA" > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"; echo '{}' > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.page2.json"
+rc false "pages: an odd later page ({}) is not known"
+grep -q 'could not read the runners of run 801' "$F/log" && ok "release-candidate: pages: ... named" || bad "release-candidate: odd page" "$F/log"
+# Odd 200 bodies: a commit answer without a tree, a run read without one, are "not known" (were a tree "null":
+# "no candidate", or "another tree": skipped).
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801; echo '{}' > "$F/repos_o_r_git_commits_$SHA.json"
+rc false "an odd commit answer ({}) is not known"
+grep -q "could not read the tree of $SHA" "$F/log" && ok "release-candidate: ... (named)" || bad "release-candidate: odd commit" "$F/log"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"id": 801, "run_attempt": 1, "status": "completed", "head_branch": "b", "head_sha": "s801"}' > "$F/repos_o_r_actions_runs_801.json"
+rc false "a run read without its tree is not known, never another tree"
+grep -q 'could not read run 801' "$F/log" && ok "release-candidate: ... (named)" || bad "release-candidate: run without tree" "$F/log"
+# RC_CHECK_ONLY (release-finish.sh decide, before the tag): the same lookup, one pass, exit codes 0/1/2/3, the
+# workflow named by RC_WORKFLOW (no GITHUB_RUN_ID), no ::error, no summary.
+rcc() {  # expect-exit case-name
+  local out="$F/out"; : > "$out"; : > "$F/summary"
+  env GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GH_TOKEN=x VERSION=1.2.3 GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY="$F/summary" \
+    RC_CHECK_ONLY=1 RC_WORKFLOW=ci.yml RC_LOOKUP_WAIT=600 RC_POLL=60 RC_API_SLEEP=0 bash "$S/release-candidate.sh" "$F/rc" > "$F/log" 2>&1
+  local got=$?
+  if [ "$got" = "$1" ] && ! grep -q '::error\|::notice' "$F/log" && [ ! -s "$F/summary" ]; then ok "release-candidate check: $2"; else bad "release-candidate check: $2 (exit $got)" "$F/log"; fi
+}
+cfix() { fixtures; echo "{\"id\": $WID}" > "$F/repos_o_r_actions_workflows_ci.yml.json"; rm -f "$F/repos_o_r_actions_runs_$RUN.json"; }
+cfix; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+rcc 0 "a promotable candidate: exit 0, promote=true, run_id" && grep -qx 'run_id=801' "$F/out" && grep -q 'would be promoted' "$F/log" \
+  && ok "release-candidate check: ... outputs and log" || bad "release-candidate check: outputs" "$F/out"
+cfix; runs 803:workflow_dispatch:t1 801:workflow_dispatch:t1 > "$F/$LIST"; cand 803 803; cand 801 801; arts 803 release-candidate-manifest A1 -A2
+rcc 0 "a newer unusable candidate does not hide an older promotable one" && grep -qx 'run_id=801' "$F/out" \
+  && ok "release-candidate check: ... 801" || bad "release-candidate check: older" "$F/out"
+cfix; runs 801:workflow_dispatch:t2 > "$F/$LIST"
+s0=$(date +%s); rcc 1 "no candidate of the tree: exit 1 at once"
+[ $(( $(date +%s) - s0 )) -lt 30 ] && grep -q '^reason=no completed dispatch run of tree t1' "$F/out" && ok "release-candidate check: ... reason, no wait" || bad "release-candidate check: none" "$F/out"
+cfix; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801; touch "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.fail"
+rcc 2 "an API error: exit 2 (not known), no wait"
+cfix; runs 802:workflow_dispatch:t1:in_progress > "$F/$LIST"
+rcc 3 "only a run of the tree still going: exit 3"
+cfix; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"workflow_runs": []}' > "$F/repos_o_r_actions_workflows_7_runs_event_workflow_dispatch_head_sha_${SHA}_per_page_100.json"
+rm -f "$F/repos_o_r_actions_workflows_ci.yml.json"
+rcc 2 "the workflow id unreadable: not known"
+cfix; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+run_env VERSION=1.2.3 GITHUB_OUTPUT="$F/out" GITHUB_STEP_SUMMARY=/dev/null RC_WORKFLOW=ci.yml RC_LOOKUP_WAIT=0 bash "$S/release-candidate.sh" "$F/rc" > "$F/log" 2>&1
+[ $? != 0 ] && grep -q "RC_WORKFLOW needs RC_CHECK_ONLY=1" "$F/log" && ok "release-candidate: RC_WORKFLOW without check mode is refused (a tag run asks for its own workflow)" || bad "release-candidate: RC_WORKFLOW alone" "$F/log"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"jobs": [{"name": "release candidate", "labels": ["ubuntu-24.04"]}], "total_count": 2}' > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["macos-15"]}], "total_count": 999}' > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.page2.json"
+rc false "pages: pages that disagree on total_count are not known"
+grep -q 'could not read the runners of run 801' "$F/log" && ok "release-candidate: pages: ... named" || bad "release-candidate: total_count mismatch" "$F/log"
+cfix; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+env GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GH_TOKEN=x VERSION=1.2.3 GITHUB_OUTPUT="$F/out" RC_CHECK_ONLY=1 RC_WORKFLOW='../x' \
+  bash "$S/release-candidate.sh" "$F/rc" > "$F/log" 2>&1
+[ $? = 2 ] && grep -q "odd RC_WORKFLOW" "$F/log" && ok "release-candidate check: an odd RC_WORKFLOW is refused" || bad "release-candidate check: odd RC_WORKFLOW" "$F/log"
 
 # ------------------------------------------------------------------ rc-manifest.py inventory
 INV="$W/inv"; mkdir -p "$INV"
@@ -917,9 +988,55 @@ ftc CLI_SHA="$CS" FETCH_CLI_LIST_POLL=0
 fixtures; drun 905 > "$F/repos_o_r_actions_runs_905.json"; touch "$F/repos_o_r_actions_runs_905.fail"
 ftc CLI_RUN_ID=905 CLI_SHA="$CS" CLI_SHA_EVENT=workflow_dispatch
 [ "$(cat "$F/rc")" != 0 ] && grep -q 'ci.yml run 905: unknown (GitHub API' "$F/log" && ok "U: fetch_test_cli: an unreadable pinned run (CLI_RUN_ID) is 'unknown', not 'not a green run'" || bad "U: fetch_test_cli pinned" "$F/log"
+# #323 review leftovers (2026-12-08). c1: with CLI_SHA a pinned run (CLI_RUN_ID) must be a run of that commit: a
+# trusted producer's green run of another commit was accepted ($TRUSTED or $SHA_OK).
+fixtures; printf '{"id": 906, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}, "actor": {"login": "o"}, "triggering_actor": {"login": "o"}, "path": ".github/workflows/ci.yml", "status": "completed", "conclusion": "success"}' \
+  "dddddddddddddddddddddddddddddddddddddddd" "$R" > "$F/repos_o_r_actions_runs_906.json"; arts 906 FASTag-linux-x64-portable
+ftc CLI_RUN_ID=906 CLI_SHA="$CS"
+[ "$(cat "$F/rc")" != 0 ] && grep -q "ci.yml run 906 is not a finished green run of a trusted producer of $CS" "$F/log" \
+  && ok "U: fetch_test_cli: a pinned run of another commit is refused when CLI_SHA is set" || bad "U: fetch_test_cli pinned other commit" "$F/log"
+fixtures; printf '{"id": 906, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}, "actor": {"login": "o"}, "triggering_actor": {"login": "o"}, "path": ".github/workflows/ci.yml", "status": "completed", "conclusion": "success"}' \
+  "$CS" "$R" > "$F/repos_o_r_actions_runs_906.json"; arts 906 FASTag-linux-x64-portable
+ftc CLI_RUN_ID=906 CLI_SHA="$CS"
+[ "$(cat "$F/rc")" = 0 ] && grep -qx 'run=906' "$F/fout" && ok "U: fetch_test_cli: a pinned run of CLI_SHA is taken" || bad "U: fetch_test_cli pinned same commit" "$F/log"
+fixtures; printf '{"id": 906, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}, "actor": {"login": "o"}, "triggering_actor": {"login": "o"}, "path": ".github/workflows/ci.yml", "status": "completed", "conclusion": "success"}' \
+  "dddddddddddddddddddddddddddddddddddddddd" "$R" > "$F/repos_o_r_actions_runs_906.json"; arts 906 FASTag-linux-x64-portable
+ftc CLI_RUN_ID=906
+[ "$(cat "$F/rc")" = 0 ] && grep -qx 'run=906' "$F/fout" && ok "U: fetch_test_cli: without CLI_SHA a trusted producer's pinned run is taken (unchanged)" || bad "U: fetch_test_cli pinned no sha" "$F/log"
+# c2: a run of the commit without the artifact is a promoted release only when it is a tag's push run; a pull
+# request's run (or a branch push) is an error at once, never a wait for a "release" named after the branch.
+ftc2() {  # event head_branch CLI_RUN_BRANCH
+  fixtures; printf '{"workflow_runs": [{"id": 901, "head_sha": "%s", "event": "%s", "head_repository": {"full_name": "%s"}}]}' "$CS" "$1" "$R" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
+  echo '{"status": "completed", "conclusion": "success"}' > "$F/runview_901.json"; arts 901 other-artifact
+  printf '{"id": 901, "event": "%s", "head_branch": "%s"}' "$1" "$2" > "$F/repos_o_r_actions_runs_901.json"
+  echo '{"isDraft": false}' > "$F/releaseview_$(tr / _ <<< "$3").json"
+  : > "$F/fout"; env CLI_SHA="$CS" CLI_RUN_BRANCH="$3" RELEASE_WAIT=1 FETCH_CLI_RELEASE_POLL=0 FETCH_CLI_POLL=0 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 \
+    GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1; echo $? > "$F/rc"
+}
+ftc2 pull_request feature/x feature/x
+[ "$(cat "$F/rc")" != 0 ] && grep -q 'is not a tag.s push run' "$F/log" && ! grep -q 'release view' "$F/calls" \
+  && ok "U: fetch_test_cli: a pull request's run without the artifact is an error, never a promoted-release wait" || bad "U: fetch_test_cli PR no artifact" "$F/log"
+ftc2 push main main
+[ "$(cat "$F/rc")" != 0 ] && grep -q 'is not a tag.s push run' "$F/log" && ok "U: fetch_test_cli: a branch push run without the artifact is an error" || bad "U: fetch_test_cli branch push" "$F/log"
+ftc2 push v1.2.3 v1.2.3
+[ "$(cat "$F/rc")" = 0 ] && grep -qx 'run=release v1.2.3' "$F/fout" && ok "U: fetch_test_cli: a tag's push run without the artifact still waits for (here: finds) the published release" || bad "U: fetch_test_cli tag promoted" "$F/log"
+ftc2 push v1.2.4 v1.2.3
+[ "$(cat "$F/rc")" != 0 ] && grep -q 'is not a tag.s push run' "$F/log" && ok "U: fetch_test_cli: a push run of another tag is refused" || bad "U: fetch_test_cli other tag" "$F/log"
+ftc2 push v1.2.3 v1.2.3; touch "$F/repos_o_r_actions_runs_901.fail"
+env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" \
+  bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
+[ $? != 0 ] && grep -q 'not known whether it is a tag.s run' "$F/log" && ok "U: fetch_test_cli: the run's event unreadable: unknown, an error" || bad "U: fetch_test_cli event unknown" "$F/log"
+ftc2 push v1.2.3 v1.2.3; touch "$F/repos_o_r_actions_runs_901.empty"
+env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" \
+  bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
+[ $? != 0 ] && grep -q 'not known whether it is a tag.s run' "$F/log" && ok "U: fetch_test_cli: an empty 200 run answer is unknown, not 'not a tag run'" || bad "U: fetch_test_cli event empty" "$F/log"
+fixtures; touch "$F/repos_o_r_actions_runs_906.empty"; arts 906 FASTag-linux-x64-portable
+ftc CLI_RUN_ID=906 CLI_SHA="$CS"
+[ "$(cat "$F/rc")" != 0 ] && grep -q 'ci.yml run 906: unknown' "$F/log" && ok "U: fetch_test_cli: an empty 200 pinned-run answer is unknown, not 'not a green run'" || bad "U: fetch_test_cli pinned empty" "$F/log"
 # A promoted release still a draft when RELEASE_WAIT runs out: an error naming it, no download of the tag.
 fixtures; printf '{"workflow_runs": [{"id": 901, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}}]}' "$CS" "$R" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
 echo '{"status": "completed", "conclusion": "success"}' > "$F/runview_901.json"; arts 901 other-artifact
+echo '{"id": 901, "event": "push", "head_branch": "v1.2.3"}' > "$F/repos_o_r_actions_runs_901.json"
 echo '{"isDraft": true}' > "$F/releaseview_v1.2.3.json"
 : > "$F/fout"; env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 RELEASE_WAIT=1 FETCH_CLI_RELEASE_POLL=0 FETCH_CLI_POLL=0 FETCH_CLI_SLEEP=0 OWNER=o \
   GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1

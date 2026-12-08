@@ -127,8 +127,12 @@ jobs:
     # The secret lives here (or in the repository); the owner may limit this
     # Environment's deployments to main (doc/CI.md).
     environment: release
+    # actions: read: the re-check (decide again) reads the runs and downloads
+    # the candidates' manifests and the GUI gate's receipt (the tag run's
+    # own lookups, release-candidate.sh and wait-release-gates.sh gui).
     permissions:
       contents: read
+      actions: read
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
