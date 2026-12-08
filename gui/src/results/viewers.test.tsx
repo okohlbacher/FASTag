@@ -44,19 +44,19 @@ describe('MassGapChart', () => {
   it('draws one thin stick per gap peak in range, the zero bin cut and labelled', () => {
     const bins = deltaBins()
     // Owner feedback 2026-12-08 (was C-M9: every gap once a shift lay beyond
-    // −150 to +400 Da): the chart opens on ±600 Da though 69 of the 273 gap
+    // −150 to +400 Da): the chart opens on ±650 Da though 61 of the 273 gap
     // peaks (−4181 Da and others, one spectrum each) lie outside; the caption
     // counts them and says to choose All gaps to see them.
     expect(initialRange(bins)).toBe('mods')
     const [lo, hi] = gapDomain(bins, 'mods') // the default range
-    expect([lo, hi]).toEqual([-600, 600])
+    expect([lo, hi]).toEqual([-650, 650])
     const inRange = bins.filter((b) => b.gap >= lo && b.gap <= hi)
-    expect([bins.length, inRange.length]).toEqual([273, 204])
+    expect([bins.length, inRange.length]).toEqual([273, 212])
     const { container } = render(<MassGapChart bins={bins} window={0.02} source="run.delta.tsv" />)
-    expect(screen.getByRole('button', { name: '±600 Da' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: '±650 Da' }).getAttribute('aria-pressed')).toBe('true')
     expect(container.querySelectorAll('.mg-stick').length).toBe(inRange.length)
     expect(container.querySelector('.footnote')?.textContent).toMatch(
-      /^475 placed spectra in 273 gap peaks; shown −600 to \+600 Da; the zero bin \(139\) is cut at \d+; 69 gap peaks \(69 spectra\) lie outside this range: choose All gaps to see them\. A mark is a hypothesis/
+      /^475 placed spectra in 273 gap peaks; shown −650 to \+650 Da; the zero bin \(139\) is cut at \d+; 61 gap peaks \(61 spectra\) lie outside this range: choose All gaps to see them\. A mark is a hypothesis/
     )
     // The 0.0000 bin holds 139 of 475; the scale comes from the shifted bins.
     expect(container.querySelector('.mg-stick.cut')).not.toBeNull()
@@ -120,12 +120,12 @@ describe('MassGapChart', () => {
     expect(row?.textContent).toMatch(/Label:13C\(6\)15N\(4\) \(R\)0\.71: Label:13C\(6\)15N\(4\)\? 10/)
   })
 
-  it('the three ranges: ±600 Da (the default, though shifts lie outside it), central and every gap', async () => {
+  it('the three ranges: ±650 Da (the default, though shifts lie outside it), central and every gap', async () => {
     const bins = deltaBins()
     const { container } = render(<MassGapChart bins={bins} window={0.02} source="d" />)
-    expect([...screen.getByRole('group', { name: 'Gap range' }).querySelectorAll('button')].map((b) => b.textContent)).toEqual(['±600 Da', 'Central 98 %', 'All gaps'])
-    expect(screen.getByRole('button', { name: '±600 Da' }).getAttribute('aria-pressed')).toBe('true')
-    expect(container.querySelectorAll('.mg-stick').length).toBe(bins.filter((b) => b.gap >= -600 && b.gap <= 600).length)
+    expect([...screen.getByRole('group', { name: 'Gap range' }).querySelectorAll('button')].map((b) => b.textContent)).toEqual(['±650 Da', 'Central 98 %', 'All gaps'])
+    expect(screen.getByRole('button', { name: '±650 Da' }).getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelectorAll('.mg-stick').length).toBe(bins.filter((b) => b.gap >= -650 && b.gap <= 650).length)
     await click(screen.getByRole('button', { name: 'Central 98 %' }))
     const [lo, hi] = gapDomain(bins, 'central')
     expect(container.querySelectorAll('.mg-stick').length).toBe(bins.filter((b) => b.gap >= lo && b.gap <= hi).length)
@@ -133,9 +133,9 @@ describe('MassGapChart', () => {
     expect(container.querySelectorAll('.mg-stick').length).toBe(bins.length)
     // Every gap shown: nothing lies outside.
     expect(container.querySelector('.footnote')?.textContent).not.toMatch(/outside/)
-    await click(screen.getByRole('button', { name: '±600 Da' }))
-    expect(container.querySelectorAll('.mg-stick').length).toBe(bins.filter((b) => b.gap >= -600 && b.gap <= 600).length)
-    expect(screen.getByRole('button', { name: '±600 Da' }).getAttribute('aria-pressed')).toBe('true')
+    await click(screen.getByRole('button', { name: '±650 Da' }))
+    expect(container.querySelectorAll('.mg-stick').length).toBe(bins.filter((b) => b.gap >= -650 && b.gap <= 650).length)
+    expect(screen.getByRole('button', { name: '±650 Da' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('PXD000001 (owner feedback 2026-12-08): one stray placement at −4,778 Da no longer stretches the axis; the caption names it', () => {
@@ -149,10 +149,10 @@ describe('MassGapChart', () => {
     const peak = (index: number, delta: number, spectra: number, explainedBy: string) => ({ index, delta, spectra, explainedBy, alternatives: [], context: '' })
     const peaks = [peak(1, 229.163, 40, 'TMT6plex'), peak(2, 458.326, 6, 'TMT6plex + TMT6plex')]
     const { container } = render(<MassGapChart bins={bins} peaks={peaks} window={0.02} source="d" />)
-    expect(screen.getByRole('button', { name: '±600 Da' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: '±650 Da' }).getAttribute('aria-pressed')).toBe('true')
     expect(container.querySelectorAll('.mg-stick').length).toBe(3)
-    expect(container.querySelector('.footnote')?.textContent).toMatch(/; shown −600 to \+600 Da; .*; 1 gap peak \(1 spectrum\) lies outside this range: choose All gaps to see it\. /)
-    // Both peaks labelled: 140 units apart at ±600 Da, too close for one row,
+    expect(container.querySelector('.footnote')?.textContent).toMatch(/; shown −650 to \+650 Da; .*; 1 gap peak \(1 spectrum\) lies outside this range: choose All gaps to see it\. /)
+    // Both peaks labelled: 129 units apart at ±650 Da, too close for one row,
     // so the second goes in the row above.
     expect([...container.querySelectorAll('.mg-label')].map((t) => [t.textContent, t.getAttribute('data-row')])).toEqual([
       ['+229.163 TMT6plex', '0'],
@@ -160,16 +160,16 @@ describe('MassGapChart', () => {
     ])
   })
 
-  it('PXD000001 as the CLI wrote it (cli-1.16 delta table): ±600 Da, the 19 gap peaks outside counted', () => {
+  it('PXD000001 as the CLI wrote it (cli-1.16 delta table): ±650 Da, the 17 gap peaks outside counted', () => {
     const d = parseDelta(pxd1Delta, P.delta)
     const bins: GapBin[] = Array.from(d.delta, (gap, i) => ({ gap, key: d.keys[i], spectra: d.spectra[i], interps: d.interps[i] }))
     expect(initialRange(bins)).toBe('mods')
     const { container } = render(<MassGapChart bins={bins} window={0.02} source="run.delta.tsv" />)
     expect(container.querySelector('.footnote')?.textContent).toMatch(
-      /^847 placed spectra in 222 gap peaks; shown −600 to \+600 Da; .*19 gap peaks \(20 spectra\) lie outside this range: choose All gaps to see them\. /
+      /^847 placed spectra in 222 gap peaks; shown −650 to \+650 Da; .*17 gap peaks \(18 spectra\) lie outside this range: choose All gaps to see them\. /
     )
     // The TMT6plex sticks and the pair at +458.3 Da are drawn.
-    expect(container.querySelectorAll('.mg-stick').length).toBe(222 - 19)
+    expect(container.querySelectorAll('.mg-stick').length).toBe(222 - 17)
   })
 })
 

@@ -541,9 +541,9 @@ describe('review round 6', () => {
   })
 })
 
-describe('the gap chart opens on ±600 Da (owner feedback 2026-12-08; C-M9 opened every gap)', () => {
+describe('the gap chart opens on ±650 Da (owner feedback 2026-12-08; C-M9 opened every gap)', () => {
   const bin = (gap: number, spectra = 1) => ({ gap, spectra })
-  it('the ±600 Da window whatever lies outside it (the caption counts that); the central 98 % when no gap lies in it', () => {
+  it('the ±650 Da window whatever lies outside it (the caption counts that); the central 98 % when no gap lies in it', () => {
     // The E. coli example (1.16.5): its only shift is −798.3375 Da, one
     // spectrum; C-M9 opened every gap for it.
     expect(initialRange([bin(-798.3375), bin(-0.013), bin(0.008, 2)])).toBe('mods')
@@ -551,12 +551,14 @@ describe('the gap chart opens on ±600 Da (owner feedback 2026-12-08; C-M9 opene
     expect(initialRange([bin(15.995, 3), bin(229.163, 40)])).toBe('mods')
     expect(initialRange([bin(15.995, 3), bin(980.1, 4)])).toBe('mods')
     expect(initialRange([bin(0.01)])).toBe('mods')
-    // The window's edges are in it.
-    expect(initialRange([bin(-600), bin(980.1)])).toBe('mods')
-    expect(initialRange([bin(600)])).toBe('mods')
-    // No gap in it: the central 98 % (2 x TMTpro, +608.4 Da, lies just outside).
+    // The window's edges are in it, and 2 x TMTpro (+608.4 Da) too.
+    expect(initialRange([bin(-650), bin(980.1)])).toBe('mods')
+    expect(initialRange([bin(650)])).toBe('mods')
+    expect(initialRange([bin(608.4142, 3)])).toBe('mods')
+    // No gap in it: the central 98 %.
     expect(initialRange([bin(-798.3375), bin(980.1, 4)])).toBe('central')
-    expect(initialRange([bin(608.4142, 3)])).toBe('central')
+    expect(initialRange([bin(700, 3)])).toBe('central')
+    expect(initialRange([bin(-650.01), bin(650.01)])).toBe('central')
   })
 })
 

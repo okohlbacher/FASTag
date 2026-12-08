@@ -29,7 +29,7 @@ export interface GapBin {
 export type GapRange = 'central' | 'mods' | 'all'
 
 const RANGE_LABEL: Record<GapRange, string> = {
-  mods: '±600 Da',
+  mods: '±650 Da',
   central: 'Central 98 %',
   all: 'All gaps'
 }
@@ -81,9 +81,10 @@ function labelSpan(x: number, text: string): [number, number] {
 const da = (v: number, d = 4): string => (v > 0 ? `+${fmt(v, d)}` : v < 0 ? `−${fmt(-v, d)}` : '0')
 
 /// The modification window (Da either side of 0): common modifications,
-/// labels and two of them on one peptide (2 × TMT6plex +458.3); every bundled
-/// mark lies inside (owner feedback 2026-12-08, was −150 to +400 Da).
-export const MODS_WINDOW_DA = 600
+/// labels and two of them on one peptide (2 × TMT6plex +458.3, 2 × TMTpro and
+/// 2 × iTRAQ 8-plex +608.4); every bundled mark lies inside (owner feedback
+/// 2026-12-08, was −150 to +400 Da).
+export const MODS_WINDOW_DA = 650
 
 /// The x range of @p range over @p bins: the central 98 % of the spectra
 /// (and 0), the modification window, or everything.
@@ -164,7 +165,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
   const [range, setRange] = useState<GapRange>(() => initialRange(bins))
   const [view, setView] = useState<'chart' | 'table'>('chart')
   // Only the marks near a gap peak by default: every bundled delta (all lie
-  // within ±400 Da, inside the ±600 Da window) would swamp a run's few bars.
+  // within ±400 Da, inside the ±650 Da window) would swamp a run's few bars.
   const [allMarks, setAllMarks] = useState(false)
   const [active, setActive] = useState<number | null>(null)
   const [hover, setHover] = useState<number | null>(null)
@@ -203,7 +204,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
   // shifted bins that sit on a mark; at most 4, in two rows. A label goes in
   // the lower row when it clears the labels there, else in the upper; one
   // within 1 Da of a label placed names the same mass and is left out. At
-  // ±600 Da, TMT6plex (+229.163) and 2 × TMT6plex (+458.326) lie 140 units
+  // ±650 Da, TMT6plex (+229.163) and 2 × TMT6plex (+458.326) lie 129 units
   // apart, too close for one row (owner feedback 2026-12-08).
   const labels: { x: number; mass: number; text: string; row: number; span: [number, number] }[] = []
   const candidates = [
