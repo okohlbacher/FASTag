@@ -449,6 +449,10 @@ export function psmReason(desc: string): string {
   return raw ? prose(raw.charAt(0).toUpperCase() + raw.slice(1)) : (naReason(desc) ?? 'The report does not say why')
 }
 
+/// Why the 90 % interval has no value although the estimate has one, when the report does not say (a report
+/// older than #322 wrote "inf" for an end that is not a finite number).
+export const PSM_INTERVAL_NA = 'An end of the interval is not a finite number'
+
 /// The PSM estimate as label and value pairs (the Overview tile says the
 /// first two), or null when the report has none. The estimate has no value
 /// when the run cannot make one: its rows then read n/a with the reason.
@@ -473,14 +477,22 @@ export function psmRows(rows: readonly { key: string; value: string; desc: strin
   if (v == null) {
     return [{ key: PSM_KEYS.count, label: 'PSM estimate', value: 'n/a', reason: psmReason(p.desc), title: prose(p.desc) }]
   }
-  const lo = num(get(PSM_KEYS.low)?.value)
-  const hi = num(get(PSM_KEYS.high)?.value)
+  const loRow = get(PSM_KEYS.low)
+  const hiRow = get(PSM_KEYS.high)
+  const lo = num(loRow?.value)
+  const hi = num(hiRow?.value)
   const frac = num(get(PSM_KEYS.fraction)?.value)
   const cls = get(PSM_KEYS.cls)?.value
   const cal = get(PSM_KEYS.calibration)?.value
   const val = get(PSM_KEYS.validated)?.value
   const out: Measure[] = [{ key: PSM_KEYS.count, label: 'PSM estimate', value: int(v), reason: null, title: prose(p.desc) }]
-  if (lo != null && hi != null) out.push({ key: PSM_KEYS.low, label: '90 % interval', value: `${int(lo)} to ${int(hi)}`, reason: null, title: prose(get(PSM_KEYS.low)!.desc) })
+  if (lo != null && hi != null) out.push({ key: PSM_KEYS.low, label: '90 % interval', value: `${int(lo)} to ${int(hi)}`, reason: null, title: prose(loRow!.desc) })
+  // Both ends written, one not a finite number (FASTag writes n/a since #322, older reports "inf"): the interval
+  // is n/a with the report's reason. A report without one of the rows shows no interval, as before.
+  else if (loRow && hiRow) {
+    const naRow = hi == null ? hiRow : loRow
+    out.push({ key: PSM_KEYS.low, label: '90 % interval', value: 'n/a', reason: naReason(naRow.desc) ?? PSM_INTERVAL_NA, title: prose(naRow.desc) })
+  }
   if (frac != null) out.push({ key: PSM_KEYS.fraction, label: 'Share of the MS2 read', value: pctText(frac), reason: null, title: prose(get(PSM_KEYS.fraction)!.desc) })
   if (cls && cls !== 'n/a') out.push({ key: PSM_KEYS.cls, label: 'Calibration class', value: cls, reason: null, title: prose(get(PSM_KEYS.cls)!.desc) })
   if (cal && cal !== 'n/a' && val !== undefined)

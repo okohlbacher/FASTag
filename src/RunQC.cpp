@@ -914,24 +914,20 @@ namespace FASTag::RunQC
     };
     std::map<std::string, std::size_t> col;
     std::string line;
-    // The hint of a failed load (stderr only; c.error, which the report names, is unchanged): an editor's UTF-8
-    // BOM makes the first line neither a comment nor the header it was; a line of spaces or tabs is not skipped
-    // as an empty one is. Neither changes what is accepted.
-    std::size_t line_no = 0;
-    bool bom = false;
-    const auto failed = [&](bool at_line) -> PsmCalibration& {
+    const auto failed = [&]() -> PsmCalibration& {
       c.classes.clear();
-      if (bom)
-        c.hint = path + " starts with a UTF-8 byte-order mark (BOM): save it as UTF-8 without one";
-      else if (at_line && line.find_first_not_of(" \t") == std::string::npos)
-        c.hint = path + ": line " + std::to_string(line_no) + " holds only spaces or tabs: delete it";
       return c;
     };
+    // Owner decision 2026-12-08 (#322): a table an editor saved with a UTF-8 byte-order mark, or with lines of
+    // only spaces or tabs (or CR, VT, FF), is read as the same table without them. Before, it was refused: the BOM
+    // made the first line neither a comment nor the header it was, a blank line was read as a header or a row.
+    bool first = true;
     while (std::getline(in, line))
     {
-      if (++line_no == 1 && line.compare(0, 3, "\xEF\xBB\xBF") == 0) bom = true;
+      if (first && line.compare(0, 3, "\xEF\xBB\xBF") == 0) line.erase(0, 3);
+      first = false;
       if (!line.empty() && line.back() == '\r') line.pop_back();
-      if (line.empty()) continue;
+      if (line.find_first_not_of(" \t\r\v\f") == std::string::npos) continue;  // empty, or only blanks
       if (line[0] == '#')
       {
         static const std::string V = "# version:";
@@ -950,12 +946,12 @@ namespace FASTag::RunQC
           if (!col.count(need))
           {
             c.error = path + ": no column " + need;
-            return failed(true);
+            return failed();
           }
         if (col.count("p_sparse") != col.count("sparse_peaks"))
         {
           c.error = path + ": p_sparse and sparse_peaks go together (a v2 table has both)";
-          return failed(true);
+          return failed();
         }
         if (col.count("p_sparse")) c.model = 2;
         continue;
@@ -993,20 +989,20 @@ namespace FASTag::RunQC
       if (bad)
       {
         c.error = path + ": a malformed row: " + line;
-        return failed(true);
+        return failed();
       }
       k.validated = validated == 1;
       for (const PsmCalibrationClass& o : c.classes)
         if (o.name == k.name)
         {
           c.error = path + ": class " + k.name + " listed twice";
-          return failed(true);
+          return failed();
         }
       c.classes.push_back(k);
     }
     if (c.classes.empty()) c.error = path + ": no class";
     if (c.version.empty() && c.error.empty()) c.error = path + ": no '# version:' line";
-    if (!c.error.empty()) return failed(false);
+    if (!c.error.empty()) return failed();
     return c;
   }
 
@@ -2010,9 +2006,18 @@ namespace FASTag::RunQC
       r.push_back({sec, "psm_estimate_class", ok ? e.cls : "n/a", ok ? num(e.n_class) : "-",
                    ok ? "The calibration class of the run (the analyser class of at least 90 % of its MS2)."
                       : "No PSM estimate: " + why + "."});
+      const PsmCalibrationClass* cls_cal = nullptr;
+      for (const PsmCalibrationClass& c : psm_cal_.classes)
+        if (c.name == e.cls) cls_cal = &c;
       const auto val = [&](const char* key, double v, const std::string& what) {
         if (failed)
           r.push_back({sec, key, "qc_failure", n, qc_why});
+        // Owner decision 2026-12-08 (#322): a value that is not finite is n/a, never "inf" (in practice only
+        // psm_estimate_high, estimate x a factor near DBL_MAX; the others are bounded by the MS2 count).
+        else if (ok && !std::isfinite(v))
+          r.push_back({sec, key, "n/a", n,
+                       what + " The value is not given: it is not a finite number (the class's factor in the "
+                              "calibration table, " + num(cls_cal ? cls_cal->factor : 0.0) + ", is too large)."});
         else
           r.push_back({sec, key, ok ? num(v) : "n/a", ok ? n : "-", ok ? what + dev : "No PSM estimate: " + why + "."});
       };
@@ -2037,9 +2042,7 @@ namespace FASTag::RunQC
         // v2 only, after v1's seven rows (a v1 table writes exactly those seven).
         r.push_back({sec, "psm_estimate_model", "v2", "-",
                      "The estimator: v2 (three bins and a QC check; a calibration table with p_sparse)."});
-        const PsmCalibrationClass* k = nullptr;
-        for (const PsmCalibrationClass& c : psm_cal_.classes)
-          if (c.name == e.cls) k = &c;
+        const PsmCalibrationClass* k = cls_cal;
         r.push_back({sec, "psm_estimate_sparse_ms2", ok ? num(e.n_sparse) : "n/a", ok ? n : "-",
                      ok ? "Near-empty MS2: fewer than " + num(static_cast<std::uint64_t>(k ? k->sparse_peaks : 0)) +
                               " peaks of positive intensity; their P(id) is the class's p_sparse (the shipped table: "

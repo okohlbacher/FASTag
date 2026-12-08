@@ -284,6 +284,9 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       const v = num(p.value)
       const lo = num(get(PSM_KEYS.low)?.value)
       const hi = num(get(PSM_KEYS.high)?.value)
+      // Both ends written, one not a finite number (n/a since #322, "inf" before): the interval is n/a, not left
+      // out. A report without one of the rows shows none, as before.
+      const interval = lo != null && hi != null ? `90 % interval ${int(lo)} to ${int(hi)}` : get(PSM_KEYS.low) && get(PSM_KEYS.high) ? '90 % interval n/a' : null
       const cls = real(get(PSM_KEYS.cls)?.value)
       const cal = real(get(PSM_KEYS.calibration)?.value)
       const validated = get(PSM_KEYS.validated)?.value
@@ -293,7 +296,7 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       // Provenance, not a verdict: the calibration is a development one until a class passes its preregistered test.
       // A table tools/psm_anchor.py made (version anchor-...) is the user's own, not a development one.
       const calibration = cal?.startsWith('anchor-') ? 'own calibration' : validated === '1' ? 'validated calibration' : validated === '0' ? 'development calibration' : null
-      const sub = v != null ? [lo != null && hi != null ? `90 % interval ${int(lo)} to ${int(hi)}` : null, calibration].filter(Boolean).join(' · ') : ''
+      const sub = v != null ? [interval, calibration].filter(Boolean).join(' · ') : ''
       out.push({
         id: 'rq-psm',
         label: 'PSM estimate',

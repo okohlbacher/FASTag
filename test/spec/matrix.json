@@ -4267,12 +4267,13 @@
   },
   {
    "id": "CLI-OUT-42",
-   "title": "-qc_psm_calibration PSM estimate rows in the -qc_out TSV [v1 table: seven rows, two-bin value and interval from ms2_tagged_e001; v2 table: five more, the near-empty bin and the QC-failure flag; n/a for MGF and unreadable tables, the warning names a BOM or whitespace-only line; psm_anchor.py tables; timsTOF class for Bruker .d; other rows and the tag TSV unchanged; ignored with an .mzQC -qc_out]",
+   "title": "-qc_psm_calibration PSM estimate rows in the -qc_out TSV [v1 table: seven rows, two-bin value and interval from ms2_tagged_e001; v2 table: five more, the near-empty bin and the QC-failure flag; n/a for MGF and unreadable tables; a UTF-8 BOM and whitespace-only lines are skipped (the report equals the clean table's); an interval end that is not finite is n/a, never inf (TSV and app); psm_anchor.py tables; timsTOF class for Bruker .d; other rows and the tag TSV unchanged; ignored with an .mzQC -qc_out]",
    "tests": [
     "ctest:run_qc_cli_test",
     "ctest:mzqc_test",
     "ctest:bruker_cli_test",
-    "ctest:cli_review_fixes_test"
+    "ctest:cli_review_fixes_test",
+    "vitest:results/runQcTiles.test.ts#an interval end that is not a finite number is n/a"
    ]
   },
   {

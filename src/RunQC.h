@@ -609,15 +609,13 @@ namespace FASTag::RunQC
     std::string version;
     std::vector<PsmCalibrationClass> classes;
     std::string error;
-    /// When error is set: what in the file likely caused it, for the warning on stderr only (never in the report,
-    /// which names error alone): a UTF-8 byte-order mark at its start, or a line of only spaces or tabs. "" otherwise.
-    std::string hint;
     int model = 1;  ///< 2 when the table has the v2 columns (p_sparse, sparse_peaks)
   };
   /**
     @brief Reads a PSM estimate calibration table.
 
-    Lines starting with '#' are comments, except "# version: <id>". Then a header line
+    A UTF-8 byte-order mark at the start of the file is skipped, and so are empty lines and lines of only spaces,
+    tabs, CR, VT or FF. Lines starting with '#' are comments, except "# version: <id>". Then a header line
     `class p_tagged p_untagged factor validated ...` (tab separated, more columns allowed) and one row per class.
     Probabilities must lie in [0, 1], the factor be >= 1, validated 0 or 1.
     A v2 table (model 2) also has `p_sparse` (in [0, 1]) and `sparse_peaks` (an integer from 1 to 1,000,000), and
@@ -626,8 +624,7 @@ namespace FASTag::RunQC
     >= 0, or "-": not checked). One of p_sparse / sparse_peaks without the other is an error.
 
     @param[in] path The file.
-    @return The table; error set (and no classes) when it cannot be read, then hint too where a likely cause is
-      known (a BOM, a whitespace-only line). A file the loader accepts is never refused for either.
+    @return The table; error set (and no classes) when it cannot be read.
   */
   PsmCalibration loadPsmCalibration(const std::string& path);
   /// What the v2 estimate reads of a run beyond the MS2 counts (Collector::rows() fills it).

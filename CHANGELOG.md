@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Output changes only for `-qc_psm_calibration` tables that were refused before and for interval ends that read
+`inf`; every other output is byte-identical to 1.21.6.
+
+### Changed
+
+- `-qc_psm_calibration` accepts a table saved with a UTF-8 byte-order mark or with lines of only spaces or tabs:
+  the mark and those lines are skipped, and the report is exactly the one of the same table without them. Before,
+  such a table was refused (a warning, and the PSM estimate rows read n/a; 1.21.6 named the likely cause) (owner
+  decision on #322, #332).
+- `psm_estimate_high` (and `psm_estimate_low`) of the `-qc_out` TSV read `n/a` instead of `inf` when the value is
+  not a finite number, which a class factor near the largest double gives; the description says why. The app shows
+  the 90 % interval as n/a in that case (also for older reports that say `inf`) instead of leaving it out. An mzQC
+  report, also inside an mzPeak archive, has no PSM estimate (owner decision on #322, #332).
+
 ## 1.21.6 (2026-12-08)
 
 1.21.5 was tagged but not published (candidate lookup bug, fixed by #327); its changes are part of 1.21.6.
