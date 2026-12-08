@@ -32,6 +32,16 @@
 # A "same_as <gate.sh case> <file> yes" line (against GATE_IDENT_REFS) is
 # compared like any other line; --refs refuses to write a reference in which
 # it is not "yes".
+# Appended columns (2026-12-08, as the shared gate.sh): 1.21.6 appended five
+# -delta_out columns and -delta_counts_out keys (#324). A -delta_out or
+# -delta_counts_out file whose sha256 differs from the reference still counts
+# as equal when tools/baseline_compat.sh's bc_appended_file accepts it against
+# the reference's own output kept in GATE_IDENT_REFS/out/<case>/ (its sha256
+# must be the digested one): the reference's 16 columns (keys) byte for byte,
+# then exactly the appended ones. same_as then says "yes" with an info line
+# naming the rule; a case's "file" line is compared as the reference's (the
+# check prints each accepted file). Every other line stays byte for byte.
+# GATE_APPENDED=0 switches the rule off.
 # The references in tools/gate-1.12/refs-dev are those of the pinned release,
 # 1.21.3 (2026-12-07: written by the v1.21.3 linux-x64 bundle on dax, same_as
 # against refs-1.21.3; refs-dev/README.md). Until then they were development
@@ -43,9 +53,12 @@
 # GATE_IDENT_REFS (the gate.sh digests the same_as lines read, default
 # /ceph/ibmi/abi/oliver/fastag-gate/refs-1.21.3, those of the pinned release;
 # refs-1.10.0 for the 1.12-era references),
-# GATE_CASES or GATE_NEW_CASES (space-separated subset), GATE_THREADS (default 32).
+# GATE_CASES or GATE_NEW_CASES (space-separated subset), GATE_THREADS (default 32),
+# GATE_APPENDED (default 1: the appended-columns rule above).
 set -u
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+. "$HERE/baseline_compat.sh"  # bc_appended_file, bc_digest_appended
+APPENDED=${GATE_APPENDED:-1}
 IN_DIR=${GATE_NEW_IN:-/scratch/kohlbach/gate-in-1.12}
 IN_RE=$(printf '%s' "$IN_DIR" | sed 's/[][\\.*^$|]/\\&/g')  # IN_DIR as a literal sed pattern
 REFS=${GATE_NEW_REFS:-$HERE/gate-1.12/refs-dev}
@@ -124,11 +137,15 @@ needed() { # the input paths the selected cases read
 set_run() { RUN=(env -u FASTAG_DIGEST_DIR -u FASTAG_TAXONOMY_DIR -u FASTAG_ALKYLATION_DIR ${ENVS[@]+"${ENVS[@]}"} "$BIN"); }
 
 same_as() { # $1 gate.sh case (in IDENT_REFS), then files in the current directory: "same_as <case> <file> yes|no|noref"
-  local rc=$1 f want; shift
+  local rc=$1 f want ro note; shift
   for f in "$@"; do
     want=$(awk -v f="$f" '$1 == "file" && $2 == f { print $3 }' "$IDENT_REFS/$rc.digest" 2>/dev/null)
+    ro=$IDENT_REFS/out/$rc/$f  # the reference's own output, when kept
     if [ -z "$want" ]; then echo "same_as $rc $f noref"
     elif [ -f "$f" ] && [ "$(sha256sum "$f" | cut -d' ' -f1)" = "$want" ]; then echo "same_as $rc $f yes"
+    elif [ "$APPENDED" = 1 ] && [ -f "$f" ] && [ -f "$ro" ] && [ "$(sha256sum "$ro" | cut -d' ' -f1)" = "$want" ] \
+         && note=$(bc_appended_file "$f" "$ro" "$f"); then
+      echo "same_as $rc $f yes"; echo "info same_as $rc $f: appended ($note)"
     else echo "same_as $rc $f no"; fi
   done
 }
@@ -268,7 +285,7 @@ echo "gate (1.12 new cases): $VER, $mode, out $OUT"
 fails=""
 for c in $CASES; do
   define_case "$c" || { fails="$fails $c"; continue; }
-  d=$OUT/$c; rm -rf "$d"; mkdir -p "$d"
+  d=$OUT/$c; rm -rf "$d" "$OUT/$c.digest.appended" "$OUT/$c.appended.txt"; mkdir -p "$d"
   rc=0
   run_case "$c" "$d" > "$OUT/$c.digest"
   read -r wall rss < <(tail -n1 "$d/time.txt")
@@ -283,9 +300,14 @@ for c in $CASES; do
     ref=$REFS/$c.digest
     if [ ! -f "$ref" ]; then status=NOREF
     elif diff -q <(grep -v '^info ' "$ref") <(grep -v '^info ' "$OUT/$c.digest") > /dev/null; then status=PASS
+    elif [ "$APPENDED" = 1 ] && [ -d "$IDENT_REFS/out" ] \
+         && bc_digest_appended "$ref" "$OUT/$c.digest" "$d" "$IDENT_REFS"/out/*/ > "$OUT/$c.digest.appended" 2> "$OUT/$c.appended.txt" \
+         && [ -s "$OUT/$c.appended.txt" ] \
+         && diff -q <(grep -v '^info ' "$ref") <(grep -v '^info ' "$OUT/$c.digest.appended") > /dev/null; then status=PASS
     else status=FAIL; fi
     [ $status = PASS ] || fails="$fails $c"
     echo "$c: $status (${wall}s)"
+    [ $status = PASS ] && [ -s "$OUT/$c.appended.txt" ] && sed 's/^/    accepted: /' "$OUT/$c.appended.txt"
     [ $status = FAIL ] && diff <(grep -v '^info ' "$ref") <(grep -v '^info ' "$OUT/$c.digest") | sed 's/^/    /'
   fi
 done

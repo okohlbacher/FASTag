@@ -70,6 +70,20 @@
 #                       (line-end CRs ignored). Any baseline age; the rest of the file is compared by the caller.
 #   bc_delta_counts122 BASE CAND  0 when BASE (a 1.21 -delta_counts_out) is a byte prefix of CAND and the rest
 #                       starts with 1.21.6's fixed keys, in order, and ends with its check_* rows, all ok.
+#   bc_appended_file NAME BASE CAND  0 when NAME is a -delta_out table (delta.tsv, *.delta.tsv) and bc_delta122
+#                       BASE CAND holds, or a -delta_counts_out table (delta_counts.tsv, *.delta_counts.tsv) and
+#                       bc_delta_counts122 does; prints what was appended (the PREFIX text of
+#                       tools/baseline_identity.sh). The one appended-columns rule of the harness and the node gates.
+#   bc_digest_appended REF_DIGEST CAND_DIGEST CAND_DIR REF_OUT_DIR...  the node gates' appended-columns rule
+#                       (/ceph fastag-gate/gate.sh since 2026-12-08, tools/gate_new_cases.sh): prints CAND_DIGEST
+#                       with each line "file F S" whose S differs from REF_DIGEST's "file F R" written as "file F R"
+#                       when bc_appended_file F accepts CAND_DIR/F against the reference's own output: the first
+#                       REF_OUT_DIR/F whose sha256 is R (a kept output that is not the digested file is never
+#                       used). F must be a basename, CAND_DIR/F's sha256 must be S and it must hold no CR byte; a
+#                       digest of masked bytes (gate_new_cases.sh) whose masking changed F matches neither raw
+#                       file, so such a line stays different (fails closed). One line "appended F (<reference file>): <what>" per accepted file goes to stderr;
+#                       every other line is printed unchanged, so the caller compares the result with REF_DIGEST
+#                       as it would the digest itself. Returns 0 (1 when CAND_DIGEST cannot be read).
 #   bc_lacked_re        the options of BC_LACK as an ERE alternation (for masking -out_spectra provenance)
 #   bc_pre112           0 when the baseline predates 1.12.0 (lacks -complement_tolerance_unit and -complement_window):
 #                       no label_call rows
@@ -376,6 +390,46 @@ bc_delta_counts122() {
     NR > n && $1 !~ /^(family|credit)_.+_(spectra|sited|n[0-9]+)$/ && $1 !~ /^check_/ { bad = 1 }
     $1 ~ /^check_/ { ++nc; if ($1 != c[nc] || $2 != "ok") bad = 1 }
     END { exit bad || nc != 5 }'
+}
+
+bc_appended_file() {
+  case $1 in
+    delta.tsv|*.delta.tsv) bc_delta122 "$2" "$3" || return 1
+      echo "columns: the baseline's 16 are the candidate's first of 21, 1.21.6 appended composition, composition_error, family, isotope_of, isotope_spectra" ;;
+    delta_counts.tsv|*.delta_counts.tsv) bc_delta_counts122 "$2" "$3" || return 1
+      echo "the baseline's keys, then 1.21.6's composition, isotope, family and credit keys" ;;
+    *) return 1 ;;
+  esac
+}
+
+# bc_crs FILE: the number of CR bytes in FILE (tr, not grep: Git for Windows' grep drops a CR before a newline)
+bc_crs() { LC_ALL=C tr -dc '\r' < "$1" | wc -c | tr -d ' '; }
+
+bc_sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+
+bc_digest_appended() {
+  local ref=$1 cand=$2 dir=$3 l kind name sha rest want o note
+  shift 3
+  [ -r "$cand" ] || return 1
+  while IFS= read -r l || [ -n "$l" ]; do
+    read -r kind name sha rest <<< "$l"
+    # A basename only; the candidate file must be the digested one and hold no CR (the gates compare bytes: the
+    # CR-blind bc_delta122 alone would let a line-ending change through).
+    if [ "$kind" = file ] && [ -n "$sha" ] && [ -z "$rest" ] && [ "${name#*/}" = "$name" ] && [ -f "$dir/$name" ] \
+       && [ "$(bc_sha256 "$dir/$name")" = "$sha" ] && [ "$(bc_crs "$dir/$name")" = 0 ]; then
+      want=$(awk -v f="$name" '$1 == "file" && $2 == f && NF == 3 { print $3; exit }' "$ref" 2>/dev/null)
+      if [ -n "$want" ] && [ "$want" != "$sha" ]; then
+        for o in "$@"; do
+          [ -f "$o/$name" ] && [ "$(bc_sha256 "$o/$name")" = "$want" ] || continue
+          if note=$(bc_appended_file "$name" "$o/$name" "$dir/$name"); then
+            echo "file $name $want"; echo "appended $name ($o/$name): $note" >&2; continue 2
+          fi
+          break
+        done
+      fi
+    fi
+    printf '%s\n' "$l"
+  done < "$cand"
 }
 
 bc_lacked_re() { local r o=""; for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do o="${o:+$o|}${r%% *}"; done; printf '%s' "$o"; }

@@ -25,7 +25,15 @@
 #      profile_cli_test) with FASTAG_BASELINE_REQUIRED=1, so the fixture
 #      comparison cannot skip (run it in the build environment).
 #
-# Environment: GATE (default /ceph/ibmi/abi/oliver/fastag-gate), GATE_REFS,
+# Appended columns (2026-12-08): gate.sh counts a -delta_out (-delta_counts_out)
+# file as equal when its leading 16 columns (the reference's keys) are the
+# reference output's byte for byte and only the columns (keys) of 1.21.6 follow
+# (#324); the rule is bc_digest_appended of tools/baseline_compat.sh, which this
+# script hands to gate.sh as GATE_COMPAT (gate.sh's own default is the copy in
+# $GATE). Every other gate.sh line is compared byte for byte; GATE_APPENDED=0
+# switches the rule off.
+#
+# Environment: GATE (default /ceph/ibmi/abi/oliver/fastag-gate), GATE_REFS, GATE_COMPAT, GATE_APPENDED,
 # FASTAG_BASELINE_BIN, FASTAG_CANDIDATE_BUILDTAXDB, FASTAG_BASELINE_BUILDTAXDB
 # (defaults as in tools/baseline_identity_gate.sh), GATE_JOB_BUILD, and what
 # gate.sh and baseline_identity_gate.sh read.
@@ -36,6 +44,7 @@ CAND=${1:?candidate FASTag}
 OUT=${2:?outdir}
 GATE=${GATE:-/ceph/ibmi/abi/oliver/fastag-gate}
 export GATE_REFS=${GATE_REFS:-$GATE/refs-1.21.3}
+export GATE_COMPAT=${GATE_COMPAT:-$HERE/baseline_compat.sh}
 export FASTAG_BASELINE_BIN=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.21.3/FASTag/FASTag}
 export FASTAG_BASELINE_BUILDTAXDB=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.21.3-tools/buildtaxdb}
 export FASTAG_DIGEST_DIR=${FASTAG_DIGEST_DIR:-$HERE/../data/digest}
