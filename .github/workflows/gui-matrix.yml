@@ -422,6 +422,7 @@ jobs:
         with:
           node-version: 24
       - name: Tauri build deps, WebKitWebDriver, a display and a session bus
+        timeout-minutes: 15
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev webkit2gtk-driver xvfb dbus-x11
@@ -534,6 +535,7 @@ jobs:
         with:
           node-version: 24
       - name: Tauri build deps (the build_args example)
+        timeout-minutes: 15
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev
@@ -614,6 +616,7 @@ jobs:
         with:
           node-version: 24
       - name: Tauri build deps (the build_args example)
+        timeout-minutes: 15
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev

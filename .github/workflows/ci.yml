@@ -2997,6 +2997,7 @@ jobs:
   # TypeScript would make nobody run it. webkit2gtk/rsvg are what the tauri
   # crate links on Linux; without them cargo cannot even typecheck the backend.
   gui:
+    timeout-minutes: 45
     needs: [version]
     if: ${{ needs.version.outputs.promote != 'true' && (github.event_name != 'workflow_dispatch' || (inputs.gui_dry_run && inputs.gui_full_payload) || needs.version.outputs.release != '') && needs.version.outputs.code != 'false' }}
     runs-on: ubuntu-24.04
@@ -3008,6 +3009,8 @@ jobs:
         with:
           node-version: 24
       - name: Tauri build deps
+        # ponytail: apt alone takes 25-125 s; 15 min lets a slow mirror finish (11.6 min seen) and ends a stalled one (47 min seen) for a rerun
+        timeout-minutes: 15
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev
@@ -3204,6 +3207,7 @@ jobs:
         with:
           node-version: 24
       - name: Tauri build deps, WebKitWebDriver, a display and a session bus
+        timeout-minutes: 15
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev \
@@ -3366,6 +3370,7 @@ jobs:
           node-version: 24
       - &gl-deps
         name: Tauri build deps (apt, no conda)
+        timeout-minutes: 15
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev file xdg-utils squashfs-tools pigz
@@ -3842,6 +3847,7 @@ jobs:
         with:
           node-version: 24
       - name: WebKitWebDriver
+        timeout-minutes: 15
         run: sudo apt-get install -y -q webkit2gtk-driver
       - name: Restore tauri-driver
         id: tauri-driver
@@ -4289,6 +4295,7 @@ jobs:
         with:
           node-version: 24
       - name: Tauri build deps (the examples link fastag_lib)
+        timeout-minutes: 15
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev
@@ -4491,6 +4498,7 @@ jobs:
         with:
           node-version: 24
       - name: Tauri build deps (Linux)
+        timeout-minutes: 15
         if: steps.exact.outputs.cache-hit != 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update -q
