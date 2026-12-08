@@ -269,7 +269,8 @@ target_link_libraries(FASTag PRIVATE fastag_core OpenMS_CLI ZLIB::ZLIB)
 # So --help reports FASTag's version instead of the OpenMS it was built against.
 target_compile_definitions(FASTag PRIVATE FASTAG_VERSION="${PROJECT_VERSION}")
 if(WIN32)
-  # The version resource SignPath checks before it signs (src/FASTag.rc.in).
+  # The version resource: ProductName and ProductVersion in the file's properties
+  # (src/FASTag.rc.in; windows.yml checks them on every push).
   configure_file(src/FASTag.rc.in FASTag.rc @ONLY)
   target_sources(FASTag PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/FASTag.rc")
   # UTF-8 as the process code page: the MSVC CRT otherwise hands main() an

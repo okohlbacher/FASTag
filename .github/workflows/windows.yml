@@ -81,18 +81,6 @@ on:
         description: 'Upload the Windows assets to this existing release (vX.Y.Z); empty = none'
         type: string
         default: ''
-      # A test-signing policy usually auto-approves and issues from a
-      # non-public root, so it proves the PIPELINE -- request, artifact
-      # configuration, download, replace -- without burning a human's Approve
-      # click or producing a binary anyone could mistake for shippable. Only
-      # the HSM release certificate yields a Windows-trusted signature.
-      # Empty selects release-signing on a v* tag and test-signing anywhere
-      # else, so a plain gui_dry_run never asks for a release signature of a
-      # branch build (the signpath-gate step resolves it).
-      signing_policy:
-        description: 'SignPath signing policy slug (empty: release-signing on a v* tag, test-signing otherwise)'
-        type: string
-        default: ''
       # Read time of the mzML path at 1, 2 and 4 threads with the mimalloc
       # redirection on and off (MIMALLOC_DISABLE_REDIRECT=1), on a 512 MiB
       # prefix of PXD063151 Proteome_EIF5A.mzML: the check that the allocator
@@ -144,18 +132,6 @@ env:
   DOTNET_SDK_VERSION: "8.0.428"
   DOTNET_RUNTIME_VERSION: "8.0.34"
   THERMO_SMOKE_RAW_SHA256: ad87e20816a6383fa38f4991b3df012d8a05e92c1e67d8e9e1ef0b6a979330f2
-  # SignPath PROJECT slug. Empty because no project exists yet.
-  #
-  # 'OpenMS_Apps' briefly lived here and was wrong: that is the slug of a
-  # CERTIFICATE ("OpenMS Apps", X.509, software key store, CSR PENDING), and
-  # SignPath's console reports it is "not used in any project". The signing
-  # action addresses a project, an artifact configuration and a signing
-  # policy; the certificate is bound to the policy inside the console and is
-  # never named here.
-  #
-  # One place, not two: the CLI and the desktop installer both submit signing
-  # requests, and they must not be able to drift apart.
-  SIGNPATH_PROJECT_SLUG: ''
   # Taxonomy index pins -- MUST stay in lockstep with ci.yml (see the comment
   # there for the bump procedure: new data release first -- as a PRE-RELEASE,
   # or it steals the "Latest" slot and 404s every README download link --
@@ -237,7 +213,7 @@ jobs:
       # A flake proof runs alone: the build job it skips is what the
       # installer, release and promotion jobs consume.
       - name: ctest_repeat runs alone
-        if: inputs.ctest_repeat != '' && (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to != '' || inputs.force_rebuild || inputs.pair != '' || inputs.release_tag != '' || inputs.signing_policy != '' || inputs.mimalloc_timing)
+        if: inputs.ctest_repeat != '' && (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to != '' || inputs.force_rebuild || inputs.pair != '' || inputs.release_tag != '' || inputs.mimalloc_timing)
         run: |
           echo "::error::ctest_repeat runs alone: no other dispatch input may be set"
           exit 1
@@ -378,15 +354,16 @@ jobs:
       #     member of the release-<tag> lock is cancelled when a third one
       #     queues) leaves the release a draft;
       #   promote: a release candidate of this tree whose installer was
-      #     signed under the policy this run would sign under (none while
-      #     SignPath is unconfigured; release-signing on a tag otherwise);
+      #     signed under the policy this run would sign under: none (the
+      #     Windows build is unsigned; SignPath dropped by the owner
+      #     2026-12-08);
       #   release_id: the draft ci.yml's job version made (found, waited for,
       #     never created here).
       - name: Release intent, promotion and the draft
         id: rc
         # Never on a pull request (its outputs then default below: no release,
-        # no promotion): this step has the token (contents: write) and, in
-        # windows.yml, the signing secrets, and step v ran the pull request's
+        # no promotion): this step has the token (contents: write), and step
+        # v ran the pull request's
         # own tools/release_assets.sh before it.
         if: github.event_name != 'pull_request'
         env:
@@ -401,14 +378,8 @@ jobs:
           DRY: ${{ inputs.gui_dry_run }}
           FULL: ${{ inputs.gui_full_payload }}
           FORCE_INPUT: ${{ inputs.force_rebuild }}
-          POLICY_INPUT: ${{ inputs.signing_policy }}
-          EXPECTED_SIGNER: ${{ vars.WINDOWS_SIGNER || 'SignPath Foundation' }}
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
         run: |
           set -euo pipefail
-          signs=false
-          [ -n "$SIGNPATH_API_TOKEN" ] && [ -n "$SIGNPATH_ORG_ID" ] && [ -n "$SIGNPATH_PROJECT_SLUG" ] && signs=true
           if [ -n "$PROMOTE_TO" ]; then
             [[ "$PROMOTE_TO" =~ ^ci-promotion-test-[A-Za-z0-9._-]+$ ]] \
               || { echo "::error::promote_to must be a ci-promotion-test-* draft, not '$PROMOTE_TO'"; exit 1; }
@@ -432,11 +403,12 @@ jobs:
             { echo "release="; echo "publish=false"; echo "promote=false"; echo "release_id="; } >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # The policy this run signs under; a candidate must match it.
+          # The signing policy and signer a candidate must match: none, the
+          # Windows build is unsigned (SignPath dropped 2026-12-08). The
+          # fields stay in the manifest as before, so a candidate made by an
+          # earlier windows.yml still matches.
           policy=none
-          if [ "$signs" = true ]; then policy=${POLICY_INPUT:-release-signing}; fi
-          # ... and the signer's CN (exact), which a candidate must match too.
-          signer=none; [ "$signs" = true ] && signer=$EXPECTED_SIGNER
+          signer=none
           # release and publish: written below, once the lookup and the draft succeeded (a failed lookup must not
           # qualify the release jobs, whose conditions say !cancelled()).
           { echo "signing_policy=$policy"; echo "signer=$signer"; } >> "$GITHUB_OUTPUT"
@@ -468,21 +440,16 @@ jobs:
     # installed-app checked them.
     permissions:
       contents: read
-      # read: SignPath fetches the unsigned artifacts through the run's token
+      # read: the Actions cache API (.github/scripts/openms-prebuilt.sh
+      # saved, a main push's check of the OpenMS cache)
       actions: read
     outputs:
-      signed: ${{ steps.signpath-gate.outputs.enabled }}
       signing_policy: ${{ steps.ship.outputs.policy }}
       signer: ${{ steps.ship.outputs.signer }}
       signer_thumbprint: ${{ steps.ship.outputs.thumbprint }}
     env:
       ASSET_VERSION: ${{ needs.version.outputs.version }}
       FASTAG_BUILD_TARGET: FASTag
-    # SignPath's release signing policy requires a human to click Approve in
-    # SignPath's own UI (wait-for-completion: true blocks on it, deliberately
-    # -- an anti-supply-chain control, not a bug), twice per release, and each
-    # signing step waits up to 30 minutes for it. An unsigned tag build takes
-    # ~35 minutes, so both full waits fit beside a cold OpenMS build.
     # 240: a cold OpenMS build (about an hour, see "Build and install OpenMS")
     # on top of the run below.
     timeout-minutes: 240
@@ -1062,127 +1029,22 @@ jobs:
           path: mimalloc-timing
           if-no-files-found: warn
 
-      # SignPath signs FASTag.exe only when its ProductName and ProductVersion
-      # match the artifact configuration, so check them on every push rather
-      # than first at a release. The output is the version both signing
-      # requests pass to that configuration.
+      # FASTag.exe carries ProductName and ProductVersion (src/FASTag.rc.in;
+      # Windows shows them in the file's properties): checked on every push
+      # rather than first at a release.
       - name: Check the version resource
-        id: version
         shell: pwsh
         run: |
           $want = (Select-String -Path fastag/CMakeLists.txt -Pattern '^project\(FASTag VERSION ([0-9.]+)').Matches[0].Groups[1].Value
           $info = (Get-Item fastag/build/FASTag.exe).VersionInfo
           Write-Host "FASTag.exe: ProductName '$($info.ProductName)', ProductVersion '$($info.ProductVersion)'"
           if ($info.ProductName -cne 'FASTag' -or $info.ProductVersion -cne $want) { Write-Host "::error::FASTag.exe must carry ProductName 'FASTag' and ProductVersion '$want' (src/FASTag.rc.in)"; exit 1 }
-          "version=$want" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: FASTag-windows-x64
           path: fastag/build/FASTag.exe
           if-no-files-found: error
-
-      # ---------------------------------------------------------------------
-      # Windows Authenticode signing via SignPath Foundation, release builds
-      # only. Adapted from a working reference (BALL/BALLView's release.yml)
-      # almost directly -- same gating pattern, same action.
-      #
-      # `secrets.X != ''` directly in an `if:` makes the WHOLE workflow
-      # invalid (a 0-job startup_failure on every push), so the secret is
-      # mapped into a step env: (legal) and the presence check becomes a step
-      # OUTPUT every downstream step gates on -- never `secrets.*` directly.
-      #
-      # project-slug is SIGNPATH_PROJECT_SLUG at the top of this file.
-      # artifact-configuration-slug 'initial' requires SignPath's own console
-      # (not a repo file) to have an artifact configuration under that name
-      # expecting a zipped .exe whose metadata it enforces, as the SignPath
-      # Foundation terms require; `version` is passed by both requests:
-      #   <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
-      #     <parameters><parameter name="version" required="true" /></parameters>
-      #     <zip-file>
-      #       <pe-file path="*.exe" product-name="FASTag" product-version="${version}">
-      #         <authenticode-sign />
-      #       </pe-file>
-      #     </zip-file>
-      #   </artifact-configuration>
-      # (actions/upload-artifact always zips, so SignPath receives a .zip
-      # regardless -- an artifact-configuration expecting a bare .exe fails
-      # with "file does not correspond to the specified file type".)
-      #
-      # UNTESTED until SIGNPATH_API_TOKEN, SIGNPATH_ORG_ID and the project
-      # slug exist; without them every tag build takes the "not configured"
-      # branch and ships unsigned. doc/SIGNING-macos-gui.md lists the steps.
-      - name: Determine SignPath availability (Windows)
-        if: (needs.version.outputs.release != '') || inputs.gui_dry_run
-        id: signpath-gate
-        shell: pwsh
-        env:
-          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
-          SIGNING_POLICY: ${{ inputs.signing_policy || ((needs.version.outputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload)) && 'release-signing' || 'test-signing') }}
-        run: |
-          if ([string]::IsNullOrEmpty($env:SIGNPATH_API_TOKEN) -or [string]::IsNullOrEmpty($env:SIGNPATH_ORG_ID)) {
-            Write-Host "::warning title=Unsigned Windows binary::SIGNPATH_API_TOKEN or SIGNPATH_ORG_ID is not set -- shipping this release unsigned. SmartScreen will warn on first run. See doc/SIGNING-macos-gui.md for what's needed."
-            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
-          } elseif ([string]::IsNullOrEmpty($env:SIGNPATH_PROJECT_SLUG)) {
-            # Checked HERE, not left to the signing action. A missing or wrong
-            # project slug fails the REQUEST, which happens after OpenMS,
-            # mzpeak, FASTag and the desktop app have all been built -- about
-            # twenty minutes in. Refusing up front costs seconds instead.
-            Write-Host "::warning title=Unsigned Windows binary::The SignPath secrets are set but SIGNPATH_PROJECT_SLUG in windows.yml is empty. Shipping unsigned. See doc/SIGNING-macos-gui.md."
-            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
-          } else {
-            Write-Host "SignPath signing policy: $env:SIGNING_POLICY"
-            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
-            "policy=$env:SIGNING_POLICY" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
-          }
-
-      - name: Upload unsigned binary for SignPath (Windows)
-        if: steps.signpath-gate.outputs.enabled == 'true'
-        id: upload-unsigned
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: FASTag-windows-x64-unsigned
-          path: fastag/build/FASTag.exe
-          if-no-files-found: error
-
-      - name: Sign via SignPath Foundation (Windows)
-        if: steps.signpath-gate.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
-          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ steps.signpath-gate.outputs.policy }}
-          artifact-configuration-slug: 'initial'
-          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
-          parameters: |
-            version: ${{ toJSON(steps.version.outputs.version) }}
-          wait-for-completion: true
-          # The action's own default is 600 s, which fails a release whose
-          # Approve click comes later than ten minutes after the request.
-          wait-for-completion-timeout-in-seconds: 1800
-          output-artifact-directory: 'signed'
-
-      - name: Replace unsigned binary with the signed one (Windows)
-        if: steps.signpath-gate.outputs.enabled == 'true'
-        shell: pwsh
-        env:
-          EXPECTED_SIGNER: ${{ vars.WINDOWS_SIGNER || 'SignPath Foundation' }}
-        run: |
-          # An error, not a warning: carrying on would ship the unsigned CLI in
-          # the zip and inside an installer that is itself signed.
-          $signed = Get-ChildItem -Path "signed" -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $signed) { Write-Host "::error::SignPath returned no signed FASTag.exe under signed/"; exit 1 }
-          $sig = Get-AuthenticodeSignature $signed.FullName
-          Write-Host "Authenticode: $($sig.Status) -- $($sig.SignerCertificate.Subject)"
-          # Valid (chain and hash), and by the expected signer (repository
-          # variable WINDOWS_SIGNER, default SignPath Foundation).
-          if ($sig.Status -ne 'Valid') { Write-Host "::error::$($signed.Name) from SignPath: Authenticode status $($sig.Status), not Valid"; exit 1 }
-          $cn = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-          if ($cn -cne $env:EXPECTED_SIGNER) { Write-Host "::error::$($signed.Name) is signed by CN '$cn' ($($sig.SignerCertificate.Subject)), not exactly '$($env:EXPECTED_SIGNER)'"; exit 1 }
-          Copy-Item -Path $signed.FullName -Destination "fastag/build/FASTag.exe" -Force
-          Write-Host "Signed binary in place: $($signed.Name)"
 
       # ---------------------------------------------------------------------
       # Bundle runtime dependencies for portability -- EVERY run, not just
@@ -1196,12 +1058,6 @@ jobs:
       # downloaded the release and ran it) -- fixed there the same way:
       # bundle everything the runtime actually needs, verify it standalone,
       # every push.
-      #
-      # Order matters not at all here, unlike macOS: Authenticode signs the
-      # .exe file itself, so copying unrelated DLLs into the same folder
-      # afterward cannot invalidate a signature already applied above --
-      # this step runs after signing purely because it needs whichever copy
-      # (signed or not) is currently in fastag/build/FASTag.exe.
       #
       # DLL set is deliberately generous rather than minimal: every
       # directory this job itself already needed on PATH to run its OWN
@@ -1527,15 +1383,9 @@ jobs:
           rm -rf "$FASTAG_TAXDB_CACHE"
 
       # ----------------------------------------------- desktop app (Windows)
-      # Builds the Tauri app around the CLI bundle assembled above and signs
-      # the INSTALLER through SignPath. The CLI inside it is already signed by
-      # the steps further up, which matters: Authenticode, like notarization,
-      # is per-executable, and an installer that drops an unsigned .exe on
-      # disk gets SmartScreen-flagged the moment a user runs the thing it
-      # installed rather than the installer itself.
-      #
-      # This is a SECOND SignPath signing request, so a release signs twice
-      # and needs the Approve click in SignPath's console twice.
+      # Builds the Tauri app around the CLI bundle assembled above. Neither
+      # the installer nor the CLI is signed (SignPath dropped by the owner
+      # 2026-12-08): SmartScreen warns on first run.
       #
       # Runs on a v* tag, or on a workflow_dispatch with gui_dry_run set. Take
       # the dry run seriously here: the Windows desktop app has never been
@@ -1712,25 +1562,6 @@ jobs:
           $global:LASTEXITCODE = 0
           exit 0
 
-      # Only before SignPath signing (it spares an Approve click on a broken
-      # build): job installed-app runs this and more on the final installer.
-      # The installer as a user gets it: installed silently into a fresh
-      # directory, the app's own start-up probe of its bundled CLI (fastag.exe
-      # with FASTAG_SELFTEST_OUT: the GUI's resolution, environment and spawn
-      # path), then the bundled FASTag.exe --help, -write_ini and a tagging run
-      # from the installed layout. Before signing and attaching, so a CLI that
-      # cannot start from the installed app (1.13.2: 0xC0000142 on Windows on
-      # ARM64) fails the run instead of shipping; job installed-app repeats it
-      # on x64 and ARM64 runners before job release-assets attaches anything.
-      - name: Installed-app check (Windows x64)
-        if: steps.signpath-gate.outputs.enabled == 'true' && ((needs.version.outputs.release != '') || inputs.gui_dry_run)
-        shell: pwsh
-        run: |
-          $i = Get-ChildItem fastag/gui/src-tauri/target/release/bundle/nsis/*.exe | Select-Object -First 1
-          if (-not $i) { Write-Host "::error::no NSIS installer was built"; exit 1 }
-          ./fastag/tools/windows_installed_check.ps1 -Installer $i.FullName -Scope AllUsers -Out "$env:RUNNER_TEMP\installed-check" -ThermoRaw "$env:GITHUB_WORKSPACE\ci-data\thermo-smoke.raw" -RequireTaxonomyIndex:$${{ env.FULL_PAYLOAD == 'true' }}
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-
       # The release zip, packed here so that job installed-app checks the
       # very file job release-assets attaches. Compress-Archive, not zip:
       # zip.exe was never confirmed present in this runner's Git-for-Windows
@@ -1785,83 +1616,24 @@ jobs:
             finally { $z.Dispose() }
           }
 
-      # SignPath's 'initial' artifact configuration expects a ZIP containing
-      # *.exe -- upload-artifact always zips, and the NSIS installer is an
-      # .exe, so the same configuration covers it without a new one.
-      - name: Upload unsigned installer for SignPath (Windows)
-        if: steps.signpath-gate.outputs.enabled == 'true'
-        id: upload-unsigned-gui
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: FASTag-gui-windows-x64-unsigned
-          path: fastag/gui/src-tauri/target/release/bundle/nsis/*.exe
-          if-no-files-found: error
-
-      - name: Sign the installer via SignPath Foundation (Windows)
-        if: steps.signpath-gate.outputs.enabled == 'true'
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORG_ID }}
-          project-slug: ${{ env.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ steps.signpath-gate.outputs.policy }}
-          artifact-configuration-slug: 'initial'
-          github-artifact-id: ${{ steps.upload-unsigned-gui.outputs.artifact-id }}
-          parameters: |
-            version: ${{ toJSON(steps.version.outputs.version) }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 1800
-          # The default 300 s bounds the WHOLE download, not idle time, and the
-          # signed installer of a tag build (taxonomy index included) is
-          # ~305 MB: 1200 s still fits the job timeout.
-          download-signed-artifact-timeout-in-seconds: 1200
-          output-artifact-directory: 'signed-gui'
-
-      # On dry runs too: the dry run exists to prove what a tag run would
-      # ship.
-      - name: Check the signed installer (Windows)
-        if: steps.signpath-gate.outputs.enabled == 'true'
-        shell: pwsh
-        env:
-          EXPECTED_SIGNER: ${{ vars.WINDOWS_SIGNER || 'SignPath Foundation' }}
-        run: |
-          $signed = Get-ChildItem -Path "signed-gui" -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $signed) { Write-Host "::error::SignPath returned no signed installer"; exit 1 }
-          $sig = Get-AuthenticodeSignature $signed.FullName
-          Write-Host "Authenticode: $($sig.Status) -- $($sig.SignerCertificate.Subject)"
-          # Valid (chain and hash), and by the expected signer (repository
-          # variable WINDOWS_SIGNER, default SignPath Foundation).
-          if ($sig.Status -ne 'Valid') { Write-Host "::error::$($signed.Name) from SignPath: Authenticode status $($sig.Status), not Valid"; exit 1 }
-          $cn = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-          if ($cn -cne $env:EXPECTED_SIGNER) { Write-Host "::error::$($signed.Name) is signed by CN '$cn' ($($sig.SignerCertificate.Subject)), not exactly '$($env:EXPECTED_SIGNER)'"; exit 1 }
-
-      # THE installer that ships -- the SignPath-signed one when signing ran --
-      # and the zip, under their release names, in ONE artifact: job
-      # installed-app tests exactly these bytes on x64 and ARM64, and
-      # release-assets attaches them, or a tag promotes them. The signing
-      # policy and the signer are recorded (a candidate's manifest carries
-      # them).
+      # THE installer that ships and the zip, under their release names, in
+      # ONE artifact: job installed-app tests exactly these bytes on x64 and
+      # ARM64, and release-assets attaches them, or a tag promotes them. The
+      # signing policy, signer and thumbprint are recorded as none (a
+      # candidate's manifest carries them, unchanged since SignPath was
+      # dropped).
       - name: Stage the installer and the zip that ship
         id: ship
         if: (needs.version.outputs.release != '') || inputs.gui_dry_run
         shell: pwsh
-        env:
-          SIGNED: ${{ steps.signpath-gate.outputs.enabled }}
-          POLICY: ${{ steps.signpath-gate.outputs.policy }}
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force ship | Out-Null
-          $src = if ($env:SIGNED -eq 'true') { Get-ChildItem signed-gui -Filter *.exe | Select-Object -First 1 } else { Get-ChildItem fastag/gui/src-tauri/target/release/bundle/nsis -Filter *.exe | Select-Object -First 1 }
+          $src = Get-ChildItem fastag/gui/src-tauri/target/release/bundle/nsis -Filter *.exe | Select-Object -First 1
           if (-not $src) { Write-Host "::error::no installer to ship"; exit 1 }
           Copy-Item $src.FullName "ship/FASTag-$($env:ASSET_VERSION)-gui-windows-x64-setup.exe"
           Copy-Item "FASTag-$($env:ASSET_VERSION)-windows-x64.zip" ship/
-          $signer = 'none'; $thumb = 'none'
-          if ($env:SIGNED -eq 'true') {
-            $cert = (Get-AuthenticodeSignature $src.FullName).SignerCertificate
-            $signer = $cert.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-            $thumb = $cert.Thumbprint
-          }
-          $policy = if ($env:SIGNED -eq 'true') { $env:POLICY } else { 'none' }
+          $policy = 'none'; $signer = 'none'; $thumb = 'none'
           "policy=$policy" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "signer=$signer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "thumbprint=$thumb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -1894,8 +1666,8 @@ jobs:
           if-no-files-found: error
 
   # ------------------------------------------------------------ tests
-  # ctest in a job of its own, beside windows-x64 (which goes on to bundle,
-  # sign and build the app meanwhile). It compiles FASTag and its tests from
+  # ctest in a job of its own, beside windows-x64 (which goes on to bundle
+  # and build the app meanwhile). It compiles FASTag and its tests from
   # the same tree and toolchain, and keeps the name windows-x64 that
   # tested-tree.sh looks for in an earlier run on a v* tag. release-assets
   # and release-complete need it.
@@ -2392,9 +2164,9 @@ jobs:
   # x64 AND ARM64 (no status function in `if`, so every `needs` must have
   # succeeded): an app or CLI that cannot start where users run it never
   # reaches the release. The files are the ones installed-app checked.
-  # Unsigned fallback: without SignPath the installer would be built on
-  # every tag and thrown away; SmartScreen warns until the certificate
-  # exists, the same trade the platform tarballs make.
+  # The installer is unsigned (SignPath dropped by the owner 2026-12-08):
+  # SmartScreen warns on first run, the same trade the platform tarballs
+  # make.
   release-assets:
     if: needs.version.outputs.release != '' && needs.version.outputs.promote != 'true'
     needs: [version, windows-x64, windows-x64-test, installed-app, installed-app-scopes]
@@ -2430,11 +2202,10 @@ jobs:
       - name: Attach the installer and the zip to the draft
         env:
           ID: ${{ needs.version.outputs.release_id }}
-          SIGNED: ${{ needs.windows-x64.outputs.signed }}
         run: |
           set -euo pipefail
           FETCH_BUDGET=600 bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-gui-windows-x64-installer ship 3 280
-          [ "$SIGNED" = true ] || echo "::warning title=Unsigned Windows installer::Shipping the installer unsigned -- SmartScreen will warn on first run."
+          echo "::warning title=Unsigned Windows installer::Shipping the installer unsigned -- SmartScreen will warn on first run."
           find ship -type f -exec basename {} \; | tools/release_assets.sh check "$V"
           bash tools/check_no_appledouble.sh ship/*.zip
           bash .github/scripts/release-upload.sh "$ID" "ship/FASTag-$V-gui-windows-x64-setup.exe" "ship/FASTag-$V-windows-x64.zip"
@@ -2651,8 +2422,6 @@ jobs:
       V: ${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-    outputs:
-      thumbprint: ${{ steps.promote.outputs.thumbprint }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -2680,7 +2449,6 @@ jobs:
           wid=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
           python3 .github/scripts/rc-manifest.py verify "$M" --tree "$tree" --version "$V" --run-id "$RUN" \
             --workflow-id "$wid" --meta "run_attempt=$ATTEMPT" --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER"
-          echo "thumbprint=$(jq -r '.windows_signer_thumbprint // "none"' "$M")" >> "$GITHUB_OUTPUT"
           for a in $(python3 .github/scripts/rc-manifest.py list "$M" | cut -f1 | sort -u); do
             bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 4 240
           done
@@ -2747,21 +2515,6 @@ jobs:
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  $RUNNER_TEMP/thermo-smoke.raw" | sha256sum -c -
           echo "FASTAG_THERMO_SMOKE_RAW=$RUNNER_TEMP/thermo-smoke.raw" >> "$GITHUB_ENV"
-      # A signed release: the promoted installer's signature is Valid, by
-      # exactly the signer this run expects, with the candidate's certificate.
-      - name: The promoted installer's signature
-        if: needs.version.outputs.signer != 'none'
-        shell: pwsh
-        env:
-          EXPECTED_SIGNER: ${{ needs.version.outputs.signer }}
-          THUMB: ${{ needs.promote-assets.outputs.thumbprint }}
-        run: |
-          $sig = Get-AuthenticodeSignature "installer\FASTag-$($env:V)-gui-windows-x64-setup.exe"
-          $cn = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
-          Write-Host "Authenticode: $($sig.Status) -- CN '$cn', thumbprint $($sig.SignerCertificate.Thumbprint)"
-          if ($sig.Status -ne 'Valid') { Write-Host "::error::the promoted installer's signature is $($sig.Status)"; exit 1 }
-          if ($cn -cne $env:EXPECTED_SIGNER) { Write-Host "::error::signed by CN '$cn', not '$($env:EXPECTED_SIGNER)'"; exit 1 }
-          if ($sig.SignerCertificate.Thumbprint -ne $env:THUMB) { Write-Host "::error::the certificate is not the candidate's ($($env:THUMB))"; exit 1 }
       - name: Installed-app check (per user)
         shell: pwsh
         run: |
