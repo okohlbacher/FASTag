@@ -22,6 +22,15 @@ if [ "$RUNNER_OS" = macOS ]; then
   # job on the other Studio runner loaded the BUILD runner's libxml2 (#340).
   # With only @loader_path/ the libraries find their siblings, and their
   # conda dependencies through the loading executable's own LC_RPATHs.
+  # conda-forge's compiler activation also exports -Wl,-rpath,$CONDA_PREFIX/lib
+  # in LDFLAGS, which the linker writes whatever CMake says (PR #342's first
+  # build kept exactly that rpath): drop every -Wl,-rpath,... word here.
+  ldflags="" dropped=""
+  for w in ${LDFLAGS:-}; do
+    case $w in -Wl,-rpath,*) dropped="$dropped $w" ;; *) ldflags="$ldflags $w" ;; esac
+  done
+  export LDFLAGS="${ldflags# }"
+  echo "LDFLAGS for OpenMS: $LDFLAGS (dropped:${dropped:- none})"
   OSX_MIN=(-DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION"
            -DCMAKE_INSTALL_RPATH=@loader_path/ -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF)
 fi
