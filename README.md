@@ -802,7 +802,6 @@ vendored.
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 under `-preset db_reduction` |
 | `-extension_da_stop` | off | Advanced, opt-in (a flag since 1.21; `on|off` until 1.20). With `-extension`, for MS2 tagged at a Da fragment tolerance (ion trap, by analyzer): stop extending at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. Without it the extension is that of 1.19.0 and earlier (the closest fit at every step). ppm MS2 are not affected. A default change awaits a preregistered held-out test (#151) |
 | `-gaps <n>` | 1 | Allow a tag to cross one missing peak (0 or 1) |
-| `-gap_groups` | off | Advanced (a flag since 1.21; `on|off` until 1.20). Keep isobaric gap spellings whole: without it one of two equal-mass pairs (AD) can be kept at the 8-spelling budget and the other (GE) dropped; with it both are kept (up to 10 spellings) |
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |
 | `-fragment_tolerance <value>` | 20 | Fragment mass tolerance |
 | `-fragment_tolerance_unit <ppm\|Da>` | ppm | Tolerance unit |
@@ -941,9 +940,10 @@ Error: 2 options were removed; see the CHANGELOG, "Removed". Nothing was run.
 ```
 
 Every removed name of the file is listed at once, so an old INI is fixed in one pass: delete the lines named, or
-replace them as the message says. One exception (1.21.3): `-alkylation_alias_budget` at its 1.21 default `0.0` in an
-INI or CTD file is ignored with a one-line warning instead (column `ini_at_default` of the list); any other value,
-a JSON INI and the command line still stop the run. FASTag never rewrites a file or a command line. The list is
+replace them as the message says. Two exceptions: `-alkylation_alias_budget` at its 1.21 default `0.0` (1.21.3) and
+`-gap_groups` at its 1.21 default `false` (1.22.0) in an INI or CTD file are ignored with a one-line warning each
+instead (column `ini_at_default` of the list), so an INI written by 1.21 still loads; any other value, a JSON INI
+and the command line still stop the run. FASTag never rewrites a file or a command line. The list is
 `data/cli/removed-options.tsv` (name, removed value, replacement, release, reason); the app maps saved settings,
 presets, imported INI files and History re-runs by the same list and says in one line what it changed. The
 CHANGELOG's "Removed" sections list the same names.

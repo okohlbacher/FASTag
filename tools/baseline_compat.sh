@@ -52,7 +52,7 @@
 #                       recipe|on|off, -preset <name> from data/cli/presets.tsv, -shortlist_defaults plain
 #                       for a shortlist run of a baseline that has the recipe, and the renames and flags of 1.21:
 #                       -progress_events, -precursor_isotope_errors, -fasta_min_length, -species_min_length,
-#                       -db_orientation, -uniform_tolerance, -keep_subsumed_tags, -extension_da_stop, -gap_groups;
+#                       -db_orientation, -uniform_tolerance, -keep_subsumed_tags, -extension_da_stop;
 #                       BC_RUN_DIR: the folder the candidate runs in, default .)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
@@ -315,8 +315,8 @@ bc_translate() {
       -uniform_tolerance|-keep_subsumed_tags)
         [ "$a" = -uniform_tolerance ] && v=tolerance_by_analyzer || v=subsume_tags
         if ! bc_lists "$BC_BASE_HELP" "${a#-}" && bc_lists "$BC_BASE_HELP" "$v"; then out+=("-$v" off); else out+=("$a"); fi ;;
-      # 1.21 (Q21): -extension_da_stop and -gap_groups are flags (on|off until 1.20)
-      -extension_da_stop|-gap_groups)
+      # 1.21 (Q21): -extension_da_stop is a flag (on|off until 1.20; -gap_groups was one too, removed in 1.22.0)
+      -extension_da_stop)
         if bc_takes_value "$BC_BASE_HELP" "${a#-}"; then
           case ${1-} in on|off) out+=("$a" "$1"); shift ;; *) out+=("$a" on) ;; esac
         else out+=("$a"); fi ;;

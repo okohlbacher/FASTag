@@ -4,6 +4,8 @@
 #   run.sh <FASTag binary> <runs.tsv> <new work dir> [lanes=8]
 # runs.tsv: the columns of ../extension-da-stop/runs.tsv; roles heldout|control (the preregistered run) or
 # pilot only (the sizing pilot on development data). Shared rules: ../optins-common/run_lib.sh
+# WITHDRAWN (owner 2026-12-08): -gap_groups was removed in 1.22.0 without this test (PREREG-gap-groups.md).
+echo "PREREG-gap-groups is withdrawn: -gap_groups was removed in 1.22.0" >&2; exit 2
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../optins-common/run_lib.sh"
 jobs() {

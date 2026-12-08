@@ -12,6 +12,8 @@
 #   5. (1.21.3, column ini_at_default "ignore": -alkylation_alias_budget) an XML -ini item at the old default is
 #      ignored with one warning line and the run succeeds, the file untouched and no temporary copy left; another
 #      value in the INI, a JSON -ini and the command line (any value) still stop with exit 6
+#   6. (1.22.0, the same for -gap_groups at its 1.21 default false, a row without a replacement) the 1.21.2 INI
+#      loads with its two warnings; true in an INI, a JSON -ini and -gap_groups on the command line exit 6
 #
 #   removed_options_cli_test.sh <FASTag> <source dir>
 set -u
@@ -30,14 +32,26 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # ---- 1. the table
 "$BIN" -write_ini "$TMP/cur.ini" > /dev/null 2>&1 || fail "-write_ini"
-"$PY" - "$TSV" "$TMP/cur.ini" "$SRC/CHANGELOG.md" "$SRC/CMakeLists.txt" "$SRC/gui/src/fixtures/ini/fastag-1.20.0-write_ini.ini" > "$TMP/rows.txt" <<'PYEOF' || fail "the table (above)"
-import re, sys
-tsv, ini, changelog, cmake, gold_ini = sys.argv[1:6]
-golden = {}
-gx = open(gold_ini, encoding="iso-8859-1").read()
-for m in re.finditer(r'<ITEM name="([^"]+)" value="([^"]*)"', gx): golden[m.group(1)] = m.group(2)
-for m in re.finditer(r'<ITEMLIST name="([^"]+)"[^>]*>(.*?)</ITEMLIST>', gx, re.S):
-    golden[m.group(1)] = " ".join(re.findall(r'value="([^"]*)"', m.group(2)))
+"$PY" - "$TSV" "$TMP/cur.ini" "$SRC/CHANGELOG.md" "$SRC/CMakeLists.txt" "$SRC/gui/src/fixtures/ini" > "$TMP/rows.txt" <<'PYEOF' || fail "the table (above)"
+import glob, os, re, sys
+tsv, ini, changelog, cmake, gold_dir = sys.argv[1:6]
+# The golden -write_ini of each release (gui/src/fixtures/ini/fastag-<version>-write_ini.ini): a row is checked
+# against the newest one older than its removed_in, the last release that had the option (or the value).
+def vkey(v): return tuple(int(x) for x in v.split("."))
+goldens = []
+for f in glob.glob(os.path.join(gold_dir, "fastag-*-write_ini.ini")):
+    v = re.match(r"fastag-([0-9.]+)-write_ini\.ini$", os.path.basename(f)).group(1)
+    g = {}
+    gx = open(f, encoding="iso-8859-1").read()
+    for m in re.finditer(r'<ITEM name="([^"]+)" value="([^"]*)"', gx): g[m.group(1)] = m.group(2)
+    for m in re.finditer(r'<ITEMLIST name="([^"]+)"[^>]*>(.*?)</ITEMLIST>', gx, re.S):
+        g[m.group(1)] = " ".join(re.findall(r'value="([^"]*)"', m.group(2)))
+    goldens.append((vkey(v), g))
+goldens.sort()
+assert goldens and goldens[0][0] <= vkey("1.20"), "no golden INI of 1.20 or older in " + gold_dir
+def golden_before(rel):
+    older = [g for v, g in goldens if v < vkey(rel)]
+    return older[-1] if older else {}
 lines = [l.rstrip("\n").rstrip("\r") for l in open(tsv, encoding="utf-8")]
 body = [l for l in lines if l and not l.startswith("#")]
 assert body and body[0] == "name\tvalue\treplacement\tremoved_in\treason\tapp\told_default\tini_at_default", "header: %r" % (body[:1],)
@@ -71,16 +85,17 @@ for l in body[1:]:
     c = l.split("\t")
     if len(c) != 8: bad.append("not 8 cells: " + l); continue
     name, value, repl, rel, reason, app, old_default, ini_at_default = c
+    golden = golden_before(rel)
     # 1.21.3: "ignore" tolerates an XML -ini item at old_default (section 5); only for an option row with one
     if ini_at_default not in ("-", "ignore"): bad.append("ini_at_default: " + l)
     if ini_at_default == "ignore" and (value != "-" or old_default == "-"): bad.append("ignore without an option's old_default: " + l)
     # old_default: the default the last release that had the option wrote (its golden -write_ini)
     if value == "-" and name in golden and old_default != (golden[name] or "-"):
-        bad.append("old_default of -%s: %r, the 1.20 INI has %r" % (name, old_default, golden[name]))
+        bad.append("old_default of -%s: %r, the INI of the release before %s has %r" % (name, old_default, rel, golden[name]))
     # a value row's old_default is "-", or the value itself when it was the option's default (dropped without a word)
     if value != "-" and old_default not in ("-", value): bad.append("a value row with another old_default: " + l)
     if value != "-" and old_default == value and name in golden and golden[name] != value:
-        bad.append("old_default of -%s %s: the 1.20 INI has %r" % (name, value, golden[name]))
+        bad.append("old_default of -%s %s: the INI of the release before %s has %r" % (name, value, rel, golden[name]))
     if not re.fullmatch(r'[a-z][a-z0-9_]*', name): bad.append("name: " + l)
     key = (name, value)
     if key in seen: bad.append("twice: " + l)
@@ -291,4 +306,32 @@ done
 printf '{\n  "alkylation_alias_budget": 0.0\n}\n' > "$TMP/t5/old.json"
 "$BIN" -in "$IN" -out "$TMP/t5/j.tsv" -ini "$TMP/t5/old.json" > /dev/null 2> "$TMP/t5/j.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/t5/j.err" >&2; fail "alkylation_alias_budget 0.0 in a JSON -ini: not exit 6"; }
-echo "removed_options_cli_test: passed ($n rows: command line, INI, JSON, another tool's section, the build's INI; the ignored 1.21 default in an INI)"
+# ---- 6. ini_at_default "ignore" without a replacement (1.22.0, owner 2026-12-08): -gap_groups at its 1.21 default false
+grep -q '<ITEM name="gap_groups" value="false" ' "$G121" || fail "the 1.21.2 golden INI has no gap_groups false"
+GWARN="Warning: -gap_groups is removed in 1.22.0: never validated, and no effect at the default settings; no replacement"
+tr -d '\r' < "$TMP/t5/a.err" | grep -qxF -- "$GWARN (ignored in $TMP/t5/old121.ini, which holds its old default false)" \
+  || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: the -gap_groups warning text"; }
+[ "$(tr -d '\r' < "$TMP/t5/a.err" | grep -c '^Warning: ')" = 2 ] || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: not two warning lines"; }
+mkdir -p "$TMP/t6"
+sed 's/name="gap_groups" value="false"/name="gap_groups" value="true"/' "$G121" > "$TMP/t6/on.ini"
+"$BIN" -in "$IN" -out "$TMP/t6/o.tsv" -ini "$TMP/t6/on.ini" > /dev/null 2> "$TMP/t6/o.err" </dev/null
+[ $? = 6 ] || { cat "$TMP/t6/o.err" >&2; fail "gap_groups true in an INI: not exit 6"; }
+grep -qxF -- "Error: -gap_groups (in $TMP/t6/on.ini) was removed in 1.22.0 (never validated, and no effect at the default settings); no replacement." <(tr -d '\r' < "$TMP/t6/o.err") \
+  || { cat "$TMP/t6/o.err" >&2; fail "gap_groups true in an INI: the pointing error"; }
+[ "$(grep -c ' was removed in ' "$TMP/t6/o.err")" = 1 ] || { cat "$TMP/t6/o.err" >&2; fail "gap_groups true in an INI: not one message"; }
+[ -e "$TMP/t6/o.tsv" ] && fail "gap_groups true in an INI: an output was written"
+# a 1.20 INI's string value: not the 1.21 default, so it stops (as in 1.21, where -gap_groups off was a removed value)
+sed 's/name="gap_groups" value="false" type="bool"/name="gap_groups" value="off" type="string"/' "$G121" > "$TMP/t6/off.ini"
+"$BIN" -in "$IN" -out "$TMP/t6/f.tsv" -ini "$TMP/t6/off.ini" > /dev/null 2> "$TMP/t6/f.err" </dev/null
+[ $? = 6 ] && [ "$(grep -c ' was removed in ' "$TMP/t6/f.err")" = 1 ] || { cat "$TMP/t6/f.err" >&2; fail "gap_groups off in an INI"; }
+for a in "-gap_groups" "-gap_groups true" "-gap_groups on" "-gap_groups off"; do
+  # shellcheck disable=SC2086
+  "$BIN" -in "$IN" -out "$TMP/t6/c.tsv" $a > /dev/null 2> "$TMP/t6/c.err" </dev/null
+  [ $? = 6 ] || { cat "$TMP/t6/c.err" >&2; fail "$a on the command line: not exit 6"; }
+  [ "$(tr -d '\r' < "$TMP/t6/c.err" | grep -cxF -- "Error: -gap_groups was removed in 1.22.0 (never validated, and no effect at the default settings); no replacement.")" = 1 ] \
+    && [ "$(grep -c ' was removed in ' "$TMP/t6/c.err")" = 1 ] || { cat "$TMP/t6/c.err" >&2; fail "$a: not the one pointing error"; }
+done
+printf '{\n  "gap_groups": false\n}\n' > "$TMP/t6/old.json"
+"$BIN" -in "$IN" -out "$TMP/t6/j.tsv" -ini "$TMP/t6/old.json" > /dev/null 2> "$TMP/t6/j.err" </dev/null
+[ $? = 6 ] || { cat "$TMP/t6/j.err" >&2; fail "gap_groups false in a JSON -ini: not exit 6"; }
+echo "removed_options_cli_test: passed ($n rows: command line, INI, JSON, another tool's section, the build's INI; the ignored 1.21 defaults in an INI)"

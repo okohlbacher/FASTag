@@ -277,17 +277,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'Leave it at 1; it lets a tag continue past a fragment that was not measured. Spectra tagged in Da get no gapped tags.'
     }
   },
-  gap_groups: {
-    // Opt-in (wave 2026-12-02): default off until a preregistered held-out test.
-    section: 'Tagging, advanced',
-    label: 'Keep equal-mass gap spellings together',
-    experimental: true,
-    depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
-    help: {
-      text: 'A gap is spelled with at most 8 residue pairs. When the window holds more, off can keep one of two pairs of the same mass (AD) and drop the other (GE), although the spectrum cannot tell them apart. On keeps both, so a gap may carry up to 10 spellings.',
-      tip: 'Matters only for wide gap windows, as for high-m/z fragments of charge 2 or more. Off gives the tags of earlier versions (experimental).'
-    }
-  },
   gap_penalty: {
     // -gaps 0 means no gapped tags exist, so nothing can be penalised.
     section: 'Tagging, advanced',

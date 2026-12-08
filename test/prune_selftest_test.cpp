@@ -222,32 +222,13 @@ int main()
     fuzz("0.5 Da gaps ext da_stop", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
   }
 
-  // -gap_groups on: a full spelling budget admits the rest of an isobaric group,
-  // so the graph's stored spelling count (gspell, Reach) must count it too.
-  // 1 Da windows reach the budget on almost every gap edge.
-  for (const double da : {0.5, 1.0})
+  // A full spelling budget: 1 Da windows reach it on almost every gap edge, so
+  // the graph's stored spelling count (gspell, Reach) must equal emit()'s.
   {
     FASTag::Param q;
     q.tag_length = 3; q.max_gaps = 1; q.max_extension = 2; q.max_tag_count = 0; q.tol_ppm = false;
-    q.frag_tol = da; q.gap_groups = true;
-    fuzz(da == 1.0 ? "1 Da gaps ext gap_groups" : "0.5 Da gaps ext gap_groups", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
-  }
-
-  // -gap_groups with a constructed alphabet: fixed shifts put every residue at
-  // 100 Da, so all 190 pairs form one isobaric group of 361 spellings, which
-  // the stored per-edge count (Graph::gspell) must hold without wrapping.
-  {
-    FASTag::Param q;
-    for (const OpenMS::Residue* r : OpenMS::ResidueDB::getInstance()->getResidues("Natural19WithoutI"))
-      q.mods.push_back({r->getOneLetterCode()[0], 100.0 - r->getMonoWeight(OpenMS::Residue::Internal), "equalize", false});
-    q.tag_length = 2; q.max_gaps = 1; q.tol_ppm = false; q.frag_tol = 0.01; q.max_tag_count = 0;
-    q.gap_groups = true;
-    for (const double c : {1e-6, 20.0, 1e6})
-    {
-      q.max_evalue = c;
-      const FASTag::Tables t(q);
-      tag("gap_groups, one 361-spelling group", spectrum({300, 500}), 800, 1, q, t);
-    }
+    q.frag_tol = 1.0;
+    fuzz("1 Da gaps ext", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
   }
 
   // A gap penalty of +inf: the gapped tag main reports through inf / inf.

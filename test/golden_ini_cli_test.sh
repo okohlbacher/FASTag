@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Golden INIs (1.21 CI gate): the -write_ini of every minor release from 1.11 to 1.21 and the 1.20.0 CTD
-# (gui/src/fixtures/ini/) given as -ini either load (1.21.2: with a warning for its ignored item), or stop with
+# (gui/src/fixtures/ini/) given as -ini either load (1.21.2: with a warning for each ignored item), or stop with
 # exit 6 and only the pointing errors of
 # data/cli/removed-options.tsv: every name the file holds that this build does not know is in the table, so no
 # old INI meets TOPPBase's bare "Unknown (or deprecated) Parameter". Mapped the way the app maps saved settings
@@ -43,14 +43,18 @@ for f in "$GOLD"/fastag-*-write_ini.ini "$GOLD"/fastag-*.ctd; do
     || { cat "$TMP/m-$b.err" >&2; fail "$b mapped by the table's app rules does not load"; }
 done
 [ $n -ge 13 ] || fail "only $n golden files in $GOLD"
-# 1.21.3 (owner 2026-12-07): the 1.21.2 INI holds only -alkylation_alias_budget at its 1.21 default 0.0, which an INI
-# may hold (removed-options.tsv ini_at_default ignore): it loads as it is, with one warning line.
+# 1.21.3 (owner 2026-12-07) and 1.22.0 (owner 2026-12-08): the 1.21.2 INI holds only -alkylation_alias_budget at its
+# 1.21 default 0.0 and -gap_groups at its 1.21 default false, which an INI may hold (removed-options.tsv ini_at_default
+# ignore): it loads as it is, with one warning line each.
 b=fastag-1.21.2-write_ini.ini
 [ -f "$GOLD/$b" ] || fail "no $b"
 "$BIN" -in "$IN" -out "$TMP/w121.tsv" -ini "$GOLD/$b" -threads 2 > /dev/null 2> "$TMP/w121.err" </dev/null \
   || { cat "$TMP/w121.err" >&2; fail "$b does not load as it is"; }
 [ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: -alkylation_alias_budget is removed in 1.21.3: the alias budget is now the default; use -alkylation_alias_needs_database to turn it off')" = 1 ] \
-  || { cat "$TMP/w121.err" >&2; fail "$b: not the one warning line"; }
+  || { cat "$TMP/w121.err" >&2; fail "$b: not the one -alkylation_alias_budget warning line"; }
+[ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: -gap_groups is removed in 1.22.0: never validated, and no effect at the default settings; no replacement')" = 1 ] \
+  || { cat "$TMP/w121.err" >&2; fail "$b: not the one -gap_groups warning line"; }
+[ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: ')" = 2 ] || { cat "$TMP/w121.err" >&2; fail "$b: not two warning lines"; }
 # This build's descriptors round-trip.
 "$BIN" -in "$IN" -out "$TMP/plain.tsv" -threads 2 > /dev/null 2>&1 </dev/null || fail "plain run"
 "$BIN" -write_ini "$TMP/self.ini" > /dev/null 2>&1 || fail "-write_ini"

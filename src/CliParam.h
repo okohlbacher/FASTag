@@ -34,7 +34,6 @@ namespace FASTag::Cli
   inline constexpr bool EXTENSION_DA_STOP = false;  ///< -extension_da_stop is a flag (#151; opt-in until a held-out test)
   inline constexpr int GAPS = 1;       ///< -gaps
   inline constexpr const char* GAPS_DA = "off";  ///< gaps at a Da tolerance: off since 1.16.6 (PREREG-gaps-da; -gaps_da removed in 1.21)
-  inline constexpr bool GAP_GROUPS = false;  ///< -gap_groups is a flag (opt-in; on needs a held-out test)
   inline constexpr bool DEISOTOPE = true;  ///< -no_deisotope is a flag, off
   inline constexpr int PEAKS_PER_WINDOW = 10;                ///< -peaks_per_window
   inline constexpr double FRAGMENT_TOLERANCE = 20.0;        ///< -fragment_tolerance
@@ -138,7 +137,6 @@ namespace FASTag::Cli
     p.extension_da_stop = EXTENSION_DA_STOP;
     p.max_gaps = GAPS;
     p.gaps_da = std::string_view(GAPS_DA) == "on";
-    p.gap_groups = GAP_GROUPS;
     p.deisotope = DEISOTOPE;
     p.peaks_per_window = PEAKS_PER_WINDOW;
     p.frag_tol = FRAGMENT_TOLERANCE;

@@ -1,8 +1,10 @@
 # PREREG: `-gap_groups` at a wide gap window (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r2, not frozen** (2026-12-08; revised after review, §9). **Recommendation to the owner: remove the
-option in 1.22.0 without a test (§7 a)**, unless a user workflow that needs it is named; this protocol is ready if
-the owner chooses a test. No held-out RAW has been fetched and no FASTag run of a held-out project exists. Frozen
+Status: **WITHDRAWN: option removed** (owner decision 2026-12-08, §7 (a): `-gap_groups` is removed in 1.22.0
+without a test; `data/cli/removed-options.tsv`, CHANGELOG "Removed"). Never frozen, never run; kept as the record
+of the evidence for the removal (§1: a no-op at every default with the default chemistry). `gap-groups/run.sh` would
+now stop with exit code 6 (the option is unknown), so it refuses to start. Earlier status: DRAFT r2, not frozen
+(2026-12-08; revised after review, §9), recommending removal without a test (§7 a). No held-out RAW has been fetched and no FASTag run of a held-out project exists. Frozen
 together with PREREG-extension-da-stop (shared runs) when the tag `prereg/gap-groups-1` names a commit that holds
 this file, `gap-groups/` with `runs.tsv` and `FROZEN.sha256`, and `optins-common/`. Scored once; later changes are
 dated amendments.

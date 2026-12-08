@@ -491,9 +491,9 @@ namespace FASTag::Removed
     std::string text;
     for (const Row* r : scanIni(ini, &ignored, &text)) messages.push_back(message(*r, "in " + ini));
     for (const Ignored& g : ignored)
-      warnings.push_back("-" + g.row->name + " is removed in " + g.row->removed_in + ": " + g.row->reason + "; use " +
-                         g.row->replacement + " (ignored in " + ini + ", which holds its old default " +
-                         g.row->old_default + ")");
+      warnings.push_back("-" + g.row->name + " is removed in " + g.row->removed_in + ": " + g.row->reason + "; " +
+                         (g.row->replacement.empty() ? "no replacement" : "use " + g.row->replacement) +
+                         " (ignored in " + ini + ", which holds its old default " + g.row->old_default + ")");
     // Only when the run goes on: the file without the ignored items, each with the indentation before it.
     if (messages.empty() && !ignored.empty())
     {

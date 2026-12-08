@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## Unreleased (1.22.0)
 
 Output changes only for `-qc_psm_calibration` tables that were refused before and for interval ends that read
-`inf`; every other output is byte-identical to 1.21.6.
+`inf`; every other output is byte-identical to 1.21.6. The opt-in `-gap_groups` is removed (see Removed): a run
+that gives it stops with exit code 6; an INI of 1.21 that holds it at its default loads with a warning.
 
 ### Changed
 
@@ -15,13 +16,31 @@ Output changes only for `-qc_psm_calibration` tables that were refused before an
   not a finite number, which a class factor near the largest double gives; the description says why. The app shows
   the 90 % interval as n/a in that case (also for older reports that say `inf`) instead of leaving it out. An mzQC
   report, also inside an mzPeak archive, has no PSM estimate (owner decision on #322, #332).
-
 - **CI: owner decisions of 2026-12-08 (#333).** On macOS, tests that were all killed by macOS for an invalid code
   signature (and nothing else failed) run once more in the same step, with a warning; any other failure stays one.
   The Windows backend tests are required through `merge gate (gui)`. The Studio runners' job-completed hook stops
   processes a job left running from its workspace before removing it. doc/CI.md.
 - **CI: SignPath dropped (#336).** The dormant Windows signing path is removed; the Windows build is unsigned, as
   every release so far. Asset names and release-candidate fields are unchanged. doc/SIGNING-macos-gui.md.
+
+### Removed
+
+**Breaking on the command line:** this option there stops the run with exit code 6 and says why.
+
+- `-gap_groups` (opt-in since 1.18.0, a flag since 1.21): never validated by a held-out test, and with the default
+  chemistry it changes nothing at the default settings. It let a gap's spelling budget (8 spellings) grow to keep
+  both pairs of an equal-mass group (AD and GE); at the default 20 ppm the budget splits such a group only from m/z
+  x fragment charge of about 23,700, and at a Da tolerance there are no gapped tags. No replacement: every run is
+  the run without the flag, so no output changes for a run that did not give it. A run that gave the flag at a wide
+  ppm window (600 ppm, say) may now keep one pair of such a group where it kept both. **Old INI files keep
+  working:** an INI or CTD written by FASTag 1.21 (`-write_ini`, `-params_out`) holds `gap_groups` at its default
+  `false`; that item is ignored with one warning line, `Warning: -gap_groups is removed in 1.22.0: never validated,
+  and no effect at the default settings; no replacement (ignored in <file>, which holds its old default false)`, and
+  the run goes on (the file is not changed). `true` in an INI, the item in a JSON `-ini`, the `on`/`off` of an INI
+  of 1.18 to 1.20 (as in 1.21) and the option on the command line stop with exit code 6. The app drops a saved value
+  (one that was on is named in its one-line summary) and no longer shows "Keep equal-mass gap spellings together"
+  under Tagging, advanced. The two rows of `data/cli/removed-options.tsv` for `-gap_groups on` and `off` (removed
+  values of 1.21) are replaced by the option's own row.
 
 ## 1.21.6 (2026-12-08)
 
