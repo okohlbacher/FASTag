@@ -257,5 +257,3 @@ re-runs are held, and the message above Run names both versions and how to fix i
 title bar says the FASTag program does not match the app").
 
 Questions and bugs: [GitHub issues](https://github.com/okohlbacher/FASTag/issues).
-
-<!-- probe 2026-12-08: merge gate (gui) on a documentation-only pull request; not for merging -->
