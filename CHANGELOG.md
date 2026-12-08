@@ -39,6 +39,14 @@ that gives it stops with exit code 6; an INI of 1.21 that holds it at its defaul
   processes a job left running from its workspace before removing it. doc/CI.md.
 - **CI: SignPath dropped (#336).** The dormant Windows signing path is removed; the Windows build is unsigned, as
   every release so far. Asset names and release-candidate fields are unchanged. doc/SIGNING-macos-gui.md.
+- **Docs:** the DirecTag comparison in README (Performance), doc/BENCHMARK-DirecTag.md and on the project page now
+  leads with the preregistered benchmark directag-bench-2 (amendment 1): on 12 selected public runs from five
+  instrument classes, tagged from identical MGF files with DirecTag's settings on the same 128 cores, the DirecTag
+  1.4.21142/FASTag 1.21.6 wall-time ratio was 2.3× to 59× (median 27×) and the peak-memory ratio 0.84× to 14×
+  (median 12×); on one core 2.8× to 9.5× (median 4.7×); FASTag used more peak memory on two small runs. The
+  former headline, 92× the wall time and 146× the peak memory on one run (PXD047793), stays only as an example for
+  that run. The preregistration,
+  its amendment and both sessions' summaries are in bench/results/directag-bench-2.
 
 ### Removed
 

@@ -48,6 +48,8 @@ __pycache__/
 !bench/results/accuracy-1.21.3/*.tsv
 !bench/results/accuracy-1.21.3/*/*.tsv
 !bench/results/accuracy-1.21.3/*/*/*.tsv
+!bench/results/directag-bench-2/*.tsv
+!bench/results/directag-bench-2/results/*/*.tsv
 # Archived held-out test preregistrations and results (from the acceptance branches).
 !acceptance/archive/MANIFEST.tsv
 !acceptance/archive/**/*.tsv
