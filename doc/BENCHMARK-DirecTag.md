@@ -3,7 +3,9 @@
 **Current numbers (FASTag 1.21.3, native x86-64, 2026-12-07):** on one node with two AMD EPYC 9654 at 128
 threads and the settings below, FASTag 1.21.3 tags PXD047793 (24.7 GB timsTOF mzML) in 6.82 s with 479 MB peak RSS
 against DirecTag 1.4.21142's 626.56 s and 70.0 GB, and PXD028735 (32.3 GB raw diaPASEF) in 10.76 s, where DirecTag
-reads 0 spectra (medians of 3; both tools measured on the same node the same day). On PXD000001 FASTag 1.21.3 writes
+reads 0 spectra (medians of 3; both tools measured on the same node the same day). On PXD047793, one
+3-million-spectrum timsTOF run, that is 92x faster with 146x less memory, both at 128 threads on the same node; the
+ratio is for that run, not a general figure (the sections below give 2.15x and 6.25x on smaller files at 8 threads). On PXD000001 FASTag 1.21.3 writes
 the same tags as the release measured below (rank-1 90.91%, top 50 98.62%). Records:
 [site-why-1.21.3](../bench/results/site-why-1.21.3/RESULT.md) (with a same-node control of 1.15.0: 5.07 s and
 4.68 s), and on one AMD EPYC 7763 [site-why-1.15.0](../bench/results/site-why-1.15.0/RESULT.md) (7.13 s against
