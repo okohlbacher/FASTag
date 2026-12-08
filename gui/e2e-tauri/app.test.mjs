@@ -60,9 +60,11 @@ function spectra(name) {
 // D-Bus and exits, so each spec waits until the previous app is gone.
 const appAlive = () => spawnSync('pgrep', ['-f', '--', APP]).status === 0
 
-/** Launch the app, wait for the probe, run @p fn, close the app. */
-async function withApp(fn) {
+/** Launch the app, wait for the probe, run @p fn, close the app.
+ *  @p beforeStart runs once the previous app has exited, before this one starts. */
+async function withApp(fn, { beforeStart } = {}) {
   await until('the previous app to exit', () => !appAlive(), 30000, 200)
+  if (beforeStart) await beforeStart()
   const s = await Session.start(APP)
   try {
     await s.waitText(/FASTag ready/, 60000)
@@ -103,10 +105,48 @@ async function view(s, id) {
 async function fromDefaults(s) {
   await toStep(s, 'Task')
   await until('the Presets menu', () => s.exec("const e = document.getElementById('origin'); return !!e && e.getClientRects().length > 0"))
-  await s.exec(`const e = document.getElementById('origin')
+  // The dispatch returns what it saw (1.21.4 candidate, arm64 .deb: this wait
+  // once timed out, cause unknown): the value the setter left, whether a
+  // capturing listener on the document saw the change, and the page's
+  // timeOrigin (a different one afterwards means the page was reloaded).
+  const sent = await s.exec(`const e = document.getElementById('origin')
+    const seen = []
+    const spy = (ev) => seen.push(ev.target === e ? ev.target.value : 'other:' + (ev.target.id || ev.target.tagName))
+    document.addEventListener('change', spy, true)
+    const before = e.value
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, '__defaults')
-    e.dispatchEvent(new Event('change', { bubbles: true }))`)
-  await until('the session to start from FASTag defaults', () => s.exec("const e = document.querySelector('.origin-name strong'); return !!e && e.textContent === 'FASTag defaults' && !document.getElementById('p-columns-res_conf')?.checked"), 5000)
+    const set = e.value
+    const dispatched = e.dispatchEvent(new Event('change', { bubbles: true }))
+    document.removeEventListener('change', spy, true)
+    return { origins: document.querySelectorAll('#origin').length, before, set, dispatched, seen,
+      origin: document.querySelector('.origin-name strong')?.textContent ?? null,
+      timeOrigin: performance.timeOrigin, readyState: document.readyState }`)
+  // Defaults switch per-residue confidence off; the checkbox is in the
+  // defaults' layout (the landing task's basic group), so it must be there.
+  const isDefaults = "const e = document.querySelector('.origin-name strong'); const c = document.getElementById('p-columns-res_conf'); return !!e && e.textContent === 'FASTag defaults' && !!c && !c.checked"
+  try {
+    await until('the session to start from FASTag defaults', () => s.exec(isDefaults), 5000)
+  } catch (err) {
+    let now
+    try {
+      now = await s.exec(`return { origin: document.querySelector('.origin-name strong')?.textContent ?? null,
+        step: document.querySelector('nav[aria-label="Setup steps"] [aria-current="step"]')?.getAttribute('data-step-btn') ?? null,
+        resConf: document.getElementById('p-columns-res_conf')?.checked ?? 'absent',
+        status: [...document.querySelectorAll('[role=status], [role=alert]')].map((x) => x.textContent.trim()).filter(Boolean).slice(0, 5),
+        timeOrigin: performance.timeOrigin, readyState: document.readyState }`)
+    } catch (e) {
+      now = { error: String(e) }
+    }
+    try {
+      const png = await s.cmd('GET', '/screenshot')
+      mkdirSync(OUT, { recursive: true })
+      writeFileSync(join(OUT, `fromDefaults-${MODE}-${Date.now()}.png`), Buffer.from(png, 'base64'))
+    } catch {
+      // The state above is the record; a screenshot is a bonus.
+    }
+    const reloaded = now.timeOrigin !== undefined && now.timeOrigin !== sent.timeOrigin
+    throw new Error(`${err.message}\n  at the dispatch: ${JSON.stringify(sent)}\n  now: ${JSON.stringify(now)}${reloaded ? '\n  the page was reloaded after the dispatch' : ''}`)
+  }
 }
 
 /** Click Run once Setup holds @p input: Outputs & run names the run after
@@ -183,6 +223,25 @@ test('cold start: Continue, Choose file…, Run', { timeout: 300000 }, () =>
     assert.ok(existsSync(tagsOf(input)), `${tagsOf(input)} was not written`)
   }))
 
+/** The text of the table's first data row, once it holds data. "Showing N of
+ *  M" stays while the rows are replaced: the E-value order arriving after a
+ *  file-order page clears the cached pages (ResultsTable's swap), and a row
+ *  whose page is on its way is one "…" cell until it is back (read that way
+ *  twice, 2026-12-05 and 12-07). A row with data carries aria-selected, the
+ *  placeholder does not; its text is read in the same call that finds it. */
+async function firstRow(s, timeoutMs = 20000) {
+  const read = `const r = document.querySelector('.rt-rows > [role=row][aria-rowindex="2"][aria-selected]')
+    return r ? r.innerText.trim() : ''`
+  try {
+    return await until('the first row of the table to hold data', () => s.exec(read), timeoutMs)
+  } catch (err) {
+    const shown = await s
+      .exec("const r = document.querySelector('.rt-rows > [role=row]'); const e = document.querySelector('.view[data-view=\"results\"] [role=alert]'); return { row: r ? r.innerText : null, alert: e ? e.textContent : null }")
+      .catch((e) => ({ error: String(e) }))
+    throw new Error(`${err.message}; the table shows ${JSON.stringify(shown)}`)
+  }
+}
+
 let fullRows = -1
 test('run: Choose file, Run, and the table shows what the CLI wrote', { timeout: 300000 }, () =>
   withApp(async (s) => {
@@ -196,16 +255,24 @@ test('run: Choose file, Run, and the table shows what the CLI wrote', { timeout:
     fullRows = lines(out) - 1
     assert.ok(fullRows > 0, 'the run wrote no tags')
     assert.equal(count(m[2]), fullRows, 'the table total is not the row count of the file')
-    const first = await s.exec("const r = document.querySelector('.rt-rows [role=row]'); return r ? r.innerText : ''")
-    assert.match(first, /scan=/)
+    assert.match(await firstRow(s), /scan=/)
     if (MODE === 'stub') assert.equal(fullRows, 1)
   }))
 
 // The CLI processes of a run: the stub (a shell script) or the bundled CLI.
 const CLI_PATTERN = MODE === 'stub' ? 'testing/stub-fastag/FASTag' : 'resources/fastag/bin/FASTag'
 const cliAlive = () => spawnSync('pgrep', ['-f', '--', CLI_PATTERN]).status === 0
-// The command lines of the running CLI processes, for a failure message.
-const cliProcs = () => spawnSync('pgrep', ['-af', '--', CLI_PATTERN], { encoding: 'utf8' }).stdout.trim() || '(none)'
+/** Nothing of an earlier app may survive it (a leftover is an app defect).
+ *  Checked once the previous app has exited and before the next one starts:
+ *  a started app runs CLI probes of its own (the version, then --helphelp once
+ *  the version is known), which a check inside it can catch on their way out
+ *  (12-05, twice: a stub process seen, gone a moment later). One snapshot
+ *  gives the verdict and the message. */
+function noCliLeftOver() {
+  const ps = spawnSync('pgrep', ['-af', '--', CLI_PATTERN], { encoding: 'utf8' })
+  const procs = ps.stdout.trim()
+  assert.ok(ps.status === 1 && procs === '', `a ${CLI_PATTERN} process outlived the previous app: ${procs || `pgrep exit ${ps.status}`}`)
+}
 
 /** Open Advanced and its Performance group and set -threads to @p n through the form. */
 async function setThreads(s, n) {
@@ -237,8 +304,6 @@ test('cancel: a Cancel mid-run ends the CLI and leaves no truncated output', { t
     }
     const out = tagsOf(input)
     try {
-      // Nothing of an earlier app may survive it (a leftover here is an app defect).
-      assert.ok(!cliAlive(), `a ${CLI_PATTERN} process is left over before the input is chosen: ${cliProcs()}`)
       await chooseInput(s, input)
       if (MODE === 'real') await setThreads(s, 1)
       // Choosing the input starts the inspector's probe (-probe_input), a CLI
@@ -280,7 +345,7 @@ test('cancel: a Cancel mid-run ends the CLI and leaves no truncated output', { t
     } finally {
       rmSync(dirname(input), { recursive: true, force: true })
     }
-  }))
+  }, { beforeStart: noCliLeftOver }))
 
 test('table: time to first rows on a generated 1M-row file (recorded)', { timeout: 300000 }, async () => {
   const src = readFileSync(join(HERE, '..', 'e2e-web', 'fixtures', 'ecoli.tags.tsv'), 'utf8').trimEnd().split('\n')
