@@ -513,7 +513,7 @@ if(FASTAG_BUILD_TESTS)
   add_executable(shift_survey_test test/shift_survey_test.cpp)
   target_link_libraries(shift_survey_test PRIVATE fastag_core)
   add_test(NAME shift_survey_test COMMAND shift_survey_test ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures)
-  # 1.22 (#314-#316): -delta_out compositions, isotope variants, families.
+  # 1.21.6 (#314-#316): -delta_out compositions, isotope variants, families.
   add_executable(shift_compose_test test/shift_compose_test.cpp)
   target_link_libraries(shift_compose_test PRIVATE fastag_core)
   add_test(NAME shift_compose_test COMMAND shift_compose_test ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures

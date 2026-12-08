@@ -19,12 +19,12 @@
 //      itself. The closest reading wins;
 //   2. else the first common modification (COMMON_MODS) the unimod column
 //      lists, with its sites;
-//   3. else (CLI 1.22, #314) the row's composition, when it has one reading
+//   3. else (CLI 1.21.6, #314) the row's composition, when it has one reading
 //      (TMT6plex + Phospho), written as the unimod entry of that name when
 //      the row lists one (its sites kept);
 //   4. else the first unimod entry, else the first PSI-MOD entry; '' when
 //      the row has none.
-// An isotope variant of the CLI (1.22 isotope_of, #315) is named after its
+// An isotope variant of the CLI (1.21.6 isotope_of, #315) is named after its
 // parent row, "<parent's name> + isotope error +k" (bestShiftNames).
 
 /// One C13-C12 spacing (Da), as the CLI's isotope_error column uses it.
@@ -106,7 +106,7 @@ export interface ShiftCells {
   unimod?: string
   psimod?: string
   isotope?: string
-  /// CLI 1.22: the composition column ('-' none; readings joined by ';' when ambiguous).
+  /// CLI 1.21.6: the composition column ('-' none; readings joined by ';' when ambiguous).
   composition?: string
 }
 

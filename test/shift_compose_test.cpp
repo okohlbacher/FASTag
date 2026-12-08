@@ -1,4 +1,4 @@
-// Mass-shift survey (1.22, #314-#316): isotope variants, compositions and
+// Mass-shift survey (1.21.6, #314-#316): isotope variants, compositions and
 // families of -delta_out rows (ShiftCompose), on synthetic rows built from
 // the shipped massgap_mods.tsv masses, and the shown Unimod sites read from
 // OpenMS's own unimod.xml.

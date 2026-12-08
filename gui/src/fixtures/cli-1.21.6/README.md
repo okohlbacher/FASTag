@@ -1,7 +1,7 @@
 Mass-shift table (-delta_out) of run 0267_F1_R1_P75412C11_TMT8 of the public
 PRIDE data set PXD000865 (sub-project 0267, phosphopeptide-enriched,
 TMT-labelled A204; Thermo .raw), written by the FASTag CLI of branch
-feat/delta-shifts (#314-#316: the five 1.22 columns composition,
+feat/delta-shifts (#314-#316: the five 1.21.6 columns composition,
 composition_error, family, isotope_of, isotope_spectra), built on dax against
 OpenMS develop 685e0290. Copied unchanged. Never hand-edited.
 

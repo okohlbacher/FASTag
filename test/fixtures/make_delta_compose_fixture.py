@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes delta_compose.mgf, the 1.22 fixture of -delta_out's compositions,
+"""Writes delta_compose.mgf, the 1.21.6 fixture of -delta_out's compositions,
 isotope variants and families (#314-#316). Standard library only.
 
 In-silico spectra as make_delta_sites_fixture.py writes them (charge 2,

@@ -1885,7 +1885,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       }
     }
   }
-  // 1.22: -delta_out reads massgap_mods.tsv for its compositions too (optional there).
+  // 1.21.6: -delta_out reads massgap_mods.tsv for its compositions too (optional there).
   const std::string digest_dir = (digest_on || gap_needed || delta_sites) ? digestDir_() : std::string();
   // The shipped tables resolved from the digest directory below: inputs the
   // run consumes although no option names them, so the path guard checks
@@ -2009,7 +2009,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     gap_settings.silac_min = static_cast<std::uint64_t>(FASTag::Cli::Fixed::MASSGAP_SILAC_MIN);
     gap_combos = FD::combinations(gap_mods, gap_settings.max_mods);
   }
-  // 1.22 (#314-#316): -delta_out's compositions use -massgap_out's list. With
+  // 1.21.6 (#314-#316): -delta_out's compositions use -massgap_out's list. With
   // -massgap_out that list (a bad one has failed above); without it the
   // file is optional: read into temporaries, and on any error a warning and
   // empty composition and family columns, never a failed run. The shown
@@ -3982,7 +3982,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     int pos = 0, region_lo = 0, region_hi = -1, charge = 2, prec_iso = 0;
     int loc_score = 0, loc_ties = 0, loc_excluded = 0, null_evidence = 0;
     int n_placements = 0, n_exact = 0, n_gapped = 0, n_peptides = 0, tag_support = 0, tags_placed = 0;
-    // 1.22 (-delta_out): the residues the gap may sit on and the termini it
+    // 1.21.6 (-delta_out): the residues the gap may sit on and the termini it
     // reaches (ShiftCompose::Region; bits 1 N-term, 2 C-term, 4 protein
     // N-term, 8 protein C-term), for the families' sited counts.
     std::string gap_residues;
@@ -4932,7 +4932,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           }
           delta_sample.obs_class = static_cast<std::uint8_t>(
               SS::observationClass(ob, survey_unimod, survey_fixed, delta_per_spectrum ? &delta_sample.obs_detail : nullptr));
-          // 1.22: the region (or, for a gap with no residue between the tag
+          // 1.21.6: the region (or, for a gap with no residue between the tag
           // and the terminus, that terminal residue) for the sited counts.
           if (!chosen.peptide.empty())
           {
@@ -6421,7 +6421,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         }
         dtsv << "delta\tspectra\ttop_interps\tlocalized\tresidues\tunlocalized\tunimod\tpsimod\tisotope_error"
                 "\tfragment_localized\tsequence_constrained\tambiguous\tprecursor_flank\tcharge_assumed\tclass\tisobars"
-                // 1.22 (#314-#316), appended: the columns before them are 1.21's, byte for byte.
+                // 1.21.6 (#314-#316), appended: the columns before them are 1.21's, byte for byte.
                 "\tcomposition\tcomposition_error\tfamily\tisotope_of\tisotope_spectra\n";
       }
       // Rows (ShiftSurvey::groupBins): -delta_group > 0 groups the bins
@@ -6434,7 +6434,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       std::map<int64_t, int64_t> row_of;  // bin -> its row's center (-delta_spectra_out)
       size_t n_rows = 0;
       uint64_t rows_sum = 0, rows_zero_gap = 0;
-      // 1.22: the rows are written after ShiftCompose has read all of them:
+      // 1.21.6: the rows are written after ShiftCompose has read all of them:
       // each row's 1.21 columns, its delta as printed, its median peptide
       // mass (the ppm scale) and what compose() reads; bin -> row index.
       namespace SC = FASTag::ShiftCompose;
@@ -6535,7 +6535,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           // (Acetyl+Oxidation on a protein N-terminal Met, not Carboxymethyl@N-term).
           const std::string combo = SS::siteCombination(row_delta, um, sites, &support, survey_unimod, survey_fixed,
                                                         delta_isobar_tol, survey_ppm ? ref : 0.0);
-          // 1.22: what ShiftCompose reads of the row (the isotope veto's names
+          // 1.21.6: what ShiftCompose reads of the row (the isotope veto's names
           // as isotopeError() reads them: uncapped, residue-specific, no labels).
           {
             SC::RowIn in;
@@ -6578,7 +6578,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         }
         d_lines.push_back(dline.str());
       }
-      // ---- 1.22 (#314-#316): isotope variants, compositions, families ----
+      // ---- 1.21.6 (#314-#316): isotope variants, compositions, families ----
       SC::Result comp;
       // Families and credits (by modification index): spectra, sited spectra, and by units.
       std::map<int, uint64_t> fam_n, fam_sited, cred_n, cred_sited;
@@ -6671,7 +6671,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
               ++fam_units[o.family][o.family_units];
             }
           }
-        // The rows: 1.21's columns, then the five 1.22 cells.
+        // The rows: 1.21's columns, then the five 1.21.6 cells.
         for (size_t i = 0; i < nr; ++i)
         {
           const SC::RowOut& o = comp.rows[i];
@@ -6795,7 +6795,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
              << "check_samples_eq_exact_region_terminal\t" << ok(samples == c_exact + c_region + c_terminal) << "\n"
              << "check_region_eq_classes\t" << ok(c_region == c_frag + c_seq + c_amb + c_unloc) << "\n"
              << "check_rows_sum_eq_samples\t" << ok(rows_sum == samples) << "\n";
-        // 1.22 (#314-#316), appended: 1.21's file is a prefix of this one.
+        // 1.21.6 (#314-#316), appended: 1.21's file is a prefix of this one.
         // Counts of spectra, not fractions of the sample: a shift is seen only
         // where the placed tag leaves the modified residues in the gap.
         ctsv << "shifted_samples\t" << comp.shifted << "\n"

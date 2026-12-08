@@ -1,4 +1,4 @@
-// Mass-shift survey (1.22): combined shifts, isotope variants and families of
+// Mass-shift survey (1.21.6): combined shifts, isotope variants and families of
 // the -delta_out rows (#314, #315, #316).
 //
 // Three readings of the rows ShiftSurvey::groupBins made, each mass-only and

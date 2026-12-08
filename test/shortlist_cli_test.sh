@@ -159,7 +159,7 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
     cmp -s "$TMP/base.canon" "$TMP/cand.canon" && continue
     # -delta_out appended columns in 1.15.2: against a baseline older than 1.16.0 its columns are compared.
     [ "$f" = d.tsv ] && bc_legacy && bc_columns "$TMP/base.canon" "$TMP/cand.canon" > /dev/null && continue
-    # 1.22 columns (#314-#316): a 1.16-1.21 baseline's 16 are compared, the five appended are not.
+    # 1.21.6 columns (#314-#316): a 1.16-1.21 baseline's 16 are compared, the five appended are not.
     [ "$f" = d.tsv ] && bc_delta122 "$TMP/base.canon" "$TMP/cand.canon" && continue
     fail "$f differs from the baseline binary"
   done

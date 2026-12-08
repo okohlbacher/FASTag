@@ -1,4 +1,4 @@
-// Mass-shift survey (1.22): combined shifts, isotope variants, families (see ShiftCompose.h).
+// Mass-shift survey (1.21.6): combined shifts, isotope variants, families (see ShiftCompose.h).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT

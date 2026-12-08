@@ -276,7 +276,7 @@ export function topShift(text: string | null | undefined): { delta: string; spec
   if (d < 0 || sp < 0) return null
   const body = lines.slice(1).map((l) => l.split('\t'))
   const at = (f: string[], j: number): string | undefined => (j >= 0 ? f[j] : undefined)
-  // Every row's name first: an isotope variant (CLI 1.22) is named after its parent row.
+  // Every row's name first: an isotope variant (CLI 1.21.6) is named after its parent row.
   const names = bestShiftNames(
     body.map((f) => ({ key: f[d] ?? '', delta: Number(f[d]), unimod: at(f, un), psimod: at(f, pm), isotope: at(f, iso), composition: at(f, co), isotopeOf: at(f, io) }))
   )

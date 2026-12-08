@@ -155,7 +155,7 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
       || fail "the 1.11 label rows are not a prefix of t.label.tsv"
   else
     for x in delta.tsv label.tsv; do
-      # 1.22 appended five -delta_out columns (#314-#316): a 1.16-1.21 baseline's are compared.
+      # 1.21.6 appended five -delta_out columns (#314-#316): a 1.16-1.21 baseline's are compared.
       [ "$x" = delta.tsv ] && bc_delta122 "$TMP/base/t.$x" "$TMP/as111.$x" && continue
       as111 "$TMP/base/t.$x" | cmp -s "$TMP/as111.$x" - || fail "t.$x at defaults differs from $FASTAG_BASELINE_BIN"
     done

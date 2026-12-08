@@ -601,7 +601,7 @@ def i_delta_counts_consistent(ctx: Ctx, p: dict) -> list[str]:
         errs.append(f"delta_counts: ms2_read {a} >= ms2_tagged {b} >= ms2_placed {c} does not hold")
     if ms2_count(ctx) is not None and a != ms2_count(ctx):
         errs.append(f"delta_counts ms2_read={a}, stdout {ms2_count(ctx)} MS2 spectra")
-    # 1.22 (#314-#316): the families and the isotope variants against the table's own columns.
+    # 1.21.6 (#314-#316): the families and the isotope variants against the table's own columns.
     if "family" in hd and "isotope_of" in hd:
         fi, si, oi = hd.index("family"), hd.index("spectra"), hd.index("isotope_of")
         fam: dict[str, int] = {}

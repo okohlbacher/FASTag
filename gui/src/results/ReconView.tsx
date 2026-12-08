@@ -516,7 +516,7 @@ const DELTA_EXTRA: { id: string; label: string; title: string; num?: true }[] = 
   { id: 'isotope_error', label: 'Isotope error', title: 'A precursor isotope error, when the shift is one' },
   { id: 'isobars', label: 'Isobars', title: 'Exact isobars of the best name: mass cannot choose among them' },
   { id: 'class', label: 'Observation class', title: 'The observation classes of the row, most frequent first' },
-  // CLI 1.22 (#314-#316)
+  // CLI 1.21.6 (#314-#316)
   {
     id: 'composition',
     label: 'Composition',

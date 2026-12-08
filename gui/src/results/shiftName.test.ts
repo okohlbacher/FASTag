@@ -99,10 +99,10 @@ describe('the best name where it shows', () => {
   })
 })
 
-// CLI 1.22 (#314-#316): the composition and isotope_of columns, on a real
-// table of PXD000865 0267 C11 (src/fixtures/cli-1.22/README.md).
-describe('bestShiftName: 1.22 compositions and isotope variants', () => {
-  const F = 'src/fixtures/cli-1.22/pxd000865-phospho/0267_F1_R1_P75412C11_TMT8.delta.tsv'
+// CLI 1.21.6 (#314-#316): the composition and isotope_of columns, on a real
+// table of PXD000865 0267 C11 (src/fixtures/cli-1.21.6/README.md).
+describe('bestShiftName: 1.21.6 compositions and isotope variants', () => {
+  const F = 'src/fixtures/cli-1.21.6/pxd000865-phospho/0267_F1_R1_P75412C11_TMT8.delta.tsv'
   const t22 = parseDelta(readFileSync(F, 'utf8') as string, `/d/${F}`)
   const row = (key: string): number => t22.keys.indexOf(key)
   const names = bestShiftNames(

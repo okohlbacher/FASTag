@@ -65,11 +65,11 @@
 #                       line of CAND cut to BASE's columns (an appended-columns report; line-end CRs ignored);
 #                       prints "<base columns> <cand columns>". Callers use it only when bc_legacy holds.
 #   bc_delta122 BASE CAND  0 when BASE is a 1.16-1.21 -delta_out (16 columns) and CAND that table with exactly the
-#                       five columns 1.22 appended (composition, composition_error, family, isotope_of,
+#                       five columns 1.21.6 appended (composition, composition_error, family, isotope_of,
 #                       isotope_spectra; #314-#316): every line of CAND has 21 fields and cut to 16 is BASE's line
 #                       (line-end CRs ignored). Any baseline age; the rest of the file is compared by the caller.
 #   bc_delta_counts122 BASE CAND  0 when BASE (a 1.21 -delta_counts_out) is a byte prefix of CAND and the rest
-#                       starts with 1.22's fixed keys, in order, and ends with its check_* rows, all ok.
+#                       starts with 1.21.6's fixed keys, in order, and ends with its check_* rows, all ok.
 #   bc_lacked_re        the options of BC_LACK as an ERE alternation (for masking -out_spectra provenance)
 #   bc_pre112           0 when the baseline predates 1.12.0 (lacks -complement_tolerance_unit and -complement_window):
 #                       no label_call rows

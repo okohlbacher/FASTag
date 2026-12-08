@@ -30,7 +30,7 @@ BIN="$1"
 IN="$2"     # test/fixtures/Ecoli_MS2_small.mzML
 DB="$3"     # test/fixtures/Ecoli_MS2_small.fasta
 SYN="$4"    # test/fixtures/delta_sites.mgf
-COMP="$5"   # test/fixtures/delta_compose.mgf (1.22: compositions, isotope variants, families)
+COMP="$5"   # test/fixtures/delta_compose.mgf (1.21.6: compositions, isotope variants, families)
 if ! "$BIN" --help >/dev/null 2>&1; then
   echo "SKIP: binary cannot initialize (OpenMS share data unreachable?)" >&2
   exit 77
@@ -53,7 +53,7 @@ invariants() {
   tr -d '\r' < "$1" | awk -F'\t' '
     NR == 1 { next }
     NF != 21 { print "row " NR ": " NF " fields"; bad = 1; next }
-    # 1.22: composition (readings joined by ";", members by " + "), its error, family, isotope_of, isotope_spectra.
+    # 1.21.6: composition (readings joined by ";", members by " + "), its error, family, isotope_of, isotope_spectra.
     ($17 == "-") != ($18 == "-") { print "row " NR ": composition " $17 " with error " $18; bad = 1 }
     $18 != "-" && $18 !~ /^[+-][0-9]+\.[0-9](ppm|mDa)$/ { print "row " NR ": composition_error " $18; bad = 1 }
     $17 ~ /;/ && $19 != "-" { print "row " NR ": an ambiguous composition in family " $19; bad = 1 }
@@ -118,7 +118,7 @@ spectra_rows() {
 }
 # families TABLE COUNTS NAME: family_X_spectra = the spectra of the rows of family X (variants
 # included); credit_X_spectra = the spectra (with their variants') of the rows whose single
-# composition holds X; the 1.22 keys follow the 1.21 ones.
+# composition holds X; the 1.21.6 keys follow the 1.21 ones.
 families() {
   tr -d '\r' < "$1" | awk -F'\t' '
     NR == 1 { next }
@@ -133,7 +133,7 @@ families() {
     $1 == "check_rows_sum_eq_samples" { last = NR }
     $1 == "shifted_samples" && NR != last + 1 { print "shifted_samples not right after the 1.21 keys"; bad = 1 }
     $1 ~ /^(labels|composition_rows|isotope_variant_spectra)$/ { ++want }
-    END { exit bad || want != 3 }' || fail "$3: -delta_counts_out 1.22 keys"
+    END { exit bad || want != 3 }' || fail "$3: -delta_counts_out 1.21.6 keys"
 }
 # check NAME ARGS...: the invariants, -recon_out and the tags unchanged by
 # -delta_out, the same table with -recon_localize and at 1 and 4 threads.
@@ -152,7 +152,7 @@ check_run() {
     $1 ~ /^check_/ { ++checks; if ($2 != "ok") { print $1 " " $2; bad = 1 } }
     $1 == "samples" && $2 != n { print "samples " $2 " != " n; bad = 1 }
     END { exit bad || checks < 11 }' || fail "$name: -delta_counts_out"
-  # 1.22: the families and credits of -delta_counts_out, rebuilt from the table.
+  # 1.21.6: the families and credits of -delta_counts_out, rebuilt from the table.
   families "$TMP/$name.d.tsv" "$TMP/$name.cnt.tsv" "$name"
   # The localization options change the site columns only, never the samples.
   run "$@" -threads 2 -out "$TMP/$name.o.tsv" -recon_out "$TMP/$name.ro.tsv" -delta_out "$TMP/$name.do.tsv" \
@@ -209,7 +209,7 @@ tr -d '\r' < "$TMP/syn.sn.tsv" | awk -F'\t' 'NR > 1 && ($26 == "-" || $26 == "fr
   || fail "-delta_loc_null: a gapped sample without a null class, or a fragment-localized null"
 # (1.21: -delta_name_tolerance is a constant; the Da name tolerance case was removed.)
 
-# ---- 1.22 (#314-#316): compositions, isotope variants, families on delta_compose.mgf
+# ---- 1.21.6 (#314-#316): compositions, isotope variants, families on delta_compose.mgf
 # (TMT6plex on the N-terminus unsearched; TMT, TMT + Phospho, 2 x Phospho, and a 13C precursor pick).
 COMPARGS=(-in "$COMP" -recon_fasta "$DB" -extension 3)
 check_run comp "${COMPARGS[@]}"
