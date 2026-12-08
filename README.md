@@ -835,7 +835,7 @@ vendored.
 | `-delta_loc_model <model>` | strict | Advanced: how `-delta_out` localizes a sample's gap: `unique` (a site's distinct matched peaks: one peak supports one ion) or `strict` (`unique`, and a shifted ion's peak that is an H2O or NH3 loss satellite of an observed unshifted ion does not count). `-recon_out`'s `loc_*` columns always use `count` |
 | `-delta_loc_min_evidence <n>` | 2 | Advanced: the lead over the best rival site (in peaks) a gap needs to be fragment-localized; below it and above 0 it is ambiguous. `1` = 1.16a |
 | `-delta_loc_null <Th>` | 0 | Advanced: `-delta_spectra_out`'s `null_class`/`null_evidence`: each gapped sample is also localized on its spectrum's peaks moved by this many Th (the same peak density, no ladder), the false-localization null. `0` = off |
-| `-delta_counts_out <file>` | none | Advanced: the run's survey reconciliation as `key value` TSV: MS2 read, tagged (a selected-hypothesis tag reached placement), placed, clamped, samples (exact, gapped, terminal gap), the gaps' evidence classes, precursor-flank and charge-assumed counts, observation classes, rows and their spectra, and `check_*` rows (`ok`/`FAIL`) for the sums that must hold; since 1.22 also the shifted samples, the run's label, composition and isotope-variant counts, and per family and modification the spectra with that shift (`family_<name>_spectra`, `_sited`, `_n<k>`; `credit_<name>_spectra`, `_sited`), see Mass-shift survey. Requires `-delta_out` |
+| `-delta_counts_out <file>` | none | Advanced: the run's survey reconciliation as `key value` TSV: MS2 read, tagged (a selected-hypothesis tag reached placement), placed, clamped, samples (exact, gapped, terminal gap), the gaps' evidence classes, precursor-flank and charge-assumed counts, observation classes, rows and their spectra, and `check_*` rows (`ok`/`FAIL`) for the sums that must hold; since 1.22 also the shifted samples, the run's label, composition and isotope-variant counts with the isotope parent minimum and its chance pairing, and per family and modification the spectra with that shift (`family_<name>_spectra`, `_sited`, `_n<k>`; `credit_<name>_spectra`, `_sited`), see Mass-shift survey. Requires `-delta_out` |
 | `-digest_out <file>` | none | Terminal residues of the tags (ungapped, E-value ≤ 1) at P4..P1 and P1'..P4', and the protease call they support with its margin, or `no_call` with the reason (see Digest, label and mass-gap reports) |
 | `-label_out <file>` | none | TMT, TMTpro and iTRAQ4 gaps at either tag end (N- and C-terminal counts pooled, each given in the description), the heavy Lys8/Arg10 shares and a label call (TMT, TMTpro/iTRAQ8, iTRAQ4, SILAC, label-free or `no_call`) |
 | `-massgap_out <file>` | none | The `-delta_out` gap distribution with Cys alkylation counts, gap peaks explained as combinations of up to 3 Unimod modifications, and SILAC labels among them. Requires placements: `-recon_out`, or a shortlist output (`-shortlist_out`, `-fasta_out` or `-search_config_out`) |
@@ -1398,13 +1398,16 @@ precursor's less one) it explains carrying the gap.
   its offset is within 9.67 mDa of the 13C step (half the 19.3 mDa to
   deamidation's +0.984, whatever the tolerance) and nearer to it than to the
   deamidation steps, no better localized Unimod name fits it, and the parent
-  has at least 3 spectra and at least as many as the variant (a row is never
-  absorbed by a smaller one, so an M+1 pick that outnumbers M stays a row of its
-  own). Variants count with the parent (`isotope_spectra`) and get no
-  composition of their own. The same rule at offsets with no chemistry
-  (0.85-1.15 Da) pairs up to 14 spectra per PXD000865 run by chance, against
-  42-186 at 13C: where a run has few isotope picks, a fifth to a quarter of
-  its grouped spectra can be chance pairs. Catalogue entries that are themselves sums keep
+  has at least as many spectra as the variant (a row is never absorbed by a
+  smaller one, so an M+1 pick that outnumbers M stays a row of its own) and at
+  least the run's parent minimum. Each run checks its own chance pairing: the
+  same rule with the 13C step replaced by 0.90, 0.95, 1.05 and 1.10 Da (no
+  chemistry) pairs rows by chance, and the parent minimum is the first of 3, 5,
+  10, 20 spectra at which no such fake step groups more than a tenth of what
+  13C groups; when none does, the run groups no isotope variants
+  (`isotope_parent_min` 0 in `-delta_counts_out`, with `isotope_chance_spectra`
+  the fake pairing at the minimum chosen). Variants count with the parent
+  (`isotope_spectra`) and get no composition of their own. Catalogue entries that are themselves sums keep
   their name (Dioxidation, Dimethyl, Met-loss+Acetyl are families of their own).
   `-delta_counts_out` sums the rows by family (`family_Phospho_spectra`, by
   units `_n1`, `_n2`, ...) and credits each spectrum once to every modification

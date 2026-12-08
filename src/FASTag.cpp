@@ -6593,7 +6593,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                                          static_cast<uint64_t>(std::ceil(FASTag::Cli::Fixed::MASSGAP_MIN_SHARE *
                                                                          static_cast<double>(samples))));
         cs.label_share = FASTag::Cli::Fixed::DELTA_LABEL_SHARE;
-        cs.parent_min = static_cast<uint64_t>(FASTag::Cli::Fixed::DELTA_ISO_PARENT_MIN);
         cs.iso_cap = FASTag::Cli::Fixed::DELTA_ISO_CAP;
         cs.shift_min = FASTag::Cli::Fixed::DELTA_SHIFT_MIN;
         std::vector<bool> is_label;
@@ -6787,7 +6786,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
              << "composition_ambiguous_rows\t" << amb_rows << "\n"
              << "composition_ambiguous_spectra\t" << amb_spectra << "\n"
              << "isotope_variant_rows\t" << iso_rows << "\n"
-             << "isotope_variant_spectra\t" << iso_spectra << "\n";
+             << "isotope_variant_spectra\t" << iso_spectra << "\n"
+             << "isotope_parent_min\t" << comp.iso_parent_min << "\n"
+             << "isotope_chance_spectra\t" << comp.iso_chance << "\n";
         // Families and credits by spectra (most first), then name.
         const auto by_count = [&](const std::map<int, uint64_t>& m) {
           std::vector<std::pair<uint64_t, std::string>> v;

@@ -78,6 +78,7 @@ namespace FASTag
         if (std::fabs(r.delta) >= s.shift_min) res.shifted += r.spectra;
 
       // ---- isotope variants (#315) ----
+      // The grouping at a step (13C, or a fake step of the chance control) and a parent minimum.
       std::vector<std::size_t> order(n);
       std::iota(order.begin(), order.end(), std::size_t{0});
       std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
@@ -93,47 +94,82 @@ namespace FASTag
       std::sort(by_delta.begin(), by_delta.end(), [&](std::size_t a, std::size_t b) {
         return rows[a].delta != rows[b].delta ? rows[a].delta < rows[b].delta : a < b;
       });
-      for (std::size_t k = 0; k < n; ++k)
+      struct Link
       {
-        const std::size_t v = order[k];
-        const RowIn& V = rows[v];
-        if (V.gapped == 0 || V.prec_flank != V.gapped) continue;
-        const double cap = std::min(V.tol_da, s.iso_cap);
-        int best = -1, best_step = 0;
-        double best_e = 0.0;
-        for (int step = 1; step <= 2; ++step)
+        int parent = -1, step = 0;
+        double error = 0.0;
+      };
+      // A fake step's deamidation-type alternative scales with it, so the control asks the same question.
+      auto group = [&](double unit, std::uint64_t parent_min) {
+        std::vector<Link> link(n);
+        const double alt = DEAMIDATION * unit / C13;
+        for (std::size_t k = 0; k < n; ++k)
         {
-          const double want = V.delta - step * C13;
-          auto lo = std::lower_bound(by_delta.begin(), by_delta.end(), want - cap,
-                                     [&](std::size_t i, double x) { return rows[i].delta < x; });
-          for (auto it = lo; it != by_delta.end() && rows[*it].delta <= want + cap; ++it)
+          const std::size_t v = order[k];
+          const RowIn& V = rows[v];
+          if (V.gapped == 0 || V.prec_flank != V.gapped) continue;
+          const double cap = std::min(V.tol_da, s.iso_cap);
+          int best = -1, best_step = 0;
+          double best_e = 0.0;
+          for (int step = 1; step <= 2; ++step)
           {
-            const std::size_t p = *it;
-            if (p == v || rank[p] >= k || res.rows[p].parent >= 0 || rows[p].spectra < s.parent_min) continue;
-            const double off = V.delta - rows[p].delta;
-            const double e = off - step * C13;
-            if (std::fabs(e) > cap) continue;
-            bool nearer = true;
-            for (int d = 1; d <= step; ++d)
-              nearer = nearer && std::fabs(e) < std::fabs(off - (step * C13 - d * (C13 - DEAMIDATION)));
-            if (!nearer) continue;
-            bool veto = false;
-            for (const NameFit& f : V.names)
-              veto = veto || (f.support > 0 && 2 * f.support >= V.localized && std::fabs(f.error) < std::fabs(e));
-            if (veto) continue;
-            const bool take = best < 0 || std::fabs(e) < std::fabs(best_e) ||
-                              (std::fabs(e) == std::fabs(best_e) &&
-                               (rows[p].spectra > rows[static_cast<std::size_t>(best)].spectra ||
-                                (rows[p].spectra == rows[static_cast<std::size_t>(best)].spectra &&
-                                 rows[p].delta < rows[static_cast<std::size_t>(best)].delta)));
-            if (take) { best = static_cast<int>(p); best_step = step; best_e = e; }
+            const double want = V.delta - step * unit;
+            auto lo = std::lower_bound(by_delta.begin(), by_delta.end(), want - cap,
+                                       [&](std::size_t i, double x) { return rows[i].delta < x; });
+            for (auto it = lo; it != by_delta.end() && rows[*it].delta <= want + cap; ++it)
+            {
+              const std::size_t p = *it;
+              if (p == v || rank[p] >= k || link[p].parent >= 0 || rows[p].spectra < parent_min) continue;
+              const double off = V.delta - rows[p].delta;
+              const double e = off - step * unit;
+              if (std::fabs(e) > cap) continue;
+              bool nearer = true;
+              for (int d = 1; d <= step; ++d)
+                nearer = nearer && std::fabs(e) < std::fabs(off - (step * unit - d * (unit - alt)));
+              if (!nearer) continue;
+              bool veto = false;
+              for (const NameFit& f : V.names)
+                veto = veto || (f.support > 0 && 2 * f.support >= V.localized && std::fabs(f.error) < std::fabs(e));
+              if (veto) continue;
+              const bool take = best < 0 || std::fabs(e) < std::fabs(best_e) ||
+                                (std::fabs(e) == std::fabs(best_e) &&
+                                 (rows[p].spectra > rows[static_cast<std::size_t>(best)].spectra ||
+                                  (rows[p].spectra == rows[static_cast<std::size_t>(best)].spectra &&
+                                   rows[p].delta < rows[static_cast<std::size_t>(best)].delta)));
+              if (take) { best = static_cast<int>(p); best_step = step; best_e = e; }
+            }
           }
+          if (best >= 0) link[v] = Link{best, best_step, best_e};
         }
-        if (best < 0) continue;
-        res.rows[v].parent = best;
-        res.rows[v].step = best_step;
-        res.rows[v].iso_error = best_e;
-        res.rows[static_cast<std::size_t>(best)].isotope_spectra += V.spectra;
+        return link;
+      };
+      auto grouped = [&](const std::vector<Link>& link) {
+        std::uint64_t g = 0;
+        for (std::size_t i = 0; i < n; ++i)
+          if (link[i].parent >= 0) g += rows[i].spectra;
+        return g;
+      };
+      // The run's own chance control: the smallest parent minimum of the ladder whose fake-step
+      // pairing (the most of any fake step) is at most chance_limit of the 13C grouping; none: no grouping.
+      res.iso_parent_min = 0;
+      for (std::uint64_t pm : s.parent_ladder)
+      {
+        const std::vector<Link> link = group(C13, pm);
+        const std::uint64_t real = grouped(link);
+        std::uint64_t chance = 0;
+        for (double st : s.fake_steps) chance = std::max(chance, grouped(group(st, pm)));
+        if (real == 0 || static_cast<double>(chance) > s.chance_limit * static_cast<double>(real)) continue;
+        res.iso_parent_min = pm;
+        res.iso_chance = chance;
+        for (std::size_t v = 0; v < n; ++v)
+        {
+          if (link[v].parent < 0) continue;
+          res.rows[v].parent = link[v].parent;
+          res.rows[v].step = link[v].step;
+          res.rows[v].iso_error = link[v].error;
+          res.rows[static_cast<std::size_t>(link[v].parent)].isotope_spectra += rows[v].spectra;
+        }
+        break;
       }
       auto total = [&](std::size_t i) { return rows[i].spectra + res.rows[i].isotope_spectra; };
       // A parent's spectra (with its variants') less the extension/truncation ones (the label rule).

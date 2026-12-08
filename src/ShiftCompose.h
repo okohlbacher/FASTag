@@ -41,7 +41,11 @@ namespace FASTag
       int max_label_units = 2;      ///< label units on top of the members
       std::uint64_t seen_min = 20;  ///< spectra that make a member "seen" / a label a candidate
       double label_share = 0.02;    ///< share of the shifted samples an active label needs
-      std::uint64_t parent_min = 3; ///< spectra an isotope parent needs
+      /// Isotope parents' minimum spectra, tried in order: the first whose chance control passes is used.
+      std::vector<std::uint64_t> parent_ladder = {3, 5, 10, 20};
+      /// The chance control's fake steps (Da): no chemistry is 0.90-1.10 Da from another shift so often.
+      std::vector<double> fake_steps = {0.90, 0.95, 1.05, 1.10};
+      double chance_limit = 0.10;   ///< fake-step pairing allowed, as a share of the 13C grouping
       double iso_cap = 0.00967;     ///< Da: half the 13C - deamidation separation
       double shift_min = 0.5;       ///< Da: rows nearer 0 get no composition
     };
@@ -103,6 +107,8 @@ namespace FASTag
       int label = -1;               ///< the active label's index, -1 none
       std::vector<int> seen;        ///< members seen alone, ascending
       std::uint64_t shifted = 0;    ///< samples in rows with |delta| >= shift_min
+      std::uint64_t iso_parent_min = 0;  ///< the parent minimum the chance control chose; 0 = no grouping
+      std::uint64_t iso_chance = 0;      ///< the fake-step pairing (spectra, most of any step) at that minimum
     };
 
     /**
@@ -113,9 +119,14 @@ namespace FASTag
       min(V's tolerance, iso_cap) and nearer than every deamidation-type
       step (n = 1: DEAMIDATION; n = 2: C13 + DEAMIDATION, 2 x DEAMIDATION);
       no NameFit of V with a smaller |error| than e covering at least half of
-      V's localized samples; P a parent (not a variant) with >= parent_min
-      spectra, before V in the order spectra (most first), then delta. Among
-      several parents: smallest |e|, then most spectra, then lower delta.
+      V's localized samples; P a parent (not a variant) with >= the parent
+      minimum spectra, before V in the order spectra (most first), then
+      delta. Among several parents: smallest |e|, then most spectra, then
+      lower delta. The run's chance control: the same grouping at each fake
+      step (C13 replaced, the deamidation step scaled with it) pairs rows by
+      chance; the parent minimum is the first of parent_ladder at which the
+      most any fake step groups is at most chance_limit x the 13C grouping
+      (and that is not 0); when none qualifies, no row is a variant.
 
       Label: among the @p is_label modifications, the one whose 1 x mass rows
       (parents, with their variants; less the extension/truncation samples)

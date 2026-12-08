@@ -222,7 +222,8 @@ p=$(echo "$r" | cut -f1)
 r=$(row "$D" 310.12 310.14); echo "$r" | cut -f17,19-21 | grep -qx -e $'-\tPhospho\t'"$p"$':13C+1\t0' || fail "comp: 13C row $r"
 r=$(row "$D" 159.92 159.94); echo "$r" | cut -f17,19 | grep -qx $'Phospho + Phospho\tPhospho' || fail "comp: 2P row $r"
 for kv in "labels TMT6plex" "family_Phospho_spectra 36" "family_Phospho_n1 30" "family_Phospho_n2 6" \
-          "family_TMT6plex_spectra 24" "credit_TMT6plex_spectra 54" "isotope_variant_spectra 6"; do
+          "family_TMT6plex_spectra 24" "credit_TMT6plex_spectra 54" "isotope_variant_spectra 6" \
+          "isotope_parent_min 3" "isotope_chance_spectra 0"; do
   read -r k v <<< "$kv"
   tr -d '\r' < "$TMP/comp.cnt.tsv" | grep -qx "$k"$'\t'"$v" || fail "comp: $k is not $v: $(grep "^$k" "$TMP/comp.cnt.tsv")"
 done

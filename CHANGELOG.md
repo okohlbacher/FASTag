@@ -9,8 +9,8 @@ report are unchanged, and no option changes.
 
 - Mass-shift survey: `-delta_out` names combined shifts the way `-massgap_out` does (TMT6plex + Phospho at
   +309.129) and credits each modification of them (#314); groups 13C isotope peaks (parent + 1 or 2 x 1.00336 Da,
-  all gaps on the precursor-derived flank, kept apart from deamidation's +0.984) with their parent as isotope
-  variants (#315); and sums n x one modification, with the run's label, into one family (#316). Five columns are
+  all gaps on the precursor-derived flank, kept apart from deamidation's +0.984, the parent minimum set by each
+  run's own chance control) with their parent as isotope variants (#315); and sums n x one modification, with the run's label, into one family (#316). Five columns are
   appended to `-delta_out` (`composition`, `composition_error`, `family`, `isotope_of`, `isotope_spectra`) and keys
   to `-delta_counts_out` (shifted samples, the run's label, composition and isotope-variant counts, per family and
   modification the spectra with that shift and the sited ones, five new `check_*` rows); existing columns, rows and

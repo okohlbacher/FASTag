@@ -366,7 +366,7 @@ bc_delta_counts122() {
   nb=$(wc -c < "$1" | tr -d ' ')
   head -c "$nb" "$2" | cmp -s - "$1" || return 1
   tail -c +"$((nb + 1))" "$2" | sed 's/\r$//' | awk -F'\t' '
-    BEGIN { n = split("shifted_samples labels composition_rows composition_spectra composition_ambiguous_rows composition_ambiguous_spectra isotope_variant_rows isotope_variant_spectra", k, " ")
+    BEGIN { n = split("shifted_samples labels composition_rows composition_spectra composition_ambiguous_rows composition_ambiguous_spectra isotope_variant_rows isotope_variant_spectra isotope_parent_min isotope_chance_spectra", k, " ")
             split("check_isotope_parents_are_roots check_isotope_sum check_family_sum_eq_rows check_family_sum_le_samples check_sited_le_spectra", c, " ") }
     NF != 2 { bad = 1 }
     seen[$1]++ { bad = 1 }

@@ -216,6 +216,20 @@ int main(int argc, char** argv)
     std::vector<SC::RowIn> r2 = {row(0.9842, 30, false)};
     check(comp(SC::compose(r2, mods, is_label, s), 0, mods) == "Deamidated", "a +0.9842 row is Deamidated");
   }
+  {
+    // The run's chance control (prereg delta-shifts-2): a fake-step pair (200 / 200.95, 0.95 Da apart) as large
+    // as a tenth of the 13C grouping moves the parent minimum up the ladder until it is gone.
+    std::vector<SC::RowIn> rr = {row(100.0, 30), row(100.0 + C13, 10), row(200.0, 5), row(200.95, 3)};
+    const SC::Result x = SC::compose(rr, mods, is_label, s);
+    check(x.iso_parent_min == 10 && x.iso_chance == 0, "a 3-spectrum fake pair moves the parent minimum to 10");
+    check(x.rows[1].parent == 0, "the 13C variant of the 30-spectrum parent is still grouped");
+    check(x.rows[3].parent < 0, "the fake pair is never grouped");
+    std::vector<SC::RowIn> r2 = {row(100.0, 4), row(100.0 + C13, 3), row(200.0, 25), row(200.95, 3)};
+    const SC::Result y = SC::compose(r2, mods, is_label, s);
+    check(y.iso_parent_min == 0, "no parent minimum passes the chance control: grouping off");
+    check(y.rows[1].parent < 0 && y.rows[0].isotope_spectra == 0, "with grouping off no row is a variant");
+    check(r.iso_parent_min == 3 && r.iso_chance == 0, "the C05-like rows: parent minimum 3, no fake pairing");
+  }
   check(SC::modName(FD::GapMod{"TMTpro", "TMTpro (K)", 0.5, 304.207146}) == "TMTpro/iTRAQ8plex",
         "TMTpro is written with iTRAQ8plex (1.8 mDa apart)");
 
