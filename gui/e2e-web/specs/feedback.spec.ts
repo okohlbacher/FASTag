@@ -193,7 +193,15 @@ test('feedback: a non-modal panel over the Spectrum tab, movable and collapsible
   await expect(spectrumTab).toHaveAttribute('aria-selected', 'true')
   await expect(panel.getByLabel('Title')).toHaveValue('Ladder labels cut off')
 
-  // Dragged by its title bar, and kept in the window.
+  // Dragged by its title bar, and kept in the window. A reading straight
+  // after mouse.up can still see the step before the last one (webkit, run
+  // 47961036171: 514 for 464, 50 px = one of the six steps; the failure
+  // screenshot shows the panel at 464), most likely because React renders a
+  // pointermove's update in a scheduled task, not inside the event: poll.
+  const at = async (): Promise<number[]> => {
+    const r = (await panel.boundingBox())!
+    return [Math.round(r.x), Math.round(r.y)]
+  }
   const bar = panel.locator('.fb-bar h2')
   const b = (await bar.boundingBox())!
   const mid = b.y + b.height / 2
@@ -201,15 +209,12 @@ test('feedback: a non-modal panel over the Spectrum tab, movable and collapsible
   await page.mouse.down()
   await page.mouse.move(b.x - 280, mid - 60, { steps: 6 })
   await page.mouse.up()
-  const moved = (await panel.boundingBox())!
-  expect(Math.round(moved.x)).toBe(Math.round(docked.x) - 300)
-  expect(Math.round(moved.y)).toBe(Math.round(docked.y) - 60)
+  await expect.poll(at).toEqual([Math.round(docked.x) - 300, Math.round(docked.y) - 60])
   await page.mouse.move(b.x - 280, mid - 60)
   await page.mouse.down()
   await page.mouse.move(-500, -500, { steps: 4 })
   await page.mouse.up()
-  const corner = (await panel.boundingBox())!
-  expect([Math.round(corner.x), Math.round(corner.y)]).toEqual([0, 0])
+  await expect.poll(at).toEqual([0, 0])
 
   // Collapsed to its title bar, then expanded with the text kept.
   await panel.getByRole('button', { name: 'Collapse Feedback' }).click()
