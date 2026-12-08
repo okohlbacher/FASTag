@@ -1185,7 +1185,9 @@ export const DIGEST: HelpPage = {
           <p>
             This part needs the <L to="param-recon_out">reconciliation table</L> and the{' '}
             <L to="param-massgap_out">mass-gap report</L>. <G to="gloss-reconciliation">Reconciliation</G> places each
-            tag in a peptide of a protein database, by its flanking masses. At least one side must fit; the{' '}
+            tag in a peptide of a protein database, by its flanking masses. A tag spells only a few residues; the
+            database supplies the rest of the peptide, and with it the mass the gap is measured from. At least one side
+            must fit; the{' '}
             <G to="gloss-mass-gap">mass gap</G> is the mass left over on the side that does not (0 when both fit). Most
             spectra sit at 0. A fixed modification of a residue (such as carbamidomethyl on C) is part of the database
             peptide&apos;s mass, so it gives no gap. A fixed modification of the peptide&apos;s end (such as TMT6plex

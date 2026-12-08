@@ -165,7 +165,11 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
 <!-- /generated:settings -->
 
 - W3 asks for the protein database as one required choice: your FASTA, a
-  shipped proteome or None (tags only; the shift reports off). A Filter
+  shipped proteome or None (tags only; the shift reports off). The line
+  under its legend says why (owner feedback 2026-12-08): a mass shift is
+  the precursor mass minus the mass of the database peptide the tags are
+  placed on, and a tag spells only a few residues, the database the whole
+  peptide. A Filter
   database stands in for the Protein database in W3 and W5 (`STANDS_IN` in
   `setup/inputs.ts`; FASTag takes `-recon_fasta` or `-fasta`).
 - W6: ID q-value (`census_ids_fdr`) and Triage E-value

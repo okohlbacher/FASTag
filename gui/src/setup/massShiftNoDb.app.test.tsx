@@ -166,6 +166,10 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     showStep(2)
     const legend = document.querySelector('fieldset.db-choice legend')!
     expect(legend.textContent).toMatch(/Protein database\s*required/)
+    // Why a database (owner feedback 2026-12-08), in the legend's line the fieldset is described by.
+    expect(document.getElementById('db-choice-h')?.textContent).toMatch(
+      /^\s*A mass shift is the precursor mass minus the mass of the database peptide the tags are placed on: a tag spells only a few residues, the database the whole peptide\. Without one the run writes the tags table only\.$/
+    )
     expect([...shippedSelect()!.options].map((o) => o.textContent)).toEqual(['Choose…', 'Human', 'Mouse', 'Yeast', 'E. coli'])
     await click(radio('shipped'))
     expect(shippedSelect()!.value).toBe('human')

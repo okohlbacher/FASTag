@@ -306,8 +306,10 @@ export const WORKFLOWS: HelpPage = {
             In Inputs, <strong>Protein database</strong> is one required choice: <strong>Your FASTA</strong>,{' '}
             <strong>A shipped proteome</strong> (human, mouse, yeast or E. coli) or <strong>None: tags only, no mass
             shifts</strong>; a Filter database can stand in for your FASTA: choose <strong>Your FASTA</strong> to use it (None is then not
-            offered: remove the Filter database to run the tags only). Every shift report needs a database, the mass-gap report too:
-            its gaps are those of the placements. With None the run writes no shift report (the tags table, and any other report you chose), Run reads{' '}
+            offered: remove the Filter database to run the tags only). Every shift report needs a database, the mass-gap report too
+            (its gaps are those of the placements): a mass shift is the precursor mass minus the mass of the database peptide
+            the spectrum&apos;s tags are placed on. A tag spells only a few residues, so the database supplies the rest of the
+            peptide, and with it the peptide&apos;s mass. With no FASTA at hand, choose a shipped proteome. With None the run writes no shift report (the tags table, and any other report you chose), Run reads{' '}
             <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. When a
             species report of the same file is open, the line under the proteome choice says what it found: too little
             evidence, unreliable ion-trap calls or evidence it cannot see suggest nothing; a taxon ranked first is named
