@@ -2686,16 +2686,18 @@ the only Astral run, was picked by a fixed rule after the first session's timing
 had been read (it replaced A1, a DIA run that FASTag refuses), so the figures without
 it are given as well, as the amendment requires. The panel was picked by hand: these
 figures describe these 12 runs, not every instrument or file. Both tools read the
-same MGF because DirecTag 1.4.21142 refused the mzML of three panel runs in a
-pilot (written by OpenMS FileConverter and by msconvert) and is known to refuse
-timsTOF mzML with ion mobility and Astral mzML; the MGF also leaves DirecTag's mzML
+same MGF because in a pilot DirecTag 1.4.21142 refused the OpenMS FileConverter
+mzML of two panel runs (I1, O2) and the msconvert mzML of another ZenoTOF run from
+Q2's project (PXD079630), and it is known to refuse timsTOF mzML with ion mobility
+and Astral mzML; the MGF also leaves DirecTag's mzML
 reading and centroiding, and FASTag's mzML reader, out of the timing. Settings: tag length 3, 50 tags, 100 peaks, no gaps,
 no deisotoping, 0.02 Da (0.5 Da on the three ion-trap runs); 1, 8, 32 and 128
 threads, pinned to the same cores for both tools; one uncounted warm-up, median of
 3 runs; wall time and peak RSS of the whole run from `/usr/bin/time -v`. Protocol,
 run list, frozen scripts and digests:
 [PREREG.md](bench/results/directag-bench-2/PREREG.md) (tags `prereg/directag-bench-2`
-and `prereg/directag-bench-2a`); per-run ratios and the summaries of both sessions:
+and `prereg/directag-bench-2a`); per-run rows, ratios and summaries of both sessions,
+and the staging logs:
 [bench/results/directag-bench-2](bench/results/directag-bench-2/RESULT.md).
 
 **One large run, measured earlier (not part of the panel above).** FASTag 1.21.3
