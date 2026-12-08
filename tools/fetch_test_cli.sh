@@ -39,7 +39,9 @@
 #             has uploaded it (a pull request's GUI checks).
 # CLI_RUN_ID  the run= a CLI_FIND_ONLY call printed (gui-matrix.yml job
 #             cli-ready): that run, or "release <tag>", and no new lookup. The
-#             run is checked again as below, and must be finished green.
+#             run is checked again as below, and must be finished green; with
+#             CLI_SHA it must be a run of exactly that commit (as cli-ready
+#             found it), not any trusted producer's.
 # TAXDB_TAG / TAXDB_SHA256  the taxonomy index copied beside a CLI that
 #             carries none (Species, Characterize).
 #
@@ -363,7 +365,10 @@ case "${CLI_RUN_ID:-}" in
   *)
     [[ "$CLI_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::odd CLI_RUN_ID '$CLI_RUN_ID'" >&2; exit 1; }
     [ -n "$ART" ] || { echo "::error::CLI_RUN_ID with $PLAT, which has no build artifact" >&2; exit 1; }
-    ok=$(run_read "$CLI_RUN_ID" "if (.id | type) != \"number\" then error(\"no run in the answer\") else (select(.path == \".github/workflows/$WF\" and .status == \"completed\" and .conclusion == \"success\" and ($TRUSTED or $SHA_OK)) | .id) end") \
+    # With CLI_SHA: a run of that commit (SHA_OK, what cli-ready's lookup took); a trusted producer's run of another
+    # commit once passed here (#323 review).
+    if [ -n "${CLI_SHA:-}" ]; then PIN_OK=$SHA_OK; else PIN_OK=$TRUSTED; fi
+    ok=$(run_read "$CLI_RUN_ID" "if (.id | type) != \"number\" then error(\"no run in the answer\") else (select(.path == \".github/workflows/$WF\" and .status == \"completed\" and .conclusion == \"success\" and $PIN_OK) | .id) end") \
       || { echo "::error::$WF run $CLI_RUN_ID: unknown (GitHub API: $(tail -1 "$FTC_ERR")): not known whether it is a finished green run; re-run this job" >&2; exit 1; }
     [ "$ok" = "$CLI_RUN_ID" ] || { echo "::error::$WF run $CLI_RUN_ID is not a finished green run of a trusted producer${CLI_SHA:+ of $CLI_SHA}" >&2; exit 1; }
     check_candidate "$CLI_RUN_ID" || exit 1
@@ -409,7 +414,16 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   fi
   if [ "$art" = 1 ]; then
     # A promoted release candidate: the tag's run built nothing. Use the
-    # release once it is published.
+    # release once it is published. Only a tag's push run promotes: any other
+    # run without ART (a pull request's run, a branch push) is an error, not
+    # a wait for a release named after a branch (#323 review). The run's own
+    # event and ref decide; unreadable is unknown.
+    ev=$(run_read "$run" '"\(.event) \(.head_branch)"') \
+      || { echo "::error::$WF run $run of ${CLI_SHA:0:10}: unknown (GitHub API: $(tail -1 "$FTC_ERR")): not known whether it is a tag's run; re-run this job" >&2; exit 1; }
+    case "$ev" in
+      "push ${CLI_RUN_BRANCH:-}") [[ "${CLI_RUN_BRANCH:-}" == v[0-9]* ]] ;;
+      *) false ;;
+    esac || { echo "::error::$WF run $run of ${CLI_SHA:0:10} has no $ART and is not a tag's push run ('$ev', CLI_RUN_BRANCH '${CLI_RUN_BRANCH:-}'): no promoted release to wait for" >&2; exit 1; }
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
     # CLI_NO_WAIT: the release must be published already (job cli-ready
     # waited for it on Linux); one look, never hours on the studio.

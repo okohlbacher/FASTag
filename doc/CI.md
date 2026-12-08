@@ -198,6 +198,10 @@ of its own), and nothing else ("Two runners", below).
    the run of exactly the commit `CLI_SHA` (on the studio also from this
    repository). A contributor's or a fork's green artifact of the same branch
    name is skipped, and the dispatched ref reaches the shell only as data.
+   With `CLI_SHA`, a pinned run (`CLI_RUN_ID`) must be a run of that commit
+   too, and a run of it without the platform's artifact counts as a promoted
+   release only when it is the push run of the tag `CLI_RUN_BRANCH` names
+   (otherwise an error, not a wait for a release; 2026-12-08).
 6. **Residual risk: one user account.** Jobs run as the Studio's user
    `oliver`, the account that also runs Hermes (with its WhatsApp gateway),
    Ollama and the Orca server. Every process of that account can read
@@ -1214,6 +1218,16 @@ Two workflows take a release from green candidates to a verified release without
   the PR is read through the API only, every event value reaches the shell through `env` and is validated
   (`release/X.Y.Z`, 40-hex shas), and the label counts only from `RELEASE_OWNER`, after the head's push. Between
   decide and apply the head cannot change what is merged (`--match-head-commit`) or tagged (the decided sha).
+- **Promotable, asked the tag run's way** (2026-12-08): a green candidate on the release branch is not enough; decide
+  asks the lookups the tag run itself uses. ci.yml and windows.yml: `release-candidate.sh` with `RC_CHECK_ONLY=1
+  RC_WORKFLOW=<file>` for the head commit (one pass, no wait: its runs and its parents' by head_sha plus the newest
+  100 dispatch runs, every run tried, manifest downloaded and verified, payloads unexpired, no foreign self-hosted
+  runner, latest attempt; exit 0 / 1 none / 2 not known / 3 a run of the tree still going). gui-matrix.yml:
+  `wait-release-gates.sh gui vX.Y.Z <dir> 0` (the publisher's receipt lookup). None: "unpromotable", fail; an API
+  error: fail, rerun. The copy it replaced (newest 50 completed dispatch runs, manifest only) could call a
+  promotable candidate unpromotable and miss an expired payload. Not checked before the tag: windows.yml's signing
+  policy and signer in the manifest (they depend on secrets decide does not hold); the tag run checks them and fails
+  closed. apply re-runs decide, so it has `actions: read` too.
 
 **post-release.yml** (`.github/scripts/post-release.sh`), on the completed tag run of ci.yml (`workflow_run` of
 "build", green or red: a job after the publish may fail; ci.yml publishes with GITHUB_TOKEN, which sends no

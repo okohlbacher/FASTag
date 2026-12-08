@@ -41,8 +41,15 @@
 # read from the run itself, not from the run lists (a re-run started between
 # two list queries must not leave its superseded attempt promotable).
 #
-# Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY, GITHUB_RUN_ID,
-# GITHUB_SHA and VERSION (the release version). RC_META may hold extra
+# RC_CHECK_ONLY=1 (release-finish.sh, before the tag exists): the same lookup,
+# one pass, no wait, no ::error and no summary line: exit 0 promotable (the
+# outputs as above), 1 no candidate, 2 not known (an API error), 3 not known
+# yet (a dispatch run of the tree still running); reason= says why. RC_WORKFLOW
+# (a workflow file name) then names the workflow instead of this run's, and
+# GITHUB_RUN_ID is not needed.
+#
+# Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY, GITHUB_RUN_ID (or
+# RC_WORKFLOW), GITHUB_SHA and VERSION (the release version). RC_META may hold extra
 # KEY=VALUE pairs (one per line; a value may contain spaces) the manifest
 # must carry, e.g. the signing policy and signer a tag build would use.
 set -uo pipefail
@@ -52,6 +59,7 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 PY=$(command -v python3 || command -v python)
 REQUIRE=1
+CHECK=""; [ "${RC_CHECK_ONLY:-}" = 1 ] && CHECK=1
 case "${RC_REQUIRE:-1}" in
   0) REQUIRE=0 ;;
   1) ;;
@@ -59,6 +67,7 @@ case "${RC_REQUIRE:-1}" in
 esac
 
 no() {
+  if [ -n "$CHECK" ]; then echo "reason=$1" >> "$OUT"; echo "Promotion check: $1"; exit "${2:-1}"; fi
   { echo "promote=false"; echo "run_id="; echo "run_attempt="; echo "manifest_sha256="; echo "run_url="; echo "reason=$1"; } >> "$OUT"
   if [ "$REQUIRE" = 1 ]; then
     echo "::error title=No release candidate::$1. Not building the release files here (that path is untested): dispatch the candidates (tools/release-preflight.sh --dispatch), or rebuild on purpose with force_rebuild (promote_to) or RELEASE_FORCE_REBUILD=<tag>, then re-run."
@@ -69,11 +78,17 @@ no() {
   echo "- release files built here: $1" >> "$SUMMARY"
   exit 0
 }
-for v in GITHUB_REPOSITORY GITHUB_RUN_ID GITHUB_SHA GH_TOKEN VERSION; do
-  [ -n "${!v:-}" ] || no "$v is not set"
+for v in GITHUB_REPOSITORY GITHUB_SHA GH_TOKEN VERSION; do
+  [ -n "${!v:-}" ] || no "$v is not set" 2
 done
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || no "version '$VERSION' is not X.Y.Z"
-command -v gh >/dev/null 2>&1 || no "gh is not installed"
+if [ -n "${RC_WORKFLOW:-}" ]; then
+  [[ "$RC_WORKFLOW" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || no "odd RC_WORKFLOW '$RC_WORKFLOW'" 2
+  GITHUB_RUN_ID=0   # no run of our own to leave out
+else
+  [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]] || no "GITHUB_RUN_ID is not set" 2
+fi
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || no "version '$VERSION' is not X.Y.Z" 2
+command -v gh >/dev/null 2>&1 || no "gh is not installed" 2
 REPO="$GITHUB_REPOSITORY"
 api() { gh api -H "Accept: application/vnd.github+json" "$@"; }
 # api with up to three tries, gh's own error printed on each failed one (the v1.21.0 tag's lookup failed once on
@@ -93,20 +108,27 @@ api_retry() {
 META=()
 while IFS= read -r kv; do [ -n "$kv" ] && META+=(--meta "$kv"); done <<< "${RC_META:-}"
 
-# lookup: one pass. rc 0: promoted (outputs written); 1: no candidate (final); 2: not known yet ($WHY says why:
-# an API error, or a dispatch run of the tree still running). A candidate found is taken even when another run
-# could not be read.
+# lookup: one pass. rc 0: promoted (outputs written); 1: no candidate (final); 2: not known yet (an API error;
+# $WHY says which); 3: not known yet (a dispatch run of the tree still running). A candidate found is taken even
+# when another run could not be read. (The loop below treats 2 and 3 alike; RC_CHECK_ONLY reports them apart.)
 WHY=""
 lookup() {
   local unknown="" running="" head tree parents p q out list id run rtree attempt branch sha status ok hosted live gone a msha url now
+  # The tree must be a SHA and every parent one too: an empty or odd body ("null") is not known, never "no candidate".
   if ! head=$(api_retry "repos/$REPO/git/commits/$GITHUB_SHA" --jq '"\(.tree.sha) \([(.parents // [])[].sha] | join(" "))"') \
-     || ! read -r tree parents <<< "$head" || [ -z "$tree" ]; then
+     || ! read -r tree parents <<< "$head" || ! [[ "$tree" =~ ^[0-9A-Za-z]+$ ]] || [ "$tree" = null ] \
+     || ! [[ "$parents" =~ ^[0-9A-Za-z\ ]*$ ]] || [[ " $parents " == *" null "* ]]; then
     WHY="could not read the tree of $GITHUB_SHA"; return 2
   fi
   TREE=$tree
   if [ -z "${WID:-}" ]; then
-    WID=$(api_retry "repos/$REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id) && [ -n "$WID" ] \
-      || { WID=""; WHY="could not read this run's workflow id"; return 2; }
+    if [ -n "${RC_WORKFLOW:-}" ]; then
+      WID=$(api_retry "repos/$REPO/actions/workflows/$RC_WORKFLOW" --jq .id) && [[ "$WID" =~ ^[0-9]+$ ]] \
+        || { WID=""; WHY="could not read the workflow id of $RC_WORKFLOW"; return 2; }
+    else
+      WID=$(api_retry "repos/$REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id) && [[ "$WID" =~ ^[0-9]+$ ]] \
+        || { WID=""; WHY="could not read this run's workflow id"; return 2; }
+    fi
   fi
   echo "Promotion: $GITHUB_SHA, tree $TREE, version $VERSION, workflow $WID"
   list=""
@@ -129,6 +151,7 @@ lookup() {
     fi
     run=$(api_retry "repos/$REPO/actions/runs/$id" --jq '"\(.run_attempt) \(.status) \(.head_branch) \(.head_sha) \(.head_commit.tree_id)"') \
       && read -r attempt status branch sha rtree <<< "$run" && [[ "$attempt" =~ ^[0-9]+$ ]] \
+      && [[ "$rtree" =~ ^[0-9A-Za-z]+$ ]] && [ "$rtree" != null ] \
       || { echo "Promotion: could not read run $id; skipping it"; unknown="could not read run $id"; continue; }
     [ "$rtree" = "$TREE" ] || continue
     if [ "$status" != completed ]; then
@@ -155,11 +178,15 @@ lookup() {
     # over: since #319 every dispatch run holds the skipped tag-only job
     # "promoted macOS images" with the studio-test labels and no runner
     # (v1.21.5's tag run found no candidate for that reason).
-    hosted=$(api_retry "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --paginate --jq '
-      .jobs | arrays | ((.[] | select((.labels // []) | any(. == "self-hosted"))
+    # Every page is read whole (no per-page --jq: a good first page must not stand for an odd or lost later one):
+    # each must be a job list with total_count, and the jobs of all pages together must number total_count.
+    hosted=$(api_retry "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --paginate \
+      | jq -ers 'if length == 0 or any(.[]; (.jobs | type) != "array" or (.total_count | type) != "number")
+                   or ([.[].jobs[]] | length) != .[0].total_count then error("not a complete job list") else
+              [.[].jobs[]] | ((.[] | select((.labels // []) | any(. == "self-hosted"))
               | select(.conclusion == "skipped" and (.runner_name // "") == "" and .runner_id == null and ((.steps // []) | length) == 0 | not)
               | select((((.labels // []) | any(. == "studio")) and .runner_name == "mac-studio")
-                       or (((.labels // []) | any(. == "studio-test")) and .runner_name == "mac-studio-test") | not) | .name), "#read")') \
+                       or (((.labels // []) | any(. == "studio-test")) and .runner_name == "mac-studio-test") | not) | .name), "#read") end') \
       && grep -qx '#read' <<< "$hosted" && hosted=$(grep -vx '#read' <<< "$hosted" || true) \
       || { echo "Promotion: could not read the runners of run $id; skipping it"; unknown="could not read the runners of run $id"; continue; }
     if [ -n "$hosted" ]; then
@@ -198,13 +225,14 @@ lookup() {
     fi
     msha=$("$PY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$DIR/manifest.json")
     url="https://github.com/$REPO/actions/runs/$id"
-    echo "::notice title=Release files promoted::tree $TREE: the files of candidate run $id ($branch, $sha, attempt $attempt): $url"
+    if [ -n "$CHECK" ]; then echo "Promotion check: tree $TREE: candidate run $id ($branch, $sha, attempt $attempt) would be promoted: $url"
+    else echo "::notice title=Release files promoted::tree $TREE: the files of candidate run $id ($branch, $sha, attempt $attempt): $url"; fi
     { echo "promote=true"; echo "run_id=$id"; echo "run_attempt=$attempt"; echo "manifest_sha256=$msha"; echo "run_url=$url"; echo "reason=candidate run $id"; } >> "$OUT"
-    echo "- **release files promoted** from candidate run [$id]($url) (\`$branch\`, \`${sha:0:12}\`, tree \`$TREE\`)" >> "$SUMMARY"
+    [ -n "$CHECK" ] || echo "- **release files promoted** from candidate run [$id]($url) (\`$branch\`, \`${sha:0:12}\`, tree \`$TREE\`)" >> "$SUMMARY"
     return 0
   done <<< "$list"
   if [ -n "$unknown" ]; then WHY="$unknown"; return 2; fi
-  if [ -n "$running" ]; then WHY="$running"; return 2; fi
+  if [ -n "$running" ]; then WHY="$running"; return 3; fi
   WHY="no completed dispatch run of tree $TREE with a successful release candidate job and a matching manifest"
   return 1
 }
@@ -217,6 +245,7 @@ while :; do
   PASS=$((PASS + 1))
   lookup; rc=$?
   [ "$rc" = 0 ] && exit 0
+  [ -n "$CHECK" ] && no "$WHY" "$rc"
   [ "$rc" = 1 ] && no "$WHY"
   # Not known yet.
   if [ "$REQUIRE" != 1 ]; then no "$WHY"; fi
