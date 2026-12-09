@@ -208,7 +208,8 @@ namespace FASTag
     @brief Reads the spectra at @p indices of an mzPeak archive in one pass.
 
     Each is handed to @p sink as read (profile MS2 centroided as @p picking
-    says; the default is MzPeakStream's legacy one).
+    says; the default is MzPeakStream's legacy one). MS1 spectra come without
+    peaks where OpenMS can skip them (FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS).
 
     @param[in] path the mzPeak archive
     @param[in] threads OpenMP threads for decoding
@@ -272,6 +273,7 @@ namespace FASTag
   {
     std::size_t opens = 0;        ///< MzPeakFile::transform() calls: each opens the archive and reads its index
     std::size_t peak_passes = 0;  ///< of those, the ones that handed out a spectrum with peaks
+    std::size_t ms1_with_peaks = 0;  ///< MS1 spectra handed out with peaks (0 with an OpenMS that skips them)
   };
   /// @brief The passes counted so far, by every reader of this file.
   /// @return the counts

@@ -646,6 +646,59 @@ int main()
     check(threw, "a draw longer than the run throws ParseError");
   }
 
+  // E. MS1 spectra keep their place in the run, without peaks; with an OpenMS that can skip them
+  // (PeakFileOptions::setSkipPeaksMSLevels) OpenMS hands out none of their peaks, to the stream or to readMzPeakSpectra.
+  {
+    PeakMap mixed;
+    for (Size i = 0; i < 8; ++i)
+    {
+      MSSpectrum s = ref[i];
+      if (i % 2 == 0)
+      {
+        s.setMSLevel(1);
+        s.setPrecursors({});
+      }
+      check(!s.empty(), "MS1 archive: spectrum " + std::to_string(i) + " has peaks");
+      mixed.addSpectrum(s);
+    }
+    const std::string ms1 = (dir / "ms1.mzpeak").string();
+    MzPeakFile().store(ms1, mixed);
+    // per pass, the MS1 spectra OpenMS handed out with peaks: none where it skips them, else all four
+#ifdef FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS
+    const std::size_t ms1_decoded = 0;
+#else
+    const std::size_t ms1_decoded = 4;
+#endif
+    std::size_t before = FASTag::mzPeakPasses().ms1_with_peaks;
+    {
+      FASTag::MzPeakStream stream(ms1, 2, 3);
+      check(stream.size() == mixed.size(), "MS1 archive: size() counts the MS1 spectra");
+      stream.start({}, {});
+      PeakPickerHiRes p;
+      for (Size i = 0; i < mixed.size(); ++i)
+      {
+        const MSSpectrum got = stream.take(i, p);
+        check(got.getMSLevel() == mixed[i].getMSLevel(), "MS1 archive: spectrum " + std::to_string(i) + " MS level");
+        check(got.getMSLevel() == 2 ? got.size() == mixed[i].size() : got.empty(),
+              "MS1 archive: spectrum " + std::to_string(i) + ": MS2 with peaks, MS1 without");
+      }
+      stream.finish();
+    }
+    std::size_t decoded = FASTag::mzPeakPasses().ms1_with_peaks - before;
+    check(decoded == ms1_decoded, "MS1 archive: the stream got " + std::to_string(decoded) + " MS1 with peaks");
+    before = FASTag::mzPeakPasses().ms1_with_peaks;
+    std::vector<MSSpectrum> got;
+    FASTag::readMzPeakSpectra(ms1, 2, {1, 3, 5, 7}, [&got](MSSpectrum& s) { got.push_back(s); });
+    check(got.size() == 4, "MS1 archive: readMzPeakSpectra hands out the MS2");
+    for (Size k = 0; k < got.size(); ++k)
+    {
+      check(got[k].getNativeID() == mixed[2 * k + 1].getNativeID() && got[k].size() == mixed[2 * k + 1].size(),
+            "MS1 archive: MS2 " + std::to_string(k) + " read whole, in place");
+    }
+    decoded = FASTag::mzPeakPasses().ms1_with_peaks - before;
+    check(decoded == ms1_decoded, "MS1 archive: readMzPeakSpectra got " + std::to_string(decoded) + " MS1 with peaks");
+  }
+
   std::error_code ec;
   fs::remove_all(dir, ec);
   if (failures > 0)
