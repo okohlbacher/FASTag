@@ -1261,9 +1261,21 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_BINARY_DIR}/mzpeak-tolerance-by-analyzer)
   set_tests_properties(mzpeak_tolerance_by_analyzer PROPERTIES SKIP_RETURN_CODE 77)
 
+  # How often an mzPeak run reads its archive (FASTAG_TIMING's FASTAG_MZPEAK
+  # line): an Orbitrap run twice with one peak pass, an ion-trap run three
+  # times with two, per option; the tags the same on every path. And a
+  # truncated or damaged archive: exit 3, nothing left behind.
+  add_test(NAME mzpeak_passes_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzpeak_passes_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_BINARY_DIR}/mzpeak-passes)
+  set_tests_properties(mzpeak_passes_test PROPERTIES SKIP_RETURN_CODE 77)
+
   # The mzPeak reader, spectrum by spectrum: what MzPeakStream hands out
   # (with a mask, from several threads, centroiding profile MS2) against
-  # MzPeakFile::load() of the same archive, written from the fixture.
+  # MzPeakFile::load() of the same archive, written from the fixture; an
+  # abort among spectra outside the mask; the metadata-only screen against a
+  # full read (MS level, precursor, ion-trap class) and the acquisition probe.
   add_executable(mzpeak_stream_test test/mzpeak_stream_test.cpp src/MzPeakStream.cpp)
   target_link_libraries(mzpeak_stream_test PRIVATE fastag_core)
   if(OpenMP_CXX_FOUND)

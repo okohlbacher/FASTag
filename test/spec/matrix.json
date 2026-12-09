@@ -4624,6 +4624,13 @@
    ]
   },
   {
+   "id": "CLI-E-14",
+   "title": "Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged",
+   "tests": [
+    "ctest:mzpeak_passes_test"
+   ]
+  },
+  {
    "id": "CLI-X-01",
    "title": "Determinism: the same run twice writes the same bytes",
    "tests": [
@@ -4732,6 +4739,22 @@
    "tests": [
     "ctest:shell_locale_test",
     "ctest:mgf_cli_test"
+   ]
+  },
+  {
+   "id": "CLI-X-27",
+   "title": "mzPeak input reads its archive as few times as stated (FASTAG_MZPEAK opens/peak_passes): Orbitrap 2/1, ion trap 3/2, -uniform_tolerance no screen, -out_spectra one more peak pass; the same tags on every path, equal to the mzML's",
+   "tests": [
+    "ctest:mzpeak_passes_test",
+    "ctest:mzpeak_tolerance_by_analyzer"
+   ]
+  },
+  {
+   "id": "CLI-X-28",
+   "title": "The mzPeak metadata-only pass classes every spectrum as a full read does (MS level, precursor, ion-trap class) and collects exactly the acquisition probe's MS2; an abort stops the mzPeak reader at the next spectrum, also outside the subsampling mask",
+   "tests": [
+    "ctest:mzpeak_stream_test",
+    "ctest:acquisition_cli_test"
    ]
   },
   {

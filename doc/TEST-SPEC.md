@@ -260,6 +260,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-11 | A run with no MS2: an empty table or a refusal, never a crash |
 | CLI-E-12 | Identifications without q-values: exit 11 with the accept options named |
 | CLI-E-13 | Filter database the tags cannot beat: exit 6 with the fix named |
+| CLI-E-14 | Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged (the ion-trap screen kept no candidate, so no peak pass ran before) |
 
 ### 4.6 Cross-cutting properties
 
@@ -287,6 +288,8 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
 | CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.22.0) and, at the legacy defaults, against 1.11.0 (#178) |
 | CLI-X-25 | Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale |
+| CLI-X-27 | mzPeak input reads its archive as few times as stated (FASTAG_TIMING's `FASTAG_MZPEAK opens= peak_passes=`): an Orbitrap run 2 opens and 1 peak pass, an ion-trap run 3 and 2, `-uniform_tolerance` no screen, `-out_spectra` one more peak pass; the tags the same on every path and equal to the mzML's |
+| CLI-X-28 | The mzPeak metadata-only pass (the acquisition check's probe and the ion-trap probe's candidate screen) classes every spectrum as a full read does (MS level, precursor, ion-trap class) and collects exactly the acquisition probe's MS2; an abort stops the mzPeak reader at the next spectrum, also among spectra outside the subsampling mask |
 
 #### Comparisons with a baseline release (#178)
 

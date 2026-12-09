@@ -2585,6 +2585,40 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // threads cost more than they decode. 4-16 were alike at 64 tagging
   // threads (1.0-1.2 s on a 27k-spectrum run); 64 took 2.2 s.
   const int mzpeak_decode_threads = std::min(read_threads, 8);
+
+  // Subsampling selection. The mask is exact for every input -- it is built
+  // over the spectrum indices up front. The count over ALL input spectra,
+  // not MS2 only: the fast reader does not know the MS level up front, and
+  // a fraction is proportional regardless.
+  const size_t subsample_n = subsample_.count;
+  const double subsample_frac = subsample_.fraction;
+  const uint32_t subsample_seed = static_cast<uint32_t>(getIntOption_("subsample_seed"));
+  const bool subsampling = subsample_n > 0 || subsample_frac > 0.0;
+  FASTag::SampleMask sample_mask;
+  // The spectra the tolerance probe (phase 5) reads.
+  std::set<Size> probe_idx;
+  // Both depend on the run's size and the options only, and are drawn once,
+  // as soon as the size is known: for mzPeak at the open, so the stream
+  // starts reading at once (below).
+  const auto draw_run_samples = [&](size_t n) {
+    if (subsampling)
+      sample_mask = subsample_n > 0 ? FASTag::sampleByCount(n, subsample_n, subsample_seed)
+                                    : FASTag::sampleByFraction(n, subsample_frac, subsample_seed);
+    // 64 samples: the test is coarse (does the tightest spacing anywhere
+    // exceed 20x the tolerance?), and every sample costs a read -- on a
+    // profile archive a CENTROIDING too.
+    //
+    // In a few CLUSTERS of consecutive spectra across the run: a run changes
+    // over its gradient, and the probe wants the file's TIGHTEST peak
+    // spacing, not a typical one.
+    constexpr Size CLUSTERS = 8;  // 8 spectra each
+    const Size probe_want = std::min<Size>(n, 64);
+    const Size per_cluster = std::max<Size>(1, probe_want / CLUSTERS);
+    const Size cluster_step = std::max<Size>(1, n / CLUSTERS);
+    for (Size c = 0; c < CLUSTERS; ++c)
+      for (Size k = 0; k < per_cluster && c * cluster_step + k < n; ++k)
+        probe_idx.insert(c * cluster_step + k);
+  };
   t_step = step_("setup", t_step);
   std::unique_ptr<FASTag::MzPeakStream> mzs;
   if (mzpeak_in)
@@ -2592,10 +2626,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     try
     {
       const auto a = std::chrono::steady_clock::now();
-      // Room for every thread's chunk, plus a decoded batch either side.
+      // The window: every thread's chunk, plus 4,096 spectra of slack. While
+      // it is full, MzPeakFile holds its current decode batch (2,048
+      // spectra, MS1 with their peaks) beside it, so up to window + 2,048
+      // decoded spectra are in memory.
       mzs = std::make_unique<FASTag::MzPeakStream>(
           in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096);
-      static_cast<void>(mzs->size());
+      // Started right away, the stream fills its window while the
+      // acquisition check and the probes read the archive in passes of
+      // their own; the window bounds what it holds meanwhile.
+      draw_run_samples(mzs->size());
+      mzs->start(sample_mask, probe_idx, pick_mzpeak);
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
     }
     catch (const Exception::BaseException& e)
@@ -2872,6 +2913,45 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // run's instrument configuration; RunQC::isIonTrap, as -dump_spectrum)
   const auto is_itms = [&run_imap](const MSSpectrum& s) { return FASTag::RunQC::isIonTrap(s, run_imap); };
 
+  // The complement probes' candidates (scan_candidates, below): a uniform
+  // draw of 4x the probe size over all spectra, made here because an mzPeak
+  // run screens it in the acquisition check's pass.
+  const bool probe_candidates = compl_auto || by_analyzer;
+  const Size compl_probe_want = static_cast<Size>(FASTag::Cli::Fixed::COMPLEMENT_PROBE);
+  const FASTag::SampleMask probe_cand =
+      probe_candidates ? FASTag::sampleByCount(n_total, std::min<Size>(n_total, 4 * compl_probe_want), 0x434F4D50u)
+                       : FASTag::SampleMask();
+  // mzPeak: which drawn candidates a probe can accept, from their metadata
+  // alone, in one metadata-only pass: the acquisition check's when it runs,
+  // else one of its own (scan_candidates). Only those are then decoded with
+  // peaks. It accepts what scan_candidates(compl_auto, by_analyzer) accepts
+  // but for the emptiness test, which needs the peaks (and is made on the
+  // full read). Empty after a failed pass, whose error is not reported: the
+  // reads the pass replaces (the acquisition check's own probe, every drawn
+  // candidate with peaks) then run, and report what they find as they did
+  // without it.
+  std::optional<FASTag::MzPeakScreen> mzpeak_screen;
+  bool mzpeak_screened = false;
+  double mzpeak_pass_s = 0;  // the screen and the candidates' peak pass
+  const auto screen_mzpeak = [&](const FASTag::Acquisition::ProbeLimits* limits) {
+    const auto a = std::chrono::steady_clock::now();
+    mzpeak_screened = true;
+    try
+    {
+      mzpeak_screen = FASTag::screenMzPeakMetadata(
+          in, mzpeak_decode_threads, probe_cand,
+          [&](const MSSpectrum& s) {
+            return s.getMSLevel() == 2 && !s.getPrecursors().empty() && (compl_auto || (by_analyzer && is_itms(s)));
+          },
+          limits);
+    }
+    catch (const Exception::BaseException&)
+    {
+      mzpeak_screen.reset();
+    }
+    mzpeak_pass_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+  };
+
   t_step = step_("run_header", t_step);
   // ---- 1.12 E: acquisition check (#7) ------------------------------------
 
@@ -2900,8 +2980,24 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (streaming) src.ondisc = ondisc.get();
       else src.exp = &exp;
       src.n_total = n_total;
-      const Acq::ProbeResult probe =
-          Acq::probeRun(in, src, static_cast<size_t>(getIntOption_("acquisition_probe_spectra")));
+      const auto probe_spectra = static_cast<size_t>(getIntOption_("acquisition_probe_spectra"));
+      // mzPeak with a complement probe ahead: one metadata pass collects
+      // this probe's MS2 (as probeMzPeakMetadata() does) and screens the
+      // probe's candidates. It reads every spectrum, where this probe stops
+      // after its MS2, so when it fails this probe reads the run itself:
+      // the call, the refusal or the error are then the probe's own.
+      Acq::ProbeResult probe;
+      if (mzs && probe_candidates)
+      {
+        const Acq::ProbeLimits lim = Acq::probeLimits(probe_spectra);
+        screen_mzpeak(&lim);
+      }
+      if (mzpeak_screen)
+      {
+        probe.ms2 = mzpeak_screen->ms2;
+        probe.call = Acq::classifyAcquisition(probe.ms2);
+      }
+      else probe = Acq::probeRun(in, src, probe_spectra);
       if (!probe.ok)
       {
         OPENMS_LOG_ERROR << probe.error << std::endl;
@@ -2970,19 +3066,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // (the ignored-option warning says so) and adds no summary row.
   const bool census_mirror_on = censusOn_() && getFlag_("census_mirror_check") && !getStringOption_("fasta").empty();
 
-  // Subsampling selection. The mask is exact for every input -- it is built
-  // over the spectrum indices up front. The count over ALL input spectra,
-  // not MS2 only: the fast reader does not know the MS level up front, and
-  // a fraction is proportional regardless.
-  const size_t subsample_n = subsample_.count;
-  const double subsample_frac = subsample_.fraction;
-  const uint32_t subsample_seed = static_cast<uint32_t>(getIntOption_("subsample_seed"));
-  const bool subsampling = subsample_n > 0 || subsample_frac > 0.0;
-  FASTag::SampleMask sample_mask;
+  // Subsampling selection and the tolerance probe's spectra (draw_run_samples
+  // above; mzPeak drew them at its open).
+  if (!mzs) draw_run_samples(n_total);
   if (subsampling)
   {
-    sample_mask = subsample_n > 0 ? FASTag::sampleByCount(n_total, subsample_n, subsample_seed)
-                                  : FASTag::sampleByFraction(n_total, subsample_frac, subsample_seed);
     OPENMS_LOG_INFO << "Subsampling: tagging "
                     << std::count(sample_mask.begin(), sample_mask.end(), char(1)) << " of " << n_total
                     << " input spectra (seed " << subsample_seed << ")" << std::endl;
@@ -3002,22 +3090,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // instead: an ion trap cannot place two peaks closer than roughly 0.2-0.3 Th,
   // while an Orbitrap or TOF routinely does. If the closest pair anywhere in
   // the sample is still many times the tolerance, no real fragment can be
-  // matched at that tolerance either.
-  // 64 samples: the test is coarse (does the tightest spacing anywhere
-  // exceed 20x the tolerance?), and every sample costs a read -- on a
-  // profile archive a CENTROIDING too.
-  //
-  // In a few CLUSTERS of consecutive spectra across the run: a run changes
-  // over its gradient, and the probe wants the file's TIGHTEST peak
-  // spacing, not a typical one.
-  constexpr Size CLUSTERS = 8;  // 8 spectra each
-  const Size probe_want = std::min<Size>(n_total, 64);
-  const Size per_cluster = std::max<Size>(1, probe_want / CLUSTERS);
-  const Size cluster_step = std::max<Size>(1, n_total / CLUSTERS);
-  std::set<Size> probe_idx;
-  for (Size c = 0; c < CLUSTERS; ++c)
-    for (Size k = 0; k < per_cluster && c * cluster_step + k < n_total; ++k)
-      probe_idx.insert(c * cluster_step + k);
+  // matched at that tolerance either. The sample is probe_idx
+  // (draw_run_samples).
   auto tolerance_probe = [&](auto&& read)
   {
     // The FIRST closest pair, in cluster order.
@@ -3054,11 +3128,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   };
   const auto t_probe_a = std::chrono::steady_clock::now();
   // mzPeak is read once, in file order, so its probe runs on copies the
-  // reader keeps aside, after the loop.
-  if (mzs) mzs->start(sample_mask, probe_idx, pick_mzpeak);
+  // reader keeps aside (probe_idx, given at the open), after the loop.
   // Its only outcome is the warning, which -tolerance_by_analyzer on
   // withholds for every input but MGF: then nothing is read for it.
-  else if (!by_analyzer || mgf_in) tolerance_probe(read_spectrum);
+  if (!mzs && (!by_analyzer || mgf_in)) tolerance_probe(read_spectrum);
   t_step = step_("tol_probe", t_step);
 
   // 1.13 item 15: -complement_tolerance_unit auto (src/ComplementTol.h).
@@ -3233,18 +3306,18 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // candidates in a pass of its own before the tagging pass
   // (readMzPeakSpectra, centroided as the tagging pass centroids) and keeps
   // the accepted ones, so the probe is the one the same run read as mzML
-  // draws. @p pass_s, when given, receives that pass's wall time.
+  // draws. Its wall time, with the screen's, goes to mzpeak_pass_s.
   struct ProbeCandidates
   {
     std::vector<Size> all;   ///< accepted for the run's auto window
     std::vector<Size> itms;  ///< accepted for the ion-trap window
   };
-  const auto scan_candidates = [&](Size want, bool want_all, bool want_itms, double* pass_s = nullptr) {
+  const auto scan_candidates = [&](bool want_all, bool want_itms) {
     // A local for the num_threads clauses: MSVC's OpenMP does not resolve a
     // captured variable there.
     const int team = read_threads;
     static_cast<void>(team);  // used by the pragmas only
-    const FASTag::SampleMask cand = FASTag::sampleByCount(n_total, std::min<Size>(n_total, 4 * want), 0x434F4D50u);
+    const FASTag::SampleMask& cand = probe_cand;
     const auto base = [](const MSSpectrum& s) {
       return s.getMSLevel() == 2 && !s.empty() && !s.getPrecursors().empty();
     };
@@ -3252,9 +3325,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::vector<Size> cand_idx;
     if (mzs)
     {
+      // Only the candidates the screen kept are read (the pass still
+      // decodes the whole archive). When it kept none -- the ion-trap probe
+      // of a run without ion-trap MS2 -- there is no pass, as under
+      // -uniform_tolerance: a corrupt peak array is then found by the
+      // tagging stream, after the outputs are staged. The run still exits
+      // INPUT_FILE_CORRUPT and drops its outputs, but a refusal checked in
+      // between (-census_ids, an output that cannot be written) may be
+      // reported first. Without a screen (its pass failed) every candidate
+      // is read, and this pass reports the error.
+      if (!mzpeak_screened) screen_mzpeak(nullptr);
       const auto a = std::chrono::steady_clock::now();
-      for (Size i = 0; i < n_total; ++i)
-        if (cand[i]) cand_idx.push_back(i);
+      if (mzpeak_screen) cand_idx = std::move(mzpeak_screen->kept);
+      else
+        for (Size i = 0; i < n_total; ++i)
+          if (cand[i]) cand_idx.push_back(i);
+      if (mzpeak_screen && cand_idx.empty()) return out;
       Size k = 0;
       FASTag::readMzPeakSpectra(
           in, mzpeak_decode_threads, cand_idx,
@@ -3269,7 +3355,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
             held.emplace(i, std::move(s));
           },
           pick_mzpeak);
-      if (pass_s) *pass_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+      mzpeak_pass_s += std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
       return out;
     }
     // Per candidate: 1 accepted by the auto window, 2 by the ion-trap window.
@@ -3338,11 +3424,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     t_step = step_("probe_scan", t_step);
     return out;
   };
-  const Size compl_probe_want = static_cast<Size>(FASTag::Cli::Fixed::COMPLEMENT_PROBE);
-  double mzpeak_pass_s = 0;
-  const ProbeCandidates probe_cands =
-      compl_auto || by_analyzer ? scan_candidates(compl_probe_want, compl_auto, by_analyzer, &mzpeak_pass_s)
-                                : ProbeCandidates();
+  const ProbeCandidates probe_cands = probe_candidates ? scan_candidates(compl_auto, by_analyzer) : ProbeCandidates();
   if (compl_auto)
   {
     namespace CT = FASTag::ComplTol;
@@ -7805,6 +7887,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::cerr << "FASTAG_TIMING_STEPS";
     for (const auto& [name, secs] : g_steps) std::cerr << ' ' << name << '=' << secs;
     std::cerr << std::endl;
+    // How often the archive was opened and how many of those passes decoded
+    // peaks (test/mzpeak_passes_test.sh holds them to the expected counts).
+    if (mzpeak_in)
+    {
+      const FASTag::MzPeakPasses passes = FASTag::mzPeakPasses();
+      std::cerr << "FASTAG_MZPEAK opens=" << passes.opens << " peak_passes=" << passes.peak_passes << std::endl;
+    }
   }
   // 1.16.6: the exit codes below fail the run, so main() keeps none of its
   // outputs and the earlier files stay (before, they were replaced).

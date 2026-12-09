@@ -34,6 +34,14 @@ namespace FASTag
 #endif
     }
 
+    /// mzPeakPasses(): counted before every MzPeakFile::transform() of this file.
+    std::atomic<std::size_t> g_opens{0}, g_peak_passes{0};
+    void countPass(bool peaks)
+    {
+      ++g_opens;
+      if (peaks) ++g_peak_passes;
+    }
+
     /// An OpenMS exception for anything else the reader throws.
     [[noreturn]] void rethrowAsOpenMS(const std::exception_ptr& e, const std::string& path)
     {
@@ -71,6 +79,7 @@ namespace FASTag
     std::exception_ptr error;
     try
     {
+      countPass(true);
       MzPeakFile().transform(path_, this);
     }
     catch (const Aborted&)
@@ -141,6 +150,10 @@ namespace FASTag
 
   void MzPeakStream::consumeSpectrum(SpectrumType& s)
   {
+    // First: a spectrum outside the mask takes no lock below, so without this
+    // an abort() would wait until the reader reached the next spectrum in
+    // the mask, or the end of the run.
+    if (aborted_) throw Aborted();
     const std::size_t i = next_++;
     // MS1 peaks are never read; holding them would only cost memory.
     if (s.getMSLevel() != 2)
@@ -271,6 +284,7 @@ namespace FASTag
     setThreads(threads);
     try
     {
+      countPass(true);
       MzPeakFile().transform(path, &consumer);
     }
     catch (...)
@@ -332,6 +346,7 @@ namespace FASTag
     f.setOptions(opt);
     try
     {
+      countPass(false);
       f.transform(path, &probe);
     }
     catch (const AcquisitionProbe::Stop&)
@@ -348,6 +363,90 @@ namespace FASTag
     omp_set_num_threads(before);
 #endif
     return std::move(probe.out);
+  }
+
+  /****************************************************************************/
+  namespace
+  {
+    /// The drawn spectra to a predicate, and the acquisition probe's MS2 under its limits.
+    class MetadataScreen : public Interfaces::IMSDataConsumer
+    {
+    public:
+      MetadataScreen(const std::vector<char>& draw, const std::function<bool(const MSSpectrum&)>& keep,
+                     const Acquisition::ProbeLimits* limits)
+        : draw_(draw), keep_(keep), limits_(limits)
+      {
+      }
+      void setExperimentalSettings(const ExperimentalSettings&) override {}
+      void setExpectedSize(Size n, Size) override { expected = n; }
+      void consumeSpectrum(SpectrumType& s) override
+      {
+        const std::size_t i = seen++;
+        // AcquisitionProbe reads the MS2 only (MzPeakFile keeps a spectrum
+        // whose level is 2, the one getMSLevel() gives) and stops at the
+        // first MS2 past its limits: collecting while under them gives the
+        // same MS2.
+        if (limits_ && s.getMSLevel() == 2 && ms2_seen_ < limits_->max_spectra && out.ms2.size() < limits_->max_ms2)
+        {
+          ++ms2_seen_;
+          if (auto m = Acquisition::fromSpectrum(s)) out.ms2.push_back(*m);
+        }
+        if (i < draw_.size() && draw_[i] && keep_(s)) out.kept.push_back(i);
+      }
+      void consumeChromatogram(ChromatogramType&) override {}
+      MzPeakScreen out;
+      std::size_t expected = 0, seen = 0;
+
+    private:
+      const std::vector<char>& draw_;
+      const std::function<bool(const MSSpectrum&)>& keep_;
+      const Acquisition::ProbeLimits* const limits_;
+      std::size_t ms2_seen_ = 0;
+    };
+  }
+
+  MzPeakScreen screenMzPeakMetadata(const std::string& path, int threads, const std::vector<char>& draw,
+                                    const std::function<bool(const MSSpectrum&)>& keep,
+                                    const Acquisition::ProbeLimits* limits)
+  {
+    MetadataScreen screen(draw, keep, limits);
+#ifdef _OPENMP
+    const int before = omp_get_max_threads();
+#endif
+    setThreads(threads);
+    MzPeakFile f;
+    PeakFileOptions opt = f.getOptions();
+    opt.setFillData(false);
+    f.setOptions(opt);
+    try
+    {
+      countPass(false);
+      f.transform(path, &screen);
+    }
+    catch (...)
+    {
+#ifdef _OPENMP
+      omp_set_num_threads(before);
+#endif
+      rethrowAsOpenMS(std::current_exception(), path);
+    }
+#ifdef _OPENMP
+    omp_set_num_threads(before);
+#endif
+    // The draw is by index: a run of another length would screen other spectra.
+    if (screen.expected != draw.size() || screen.seen != draw.size())
+    {
+      throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path,
+                                  "mzPeak metadata pass: " + std::to_string(screen.seen) + " of "
+                                      + std::to_string(screen.expected) + " spectra read, " + std::to_string(draw.size())
+                                      + " expected");
+    }
+    return std::move(screen.out);
+  }
+
+  MzPeakPasses mzPeakPasses()
+  {
+    return {g_opens.load(), g_peak_passes.load()};
   }
 
   /****************************************************************************/
@@ -426,6 +525,7 @@ namespace FASTag
     f.setOptions(opt);
     try
     {
+      countPass(false);
       f.transform(path, &scan);
     }
     catch (...)
@@ -452,6 +552,7 @@ namespace FASTag
     setThreads(threads);
     try
     {
+      countPass(true);
       MzPeakFile().transform(path, &consumer);
     }
     catch (const ById::Stop&)

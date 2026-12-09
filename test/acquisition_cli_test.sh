@@ -105,6 +105,17 @@ grep -q 'without recorded isolation windows' "$TMP/nowin_mgf/err.log" || fail "d
 "$ACQ" --write-mzpeak "$TMP/dia.mzpeak" > /dev/null 2>&1; rc=$?
 if [ $rc = 0 ]; then
   refused dia_mzpeak "$TMP/dia.mzpeak" -threads 2
+  # By default the probe's MS2 come from the metadata pass that also screens the ion-trap probe's candidates;
+  # -uniform_tolerance has no such probe, so the acquisition probe reads them alone: the same call and refusal.
+  # With -subsample the stream (started at the open) is passing spectra outside its mask when the run is
+  # refused; it stops there.
+  refused dia_mzpeak_uniform "$TMP/dia.mzpeak" -threads 2 -uniform_tolerance
+  refused dia_mzpeak_sub "$TMP/dia.mzpeak" -threads 2 -subsample 10
+  acq_lines() { grep -E '^(Acquisition check: |FASTAG_REFUSED )' "$TMP/$1/err.log"; }
+  [ "$(acq_lines dia_mzpeak | grep -c '^Acquisition check: ')" = 1 ] || fail "dia_mzpeak: not one 'Acquisition check:' line"
+  for v in dia_mzpeak_uniform dia_mzpeak_sub; do
+    [ "$(acq_lines "$v")" = "$(acq_lines dia_mzpeak)" ] || fail "$v: another call or refusal than the default's"
+  done
 elif [ $rc = 77 ]; then
   echo "acquisition_cli_test: no mzPeak support, mzPeak case skipped"
 else
