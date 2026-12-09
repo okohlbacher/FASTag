@@ -47,6 +47,16 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   reported as before (exit 3), and the probe's peak pass then reads every candidate, as before. The mzPeak reader,
   now running from the open, stops within the decode batch it is in (at most 2,048 spectra) when the run is refused
   or fails, also among spectra outside the `-subsample` mask.
+- **mzPeak input: MS1 spectra without peaks, where OpenMS can.** FASTag never reads MS1 peaks. Built against an
+  OpenMS with `PeakFileOptions::setSkipPeaksMSLevels` (OpenMS/OpenMS#11084; not yet the CI pin, so not in the release
+  builds), the tagging stream and the spectrum reads ask for the MS1 spectra without peaks. CMake detects the
+  option on every configure; without it, nothing changes. Output is byte-identical. Wall time did not change
+  measurably (spock, 5 interleaved runs per arm, 1-128 threads: -1 to +1 % on point archives, -1 to -5 % on chunked),
+  because the reader still reads the Parquet row groups MS1 shares with MS2. Two side effects: a corrupt MS1 peak
+  array (e.g. m/z and intensity counts that differ) is no longer read, so an archive that is intact elsewhere no
+  longer exits 3; and under `FASTAG_TIMING`, a pass that hands out only MS1 no longer counts in
+  `FASTAG_MZPEAK peak_passes`. A new line `FASTAG_MZPEAK_MS1 with_peaks=<n>` counts the MS1 spectra OpenMS handed out
+  with peaks (0 with the option).
 
 ## 1.22.0 (2026-12-09)
 
