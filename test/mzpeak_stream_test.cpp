@@ -7,12 +7,22 @@
 // way the tagging loop does: from several threads in monotonic chunks, with a
 // subsampling mask and a window small enough to make the reader wait. It also
 // checks the copies kept for the tolerance probe, readMzPeakSpectra(), the
-// error of an unreadable archive and abort().
+// error of an unreadable archive, a read error after the size is known (C2:
+// finish() reports it, size() does not) and abort(): a take() after it throws, one
+// blocked in take() when it comes returns (D2), and the reader stops also
+// while it passes spectra outside the mask (E).
+// And it checks the metadata-only pass FASTag screens the ion-trap probe's
+// candidates and collects the acquisition probe with
+// (screenMzPeakMetadata()): spectrum by spectrum, the MS level, the
+// precursor and the ion-trap class it gives equal those of a full read, and
+// its acquisition probe equals probeMzPeakMetadata()'s (F).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
 
 #include "MzPeakStream.h"
+#include "RunQC.h"
+#include "SpectrumSampler.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/FORMAT/MzMLFile.h>
@@ -20,12 +30,18 @@
 #include <OpenMS/KERNEL/MSExperiment.h>
 #include <OpenMS/PROCESSING/CENTROIDING/PeakPickerHiRes.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <random>
 #include <set>
 #include <string>
@@ -55,6 +71,41 @@ namespace
     std::lock_guard<std::mutex> lock(check_mutex);
     std::cerr << "FAIL: " << what << "\n";
     ++failures;
+  }
+
+  /// Overwrites 4 KiB in the middle of the stored (uncompressed) member
+  /// spectra_peaks.parquet of ZIP archive @p path, found through the central
+  /// directory. False when the member is missing or compressed.
+  bool damagePeakMember(const std::string& path)
+  {
+    std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
+    if (!f) return false;
+    std::vector<unsigned char> buf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    const auto u16 = [&buf](std::size_t at) { return static_cast<std::size_t>(buf[at] | (buf[at + 1] << 8)); };
+    const auto u32 = [&buf, &u16](std::size_t at) { return u16(at) | (u16(at + 2) << 16); };
+    const std::string want = "spectra_peaks.parquet";
+    for (std::size_t at = 0; at + 46 <= buf.size(); ++at)
+    {
+      if (buf[at] != 'P' || buf[at + 1] != 'K' || buf[at + 2] != 1 || buf[at + 3] != 2) continue;
+      const std::size_t name_len = u16(at + 28);
+      if (at + 46 + name_len > buf.size()
+          || std::string(buf.begin() + static_cast<long>(at + 46), buf.begin() + static_cast<long>(at + 46 + name_len))
+                 != want)
+        continue;
+      if (u16(at + 10) != 0) return false;  // compressed
+      const std::size_t size = u32(at + 20);
+      const std::size_t local = u32(at + 42);
+      if (local + 30 > buf.size()) return false;
+      const std::size_t start = local + 30 + u16(local + 26) + u16(local + 28);
+      const std::size_t len = std::min<std::size_t>(4096, size / 4);
+      if (len == 0 || start + size > buf.size()) return false;
+      f.clear();
+      f.seekp(static_cast<std::streamoff>(start + size / 2 - len / 2));
+      const std::string junk(len, static_cast<char>(0xa5));
+      f.write(junk.data(), static_cast<std::streamsize>(len));
+      return static_cast<bool>(f);
+    }
+    return false;
   }
 
   /// A profile MS2: Gaussian peaks sampled every 0.002 Th.
@@ -232,6 +283,54 @@ int main()
     check(threw, "an unreadable archive throws from size()");
   }
 
+  // C2. A read error after the size is known (the peak member damaged in its
+  // middle, as test/mzpeak_passes_test.sh damages it): finish() reports it,
+  // size() does not. FASTag starts the stream at the open and asks size()
+  // again later; a size() that rethrew would let a decode error pre-empt the
+  // acquisition check (exit 3 instead of 11 on a raw-DIA run). Asked after
+  // finish(), when the error is certainly set, so not timing-dependent.
+  {
+    const std::string damaged = (dir / "damaged.mzpeak").string();
+    fs::copy_file(archive, damaged, fs::copy_options::overwrite_existing);
+    const bool ok = damagePeakMember(damaged);
+    check(ok, "the fixture archive's peak member is stored and could be damaged");
+    if (ok)
+    {
+      FASTag::MzPeakStream stream(damaged, 1, 8);
+      std::size_t first = 0;
+      try
+      {
+        first = stream.size();
+      }
+      catch (const Exception::BaseException& e)
+      {
+        check(false, std::string("damaged peaks: size() before start() threw: ") + e.what());
+      }
+      check(first == n, "damaged peaks: size() is the spectrum count");
+      // Every spectrum outside the mask: the reader holds none and runs on
+      // into the damaged peaks without a taker.
+      stream.start(std::vector<char>(n, 0), {});
+      bool threw = false;
+      try
+      {
+        stream.finish();
+      }
+      catch (const Exception::BaseException&)
+      {
+        threw = true;
+      }
+      check(threw, "damaged peaks: finish() reports the read error");
+      try
+      {
+        check(stream.size() == n, "damaged peaks: size() after the error is still the spectrum count");
+      }
+      catch (const Exception::BaseException& e)
+      {
+        check(false, std::string("damaged peaks: size() after the read error threw: ") + e.what());
+      }
+    }
+  }
+
   // D. abort(): a waiting take() throws, and the reader stops.
   {
     FASTag::MzPeakStream stream(archive, 1, 2);
@@ -251,6 +350,300 @@ int main()
     }
     check(threw, "take() after abort() throws");
     stream.finish();
+  }
+
+  // D2. abort() wakes a taker blocked in take(): before start() the reader
+  // waits at the header, so take(0) blocks until the abort. Bounded: a lost
+  // wake-up fails the check instead of hanging the test.
+  {
+    FASTag::MzPeakStream stream(archive, 1, 2);
+    static_cast<void>(stream.size());
+    auto taker = std::async(std::launch::async, [&stream] {
+      PeakPickerHiRes p;
+      try
+      {
+        static_cast<void>(stream.take(0, p));
+      }
+      catch (const Exception::BaseException&)
+      {
+        return true;
+      }
+      return false;
+    });
+    // Give the taker time to block; if it is late, it takes after the abort (D).
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    stream.abort();
+    if (taker.wait_for(std::chrono::seconds(30)) != std::future_status::ready)
+    {
+      std::cerr << "FAIL: a take() blocked when abort() came did not return within 30 s\n";
+      std::_Exit(1);
+    }
+    check(taker.get(), "a take() blocked when abort() came throws");
+    stream.finish();
+  }
+
+  // E. abort() while the reader passes spectra outside the mask: it stops at
+  // the next spectrum, not at the end of the run. A spectrum outside the mask
+  // takes no lock, so the reader used to check for an abort only at the next
+  // spectrum in the mask (FASTag starts the stream at the open, and a refusal
+  // before the loop aborts it).
+  {
+    // E1. The consumer, called as MzPeakFile calls it, after an abort: a
+    // spectrum outside the mask ends the read (the reader thread is gone,
+    // aborted while it waited for start()).
+    FASTag::MzPeakStream stream(archive, 1, 4);
+    static_cast<void>(stream.size());
+    stream.abort();
+    stream.finish();
+    stream.start(std::vector<char>(n, 0));
+    MSSpectrum s = ref[1];
+    bool threw = false;
+    try
+    {
+      stream.consumeSpectrum(s);
+    }
+    catch (...)
+    {
+      threw = true;
+    }
+    check(threw, "after abort(), a spectrum outside the mask ends the read");
+    check(stream.passed() == 0, "after abort(), no spectrum is passed (" + std::to_string(stream.passed()) + ")");
+
+    // E2. End to end, on a run of many decode batches (MzPeakFile decodes
+    // 2,048 spectra at a time): only spectrum 0 is in the mask. Once it is
+    // taken, the reader passes the rest of the run outside the mask; abort()
+    // and finish() right after must return (bounded, not a hang). How far
+    // the reader got is timing (it may even reach the end first), so it is
+    // reported, not checked: E1 is the precise guard of the abort check.
+    const std::string big = (dir / "big.mzpeak").string();
+    const Size nb = 16 * 2048 + 1;
+    try
+    {
+      PeakMap exp;
+      std::vector<MSSpectrum> spectra(nb);
+      for (Size i = 0; i < nb; ++i)
+      {
+        MSSpectrum& t = spectra[i];
+        t.setMSLevel(2);
+        t.setRT(static_cast<double>(i));
+        t.setNativeID("index=" + std::to_string(i));
+        Precursor p;
+        p.setMZ(500.0 + static_cast<double>(i % 100));
+        p.setCharge(2);
+        t.getPrecursors().push_back(p);
+        for (const double mz : {200.1, 300.2, 400.3, 500.4}) t.push_back(Peak1D(mz, 100.0f));
+      }
+      exp.setSpectra(std::move(spectra));
+      MzPeakFile().store(big, exp);
+    }
+    catch (const Exception::BaseException& e)
+    {
+      check(false, std::string("cannot write the many-batch archive: ") + e.what());
+    }
+    try
+    {
+      FASTag::MzPeakStream bigs(big, 1, 1);
+      check(bigs.size() == nb, "the many-batch archive holds its spectra");
+      std::vector<char> mask(nb, 0);
+      mask[0] = 1;
+      bigs.start(mask);
+      PeakPickerHiRes p;
+      static_cast<void>(bigs.take(0, p));
+      auto stop = std::async(std::launch::async, [&bigs] {
+        bigs.abort();
+        bigs.finish();
+      });
+      if (stop.wait_for(std::chrono::seconds(120)) != std::future_status::ready)
+      {
+        std::cerr << "FAIL: abort() and finish() did not return within 120 s\n";
+        std::_Exit(1);
+      }
+      stop.get();
+      std::cout << "E2: the reader passed " << bigs.passed() << " of " << nb << " spectra before it stopped\n";
+    }
+    catch (const Exception::BaseException& e)
+    {
+      check(false, std::string("the many-batch archive: ") + e.what());
+    }
+  }
+
+  // F. The metadata-only pass (screenMzPeakMetadata) against a full read, for
+  // every spectrum: MS level, precursor present, ion-trap class. FASTag
+  // decodes the ion-trap probe's candidates with peaks only when this pass
+  // classes them ion trap, so an OpenMS whose MzPeakFile set any of these
+  // only on the peak decode would drop candidates silently; this fails then.
+  // On the archive above (MS2 with an ion-trap filter string, the synthetic
+  // profile MS2 without one: classed by the run's Orbitrap) and on a mixed
+  // one: ion-trap, FTMS and no filter string, MS1 between, one MS2 without
+  // a precursor. With limits, the same pass collects exactly the acquisition
+  // probe's MS2 (probeMzPeakMetadata()), whose limits count MS2 only.
+  {
+    const std::string mixed = (dir / "mixed.mzpeak").string();
+    try
+    {
+      PeakMap exp;
+      MzMLFile().load(std::string(FASTAG_TEST_DATA) + "/Ecoli_MS2_small.mzML", exp);
+      std::vector<MSSpectrum> spectra;
+      Size k = 0;
+      for (MSSpectrum s : exp)
+      {
+        s.getFloatDataArrays().clear();
+        if (k % 10 == 0)
+        {
+          MSSpectrum ms1;
+          ms1.setMSLevel(1);
+          ms1.setRT(s.getRT() - 0.5);
+          ms1.setNativeID("ms1=" + std::to_string(k));
+          ms1.push_back(Peak1D(600.0, 1e4f));
+          spectra.push_back(ms1);
+        }
+        if (k % 3 == 1) s.setMetaValue("filter string", "FTMS + c NSI d Full ms2 500.00@hcd30.00 [100.00-1500.00]");
+        else if (k % 3 == 2) s.removeMetaValue("filter string");
+        if (k == 7) s.getPrecursors().clear();
+        spectra.push_back(s);
+        ++k;
+      }
+      exp.setSpectra(std::move(spectra));
+      MzPeakFile().store(mixed, exp);
+    }
+    catch (const Exception::BaseException& e)
+    {
+      check(false, std::string("cannot write the mixed archive: ") + e.what());
+    }
+    for (const std::string& path : {archive, mixed})
+    {
+      const std::string name = fs::path(path).filename().string();
+      PeakMap full;
+      try
+      {
+        MzPeakFile().load(path, full);
+      }
+      catch (const Exception::BaseException& e)
+      {
+        check(false, name + ": " + e.what());
+        continue;
+      }
+      const Size m = full.size();
+      // The run's analyser map as FASTag builds it for mzPeak (Probe::analyzerMap without an mzML head).
+      FASTag::RunQC::InstrumentMap map;
+      map.run_default = FASTag::RunQC::lastAnalyzerOf(full.getInstrument());
+      struct Head
+      {
+        std::string id;
+        int level = 0;
+        bool precursor = false, itms = false;
+      };
+      const auto head = [&map](const MSSpectrum& s) {
+        return Head{s.getNativeID(), static_cast<int>(s.getMSLevel()), !s.getPrecursors().empty(),
+                    FASTag::RunQC::isIonTrap(s, map)};
+      };
+      std::vector<Head> meta, read;
+      std::vector<std::size_t> all(m);
+      std::iota(all.begin(), all.end(), std::size_t{0});
+      FASTag::MzPeakScreen sc;
+      try
+      {
+        sc = FASTag::screenMzPeakMetadata(path, 2, std::vector<char>(m, 1), [&](const MSSpectrum& s) {
+          meta.push_back(head(s));
+          return true;
+        });
+        FASTag::readMzPeakSpectra(path, 2, all, [&](MSSpectrum& s) { read.push_back(head(s)); });
+      }
+      catch (const Exception::BaseException& e)
+      {
+        check(false, name + ": " + e.what());
+      }
+      check(sc.kept == all, name + ": the screen hands every drawn spectrum to its predicate, in order");
+      check(meta.size() == m && read.size() == m, name + ": both passes read every spectrum");
+      Size itms = 0, ms1 = 0, no_precursor = 0;
+      for (Size i = 0; i < std::min({m, meta.size(), read.size()}); ++i)
+      {
+        const std::string what = name + " spectrum " + std::to_string(i) + " '" + read[i].id + "'";
+        check(meta[i].id == read[i].id, what + ": native id");
+        check(meta[i].level == read[i].level, what + ": MS level");
+        check(meta[i].precursor == read[i].precursor, what + ": precursor present");
+        check(meta[i].itms == read[i].itms, what + ": ion-trap class");
+        itms += read[i].level == 2 && read[i].itms;
+        ms1 += read[i].level == 1;
+        no_precursor += read[i].level == 2 && !read[i].precursor;
+      }
+      const Size ms2 = m - ms1;
+      check(itms > 0 && itms < ms2, name + ": both classes present (" + std::to_string(itms) + " of " +
+                                       std::to_string(ms2) + " MS2 ion trap)");
+      if (path == mixed) check(ms1 > 0 && no_precursor == 1, "mixed: MS1 and one MS2 without a precursor present");
+
+      // A sparse draw and a predicate that rejects drawn spectra (as FASTag's
+      // ion-trap screen: MS2, a precursor, ion trap): kept is exactly the
+      // drawn spectra the predicate accepts, by index.
+      if (read.size() == m)
+      {
+        const FASTag::SampleMask draw = FASTag::sampleByCount(m, m / 3, 7);
+        std::vector<std::size_t> want;
+        for (Size i = 0; i < m; ++i)
+          if (draw[i] && read[i].level == 2 && read[i].precursor && read[i].itms) want.push_back(i);
+        try
+        {
+          const FASTag::MzPeakScreen sparse = FASTag::screenMzPeakMetadata(path, 2, draw, [&](const MSSpectrum& s) {
+            return s.getMSLevel() == 2 && !s.getPrecursors().empty() && FASTag::RunQC::isIonTrap(s, map);
+          });
+          const Size drawn = static_cast<Size>(std::count(draw.begin(), draw.end(), char(1)));
+          // (on the mixed archive: on the fixture every drawn spectrum may be ion trap)
+          check(!want.empty() && (path != mixed || want.size() < drawn),
+                name + ": the sparse draw has kept and rejected spectra (" + std::to_string(want.size()) + " of " +
+                    std::to_string(drawn) + ")");
+          check(sparse.kept == want, name + ": sparse draw, kept " + std::to_string(sparse.kept.size()) +
+                                         " spectra, want the " + std::to_string(want.size()) +
+                                         " drawn ion-trap MS2 with a precursor");
+        }
+        catch (const Exception::BaseException& e)
+        {
+          check(false, name + " sparse draw: " + e.what());
+        }
+      }
+
+      // The acquisition probe, under limits that stop it by MS2 count, by
+      // spectra count, and not at all.
+      for (const FASTag::Acquisition::ProbeLimits lim :
+           {FASTag::Acquisition::ProbeLimits{50, 500}, FASTag::Acquisition::ProbeLimits{4000, 30},
+            FASTag::Acquisition::ProbeLimits{4000, 40000}})
+      {
+        const std::string what = name + " probe " + std::to_string(lim.max_ms2) + "/" + std::to_string(lim.max_spectra);
+        try
+        {
+          const FASTag::MzPeakScreen one = FASTag::screenMzPeakMetadata(
+              path, 2, std::vector<char>(m, 0), [](const MSSpectrum&) { return true; }, &lim);
+          const std::vector<FASTag::Acquisition::Ms2Meta> want = FASTag::probeMzPeakMetadata(path, lim, 2);
+          check(one.kept.empty(), what + ": nothing drawn, nothing kept");
+          check(!want.empty() && one.ms2.size() == want.size(),
+                what + ": " + std::to_string(one.ms2.size()) + " MS2, the probe " + std::to_string(want.size()));
+          bool same = one.ms2.size() == want.size();
+          for (Size i = 0; same && i < want.size(); ++i)
+          {
+            const auto& a = one.ms2[i];
+            const auto& b = want[i];
+            same = a.x == b.x && a.target == b.target && a.lower == b.lower && a.upper == b.upper &&
+                   a.charge == b.charge && a.im == b.im && a.provenance == b.provenance;
+          }
+          check(same, what + ": the same MS2 metadata, in order");
+        }
+        catch (const Exception::BaseException& e)
+        {
+          check(false, what + ": " + e.what());
+        }
+      }
+    }
+    // A draw of another length than the run is an error, not a silent shift.
+    bool threw = false;
+    try
+    {
+      static_cast<void>(FASTag::screenMzPeakMetadata(archive, 1, std::vector<char>(n + 1, 1),
+                                                     [](const MSSpectrum&) { return true; }));
+    }
+    catch (const Exception::ParseError&)
+    {
+      threw = true;
+    }
+    check(threw, "a draw longer than the run throws ParseError");
   }
 
   std::error_code ec;

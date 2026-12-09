@@ -26,7 +26,7 @@
 #      with FASTAG_BASELINE_BIN (baseline_identity_test, recon_ids_test,
 #      shortlist_cli_test, the charge_cli_test parts, species_call_cli_test,
 #      species_orientation_cli_test, ion_series_cli_test, complement_cli_test,
-#      profile_cli_test) with FASTAG_BASELINE_REQUIRED=1, so the fixture
+#      profile_cli_test, mzpeak_passes_test) with FASTAG_BASELINE_REQUIRED=1, so the fixture
 #      comparison cannot skip (run it in the build environment).
 #
 # Appended columns (2026-12-08): gate.sh counts a -delta_out (-delta_counts_out)
@@ -66,8 +66,8 @@ bash "$HERE/baseline_identity_gate.sh" "$CAND" "$OUT/baseline" > "$OUT/baseline.
 b=$(grep -E '^BASELINE IDENTITY (PASS|FAIL)' "$OUT/baseline.log" | tail -1)
 case $b in "BASELINE IDENTITY PASS"*) res="$res ok:baseline" ;; *) res="$res FAIL:baseline" ;; esac
 echo "2. ${b:-baseline_identity_gate.sh gave no verdict} (log $OUT/baseline.log)"
-GATE_JOB_TESTS='^(baseline_identity_test|recon_ids_test|shortlist_cli_test|charge_cli_test_(defaults|calls|threads|species)|species_call_cli_test|species_orientation_cli_test|ion_series_cli_test|complement_cli_test|profile_cli_test)$'
-GATE_JOB_NTESTS=12  # every name above, the charge test in its four parts: fewer means a stale or partial build
+GATE_JOB_TESTS='^(baseline_identity_test|recon_ids_test|shortlist_cli_test|charge_cli_test_(defaults|calls|threads|species)|species_call_cli_test|species_orientation_cli_test|ion_series_cli_test|complement_cli_test|profile_cli_test|mzpeak_passes_test)$'
+GATE_JOB_NTESTS=13  # every name above, the charge test in its four parts: fewer means a stale or partial build
 if [ -n "${GATE_JOB_BUILD:-}" ]; then
   # ctest runs the FASTag of GATE_JOB_BUILD: it must be the candidate's binary (a wrapper may exec it).
   if [ ! "$CAND" -ef "$GATE_JOB_BUILD/FASTag" ] && ! cmp -s "$CAND" "$GATE_JOB_BUILD/FASTag" \

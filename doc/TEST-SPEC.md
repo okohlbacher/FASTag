@@ -260,6 +260,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-11 | A run with no MS2: an empty table or a refusal, never a crash |
 | CLI-E-12 | Identifications without q-values: exit 11 with the accept options named |
 | CLI-E-13 | Filter database the tags cannot beat: exit 6 with the fix named |
+| CLI-E-14 | Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged (the ion-trap screen kept no candidate, so no peak pass ran before) |
 
 ### 4.6 Cross-cutting properties
 
@@ -287,6 +288,8 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
 | CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.22.0) and, at the legacy defaults, against 1.11.0 (#178) |
 | CLI-X-25 | Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale |
+| CLI-X-27 | mzPeak input reads its archive as few times as stated (FASTAG_TIMING's `FASTAG_MZPEAK opens= peak_passes=`, a peak pass counted when a pass hands out a spectrum with peaks): an Orbitrap run 2 opens and 1 peak pass, an ion-trap run 3 and 2, `-uniform_tolerance` no screen, `-out_spectra` one more peak pass; a failed metadata pass (hook `FASTAG_TEST_FAIL_MZPEAK_SCREEN`) falls back to the acquisition check's own probe (the same call, and on raw DIA the same refusal) and a peak pass over every drawn candidate (3 and 2; on the ion-trap archive the same measured window and tags); the tags, QC and digest reports the same on every path, the tags equal to the mzML's, the `-out_spectra` export equal to the baseline release's (the mzML's time stamps, checksum, index offsets and FASTag version masked); the probe's limits reach the metadata pass (`-acquisition_probe_spectra 5`: undetermined, as `-uniform_tolerance`) |
+| CLI-X-28 | The mzPeak metadata-only pass (the acquisition check's probe and the ion-trap probe's candidate screen) classes every spectrum as a full read does (MS level, precursor, ion-trap class), keeps exactly the drawn spectra its predicate accepts (a sparse draw), and collects exactly the acquisition probe's MS2; after an abort the mzPeak reader ends the read at the next spectrum it is handed, also outside the subsampling mask (it stops within the decode batch it is in, at most 2,048 spectra), and a take() blocked when the abort comes returns |
 
 #### Comparisons with a baseline release (#178)
 
@@ -396,6 +399,7 @@ fixture tests above pass against 1.11.0.
 | `ion_series_cli_test` | `runb`'s own options (without `-ion_series by`, which equals the option absent) go to both binaries. The old baseline call used the defaults, which differ from `runb`'s on 1.16.6 |
 | `complement_cli_test` | The baseline gets `run()`'s `-tolerance_by_analyzer off` (dropped for a baseline without it). The old call used the baseline's defaults |
 | `profile_cli_test` | Comparison unchanged (it passes against 1.11.0 and 1.16.6). With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails it |
+| `mzpeak_passes_test` | Both binaries export the same two fixture archives with `-out_spectra` (`.mzpeak` members compared byte for byte; the `.mzML` with the completion time, checksum, index offsets and FASTag's version masked) and must exit the same on the corrupt archives. Pinned 1.22.0 only: the mzPeak export records OpenMS's version, so a baseline on another OpenMS differs. The archives carry no spectrum parameter but the filter string, so the 1.23.0 parameter order (CHANGELOG) is not reached. With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline or python3 fails it |
 | `score_identity_test` (`FASTAG_SCORE_BASELINE_BIN`) | Both binaries run the same options. Until 1.20 the gapped-cutoff probe and its cases ran at `-gaps_da on` when the score baseline had the option; 1.21 removed `-gaps_da`, so the cutoff cases read the gapped rows of the ppm fixture |
 
 Step 1 (`gate.sh`) compares with `refs-1.22.0`, the digests of the same 1.22.0
@@ -411,7 +415,7 @@ design. With `GATE_JOB_BUILD` set, `tools/gate_job.sh` step 3 runs every test in
 table that reads `FASTAG_BASELINE_BIN`: all but `score_identity_test`, with
 the charge test in its four parts. Before, it ran only `baseline_identity_test`
 and `recon_ids_test`. The tests run with `FASTAG_BASELINE_REQUIRED=1`, and the
-step passes only when all 12 run and pass and none skips.
+step passes only when all 13 run and pass and none skips.
 
 ### 4.7 Atomic writes
 

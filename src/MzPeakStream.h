@@ -80,6 +80,7 @@ namespace FASTag
 
       @return the number of spectra the archive announces
       @throw OpenMS::Exception::BaseException the reader's error (non-OpenMS errors as ParseError), if it failed
+             before the size was known; a later error is left to take() and finish()
     */
     std::size_t size();
     /// @brief The run-level settings (valid once size() has returned).
@@ -141,6 +142,9 @@ namespace FASTag
     /// @brief The number of profile MS2 take() kept as profile (picking failed).
     /// @return the count
     std::size_t pickFailed() const { return pick_failed_.load(); }
+    /// @brief The number of spectra the reader passed (held, or dropped by the mask); valid once finish() has returned.
+    /// @return the count
+    std::size_t passed() const { return next_; }
 
     // IMSDataConsumer, called by MzPeakFile::transform() on the reader thread.
     /**
@@ -181,10 +185,13 @@ namespace FASTag
     /// all of them per spectrum spent more time in the kernel than tagging).
     static constexpr std::size_t STRIPES = 64;
     std::condition_variable data_cv_[STRIPES];
-    bool have_size_ = false, started_ = false, done_ = false, aborted_ = false;
+    bool have_size_ = false, started_ = false, done_ = false;
+    /// Set under mutex_; atomic because consumeSpectrum() reads it without the lock for a spectrum outside the mask.
+    std::atomic<bool> aborted_{false};
     std::exception_ptr error_;
     std::size_t expected_ = 0;
     std::size_t next_ = 0;      ///< reader thread only: index of the next spectrum
+    bool peaks_seen_ = false;   ///< reader thread only: mzPeakPasses() counted this pass's peaks
     std::size_t produced_ = 0;  ///< spectra below have been read (mutex_)
     std::size_t held_ = 0;      ///< untaken spectra in slots_ (mutex_)
     std::size_t waiting_[STRIPES] = {};  ///< take()s waiting, per stripe (mutex_)
@@ -229,6 +236,46 @@ namespace FASTag
   */
   std::vector<Acquisition::Ms2Meta> probeMzPeakMetadata(const std::string& path, const Acquisition::ProbeLimits& limits,
                                                         int threads);
+
+  /// What screenMzPeakMetadata() found.
+  struct MzPeakScreen
+  {
+    std::vector<std::size_t> kept;          ///< the drawn spectra that @p keep accepted, ascending
+    std::vector<Acquisition::Ms2Meta> ms2;  ///< with limits: what probeMzPeakMetadata() returns under them
+  };
+  /**
+    @brief A metadata-only pass over every spectrum: screens a draw, and can collect the acquisition probe on the way.
+
+    Each drawn spectrum goes to @p keep without peaks. MzPeakFile builds a
+    spectrum's metadata (MS level, precursors, filter string, scan) before
+    its peaks, so a predicate on them decides as on a full read
+    (test/mzpeak_stream_test.cpp checks the ion-trap class). With @p limits,
+    the pass also collects the Ms2Meta that probeMzPeakMetadata() returns
+    under the same limits: one pass serves the acquisition check and the
+    ion-trap probe's candidate screen.
+
+    @param[in] path the mzPeak archive
+    @param[in] threads OpenMP threads for decoding
+    @param[in] draw per spectrum index, whether to screen it; its size is the run's spectrum count
+    @param[in] keep called with each drawn spectrum (metadata only); true keeps its index
+    @param[in] limits when not nullptr, the acquisition probe's limits
+    @return the kept indices and, with @p limits, the probe's Ms2Meta
+    @throw OpenMS::Exception::BaseException the reader's error
+    @throw OpenMS::Exception::ParseError if the archive does not hold @p draw's number of spectra
+  */
+  MzPeakScreen screenMzPeakMetadata(const std::string& path, int threads, const std::vector<char>& draw,
+                                    const std::function<bool(const OpenMS::MSSpectrum&)>& keep,
+                                    const Acquisition::ProbeLimits* limits = nullptr);
+
+  /// The MzPeakFile passes of this process (FASTAG_TIMING's FASTAG_MZPEAK line).
+  struct MzPeakPasses
+  {
+    std::size_t opens = 0;        ///< MzPeakFile::transform() calls: each opens the archive and reads its index
+    std::size_t peak_passes = 0;  ///< of those, the ones that handed out a spectrum with peaks
+  };
+  /// @brief The passes counted so far, by every reader of this file.
+  /// @return the counts
+  MzPeakPasses mzPeakPasses();
 
   /**
     @brief What -probe_input reads of an mzPeak archive (1.12 G1).
