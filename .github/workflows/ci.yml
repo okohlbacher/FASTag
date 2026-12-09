@@ -2680,19 +2680,19 @@ jobs:
           grep -q '^reuse=true$' "$GITHUB_OUTPUT" && echo "TESTS_REUSED=true" >> "$GITHUB_ENV" || true
 
       # macOS: the restored OpenMS searches only this job's own directories.
-      # The pinned macOS install was built on the Studio's runner mac-studio, so
-      # libOpenMS*.dylib search that runner's conda environment
-      # (~/gh-runners/FASTag.noindex/home/micromamba/envs/fastag/lib) first. The
-      # test runner mac-studio-test is the same macOS user: while a build job
-      # of mac-studio had its environment, this job's FASTag loaded libxml2,
-      # libcurl, ... from THAT environment, and a FASTag starting while that
-      # runner's micromamba re-linked libxml2.16.dylib was killed ("Code
+      # The pinned macOS install is built on the Studio's runner mac-studio.
+      # Before the pin efc0382897 libOpenMS*.dylib searched that runner's conda
+      # environment (~/gh-runners/FASTag.noindex/home/micromamba/envs/fastag/lib)
+      # first. The test runner mac-studio-test is the same macOS user: while a
+      # build job of mac-studio had its environment, this job's FASTag loaded
+      # libxml2, libcurl, ... from THAT environment, and a FASTag starting while
+      # that runner's micromamba re-linked libxml2.16.dylib was killed ("Code
       # Signature Invalid", "Invalid Page"; 2026-12-07/08, doc/CI.md "Two
-      # runners"). Another runner's environment lib becomes this job's, any
-      # other foreign absolute LC_RPATH goes, changed files are re-signed ad
-      # hoc; nothing foreign may remain. After the OpenMS identity was recorded
-      # and the cache saved (both see the pinned bytes); test jobs only (the
-      # build job's paths are its own, and its bundle step rewrites them).
+      # runners"). build-openms.sh now makes the install relocatable (only
+      # @loader_path/), and #340's rewrite of such rpaths is gone since 1.22.0
+      # shipped with that prebuild. This is the audit: any foreign absolute
+      # LC_RPATH fails the job; it changes no file. Test jobs only (the build
+      # job's paths are its own, and build-openms.sh refuses absolute ones).
       - name: OpenMS searches only this job's directories (macOS)
         if: runner.os == 'macOS' && steps.test-reuse.outputs.reuse != 'true'
         shell: bash -el {0}
@@ -2705,9 +2705,9 @@ jobs:
       - *s13
       - *s14
       # And at run time: every image the built FASTag loads at start-up (dyld's
-      # own list) is this job's (environment, workspace) or the system's. An
-      # audit, not the guarantee: it sees a foreign library only while one
-      # exists; the step above (--check) is the deterministic part.
+      # own list) is this job's (environment, workspace) or the system's. It
+      # sees a foreign library only while one exists; the LC_RPATH audit above
+      # is the deterministic part.
       - name: FASTag loads only this job's libraries (macOS)
         if: runner.os == 'macOS' && steps.test-reuse.outputs.reuse != 'true'
         shell: bash -el {0}
@@ -2843,7 +2843,7 @@ jobs:
           # 1.21 gates: they skip only without python3 (and ctd_diff_test without the score baseline).
           REQ="$REQ removed_options_cli_test golden_ini_cli_test"
           [ "${FASTAG_SCORE_REQUIRED:-}" = 1 ] && REQ="$REQ score_identity_test ctd_diff_test"
-          # macOS: the rpath step's own test (it skips only off macOS or without its tools).
+          # macOS: the rpath audit's own test (it skips only off macOS or without its tools).
           [ "$RUNNER_OS" = macOS ] && REQ="$REQ macos_local_rpaths_test"
           # After a re-run (above), a required test it re-ran passes when it
           # passed there; any other one (a skip, a fixture the re-run pulled

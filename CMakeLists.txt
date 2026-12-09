@@ -1208,10 +1208,11 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/.github/scripts/macos_kill_reasons.py)
   set_tests_properties(macos_kill_reasons_test PROPERTIES SKIP_RETURN_CODE 77)
 
-  # ci.yml's test jobs on macOS (.github/scripts/macos-local-rpaths.sh): the restored
-  # OpenMS install searches only this job's own directories (2026-12-08: libOpenMS
-  # loaded libxml2 from the other Studio runner's conda environment and was killed
-  # while that runner re-linked it). Real Mach-O files built here; SKIP off macOS.
+  # ci.yml's test jobs on macOS (.github/scripts/macos-local-rpaths.sh): the audit that
+  # the restored OpenMS install searches only this job's own directories (2026-12-08:
+  # libOpenMS loaded libxml2 from the other Studio runner's conda environment and was
+  # killed while that runner re-linked it); it fails on a foreign absolute LC_RPATH and
+  # changes no file. Real Mach-O files built here; SKIP off macOS.
   add_test(NAME macos_local_rpaths_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/macos_local_rpaths_test.sh
                    ${CMAKE_CURRENT_SOURCE_DIR}/.github/scripts/macos-local-rpaths.sh
