@@ -208,7 +208,8 @@ namespace FASTag
     @brief Reads the spectra at @p indices of an mzPeak archive in one pass.
 
     Each is handed to @p sink as read (profile MS2 centroided as @p picking
-    says; the default is MzPeakStream's legacy one).
+    says; the default is MzPeakStream's legacy one). MS1 spectra come without
+    peaks where OpenMS can skip them (FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS).
 
     @param[in] path the mzPeak archive
     @param[in] threads OpenMP threads for decoding

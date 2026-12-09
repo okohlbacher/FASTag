@@ -49,7 +49,13 @@ message(STATUS "FASTag: using OpenMS ${OpenMS_VERSION} (${OpenMS_DIR})")
 # PeakFileOptions::setSkipPeaksMSLevels (OpenMS/OpenMS#NNNNN): mzPeak input then does not decode the MS1 peaks,
 # which FASTag never reads. An OpenMS without it still builds FASTag (the peaks are decoded and dropped).
 include(CheckCXXSourceCompiles)
-set(CMAKE_REQUIRED_LIBRARIES OpenMS)
+unset(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS CACHE) # (checked on every configure: the OpenMS may have changed)
+# the imported target: try_compile() takes an ALIAS (OpenMS) only from CMake 3.29
+if(TARGET OpenMS::OpenMS)
+  set(CMAKE_REQUIRED_LIBRARIES OpenMS::OpenMS)
+else()
+  set(CMAKE_REQUIRED_LIBRARIES OpenMS)
+endif()
 check_cxx_source_compiles("#include <OpenMS/FORMAT/OPTIONS/PeakFileOptions.h>
 int main() { OpenMS::PeakFileOptions o; o.setSkipPeaksMSLevels({1}); return o.containsSkipPeaksMSLevel(1) ? 0 : 1; }"
   FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)

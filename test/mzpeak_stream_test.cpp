@@ -663,7 +663,13 @@ int main()
     }
     const std::string ms1 = (dir / "ms1.mzpeak").string();
     MzPeakFile().store(ms1, mixed);
-    const std::size_t before = FASTag::mzPeakPasses().ms1_with_peaks;
+    // per pass, the MS1 spectra OpenMS handed out with peaks: none where it skips them, else all four
+#ifdef FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS
+    const std::size_t ms1_decoded = 0;
+#else
+    const std::size_t ms1_decoded = 4;
+#endif
+    std::size_t before = FASTag::mzPeakPasses().ms1_with_peaks;
     {
       FASTag::MzPeakStream stream(ms1, 2, 3);
       check(stream.size() == mixed.size(), "MS1 archive: size() counts the MS1 spectra");
@@ -678,16 +684,19 @@ int main()
       }
       stream.finish();
     }
+    std::size_t decoded = FASTag::mzPeakPasses().ms1_with_peaks - before;
+    check(decoded == ms1_decoded, "MS1 archive: the stream got " + std::to_string(decoded) + " MS1 with peaks");
+    before = FASTag::mzPeakPasses().ms1_with_peaks;
     std::vector<MSSpectrum> got;
     FASTag::readMzPeakSpectra(ms1, 2, {1, 3, 5, 7}, [&got](MSSpectrum& s) { got.push_back(s); });
     check(got.size() == 4, "MS1 archive: readMzPeakSpectra hands out the MS2");
-    for (Size k = 0; k < got.size(); ++k) check(got[k].size() == mixed[2 * k + 1].size(), "MS1 archive: MS2 peaks read");
-    const std::size_t decoded = FASTag::mzPeakPasses().ms1_with_peaks - before;
-#ifdef FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS
-    check(decoded == 0, "MS1 archive: OpenMS decoded no MS1 peaks (" + std::to_string(decoded) + " spectra)");
-#else
-    check(decoded > 0, "MS1 archive: this OpenMS decodes the MS1 peaks (the counter sees them)");
-#endif
+    for (Size k = 0; k < got.size(); ++k)
+    {
+      check(got[k].getNativeID() == mixed[2 * k + 1].getNativeID() && got[k].size() == mixed[2 * k + 1].size(),
+            "MS1 archive: MS2 " + std::to_string(k) + " read whole, in place");
+    }
+    decoded = FASTag::mzPeakPasses().ms1_with_peaks - before;
+    check(decoded == ms1_decoded, "MS1 archive: readMzPeakSpectra got " + std::to_string(decoded) + " MS1 with peaks");
   }
 
   std::error_code ec;
