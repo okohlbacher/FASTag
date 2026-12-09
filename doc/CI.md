@@ -459,8 +459,9 @@ Set up like the first, in its own folder, as its own LaunchAgent, same user
 - **One user, two runners: nothing may reach into the other runner's
   folder.** Both runners are the macOS user `oliver`, so each can read the
   other's `home/` and `_work/`. The pinned macOS OpenMS install is built on
-  `mac-studio`; libOpenMS*.dylib carry that build's absolute LC_RPATHs, the
-  first one `~/gh-runners/FASTag.noindex/home/micromamba/envs/fastag/lib`.
+  `mac-studio`; before the OpenMS pin efc0382897, libOpenMS*.dylib carried
+  that build's absolute LC_RPATHs, the first one
+  `~/gh-runners/FASTag.noindex/home/micromamba/envs/fastag/lib`.
   dyld resolves libOpenMS's `@rpath/` libraries through libOpenMS's own
   rpaths first, so until 2026-12-08 a test job on `mac-studio-test` loaded
   libxml2, libcurl, ... from the BUILD runner's conda environment whenever a
@@ -473,22 +474,26 @@ Set up like the first, in its own folder, as its own LaunchAgent, same user
   test; the build job 146786217781 logged "Linking libxml2-16" at
   16:19:54.418Z, the killed FASTag started 16:19:54.420Z) and 47990606208 (5
   tests started 05:12:04.946-.964Z, build job 147227275375 "Linking
-  libxml2-16" at 05:12:04.953Z). Since then the test jobs' step "OpenMS
+  libxml2-16" at 05:12:04.953Z). The fix is the install itself: since the
+  OpenMS pin efc0382897 it is relocatable. `build-openms.sh` configures
+  `CMAKE_INSTALL_RPATH=@loader_path/` and
+  `CMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF` on macOS, drops conda's
+  `-Wl,-rpath,...` from LDFLAGS and fails if any Mach-O of the install keeps
+  an absolute LC_RPATH, so libOpenMS finds its conda libraries through
+  FASTag's own rpaths. Two checks stay in the test jobs: the step "OpenMS
   searches only this job's directories (macOS)"
   (`.github/scripts/macos-local-rpaths.sh`, ctest `macos_local_rpaths_test`)
-  replaces another environment's lib in those rpaths by the job's own and
-  removes any other foreign absolute rpath (re-signed ad hoc; after the
-  identity record and the cache save, which see the pinned bytes), and "FASTag
+  audits the restored install and fails on any absolute LC_RPATH outside the
+  job's conda environment and workspace (it changes no file), and "FASTag
   loads only this job's libraries (macOS)" checks dyld's list of loaded images
   after the build. The build job is left as it is: its paths are its own and
-  its bundle step rewrites them. Since the OpenMS pin efc0382897 the macOS
-  install itself is relocatable: `build-openms.sh` configures
-  `CMAKE_INSTALL_RPATH=@loader_path/` and
-  `CMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF` on macOS and fails if any Mach-O of
-  the install keeps an absolute LC_RPATH, so libOpenMS finds its conda
-  libraries through FASTag's own rpaths and the rewrite step finds nothing to
-  change. The step and its load check stay until one release has shipped
-  with that prebuild; then the step can go (BACKLOG).
+  its bundle step rewrites them. From 2026-12-08 (#340) until 2026-12-09 the
+  first step also rewrote such rpaths (another environment's lib became the
+  job's own, any other foreign path was removed, re-signed ad hoc). It was
+  kept until one release had shipped with the relocatable prebuild: 1.22.0
+  did, and in its candidate run 48121006840 (job "macos-arm64" on
+  `mac-studio-test`) it changed 0 of the 4 Mach-O files, so the rewrite was
+  removed and the audit kept (2026-12-09).
 
 ### The promoted macOS smoke on mac-studio-test (owner 2026-12-07)
 
@@ -1118,8 +1123,8 @@ later develop commit; FASTag 1.22.0 is the first release on it. FASTag 1.19.0 to
   of the job's conda `libxml2.16.dylib` at start-up, while dozens of FASTag starts before and after in the
   same job loaded it fine. Cause found 2026-12-08 after five such kills in one job (47990606208): the
   killed processes had loaded libxml2 from the OTHER Studio runner's environment while that runner was
-  re-linking it (see "Two runners"); fixed by the test jobs' rpath step, so a kill like this is now a
-  new case to investigate, not a known flake. A kill during a script's first `--help` makes the test
+  re-linking it (see "Two runners"); fixed by the relocatable OpenMS install (the test jobs audit its
+  rpaths), so a kill like this is now a new case to investigate, not a known flake. A kill during a script's first `--help` makes the test
   SKIP (77): no warning and no re-run then.
 - **The nightly (test-matrix.yml) runs a release CLI on its own tag's spec.** Its Windows leg (always a release:
   ci.yml keeps no runnable Windows bundle) ran main's cases against the latest release and failed every night on

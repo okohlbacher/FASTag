@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# macos-local-rpaths.sh [--check] DIR PREFIX [ROOT...]
+# macos-local-rpaths.sh DIR PREFIX [ROOT...]
 #
-# Every Mach-O file under DIR loads its @rpath libraries from this job's own
-# directories only. An LC_RPATH that is absolute and lies outside PREFIX (the
-# job's conda environment) and every ROOT (the job's workspace, ...) belongs to
-# another machine or another runner:
-#   - a conda environment's lib directory (.../envs/<name>/lib) is replaced, at
-#     its place in the search order, by PREFIX/lib (removed when PREFIX/lib is
-#     already in the list);
-#   - any other is removed.
-# A changed file is re-signed ad hoc (install_name_tool voids the signature;
-# arm64 runs nothing unsigned) and verified. Afterwards no Mach-O under DIR may
-# keep a foreign absolute LC_RPATH (exit 1 otherwise). --check only verifies.
+# An audit: every Mach-O file under DIR loads its @rpath libraries from this
+# job's own directories only. An LC_RPATH that is absolute and lies outside
+# PREFIX (the job's conda environment) and every ROOT (the job's workspace, ...)
+# belongs to another machine or another runner: each one is named, and the
+# script exits 1, as it does when DIR holds no Mach-O file at all. It never
+# changes a file.
 #
-# Why (doc/CI.md "Two runners", 2026-12-08): the pinned macOS OpenMS install is
-# built on the Studio's runner mac-studio, so libOpenMS*.dylib search
+# Why (doc/CI.md "Two runners", 2026-12-08): the macOS OpenMS install is built
+# on the Studio's runner mac-studio. Until the pin efc0382897 its
+# libOpenMS*.dylib searched
 # ~/gh-runners/FASTag.noindex/home/micromamba/envs/fastag/lib FIRST. The test
 # runner mac-studio-test is the same macOS user and can read that directory:
 # whenever a build job had its environment there, the test job's FASTag loaded
@@ -22,30 +18,25 @@
 # started while that runner's micromamba was linking (copy, prefix patch, ad-hoc
 # re-sign) libxml2.16.dylib was killed by the kernel: "Code Signature Invalid",
 # CODESIGNING "Invalid Page" in the patched page of libxml2 (ci.yml 47864155360,
-# 47990606208).
+# 47990606208). #340 rewrote such rpaths in the test jobs; since the pin
+# efc0382897 build-openms.sh makes the install relocatable (only @loader_path/,
+# no absolute LC_RPATH), 1.22.0 shipped with it, and the rewrite is gone
+# (2026-12-09). This audit stays: a pinned install that searches another
+# runner's directories fails the test job instead of loading from there.
 #
-# Tools: Apple's, from /usr/bin (the activated conda environment ships cctools
-# and sigtool's codesign, whose behaviour is not this script's contract);
-# RPATHS_INSTALL_NAME_TOOL, RPATHS_OTOOL, RPATHS_CODESIGN override them (tests). Not
-# INSTALL_NAME_TOOL/OTOOL: conda's cctools activation exports those, naming its own
-# arm64-apple-darwin20.0.0-* tools (the first CI run of this script met exactly that). Each change is printed and
-# listed in the job summary: the OpenMS identity (recorded before this runs)
-# describes the pinned bytes, this step changes only LC_RPATHs and the ad-hoc
-# signature of the files it names.
+# Tool: Apple's otool from /usr/bin (the activated conda environment ships
+# cctools, whose behaviour is not this script's contract); RPATHS_OTOOL
+# overrides it (tests). Not OTOOL: conda's cctools activation exports it,
+# naming its own arm64-apple-darwin20.0.0-otool (the first CI run of #340 met
+# exactly that).
 set -euo pipefail
 
-check_only=0
-if [ "${1:-}" = --check ]; then check_only=1; shift; fi
-[ $# -ge 2 ] || { echo "usage: macos-local-rpaths.sh [--check] DIR PREFIX [ROOT...]" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: macos-local-rpaths.sh DIR PREFIX [ROOT...]" >&2; exit 2; }
 dir=$1 prefix=${2%/}; shift 2
 [ -d "$dir" ] || { echo "::error::macos-local-rpaths: no directory $dir"; exit 1; }
 [ -n "$prefix" ] && [ -d "$prefix/lib" ] || { echo "::error::macos-local-rpaths: no $prefix/lib (the conda environment)"; exit 1; }
-INT=${RPATHS_INSTALL_NAME_TOOL:-/usr/bin/install_name_tool}
 OT=${RPATHS_OTOOL:-/usr/bin/otool}
-CS=${RPATHS_CODESIGN:-/usr/bin/codesign}
-for t in "$INT" "$OT" "$CS"; do
-  [ -x "$t" ] || { echo "::error::macos-local-rpaths: no $t"; exit 1; }
-done
+[ -x "$OT" ] || { echo "::error::macos-local-rpaths: no $OT"; exit 1; }
 
 # The roots this job owns, as given and physically resolved (/var vs /private/var).
 roots=()
@@ -101,54 +92,22 @@ is_macho() {
 flist=$(mktemp)
 trap 'rm -f "$flist"' EXIT
 find "$dir" -type f -print0 > "$flist" || { echo "::error::find failed under $dir"; exit 1; }
-changed=0 files=0
+foreign=0 files=0
 while IFS= read -r -d '' f; do
   st=0; is_macho "$f" || st=$?
   [ "$st" = 1 ] && continue
   [ "$st" = 2 ] && { echo "::error::$f is a fat Mach-O: not supported (one slice's rpaths would be checked)"; exit 1; }
   files=$((files + 1))
   rl=$(rpaths "$f") || exit 1
-  list=()
-  while IFS= read -r p; do [ -n "$p" ] && list+=("$p"); done <<<"$rl"
-  [ ${#list[@]} -gt 0 ] || continue
-  args=() have_lib=0 notes=()
-  for p in "${list[@]}"; do [ "${p%/}" = "$prefix/lib" ] && have_lib=1; done
-  for p in "${list[@]}"; do
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
     own "$p" && continue
-    if [ "$check_only" = 1 ]; then
-      echo "::error::$f searches $p (another runner's or machine's directory)"
-      changed=$((changed + 1)); continue
-    fi
-    case "${p%/}" in
-      */envs/*/lib)
-        if [ "$have_lib" = 0 ]; then
-          args+=(-rpath "$p" "$prefix/lib"); have_lib=1; notes+=("$p -> $prefix/lib")
-        else
-          args+=(-delete_rpath "$p"); notes+=("$p removed")
-        fi ;;
-      *) args+=(-delete_rpath "$p"); notes+=("$p removed") ;;
-    esac
-  done
-  [ ${#args[@]} -gt 0 ] || continue
-  # install_name_tool warns that the edit voids the signature; it is re-signed below.
-  if ! out=$("$INT" "${args[@]}" "$f" 2>&1); then
-    printf '%s\n' "$out"; echo "::error::install_name_tool failed on $f"; exit 1
-  fi
-  printf '%s\n' "$out" | grep -v -e 'invalidate the code signature' -e '^$' || true
-  "$CS" --force --sign - "$f"
-  "$CS" --verify "$f"
-  changed=$((changed + 1))
-  for n in "${notes[@]}"; do
-    echo "${f#"$dir"/}: $n"
-    echo "- \`${f#"$dir"/}\`: \`$n\`" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-  done
+    echo "::error::$f searches $p (another runner's or machine's directory)"
+    foreign=$((foreign + 1))
+  done <<<"$rl"
 done < "$flist"
 
-if [ "$check_only" = 1 ]; then
-  [ "$changed" = 0 ] || { echo "::error::$changed foreign LC_RPATH(s) under $dir"; exit 1; }
-  echo "macos-local-rpaths: $files Mach-O file(s) under $dir, every LC_RPATH this job's own"
-  exit 0
-fi
-echo "macos-local-rpaths: $changed of $files Mach-O file(s) under $dir changed"
-# Nothing foreign may remain.
-bash "$0" --check "$dir" "$prefix" "$@"
+[ "$foreign" = 0 ] || { echo "::error::$foreign foreign LC_RPATH(s) under $dir"; exit 1; }
+# Nothing to audit is a broken install or a wrong DIR, never a pass (as build-openms.sh).
+[ "$files" -gt 0 ] || { echo "::error::macos-local-rpaths: no Mach-O file under $dir"; exit 1; }
+echo "macos-local-rpaths: $files Mach-O file(s) under $dir, every LC_RPATH this job's own"
