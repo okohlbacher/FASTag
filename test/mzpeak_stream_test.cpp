@@ -647,7 +647,7 @@ int main()
   }
 
   // E. MS1 spectra keep their place in the run, without peaks; with an OpenMS that can skip them
-  // (PeakFileOptions::setSkipPeaksMSLevels) their peaks are not even decoded, by the stream or by readMzPeakSpectra.
+  // (PeakFileOptions::setSkipPeaksMSLevels) OpenMS hands out none of their peaks, to the stream or to readMzPeakSpectra.
   {
     PeakMap mixed;
     for (Size i = 0; i < 8; ++i)

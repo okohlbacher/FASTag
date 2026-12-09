@@ -54,8 +54,8 @@ namespace FASTag
 
     /// The MzPeakFile of a pass that reads peaks. FASTag reads the peaks of MS2 only (the stream drops the others,
     /// readMzPeakSpectra()'s callers ask for MS2), so the MS1 spectra come without them: they keep their place in the
-    /// run, and OpenMS does not decode their peaks (46 % of a DDA run's peaks). MS3 and above are still decoded and
-    /// dropped (few and small).
+    /// run, and OpenMS does not decode or copy their peaks (it still reads the Parquet row groups they share with
+    /// MS2). MS3 and above are still decoded and dropped (few and small).
     MzPeakFile peakReader()
     {
       MzPeakFile f;
