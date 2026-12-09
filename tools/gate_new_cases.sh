@@ -41,17 +41,18 @@
 # then exactly the appended ones. same_as then says "yes" with an info line
 # naming the rule; a case's "file" line is compared as the reference's (the
 # check prints each accepted file). Every other line stays byte for byte.
-# GATE_APPENDED=0 switches the rule off.
+# GATE_APPENDED=0 switches the rule off. Against refs of 1.21.6 or later (the
+# default refs-1.22.0, and refs-dev since 2026-12-09) it accepts nothing.
 # The references in tools/gate-1.12/refs-dev are those of the pinned release,
-# 1.21.3 (2026-12-07: written by the v1.21.3 linux-x64 bundle on dax, same_as
-# against refs-1.21.3; refs-dev/README.md). Until then they were development
-# references of the 1.12 items (1.12 builds against refs-1.10.0); refs-1.12.0
-# keeps the 1.12.0 set.
+# 1.22.0 (2026-12-09: written by the v1.22.0 linux-x64 bundle on dax, same_as
+# against refs-1.22.0; refs-dev/README.md; 1.21.3 from 2026-12-07). Until then
+# they were development references of the 1.12 items (1.12 builds against
+# refs-1.10.0); refs-1.12.0 keeps the 1.12.0 set.
 #
 # Environment: GATE_NEW_IN (default /scratch/kohlbach/gate-in-1.12),
 # GATE_NEW_REFS (default tools/gate-1.12/refs-dev next to this script),
 # GATE_IDENT_REFS (the gate.sh digests the same_as lines read, default
-# /ceph/ibmi/abi/oliver/fastag-gate/refs-1.21.3, those of the pinned release;
+# /ceph/ibmi/abi/oliver/fastag-gate/refs-1.22.0, those of the pinned release;
 # refs-1.10.0 for the 1.12-era references),
 # GATE_CASES or GATE_NEW_CASES (space-separated subset), GATE_THREADS (default 32),
 # GATE_APPENDED (default 1: the appended-columns rule above).
@@ -62,7 +63,7 @@ APPENDED=${GATE_APPENDED:-1}
 IN_DIR=${GATE_NEW_IN:-/scratch/kohlbach/gate-in-1.12}
 IN_RE=$(printf '%s' "$IN_DIR" | sed 's/[][\\.*^$|]/\\&/g')  # IN_DIR as a literal sed pattern
 REFS=${GATE_NEW_REFS:-$HERE/gate-1.12/refs-dev}
-IDENT_REFS=${GATE_IDENT_REFS:-/ceph/ibmi/abi/oliver/fastag-gate/refs-1.21.3}
+IDENT_REFS=${GATE_IDENT_REFS:-/ceph/ibmi/abi/oliver/fastag-gate/refs-1.22.0}
 THREADS=${GATE_THREADS:-32}
 export OPENMS_TMPDIR=${OPENMS_TMPDIR:-/dev/shm/$USER-tmp}
 export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}

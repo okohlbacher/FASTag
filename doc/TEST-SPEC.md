@@ -285,16 +285,16 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-20 | Removed options and values (data/cli/removed-options.tsv) stop a run with exit 6 and an error that names the replacement, on the command line and in an INI file (1.21) |
 | CLI-X-19 | Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap) |
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
-| CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.21.3) and, at the legacy defaults, against 1.11.0 (#178) |
+| CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.22.0) and, at the legacy defaults, against 1.11.0 (#178) |
 | CLI-X-25 | Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale |
 
 #### Comparisons with a baseline release (#178)
 
 `FASTAG_BASELINE_BIN` names a released FASTag. The node gate
-(`tools/gate_job.sh`, `tools/baseline_identity_gate.sh`) pins **1.21.3**: the
-linux-x64 release bundle in `/ceph/ibmi/abi/oliver/opt/fastag-1.21.3`
-(sha256 of the asset as on GitHub) and a `buildtaxdb` built from the v1.21.3
-tree in `fastag-1.21.3-tools` (the bundles ship none). Until 1.16.6 the pin
+(`tools/gate_job.sh`, `tools/baseline_identity_gate.sh`) pins **1.22.0**: the
+linux-x64 release bundle in `/ceph/ibmi/abi/oliver/opt/fastag-1.22.0`
+(sha256 of the asset as on GitHub) and a `buildtaxdb` built from the v1.22.0
+tree in `fastag-1.22.0-tools` (the bundles ship none). Until 1.16.6 the pin
 was 1.11.0. On main, six of the tests below failed against it
 (`baseline_identity_test`, `recon_ids_test`, `shortlist_cli_test`,
 `charge_cli_test_defaults`, `species_call_cli_test`,
@@ -335,6 +335,32 @@ against `refs-1.21.3`, `baseline_identity_gate.sh` 60 SAME, the 12 ctest
 tests with the baseline required); `tools/gate_new_cases.sh` 7 cases PASS
 against the new `refs-dev`. No run got a compatibility argument.
 
+1.22.0 removed `-gap_groups`, carries the `-delta_out` columns that 1.21.6
+appended, and moved OpenMS to efc0382897, so the pins moved to it on 2026-12-09
+(owner): the node gate (bundle, `buildtaxdb` built against
+`opt/openms-develop-efc03828-vendor`, `refs-1.22.0`, `tools/gate-1.12/refs-dev`)
+and the CI score pin (`.github/env/score-baseline`, whose OpenMS identity is
+main's again, so CI compares at scope `all`). Against 1.21.3, main's interface
+case differed by the removed `-gap_groups` line (`--helphelp`, CTD, INI). The
+node gate failed on those rows. CI's `score_identity_test` only reported them,
+and from #342 on, at scope `scoring`, it left the interface out. Against 1.22.0
+they are SAME. The appended-columns rules (`bc_appended_file`, gate.sh's
+`bc_digest_appended`) accept nothing against 1.22.0 and act only for an older
+baseline. The branch that moved the pins was built on dax against OpenMS
+efc0382897 and compared with the 1.22.0 bundle, at 1975fe09 and again at its
+head, which changes only this text:
+- `score_identity_test`: 274 comparisons SAME (scope `all`; its delegated
+  `baseline_identity_test` 126 SAME, no interface row reported).
+- `baseline_identity_test` on its own: 126 SAME with the 1.22.0 `buildtaxdb`
+  (2 .taxdb equal).
+- `tools/gate_job.sh`: GATE JOB PASS (gate.sh 9 cases against `refs-1.22.0`,
+  `baseline_identity_gate.sh` 60 SAME, the 12 ctest tests with the baseline
+  required).
+- `tools/gate_new_cases.sh`: 7 cases PASS against the new `refs-dev`.
+
+gate.sh and `gate_new_cases.sh` pass with `GATE_APPENDED=0` too. No run got a
+compatibility argument.
+
 A newer pin tests today's default paths; 1.11.0 tested only the legacy ones.
 The pin moves to the newest release when a release changes outputs or option
 descriptions by design. An older baseline still works:
@@ -351,19 +377,19 @@ have no option to undo them, and the rules for them apply only to a baseline
 older than 1.16.0 (one without `-subsume_tags`). `-delta_out` appended columns
 in 1.15.2, so only the baseline's columns are compared (PREFIX). `-glyco_out`
 counts the HexNAc fragment ions only with HexNAc 204.087 since 1.16.0, so it is
-not compared (INFO). Against 1.16.6, 1.18.1 and 1.21.3 the helper adds and
+not compared (INFO). Against 1.16.6, 1.18.1, 1.21.3 and 1.22.0 the helper adds and
 removes nothing, and every file is compared in full. On the gate's PXD inputs
 (`tools/baseline_identity_gate.sh`), 1.11.0 at the legacy values writes the
 same tags in every case. Its placement interpretations differ by design,
 though: for example, it writes `?` where the candidate reads `sub:A->Q`, which
 shows in `recon.tsv`, `delta.tsv`, `massgap.tsv` and the identification files.
-That is a further reason to pin a recent release (1.16.6, 1.18.1, now 1.21.3). The
+That is a further reason to pin a recent release (1.16.6, 1.18.1, 1.21.3, now 1.22.0). The
 fixture tests above pass against 1.11.0.
 
 | Test | Decision |
 |---|---|
-| `baseline_identity_test`, `tools/baseline_identity.sh` | Pinned 1.21.3. The harness's `auto` candidate arguments come from `baseline_compat.sh`, per case. Against a baseline older than 1.16.0, three items are limited. The interface case (`--help`, `--helphelp`, CTD, INI) is reported as INFO and not compared, because 1.15.x changed option descriptions by design (for example `-in` in 1.15.2 and the complement window in 1.15.5). `glyco.tsv` is INFO too. For `delta.tsv`, the baseline's columns are compared. The `label_call` PREFIX rule applies only to a baseline older than 1.12. A run in which nothing was compared fails. `-ini` cannot be compared against a baseline that lacks a table option |
-| `recon_ids_test` | Pinned 1.21.3, with legacy values for an older baseline. No masking added: the mzid ids that differed against 1.11.0 (`OpenMS_…`, `SIL_…`) are content hashes, and they are equal once both binaries make the same run |
+| `baseline_identity_test`, `tools/baseline_identity.sh` | Pinned 1.22.0. The harness's `auto` candidate arguments come from `baseline_compat.sh`, per case. Against a baseline older than 1.16.0, three items are limited. The interface case (`--help`, `--helphelp`, CTD, INI) is reported as INFO and not compared, because 1.15.x changed option descriptions by design (for example `-in` in 1.15.2 and the complement window in 1.15.5). `glyco.tsv` is INFO too. For `delta.tsv`, the baseline's columns are compared. The `label_call` PREFIX rule applies only to a baseline older than 1.12. A run in which nothing was compared fails. `-ini` cannot be compared against a baseline that lacks a table option |
+| `recon_ids_test` | Pinned 1.22.0, with legacy values for an older baseline. No masking added: the mzid ids that differed against 1.11.0 (`OpenMS_…`, `SIL_…`) are content hashes, and they are equal once both binaries make the same run |
 | `shortlist_cli_test` | Restricted to the options the baseline has. `-shortlist_defaults plain`, which pins the pre-recipe defaults, is dropped for a baseline without it, because that baseline behaves as plain. Against a baseline older than 1.16.0, `d.tsv` (`-delta_out`) is compared in the baseline's columns |
 | `charge_cli_test_defaults` | The baseline now makes the candidate's run: `COMMON` and `-subsume_tags off`, filtered. The stored 1.11.0 sha256 digests stay as the legacy anchor. The test fails if `COMMON` stops pinning a changed default. Against 1.16.0 or later, `delta.tsv` and `label.tsv` are compared in full; against an older baseline, only their 1.11 parts are |
 | `species_orientation_cli_test`, `species_call_cli_test` | Same arguments for both binaries, filtered. Against an older baseline, the candidate's forward (absent) run is repeated at the legacy values and compared. With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails the test, as in the others |
@@ -372,9 +398,12 @@ fixture tests above pass against 1.11.0.
 | `profile_cli_test` | Comparison unchanged (it passes against 1.11.0 and 1.16.6). With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails it |
 | `score_identity_test` (`FASTAG_SCORE_BASELINE_BIN`) | Both binaries run the same options. Until 1.20 the gapped-cutoff probe and its cases ran at `-gaps_da on` when the score baseline had the option; 1.21 removed `-gaps_da`, so the cutoff cases read the gapped rows of the ppm fixture |
 
-Step 1 (`gate.sh`) compares with `refs-1.21.3`, the digests of the same 1.21.3
-bundle, written on node dax with `gate.sh --refs` (as `refs-1.16.6` was on data,
-with pyarrow 25.0.1). `gate.sh` gives a binary whose `--helphelp` lists
+Step 1 (`gate.sh`) compares with `refs-1.22.0`, the digests of the same 1.22.0
+bundle, written on node dax with `gate.sh --refs` (as `refs-1.21.3` was, and
+`refs-1.16.6` on data, with pyarrow 25.0.1). A candidate is built against the
+OpenMS of the pinned release (`opt/openms-develop-efc03828-vendor` for 1.22.0):
+the mzPeak export records OpenMS's version and terms, so `out_spectra_mzpeak`
+differs on another OpenMS. `gate.sh` gives a binary whose `--helphelp` lists
 `-columns` (1.21 and later) the 1.21 spelling of its cases (`-columns proforma
 res_conf`, `-species_out` without `-species`); older binaries keep the old one. The
 1.10.0 refs differed in 5 of 9 cases on 1.16.x, because defaults changed by
