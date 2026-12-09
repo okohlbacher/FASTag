@@ -22,8 +22,12 @@
 # probe's peak pass reads every drawn candidate: 3 opens, 2 peak passes. The tags, the QC report and the digest
 # report are the same on every path, and the Orbitrap run's tags equal the mzML's (the ion-trap archive's:
 # mzpeak_tolerance_by_analyzer). -complement_window auto is refused for mzPeak input (exit 6), so the counts hold
-# for every window an mzPeak run accepts. With FASTAG_BASELINE_BIN, the -out_spectra export (.mzpeak members and
-# .mzML bytes) equals the baseline's.
+# for every window an mzPeak run accepts. With FASTAG_BASELINE_BIN, the -out_spectra export (.mzpeak members, and
+# the .mzML with the run's time stamps, checksum and FASTag's version masked) equals the baseline's; with
+# FASTAG_BASELINE_REQUIRED=1 (tools/gate_job.sh) a missing baseline or python3 fails the test. Both archives hold
+# MS2 only and no spectrum parameter but the filter string (OpenMS's writer stores no other), so the comparison does
+# not reach the parameter order of an archive whose MS2 carry a parameter the MS1 lack ahead of a shared one: that
+# order changed in 1.23.0 (CHANGELOG), and only an archive from another converter (mzpeak-convert) shows it.
 #
 # The archives: the fixture (139 MS2, ion-trap filter strings) written whole by -out_spectra, and a copy without
 # filter strings, which the run instrument (an Orbitrap) classes as no ion trap.
@@ -96,6 +100,15 @@ ck "failed metadata pass: the acquisition check's own probe + every candidate's 
    "opens=3 peak_passes=2"
 ck "failed metadata pass: the same acquisition call" "$(grep '^Acquisition check: ' "$OUT/o_fb.log")" \
    "$(grep '^Acquisition check: ' "$OUT/o.log")"
+# On the ion-trap archive the peak pass must read every drawn candidate: the probe then measures the same window.
+FASTAG_TEST_HOOKS=1 FASTAG_TEST_FAIL_MZPEAK_SCREEN=1 run i_fb -in "$OUT/itms.mzpeak" -out "$OUT/i_fb.tsv" -threads 4
+ck "failed metadata pass, ion trap: exit 0" "$?" "0"
+ck "failed metadata pass, ion trap: 3 opens, 2 peak passes" "$(passes i_fb)" "opens=3 peak_passes=2"
+ck "failed metadata pass, ion trap: the same probe (window, draw)" \
+   "$(grep '^Tolerance by analyzer: ion-trap MS2 at ' "$OUT/i_fb.log")" \
+   "$(grep '^Tolerance by analyzer: ion-trap MS2 at ' "$OUT/i.log")"
+ck "failed metadata pass, ion trap: the probe draw found 139 ion-trap MS2" \
+   "$(grep -c 'The probe draw found 139 ion-trap MS2' "$OUT/i_fb.log")" "1"
 run o_auto -in "$OUT/orbi.mzpeak" -out "$OUT/o_auto.tsv" -threads 4 -complement_window auto
 ck "-complement_window auto: refused for mzPeak (exit 6)" "$?" "6"
 ck "-complement_window auto: the refusal names the inputs" \
@@ -108,15 +121,29 @@ for r in o_off o_uni; do
   identical "Orbitrap: $r digest report == default" "$OUT/o.dg.tsv" "$OUT/$r.dg.tsv"
 done
 identical "ion trap: -acquisition_check off == default" "$OUT/i.tsv" "$OUT/i_off.tsv"
+identical "ion trap: failed metadata pass == default" "$OUT/i.tsv" "$OUT/i_fb.tsv"
 run om -in "$OUT/orbi.mzML" -out "$OUT/om.tsv" -threads 4
 ck "Orbitrap mzML run exits 0" "$?" "0"
 identical "Orbitrap: tags from the archive == tags from the mzML" "$OUT/om.tsv" "$OUT/o.tsv"
 ck "Orbitrap run: no ion-trap MS2" "$(grep -c '^Tolerance by analyzer: 0 ion-trap MS2 tagged at' "$OUT/o.log")" "1"
 
-# The export against the baseline (a release before the screen): the archive's members and the mzML's bytes. The
-# order of an exported spectrum's parameters follows the order in which the process first met their names.
+# The export against the baseline (a release before the screen): the archive's members and the mzML. The mzML
+# carries the run's completion time (minute resolution: two runs straddling a minute differ), the checksum over
+# it, and FASTag's version (in the data processing's software), so those are masked, with the index offsets a
+# version of another length moves (tools/baseline_canon.py masks the same). The order of an exported spectrum's
+# parameters follows the order in which the process first met their names (see the header).
 PY=${FASTAG_PYTHON:-python3}
-if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "$FASTAG_BASELINE_BIN" ] && command -v "$PY" >/dev/null 2>&1; then
+mzml_masked() { tr -d '\r' < "$1" | sed -E 's/completionTime="[^"]*"//; s/(name="completion time" value=")[^"]*"/\1"/; s/<fileChecksum>[^<]*</<fileChecksum></; s/(<software id="so_dp_[^"]*" version=")[^"]*"/\1"/; s/(<offset [^>]*>)[0-9]+</\1</; s/(<indexListOffset>)[0-9]+</\1</'; }
+masked_same() {
+  if cmp -s <(mzml_masked "$2") <(mzml_masked "$3"); then echo "  ok   $1"
+  else echo "  FAIL $1: $2 and $3 differ"; diff <(mzml_masked "$2") <(mzml_masked "$3") | head -10; fail=1; fi
+}
+if [ -z "${FASTAG_BASELINE_BIN:-}" ] || [ ! -x "${FASTAG_BASELINE_BIN:-}" ] || ! command -v "$PY" >/dev/null 2>&1; then
+  if [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
+    echo "  FAIL FASTAG_BASELINE_REQUIRED=1 but no executable FASTAG_BASELINE_BIN or no $PY: the export is not compared"
+    fail=1
+  fi
+else
   for a in orbi itms; do
     for side in new base; do
       b="$BIN"; [ $side = base ] && b="$FASTAG_BASELINE_BIN"
@@ -125,7 +152,8 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "$FASTAG_BASELINE_BIN" ] && command
           && "$b" -in "$OUT/$a.mzpeak" -out t1.tsv -out_spectra s.mzML -threads 1 > log1 2>&1 ) \
         || { echo "  FAIL $a: the $side export run failed"; fail=1; }
     done
-    identical "$a: -out_spectra .mzML (-threads 1) == baseline" "$OUT/x_$a.new/s.mzML" "$OUT/x_$a.base/s.mzML"
+    masked_same "$a: -out_spectra .mzML (-threads 1) == baseline (time, checksum, version masked)" \
+      "$OUT/x_$a.new/s.mzML" "$OUT/x_$a.base/s.mzML"
     ck "$a: -out_spectra .mzpeak members == baseline" "$("$PY" -I - "$OUT/x_$a.new/s.mzpeak" "$OUT/x_$a.base/s.mzpeak" <<'PYEOF'
 import sys, zipfile
 a, b = (zipfile.ZipFile(p) for p in sys.argv[1:3])

@@ -507,10 +507,15 @@ unusable and is counted in its own warning.
 ### mzPeak
 
 mzPeak is a Parquet-backed format (Parquet tables in a ZIP container). FASTag
-reads and writes it through OpenMS's `MzPeakFile`. The archive is read once,
-front to back, by OpenMS's decoding threads, while FASTag's tagging threads take
-the spectra from it as they arrive; MS1 peaks are dropped on read, since
-nothing uses them.
+reads and writes it through OpenMS's `MzPeakFile`. The tagging stream reads the
+archive front to back with OpenMS's decoding threads, starting at the open,
+while FASTag's tagging threads take the spectra from it as they arrive; MS1
+peaks are dropped on read, since nothing uses them. Every other read is a pass
+of its own over the whole archive: one metadata-only pass for the acquisition
+check and the ion-trap probe's candidate screen, a peak pass for the screened
+candidates only when the screen keeps one (an ion-trap MS2), and one more for
+`-out_spectra`. An Orbitrap run thus opens its archive twice, an ion-trap run
+three times (CHANGELOG 1.23.0 has the counts per option).
 
 **Profile MS2 is centroided on read.** Archives converted from raw files
 routinely store profile MS2 with an empty centroid facet, and tagging profile
@@ -529,7 +534,8 @@ commit above):
   1.21).
 - `-subsample` reads the whole archive and
   drop the spectra not chosen; they cannot skip ahead.
-- `-out_spectra` with an mzPeak input reads the archive a second time.
+- `-out_spectra` with an mzPeak input reads the archive once more, with its
+  peaks.
 - `-out_spectra` to `.mzpeak` holds the spectra it writes in memory, and the
   archive carries peaks, MS level, retention time, polarity, native IDs,
   precursors and source files, but no activation, chromatograms, instrument

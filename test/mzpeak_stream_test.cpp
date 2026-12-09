@@ -7,7 +7,8 @@
 // way the tagging loop does: from several threads in monotonic chunks, with a
 // subsampling mask and a window small enough to make the reader wait. It also
 // checks the copies kept for the tolerance probe, readMzPeakSpectra(), the
-// error of an unreadable archive and abort(): a take() after it throws, one
+// error of an unreadable archive, a read error after the size is known (C2:
+// finish() reports it, size() does not) and abort(): a take() after it throws, one
 // blocked in take() when it comes returns (D2), and the reader stops also
 // while it passes spectra outside the mask (E).
 // And it checks the metadata-only pass FASTag screens the ion-trap probe's
@@ -37,6 +38,7 @@
 #include <fstream>
 #include <future>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <numeric>
@@ -69,6 +71,41 @@ namespace
     std::lock_guard<std::mutex> lock(check_mutex);
     std::cerr << "FAIL: " << what << "\n";
     ++failures;
+  }
+
+  /// Overwrites 4 KiB in the middle of the stored (uncompressed) member
+  /// spectra_peaks.parquet of ZIP archive @p path, found through the central
+  /// directory. False when the member is missing or compressed.
+  bool damagePeakMember(const std::string& path)
+  {
+    std::fstream f(path, std::ios::in | std::ios::out | std::ios::binary);
+    if (!f) return false;
+    std::vector<unsigned char> buf((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    const auto u16 = [&buf](std::size_t at) { return static_cast<std::size_t>(buf[at] | (buf[at + 1] << 8)); };
+    const auto u32 = [&buf, &u16](std::size_t at) { return u16(at) | (u16(at + 2) << 16); };
+    const std::string want = "spectra_peaks.parquet";
+    for (std::size_t at = 0; at + 46 <= buf.size(); ++at)
+    {
+      if (buf[at] != 'P' || buf[at + 1] != 'K' || buf[at + 2] != 1 || buf[at + 3] != 2) continue;
+      const std::size_t name_len = u16(at + 28);
+      if (at + 46 + name_len > buf.size()
+          || std::string(buf.begin() + static_cast<long>(at + 46), buf.begin() + static_cast<long>(at + 46 + name_len))
+                 != want)
+        continue;
+      if (u16(at + 10) != 0) return false;  // compressed
+      const std::size_t size = u32(at + 20);
+      const std::size_t local = u32(at + 42);
+      if (local + 30 > buf.size()) return false;
+      const std::size_t start = local + 30 + u16(local + 26) + u16(local + 28);
+      const std::size_t len = std::min<std::size_t>(4096, size / 4);
+      if (len == 0 || start + size > buf.size()) return false;
+      f.clear();
+      f.seekp(static_cast<std::streamoff>(start + size / 2 - len / 2));
+      const std::string junk(len, static_cast<char>(0xa5));
+      f.write(junk.data(), static_cast<std::streamsize>(len));
+      return static_cast<bool>(f);
+    }
+    return false;
   }
 
   /// A profile MS2: Gaussian peaks sampled every 0.002 Th.
@@ -244,6 +281,54 @@ int main()
       threw = true;
     }
     check(threw, "an unreadable archive throws from size()");
+  }
+
+  // C2. A read error after the size is known (the peak member damaged in its
+  // middle, as test/mzpeak_passes_test.sh damages it): finish() reports it,
+  // size() does not. FASTag starts the stream at the open and asks size()
+  // again later; a size() that rethrew would let a decode error pre-empt the
+  // acquisition check (exit 3 instead of 11 on a raw-DIA run). Asked after
+  // finish(), when the error is certainly set, so not timing-dependent.
+  {
+    const std::string damaged = (dir / "damaged.mzpeak").string();
+    fs::copy_file(archive, damaged, fs::copy_options::overwrite_existing);
+    const bool ok = damagePeakMember(damaged);
+    check(ok, "the fixture archive's peak member is stored and could be damaged");
+    if (ok)
+    {
+      FASTag::MzPeakStream stream(damaged, 1, 8);
+      std::size_t first = 0;
+      try
+      {
+        first = stream.size();
+      }
+      catch (const Exception::BaseException& e)
+      {
+        check(false, std::string("damaged peaks: size() before start() threw: ") + e.what());
+      }
+      check(first == n, "damaged peaks: size() is the spectrum count");
+      // Every spectrum outside the mask: the reader holds none and runs on
+      // into the damaged peaks without a taker.
+      stream.start(std::vector<char>(n, 0), {});
+      bool threw = false;
+      try
+      {
+        stream.finish();
+      }
+      catch (const Exception::BaseException&)
+      {
+        threw = true;
+      }
+      check(threw, "damaged peaks: finish() reports the read error");
+      try
+      {
+        check(stream.size() == n, "damaged peaks: size() after the error is still the spectrum count");
+      }
+      catch (const Exception::BaseException& e)
+      {
+        check(false, std::string("damaged peaks: size() after the read error threw: ") + e.what());
+      }
+    }
   }
 
   // D. abort(): a waiting take() throws, and the reader stops.

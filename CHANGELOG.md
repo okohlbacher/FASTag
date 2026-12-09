@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased (1.22.1)
+## Unreleased (1.23.0)
 
-mzPeak input is faster; every output is byte-identical to 1.22.0.
+mzPeak input is faster. Every output is byte-identical to 1.22.0 but one: in an `-out_spectra` `.mzML` written from
+an mzPeak archive whose MS2 carry a parameter the MS1 lack ahead of one they share, the order of a spectrum's
+parameters can differ (the content is the same; see Changed). A minor release, as output bytes change.
 
 ### Changed
 
@@ -24,6 +26,16 @@ mzPeak input is faster; every output is byte-identical to 1.22.0.
   now repeat as often as the archive is opened: twice instead of three times on an Orbitrap run, three times instead
   of twice on an ion-trap run under `-acquisition_check off`, once more when the metadata pass fails (so OpenMS's
   `<...> occurred N times` line counts differently).
+- **`-out_spectra` `.mzML` from mzPeak: parameter order.** OpenMS writes a spectrum's parameters in the order in
+  which the process first met their names. 1.22.0 met them first in the acquisition check's MS2-only probe, so an
+  MS2's own parameters came first; now the tagging stream and the metadata pass read the run from its first
+  spectrum, so a parameter the leading MS1 carry comes first. Example: a Thermo archive (converted with
+  `mzpeak-convert`) whose MS2 carry `[Thermo Trailer Extra]Charge State:` and `Monoisotopic M/Z:` ahead of
+  `Ion Injection Time (ms):`, which the MS1 carry too: 1.22.0 writes them in that order, 1.23.0 writes
+  `Ion Injection Time (ms):` first. The values, the tags and every other output are unchanged; under
+  `-acquisition_check off` (both releases met the names in the stream first) the bytes are equal. Not seen on the
+  archives measured (PXD003531, PXD064064, the gate's mixed ThermoRawFileParser run), nor on archives OpenMS writes,
+  which store no spectrum parameter but the filter string.
 - **mzPeak errors.** When the screen keeps no candidate (a run without ion-trap MS2), no peak pass runs before
   tagging, as under `-uniform_tolerance` already: a damaged peak array is found by the tagging stream, after the
   outputs were staged. The run still exits 3 (INPUT_FILE_CORRUPT) and leaves no output, but a refusal checked in
