@@ -2626,10 +2626,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     try
     {
       const auto a = std::chrono::steady_clock::now();
-      // The window: every thread's chunk, plus 4,096 spectra of slack. While
-      // it is full, MzPeakFile holds its current decode batch (2,048
-      // spectra, MS1 with their peaks) beside it, so up to window + 2,048
-      // decoded spectra are in memory.
+      // The window: every thread's chunk, plus 4,096 spectra of slack. It
+      // bounds what the stream holds: at most window untaken spectra, plus
+      // the decode batch MzPeakFile holds beside it while it waits (2,048
+      // spectra, MS1 with their peaks). It is not a bound for the process:
+      // the stream also keeps the tolerance probe's copies (up to 64), and
+      // the probe's candidate pass, while it runs, holds a decode batch of
+      // its own and the accepted candidates (held).
       mzs = std::make_unique<FASTag::MzPeakStream>(
           in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096);
       // Started right away, the stream fills its window while the
@@ -2938,6 +2941,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     mzpeak_screened = true;
     try
     {
+      // Test hook (test/mzpeak_passes_test.sh, test/acquisition_cli_test.sh,
+      // with FASTAG_TEST_HOOKS=1): the pass fails, before it opens the archive.
+      const char* hooks = std::getenv("FASTAG_TEST_HOOKS");
+      if (hooks && std::strcmp(hooks, "1") == 0 && std::getenv("FASTAG_TEST_FAIL_MZPEAK_SCREEN"))
+        throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, in,
+                                    "FASTAG_TEST_FAIL_MZPEAK_SCREEN: the metadata pass fails");
       mzpeak_screen = FASTag::screenMzPeakMetadata(
           in, mzpeak_decode_threads, probe_cand,
           [&](const MSSpectrum& s) {
@@ -3331,9 +3340,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // -uniform_tolerance: a corrupt peak array is then found by the
       // tagging stream, after the outputs are staged. The run still exits
       // INPUT_FILE_CORRUPT and drops its outputs, but a refusal checked in
-      // between (-census_ids, an output that cannot be written) may be
-      // reported first. Without a screen (its pass failed) every candidate
-      // is read, and this pass reports the error.
+      // between (a -census_ids file refused on load, an argument refusal, an
+      // output that cannot be written, the per-peak ion-mobility refusal of
+      // -out_spectra .mzpeak) may be reported first. Without a screen (its
+      // pass failed) every candidate is read, and this pass reports the
+      // error.
       if (!mzpeak_screened) screen_mzpeak(nullptr);
       const auto a = std::chrono::steady_clock::now();
       if (mzpeak_screen) cand_idx = std::move(mzpeak_screen->kept);

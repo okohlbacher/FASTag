@@ -10,23 +10,31 @@ mzPeak input is faster; every output is byte-identical to 1.22.0.
   three times before tagging (the tagging stream, the acquisition check, the per-analyser tolerance's ion-trap
   probe), and the probe's pass decoded the peaks of every spectrum, also on a run without ion-trap MS2. Now one
   metadata-only pass collects the acquisition check's MS2 and screens the probe's candidate draw by their metadata;
-  the peak pass runs only when the screen keeps a candidate (an ion-trap MS2); and the tagging stream starts right
-  after the open, while the check and the probe run. An Orbitrap run now opens its archive twice and decodes its
+  the peak pass (which still decodes every spectrum, keeping the screened candidates) runs only when the screen keeps
+  a candidate (an ion-trap MS2); and the tagging stream starts right after the open, while the check and the probe
+  run. An Orbitrap run now opens its archive twice and decodes its
   peaks once, an ion-trap run three times and twice (`-out_spectra` adds its export pass, as before). Measured on node
   data against 1.22.0 (with the prototype of this change, PXD003531 point and chunked archives, 27,345 MS2, and
   PXD064064 `1st_DDA_phospho_0_4`, 166,697 spectra): wall time 7-12 % lower at 1 thread and 16-39 % lower at 16-128
   threads, peak memory 5-36 % lower, the tags byte-identical in all 312 runs. stderr: the
   `Tolerance by analyzer: mzPeak probe pass` seconds include the screen, also where it shares the acquisition
-  check's pass; under `FASTAG_TIMING` a line `FASTAG_MZPEAK opens=<n> peak_passes=<m>` counts the passes.
+  check's pass; under `FASTAG_TIMING` a line `FASTAG_MZPEAK opens=<n> peak_passes=<m>` counts the passes. Warnings
+  the readers print on every open of an archive (OpenMS's `MzPeakFile: the product of chromatogram ... could not be
+  read` for an SRM/MRM chromatogram, the mzPeak library's notes on orphaned precursor, selected-ion or scan rows)
+  now repeat as often as the archive is opened: twice instead of three times on an Orbitrap run, three times instead
+  of twice on an ion-trap run under `-acquisition_check off`, once more when the metadata pass fails (so OpenMS's
+  `<...> occurred N times` line counts differently).
 - **mzPeak errors.** When the screen keeps no candidate (a run without ion-trap MS2), no peak pass runs before
   tagging, as under `-uniform_tolerance` already: a damaged peak array is found by the tagging stream, after the
   outputs were staged. The run still exits 3 (INPUT_FILE_CORRUPT) and leaves no output, but a refusal checked in
-  between can now be reported first: `-census_ids` naming mostly foreign spectra (exit 11) or an output that cannot
-  be written (exit 5). The metadata pass reads every spectrum, where the acquisition check stopped after its MS2; if
-  it fails, the check reads the run on its own as before, so a raw-DIA run is still refused (exit 11, the same
-  `Acquisition check:` line) and a read error is reported as before (exit 3), and the probe's peak pass then reads
-  every candidate, as before. The mzPeak reader, now running from the open, stops at the next spectrum when the run
-  is refused or fails, also among spectra outside the `-subsample` mask.
+  between can now be reported first: a `-census_ids` file refused on load or by `-census_ids_exact` (exit 11),
+  clashing output paths or another argument refusal (exit 6), an output that cannot be written (exit 5), or, during
+  tagging, the per-peak ion-mobility refusal of `-out_spectra` `.mzpeak` (exit 11). The metadata pass reads every
+  spectrum, where the acquisition check stopped after its MS2; if it fails, the check reads the run on its own as
+  before, so a raw-DIA run is still refused (exit 11, the same `Acquisition check:` line) and a read error is
+  reported as before (exit 3), and the probe's peak pass then reads every candidate, as before. The mzPeak reader,
+  now running from the open, stops within the decode batch it is in (at most 2,048 spectra) when the run is refused
+  or fails, also among spectra outside the `-subsample` mask.
 
 ## 1.22.0 (2026-12-09)
 

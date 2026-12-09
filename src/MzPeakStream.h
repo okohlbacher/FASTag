@@ -80,6 +80,7 @@ namespace FASTag
 
       @return the number of spectra the archive announces
       @throw OpenMS::Exception::BaseException the reader's error (non-OpenMS errors as ParseError), if it failed
+             before the size was known; a later error is left to take() and finish()
     */
     std::size_t size();
     /// @brief The run-level settings (valid once size() has returned).
@@ -190,6 +191,7 @@ namespace FASTag
     std::exception_ptr error_;
     std::size_t expected_ = 0;
     std::size_t next_ = 0;      ///< reader thread only: index of the next spectrum
+    bool peaks_seen_ = false;   ///< reader thread only: mzPeakPasses() counted this pass's peaks
     std::size_t produced_ = 0;  ///< spectra below have been read (mutex_)
     std::size_t held_ = 0;      ///< untaken spectra in slots_ (mutex_)
     std::size_t waiting_[STRIPES] = {};  ///< take()s waiting, per stripe (mutex_)
@@ -269,7 +271,7 @@ namespace FASTag
   struct MzPeakPasses
   {
     std::size_t opens = 0;        ///< MzPeakFile::transform() calls: each opens the archive and reads its index
-    std::size_t peak_passes = 0;  ///< of those, the ones that decode peaks
+    std::size_t peak_passes = 0;  ///< of those, the ones that handed out a spectrum with peaks
   };
   /// @brief The passes counted so far, by every reader of this file.
   /// @return the counts

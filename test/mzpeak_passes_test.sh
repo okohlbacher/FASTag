@@ -16,8 +16,14 @@
 # so an Orbitrap run opens the archive twice and decodes its peaks once (1.22.0: 3 opens, 2 peak passes), an
 # ion-trap run three times and twice. -acquisition_check off leaves the screen a pass of its own (same counts);
 # -uniform_tolerance has no probe, so no screen: the stream and the acquisition check's own probe (2 and 1);
-# both together read the archive once. -out_spectra adds one peak pass (the export). The tags are the same on
-# every path, and those of an Orbitrap run equal the mzML's (the ion-trap archive's: mzpeak_tolerance_by_analyzer).
+# both together read the archive once. -out_spectra adds one peak pass (the export). A peak pass is counted when a
+# pass hands out a spectrum with peaks, not by what its caller asked for. When the metadata pass fails (test hook
+# FASTAG_TEST_FAIL_MZPEAK_SCREEN, with FASTAG_TEST_HOOKS=1) the acquisition check reads its own probe and the
+# probe's peak pass reads every drawn candidate: 3 opens, 2 peak passes. The tags, the QC report and the digest
+# report are the same on every path, and the Orbitrap run's tags equal the mzML's (the ion-trap archive's:
+# mzpeak_tolerance_by_analyzer). -complement_window auto is refused for mzPeak input (exit 6), so the counts hold
+# for every window an mzPeak run accepts. With FASTAG_BASELINE_BIN, the -out_spectra export (.mzpeak members and
+# .mzML bytes) equals the baseline's.
 #
 # The archives: the fixture (139 MS2, ion-trap filter strings) written whole by -out_spectra, and a copy without
 # filter strings, which the run instrument (an Orbitrap) classes as no ion trap.
@@ -63,7 +69,7 @@ run wo -in "$OUT/orbi.mzML" -out "$OUT/wo.tsv" -out_spectra "$OUT/orbi.mzpeak" "
 ck "Orbitrap archive written" "$?" "0"
 
 # The counts.
-run o -in "$OUT/orbi.mzpeak" -out "$OUT/o.tsv" -threads 4
+run o -in "$OUT/orbi.mzpeak" -out "$OUT/o.tsv" -qc_out "$OUT/o.qc.tsv" -digest_out "$OUT/o.dg.tsv" -threads 4
 ck "Orbitrap run exits 0" "$?" "0"
 ck "Orbitrap run: stream + one metadata pass, no candidate peak pass" "$(passes o)" "opens=2 peak_passes=1"
 ck "Orbitrap run: the probe pass line, once" "$(probe_lines o)" "1"
@@ -71,25 +77,64 @@ run i -in "$OUT/itms.mzpeak" -out "$OUT/i.tsv" -threads 4
 ck "ion-trap run exits 0" "$?" "0"
 ck "ion-trap run: stream + one metadata pass + the candidates' peak pass" "$(passes i)" "opens=3 peak_passes=2"
 ck "ion-trap run: the probe pass line, once" "$(probe_lines i)" "1"
-run o_off -in "$OUT/orbi.mzpeak" -out "$OUT/o_off.tsv" -threads 4 -acquisition_check off
+run o_off -in "$OUT/orbi.mzpeak" -out "$OUT/o_off.tsv" -qc_out "$OUT/o_off.qc.tsv" -digest_out "$OUT/o_off.dg.tsv" \
+    -threads 4 -acquisition_check off
 ck "-acquisition_check off: the screen in a pass of its own" "$(passes o_off)" "opens=2 peak_passes=1"
 run i_off -in "$OUT/itms.mzpeak" -out "$OUT/i_off.tsv" -threads 4 -acquisition_check off
 ck "-acquisition_check off, ion trap: screen + candidates" "$(passes i_off)" "opens=3 peak_passes=2"
-run o_uni -in "$OUT/orbi.mzpeak" -out "$OUT/o_uni.tsv" -threads 4 -uniform_tolerance
+run o_uni -in "$OUT/orbi.mzpeak" -out "$OUT/o_uni.tsv" -qc_out "$OUT/o_uni.qc.tsv" -digest_out "$OUT/o_uni.dg.tsv" \
+    -threads 4 -uniform_tolerance
 ck "-uniform_tolerance: no screen, the acquisition check's own probe" "$(passes o_uni)" "opens=2 peak_passes=1"
 ck "-uniform_tolerance: no probe pass line" "$(probe_lines o_uni)" "0"
 run o_min -in "$OUT/orbi.mzpeak" -out "$OUT/o_min.tsv" -threads 4 -uniform_tolerance -acquisition_check off
 ck "-uniform_tolerance -acquisition_check off: the stream alone" "$(passes o_min)" "opens=1 peak_passes=1"
 run o_exp -in "$OUT/orbi.mzpeak" -out "$OUT/o_exp.tsv" -out_spectra "$OUT/o_exp.mzpeak" -threads 4
 ck "-out_spectra: one more peak pass (the export)" "$(passes o_exp)" "opens=3 peak_passes=2"
+FASTAG_TEST_HOOKS=1 FASTAG_TEST_FAIL_MZPEAK_SCREEN=1 run o_fb -in "$OUT/orbi.mzpeak" -out "$OUT/o_fb.tsv" -threads 4
+ck "failed metadata pass: exit 0" "$?" "0"
+ck "failed metadata pass: the acquisition check's own probe + every candidate's peak pass" "$(passes o_fb)" \
+   "opens=3 peak_passes=2"
+ck "failed metadata pass: the same acquisition call" "$(grep '^Acquisition check: ' "$OUT/o_fb.log")" \
+   "$(grep '^Acquisition check: ' "$OUT/o.log")"
+run o_auto -in "$OUT/orbi.mzpeak" -out "$OUT/o_auto.tsv" -threads 4 -complement_window auto
+ck "-complement_window auto: refused for mzPeak (exit 6)" "$?" "6"
+ck "-complement_window auto: the refusal names the inputs" \
+   "$(grep -c 'complement_window auto needs mzML or MGF input' "$OUT/o_auto.log")" "1"
 
 # The same tags on every path; the Orbitrap archive's equal the mzML's.
-for r in o_off o_uni o_min o_exp; do identical "Orbitrap: $r == default" "$OUT/o.tsv" "$OUT/$r.tsv"; done
+for r in o_off o_uni o_min o_exp o_fb; do identical "Orbitrap: $r == default" "$OUT/o.tsv" "$OUT/$r.tsv"; done
+for r in o_off o_uni; do
+  identical "Orbitrap: $r QC report == default" "$OUT/o.qc.tsv" "$OUT/$r.qc.tsv"
+  identical "Orbitrap: $r digest report == default" "$OUT/o.dg.tsv" "$OUT/$r.dg.tsv"
+done
 identical "ion trap: -acquisition_check off == default" "$OUT/i.tsv" "$OUT/i_off.tsv"
 run om -in "$OUT/orbi.mzML" -out "$OUT/om.tsv" -threads 4
 ck "Orbitrap mzML run exits 0" "$?" "0"
 identical "Orbitrap: tags from the archive == tags from the mzML" "$OUT/om.tsv" "$OUT/o.tsv"
 ck "Orbitrap run: no ion-trap MS2" "$(grep -c '^Tolerance by analyzer: 0 ion-trap MS2 tagged at' "$OUT/o.log")" "1"
+
+# The export against the baseline (a release before the screen): the archive's members and the mzML's bytes. The
+# order of an exported spectrum's parameters follows the order in which the process first met their names.
+PY=${FASTAG_PYTHON:-python3}
+if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "$FASTAG_BASELINE_BIN" ] && command -v "$PY" >/dev/null 2>&1; then
+  for a in orbi itms; do
+    for side in new base; do
+      b="$BIN"; [ $side = base ] && b="$FASTAG_BASELINE_BIN"
+      mkdir -p "$OUT/x_$a.$side"
+      ( cd "$OUT/x_$a.$side" && "$b" -in "$OUT/$a.mzpeak" -out t.tsv -out_spectra s.mzpeak -threads 4 > log 2>&1 \
+          && "$b" -in "$OUT/$a.mzpeak" -out t1.tsv -out_spectra s.mzML -threads 1 > log1 2>&1 ) \
+        || { echo "  FAIL $a: the $side export run failed"; fail=1; }
+    done
+    identical "$a: -out_spectra .mzML (-threads 1) == baseline" "$OUT/x_$a.new/s.mzML" "$OUT/x_$a.base/s.mzML"
+    ck "$a: -out_spectra .mzpeak members == baseline" "$("$PY" -I - "$OUT/x_$a.new/s.mzpeak" "$OUT/x_$a.base/s.mzpeak" <<'PYEOF'
+import sys, zipfile
+a, b = (zipfile.ZipFile(p) for p in sys.argv[1:3])
+na, nb = [i.filename for i in a.infolist()], [i.filename for i in b.infolist()]
+print("same" if na == nb and all(a.read(n) == b.read(n) for n in na) else "differ")
+PYEOF
+)" "same"
+  done
+fi
 
 # Corrupt archives: exit 3, the archive named, nothing left behind.
 corrupt() {  # corrupt <name> <archive>: exit 3, no output, no temporary
@@ -110,7 +155,6 @@ corrupt() {  # corrupt <name> <archive>: exit 3, no output, no temporary
 SIZE=$(wc -c < "$OUT/orbi.mzpeak" | tr -d ' ')
 head -c $((SIZE / 2)) "$OUT/orbi.mzpeak" > "$OUT/truncated.mzpeak"
 corrupt truncated "$OUT/truncated.mzpeak"
-PY=${FASTAG_PYTHON:-python3}
 damage() {  # damage <archive> <copy>: the peak member is stored, not compressed: overwrite 4 KiB in its middle
   cp "$1" "$2"
   "$PY" -I - "$2" <<'PYEOF'

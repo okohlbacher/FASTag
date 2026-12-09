@@ -7,8 +7,9 @@
 // way the tagging loop does: from several threads in monotonic chunks, with a
 // subsampling mask and a window small enough to make the reader wait. It also
 // checks the copies kept for the tolerance probe, readMzPeakSpectra(), the
-// error of an unreadable archive and abort(): a waiting take() throws, and the
-// reader stops at once also while it passes spectra outside the mask (E).
+// error of an unreadable archive and abort(): a take() after it throws, one
+// blocked in take() when it comes returns (D2), and the reader stops also
+// while it passes spectra outside the mask (E).
 // And it checks the metadata-only pass FASTag screens the ion-trap probe's
 // candidates and collects the acquisition probe with
 // (screenMzPeakMetadata()): spectrum by spectrum, the MS level, the
@@ -20,6 +21,7 @@
 
 #include "MzPeakStream.h"
 #include "RunQC.h"
+#include "SpectrumSampler.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/FORMAT/MzMLFile.h>
@@ -28,9 +30,12 @@
 #include <OpenMS/PROCESSING/CENTROIDING/PeakPickerHiRes.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <memory>
 #include <mutex>
@@ -262,6 +267,36 @@ int main()
     stream.finish();
   }
 
+  // D2. abort() wakes a taker blocked in take(): before start() the reader
+  // waits at the header, so take(0) blocks until the abort. Bounded: a lost
+  // wake-up fails the check instead of hanging the test.
+  {
+    FASTag::MzPeakStream stream(archive, 1, 2);
+    static_cast<void>(stream.size());
+    auto taker = std::async(std::launch::async, [&stream] {
+      PeakPickerHiRes p;
+      try
+      {
+        static_cast<void>(stream.take(0, p));
+      }
+      catch (const Exception::BaseException&)
+      {
+        return true;
+      }
+      return false;
+    });
+    // Give the taker time to block; if it is late, it takes after the abort (D).
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    stream.abort();
+    if (taker.wait_for(std::chrono::seconds(30)) != std::future_status::ready)
+    {
+      std::cerr << "FAIL: a take() blocked when abort() came did not return within 30 s\n";
+      std::_Exit(1);
+    }
+    check(taker.get(), "a take() blocked when abort() came throws");
+    stream.finish();
+  }
+
   // E. abort() while the reader passes spectra outside the mask: it stops at
   // the next spectrum, not at the end of the run. A spectrum outside the mask
   // takes no lock, so the reader used to check for an abort only at the next
@@ -291,9 +326,10 @@ int main()
 
     // E2. End to end, on a run of many decode batches (MzPeakFile decodes
     // 2,048 spectra at a time): only spectrum 0 is in the mask. Once it is
-    // taken, the reader passes the rest of the run outside the mask; the
-    // abort right after must stop it within the batch it is in, not at the
-    // end of the run, which lies 16 decode batches further.
+    // taken, the reader passes the rest of the run outside the mask; abort()
+    // and finish() right after must return (bounded, not a hang). How far
+    // the reader got is timing (it may even reach the end first), so it is
+    // reported, not checked: E1 is the precise guard of the abort check.
     const std::string big = (dir / "big.mzpeak").string();
     const Size nb = 16 * 2048 + 1;
     try
@@ -328,10 +364,17 @@ int main()
       bigs.start(mask);
       PeakPickerHiRes p;
       static_cast<void>(bigs.take(0, p));
-      bigs.abort();
-      bigs.finish();
-      check(bigs.passed() < nb, "abort() stops the reader before the end of the run (it passed " +
-                                    std::to_string(bigs.passed()) + " of " + std::to_string(nb) + " spectra)");
+      auto stop = std::async(std::launch::async, [&bigs] {
+        bigs.abort();
+        bigs.finish();
+      });
+      if (stop.wait_for(std::chrono::seconds(120)) != std::future_status::ready)
+      {
+        std::cerr << "FAIL: abort() and finish() did not return within 120 s\n";
+        std::_Exit(1);
+      }
+      stop.get();
+      std::cout << "E2: the reader passed " << bigs.passed() << " of " << nb << " spectra before it stopped\n";
     }
     catch (const Exception::BaseException& e)
     {
@@ -443,6 +486,35 @@ int main()
       check(itms > 0 && itms < ms2, name + ": both classes present (" + std::to_string(itms) + " of " +
                                        std::to_string(ms2) + " MS2 ion trap)");
       if (path == mixed) check(ms1 > 0 && no_precursor == 1, "mixed: MS1 and one MS2 without a precursor present");
+
+      // A sparse draw and a predicate that rejects drawn spectra (as FASTag's
+      // ion-trap screen: MS2, a precursor, ion trap): kept is exactly the
+      // drawn spectra the predicate accepts, by index.
+      if (read.size() == m)
+      {
+        const FASTag::SampleMask draw = FASTag::sampleByCount(m, m / 3, 7);
+        std::vector<std::size_t> want;
+        for (Size i = 0; i < m; ++i)
+          if (draw[i] && read[i].level == 2 && read[i].precursor && read[i].itms) want.push_back(i);
+        try
+        {
+          const FASTag::MzPeakScreen sparse = FASTag::screenMzPeakMetadata(path, 2, draw, [&](const MSSpectrum& s) {
+            return s.getMSLevel() == 2 && !s.getPrecursors().empty() && FASTag::RunQC::isIonTrap(s, map);
+          });
+          const Size drawn = static_cast<Size>(std::count(draw.begin(), draw.end(), char(1)));
+          // (on the mixed archive: on the fixture every drawn spectrum may be ion trap)
+          check(!want.empty() && (path != mixed || want.size() < drawn),
+                name + ": the sparse draw has kept and rejected spectra (" + std::to_string(want.size()) + " of " +
+                    std::to_string(drawn) + ")");
+          check(sparse.kept == want, name + ": sparse draw, kept " + std::to_string(sparse.kept.size()) +
+                                         " spectra, want the " + std::to_string(want.size()) +
+                                         " drawn ion-trap MS2 with a precursor");
+        }
+        catch (const Exception::BaseException& e)
+        {
+          check(false, name + " sparse draw: " + e.what());
+        }
+      }
 
       // The acquisition probe, under limits that stop it by MS2 count, by
       // spectra count, and not at all.

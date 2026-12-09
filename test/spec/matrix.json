@@ -4743,18 +4743,18 @@
   },
   {
    "id": "CLI-X-27",
-   "title": "mzPeak input reads its archive as few times as stated (FASTAG_MZPEAK opens/peak_passes): Orbitrap 2/1, ion trap 3/2, -uniform_tolerance no screen, -out_spectra one more peak pass; the same tags on every path, equal to the mzML's",
+   "title": "mzPeak input reads its archive as few times as stated (FASTAG_MZPEAK opens/peak_passes, peaks counted as handed out): Orbitrap 2/1, ion trap 3/2, -uniform_tolerance no screen, -out_spectra one more peak pass, a failed metadata pass 3/2 with the acquisition check's own probe (the same call and refusal); the same tags, QC and digest reports on every path, the tags equal to the mzML's, the export equal to the baseline's; -acquisition_probe_spectra reaches the metadata pass",
    "tests": [
     "ctest:mzpeak_passes_test",
-    "ctest:mzpeak_tolerance_by_analyzer"
+    "ctest:mzpeak_tolerance_by_analyzer",
+    "ctest:acquisition_cli_test"
    ]
   },
   {
    "id": "CLI-X-28",
-   "title": "The mzPeak metadata-only pass classes every spectrum as a full read does (MS level, precursor, ion-trap class) and collects exactly the acquisition probe's MS2; an abort stops the mzPeak reader at the next spectrum, also outside the subsampling mask",
+   "title": "The mzPeak metadata-only pass classes every spectrum as a full read does (MS level, precursor, ion-trap class), keeps exactly the drawn spectra its predicate accepts and collects exactly the acquisition probe's MS2; after an abort the reader ends the read at the next spectrum it is handed (within its decode batch, at most 2,048 spectra), also outside the subsampling mask, and a blocked take() returns",
    "tests": [
-    "ctest:mzpeak_stream_test",
-    "ctest:acquisition_cli_test"
+    "ctest:mzpeak_stream_test"
    ]
   },
   {

@@ -1263,8 +1263,10 @@ if(FASTAG_BUILD_TESTS)
 
   # How often an mzPeak run reads its archive (FASTAG_TIMING's FASTAG_MZPEAK
   # line): an Orbitrap run twice with one peak pass, an ion-trap run three
-  # times with two, per option; the tags the same on every path. And a
-  # truncated or damaged archive: exit 3, nothing left behind.
+  # times with two, per option, and after a failed metadata pass (test
+  # hook); the tags and reports the same on every path, the export equal to
+  # FASTAG_BASELINE_BIN's when given. And a truncated or damaged archive:
+  # exit 3, nothing left behind.
   add_test(NAME mzpeak_passes_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzpeak_passes_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
@@ -1274,8 +1276,9 @@ if(FASTAG_BUILD_TESTS)
   # The mzPeak reader, spectrum by spectrum: what MzPeakStream hands out
   # (with a mask, from several threads, centroiding profile MS2) against
   # MzPeakFile::load() of the same archive, written from the fixture; an
-  # abort among spectra outside the mask; the metadata-only screen against a
-  # full read (MS level, precursor, ion-trap class) and the acquisition probe.
+  # abort among spectra outside the mask and one that wakes a blocked take();
+  # the metadata-only screen against a full read (MS level, precursor,
+  # ion-trap class; a sparse draw) and the acquisition probe.
   add_executable(mzpeak_stream_test test/mzpeak_stream_test.cpp src/MzPeakStream.cpp)
   target_link_libraries(mzpeak_stream_test PRIVATE fastag_core)
   if(OpenMP_CXX_FOUND)

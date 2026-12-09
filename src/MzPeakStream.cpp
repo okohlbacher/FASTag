@@ -34,12 +34,19 @@ namespace FASTag
 #endif
     }
 
-    /// mzPeakPasses(): counted before every MzPeakFile::transform() of this file.
+    /// mzPeakPasses(): an open is counted before every MzPeakFile::transform() of this file, a peak pass when a pass
+    /// hands its consumer the first spectrum with peaks (what MzPeakFile decoded, not what the caller asked for).
     std::atomic<std::size_t> g_opens{0}, g_peak_passes{0};
-    void countPass(bool peaks)
+    void countOpen()
     {
       ++g_opens;
-      if (peaks) ++g_peak_passes;
+    }
+    /// @p seen: the consumer's flag, false at the start of its pass.
+    void notePeaks(bool& seen, const MSSpectrum& s)
+    {
+      if (seen || s.empty()) return;
+      seen = true;
+      ++g_peak_passes;
     }
 
     /// An OpenMS exception for anything else the reader throws.
@@ -79,7 +86,7 @@ namespace FASTag
     std::exception_ptr error;
     try
     {
-      countPass(true);
+      countOpen();
       MzPeakFile().transform(path_, this);
     }
     catch (const Aborted&)
@@ -131,7 +138,10 @@ namespace FASTag
   {
     std::unique_lock<std::mutex> lock(mutex_);
     header_cv_.wait(lock, [this] { return have_size_ || done_; });
-    if (error_) rethrowAsOpenMS(error_, path_);
+    // Once the size is known, a later read error is take()'s and finish()'s
+    // to report: started at the open, the reader may fail before the caller
+    // asks again, and the caller's checks in between come first.
+    if (error_ && !have_size_) rethrowAsOpenMS(error_, path_);
     return expected_;
   }
 
@@ -154,6 +164,7 @@ namespace FASTag
     // an abort() would wait until the reader reached the next spectrum in
     // the mask, or the end of the run.
     if (aborted_) throw Aborted();
+    notePeaks(peaks_seen_, s);
     const std::size_t i = next_++;
     // MS1 peaks are never read; holding them would only cost memory.
     if (s.getMSLevel() != 2)
@@ -256,6 +267,7 @@ namespace FASTag
       void setExpectedSize(Size, Size) override {}
       void consumeSpectrum(SpectrumType& s) override
       {
+        notePeaks(peaks_seen_, s);
         const std::size_t i = next_++;
         if (k_ >= indices_.size() || indices_[k_] != i) return;
         ++k_;
@@ -271,6 +283,7 @@ namespace FASTag
       const Centroid::Policy picking_;
       PeakPickerHiRes picker_;
       std::size_t next_ = 0, k_ = 0;
+      bool peaks_seen_ = false;
     };
   }
 
@@ -284,7 +297,7 @@ namespace FASTag
     setThreads(threads);
     try
     {
-      countPass(true);
+      countOpen();
       MzPeakFile().transform(path, &consumer);
     }
     catch (...)
@@ -318,6 +331,7 @@ namespace FASTag
       void consumeSpectrum(SpectrumType& s) override
       {
         if (seen_ >= limits_.max_spectra || out.size() >= limits_.max_ms2) throw Stop();
+        notePeaks(peaks_seen_, s);
         ++seen_;
         if (auto m = Acquisition::fromSpectrum(s)) out.push_back(*m);
       }
@@ -327,6 +341,7 @@ namespace FASTag
     private:
       const Acquisition::ProbeLimits limits_;
       std::size_t seen_ = 0;
+      bool peaks_seen_ = false;
     };
   }
 
@@ -346,7 +361,7 @@ namespace FASTag
     f.setOptions(opt);
     try
     {
-      countPass(false);
+      countOpen();
       f.transform(path, &probe);
     }
     catch (const AcquisitionProbe::Stop&)
@@ -381,6 +396,7 @@ namespace FASTag
       void setExpectedSize(Size n, Size) override { expected = n; }
       void consumeSpectrum(SpectrumType& s) override
       {
+        notePeaks(peaks_seen_, s);
         const std::size_t i = seen++;
         // AcquisitionProbe reads the MS2 only (MzPeakFile keeps a spectrum
         // whose level is 2, the one getMSLevel() gives) and stops at the
@@ -402,6 +418,7 @@ namespace FASTag
       const std::function<bool(const MSSpectrum&)>& keep_;
       const Acquisition::ProbeLimits* const limits_;
       std::size_t ms2_seen_ = 0;
+      bool peaks_seen_ = false;
     };
   }
 
@@ -420,7 +437,7 @@ namespace FASTag
     f.setOptions(opt);
     try
     {
-      countPass(false);
+      countOpen();
       f.transform(path, &screen);
     }
     catch (...)
@@ -461,6 +478,7 @@ namespace FASTag
       void setExpectedSize(Size, Size) override {}
       void consumeSpectrum(SpectrumType& s) override
       {
+        notePeaks(peaks_seen_, s);
         const std::size_t i = out.spectra++;
         if (s.getMSLevel() == 1) ++out.ms1;
         if (s.getMSLevel() != 2) return;
@@ -477,6 +495,7 @@ namespace FASTag
 
     private:
       const Acquisition::ProbeLimits limits_;
+      bool peaks_seen_ = false;
     };
 
     /// -dump_spectrum: the first spectrum with one native ID, then stop.
@@ -489,6 +508,7 @@ namespace FASTag
       void setExpectedSize(Size, Size) override {}
       void consumeSpectrum(SpectrumType& s) override
       {
+        notePeaks(peaks_seen_, s);
         const std::size_t i = next_++;
         if (s.getNativeID() != id_) return;
         pick_result = Centroid::apply(s, picker_, picking_);
@@ -509,6 +529,7 @@ namespace FASTag
       const Centroid::Policy picking_;
       PeakPickerHiRes picker_;
       std::size_t next_ = 0;
+      bool peaks_seen_ = false;
     };
   }
 
@@ -525,7 +546,7 @@ namespace FASTag
     f.setOptions(opt);
     try
     {
-      countPass(false);
+      countOpen();
       f.transform(path, &scan);
     }
     catch (...)
@@ -552,7 +573,7 @@ namespace FASTag
     setThreads(threads);
     try
     {
-      countPass(true);
+      countOpen();
       MzPeakFile().transform(path, &consumer);
     }
     catch (const ById::Stop&)
