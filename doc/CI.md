@@ -866,6 +866,9 @@ untested fallback. Since then:
   the archive request (never fails a release). Both version jobs have
   `timeout-minutes: 30`; gui-matrix's 120-minute jobs that wait for a pull
   request's build use `CLI_RUN_WAIT: 75`.
+- **apt steps.** Each step that only installs Ubuntu packages has `timeout-minutes: 15`, and ci.yml's `gui` job
+  has 45. Such a step takes 25-125 s; a slow mirror once took 11.6 min and finished, a stalled one 47 min
+  (1.22.0 candidates). A step that hits the limit is a mirror flake: rerun the failed job once.
 - **codesign retries.** Every `codesign ... --timestamp` in ci.yml goes
   through `.github/scripts/codesign-retry.sh`: 3 tries, 20 and 40 s apart
   (Apple's timestamp server, 1.21.0). It prints no arguments; codesign's own
