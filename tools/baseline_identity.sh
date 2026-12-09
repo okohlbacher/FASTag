@@ -29,7 +29,7 @@
 #                        and that the baseline lacks (-keep_subsumed_tags,
 #                        -uniform_tolerance and the fixed complement window),
 #                        and the baseline's arguments lose those options (and are written
-#                        in its spelling: bc_translate); against the pinned release (1.21.3) that is none.
+#                        in its spelling: bc_translate); against the pinned release (1.22.0) that is none.
 #                        An empty value gives the candidate no extra options.
 #                        The interface case is not compared (INFO) against a baseline
 #                        older than 1.16.0: 1.15.x changed option descriptions by design.

@@ -1,6 +1,6 @@
-binary /ceph/ibmi/abi/oliver/opt/fastag-1.21.3/FASTag/FASTag
+binary /ceph/ibmi/abi/oliver/opt/fastag-1.22.0/FASTag/FASTag
 sha256 bb96332bf36b03fb2c62a50e26e035cae5965ba9c9705191dbf598e5b7b3b5a6
-FASTag.bin sha256 cd5902c64219d7da1bec8ce69cc5b5705337978824f9a6fb82a3a68ecb5b90e3
-Version: 1.21.3 (OpenMS 3.7.0-pre-HEAD-2026-12-03); RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific, Inc. All rights reserved.
+FASTag.bin sha256 eb877d31a2ecddf943e50e7ed0893dfd024c74a2fddc1dc3a07beff45469db11
+Version: 1.22.0 (OpenMS 3.7.0-pre-HEAD-2026-12-08); RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific, Inc. All rights reserved.
 digest python none pyarrow none (sha256sum and sed only)
-host dax threads 32 date 2026-12-07T12:58:06+01:00
+host dax threads 32 date 2026-12-09T09:46:32+01:00

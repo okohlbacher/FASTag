@@ -20,9 +20,11 @@
 #                                                                since 1.21.3, changes only that report; until 1.21
 #                                                                -alkylation_alias_budget 0, its default; without
 #                                                                the report the flag would only add a warning)
-#   The CI score pin and the node gate compare against 1.21.3 since 2026-12-07: that baseline lists every option
-#   above, so BC_LACK is empty and the candidate runs at its own defaults (the alias budget included). The rows
-#   act only for an explicitly older baseline (FASTAG_BASELINE_BIN / FASTAG_SCORE_BASELINE_BIN set to one).
+#   The CI score pin and the node gate compare against 1.22.0 since 2026-12-09 (1.21.3 from 2026-12-07): that
+#   baseline lists every option above, so BC_LACK is empty and the candidate runs at its own defaults (the alias
+#   budget included). The rows act only for an explicitly older baseline (FASTAG_BASELINE_BIN /
+#   FASTAG_SCORE_BASELINE_BIN set to one). So do the appended-columns rules below (bc_appended_file,
+#   bc_digest_appended): 1.22.0 writes 1.21.6's -delta_out columns and -delta_counts_out keys itself.
 # A baseline "lacks" such an option when it lists neither its 1.21 name nor its 1.20 one; a 1.20 baseline gets the
 # 1.20 spelling of what the candidate's arguments give (bc_translate).
 # plus 1.15.5 change A: under -fragment_tolerance_unit Da with no complement option the window is measured
