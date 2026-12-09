@@ -272,6 +272,7 @@ namespace FASTag
   {
     std::size_t opens = 0;        ///< MzPeakFile::transform() calls: each opens the archive and reads its index
     std::size_t peak_passes = 0;  ///< of those, the ones that handed out a spectrum with peaks
+    std::size_t ms1_with_peaks = 0;  ///< MS1 spectra handed out with peaks (0 with an OpenMS that skips them)
   };
   /// @brief The passes counted so far, by every reader of this file.
   /// @return the counts

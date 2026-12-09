@@ -36,17 +36,33 @@ namespace FASTag
 
     /// mzPeakPasses(): an open is counted before every MzPeakFile::transform() of this file, a peak pass when a pass
     /// hands its consumer the first spectrum with peaks (what MzPeakFile decoded, not what the caller asked for).
-    std::atomic<std::size_t> g_opens{0}, g_peak_passes{0};
+    std::atomic<std::size_t> g_opens{0}, g_peak_passes{0}, g_ms1_with_peaks{0};
     void countOpen()
     {
       ++g_opens;
     }
-    /// @p seen: the consumer's flag, false at the start of its pass.
+    /// @p seen: the consumer's flag, false at the start of its pass. Also counts the MS1 spectra OpenMS handed out
+    /// with peaks (none where it can skip them, see peakReader()).
     void notePeaks(bool& seen, const MSSpectrum& s)
     {
-      if (seen || s.empty()) return;
+      if (s.empty()) return;
+      if (s.getMSLevel() == 1) ++g_ms1_with_peaks;
+      if (seen) return;
       seen = true;
       ++g_peak_passes;
+    }
+
+    /// The MzPeakFile of a pass that reads peaks. FASTag reads the peaks of MS2 only (the stream drops the others,
+    /// readMzPeakSpectra()'s callers ask for MS2), so the MS1 spectra come without them: they keep their place in the
+    /// run, and OpenMS does not decode their peaks (46 % of a DDA run's peaks). MS3 and above are still decoded and
+    /// dropped (few and small).
+    MzPeakFile peakReader()
+    {
+      MzPeakFile f;
+#ifdef FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS
+      f.getOptions().setSkipPeaksMSLevels({1});
+#endif
+      return f;
     }
 
     /// An OpenMS exception for anything else the reader throws.
@@ -87,7 +103,7 @@ namespace FASTag
     try
     {
       countOpen();
-      MzPeakFile().transform(path_, this);
+      peakReader().transform(path_, this);
     }
     catch (const Aborted&)
     {
@@ -166,7 +182,7 @@ namespace FASTag
     if (aborted_) throw Aborted();
     notePeaks(peaks_seen_, s);
     const std::size_t i = next_++;
-    // MS1 peaks are never read; holding them would only cost memory.
+    // MS1 peaks are never read (OpenMS skips them where it can, peakReader()); holding them would only cost memory.
     if (s.getMSLevel() != 2)
     {
       s.clear(false);
@@ -298,7 +314,7 @@ namespace FASTag
     try
     {
       countOpen();
-      MzPeakFile().transform(path, &consumer);
+      peakReader().transform(path, &consumer);
     }
     catch (...)
     {
@@ -463,7 +479,7 @@ namespace FASTag
 
   MzPeakPasses mzPeakPasses()
   {
-    return {g_opens.load(), g_peak_passes.load()};
+    return {g_opens.load(), g_peak_passes.load(), g_ms1_with_peaks.load()};
   }
 
   /****************************************************************************/

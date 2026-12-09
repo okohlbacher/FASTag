@@ -7904,6 +7904,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       const FASTag::MzPeakPasses passes = FASTag::mzPeakPasses();
       std::cerr << "FASTAG_MZPEAK opens=" << passes.opens << " peak_passes=" << passes.peak_passes << std::endl;
+      std::cerr << "FASTAG_MZPEAK_MS1 with_peaks=" << passes.ms1_with_peaks << std::endl;
     }
   }
   // 1.16.6: the exit codes below fail the run, so main() keeps none of its

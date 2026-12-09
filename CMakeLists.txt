@@ -46,6 +46,19 @@ if(OpenMS_VERSION VERSION_LESS 3.7 OR NOT TARGET OpenMS_CLI)
   message(FATAL_ERROR "FASTag needs OpenMS >= 3.7 with OpenMS_CLI (found ${OpenMS_VERSION}).")
 endif()
 message(STATUS "FASTag: using OpenMS ${OpenMS_VERSION} (${OpenMS_DIR})")
+# PeakFileOptions::setSkipPeaksMSLevels (OpenMS/OpenMS#NNNNN): mzPeak input then does not decode the MS1 peaks,
+# which FASTag never reads. An OpenMS without it still builds FASTag (the peaks are decoded and dropped).
+include(CheckCXXSourceCompiles)
+set(CMAKE_REQUIRED_LIBRARIES OpenMS)
+check_cxx_source_compiles("#include <OpenMS/FORMAT/OPTIONS/PeakFileOptions.h>
+int main() { OpenMS::PeakFileOptions o; o.setSkipPeaksMSLevels({1}); return o.containsSkipPeaksMSLevel(1) ? 0 : 1; }"
+  FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
+unset(CMAKE_REQUIRED_LIBRARIES)
+if(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
+  add_compile_definitions(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
+else()
+  message(WARNING "FASTag: this OpenMS has no PeakFileOptions::setSkipPeaksMSLevels; mzPeak input decodes the MS1 peaks it drops")
+endif()
 
 # OpenMP, declared rather than inherited.
 #
