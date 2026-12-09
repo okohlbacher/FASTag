@@ -335,6 +335,32 @@ against `refs-1.21.3`, `baseline_identity_gate.sh` 60 SAME, the 12 ctest
 tests with the baseline required); `tools/gate_new_cases.sh` 7 cases PASS
 against the new `refs-dev`. No run got a compatibility argument.
 
+1.22.0 removed `-gap_groups`, carries the `-delta_out` columns that 1.21.6
+appended, and moved OpenMS to efc0382897, so the pins moved to it on 2026-12-09
+(owner): the node gate (bundle, `buildtaxdb` built against
+`opt/openms-develop-efc03828-vendor`, `refs-1.22.0`, `tools/gate-1.12/refs-dev`)
+and the CI score pin (`.github/env/score-baseline`, whose OpenMS identity is
+main's again, so CI compares at scope `all`). Against 1.21.3, main's interface
+case differed by the removed `-gap_groups` line (`--helphelp`, CTD, INI). The
+node gate failed on those rows. CI's `score_identity_test` only reported them,
+and from #342 on, at scope `scoring`, it left the interface out. Against 1.22.0
+they are SAME. The appended-columns rules (`bc_appended_file`, gate.sh's
+`bc_digest_appended`) accept nothing against 1.22.0 and act only for an older
+baseline. The branch that moved the pins was built on dax against OpenMS
+efc0382897 and compared with the 1.22.0 bundle, at 1975fe09 and again at its
+head, which changes only this text:
+- `score_identity_test`: 274 comparisons SAME (scope `all`; its delegated
+  `baseline_identity_test` 126 SAME, no interface row reported).
+- `baseline_identity_test` on its own: 126 SAME with the 1.22.0 `buildtaxdb`
+  (2 .taxdb equal).
+- `tools/gate_job.sh`: GATE JOB PASS (gate.sh 9 cases against `refs-1.22.0`,
+  `baseline_identity_gate.sh` 60 SAME, the 12 ctest tests with the baseline
+  required).
+- `tools/gate_new_cases.sh`: 7 cases PASS against the new `refs-dev`.
+
+gate.sh and `gate_new_cases.sh` pass with `GATE_APPENDED=0` too. No run got a
+compatibility argument.
+
 A newer pin tests today's default paths; 1.11.0 tested only the legacy ones.
 The pin moves to the newest release when a release changes outputs or option
 descriptions by design. An older baseline still works:
