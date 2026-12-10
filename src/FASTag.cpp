@@ -2583,11 +2583,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // sized by them.
   constexpr int CHUNK = 256, TAIL_CHUNK = 16;
   const int read_threads = std::max(1, omp_get_max_threads());
-  // Decoding threads for mzPeak, capped: MzPeakFile opens a reader per
-  // decoding thread for every batch of spectra, one at a time, so more
-  // threads cost more than they decode. 4-16 were alike at 64 tagging
-  // threads (1.0-1.2 s on a 27k-spectrum run); 64 took 2.2 s.
-  const int mzpeak_decode_threads = std::min(read_threads, 8);
+  // Decoding threads for mzPeak: -threads, at most 64. The old cap of 8 was
+  // set when MzPeakFile rebuilt each thread's reader for every batch; its
+  // readers now persist, and with 8 the tagging loop waited for the stream
+  // from about 32 threads on. dax, 166,697-spectrum point archive, caps 8 /
+  // 16 / 32 / 64: 2.63 / 2.40 / 2.20 / 2.02 s at 64 threads, 2.73 / 2.36 /
+  // 2.24 / 1.94 s at 128 (the chunked archive alike); 30k spectra at 64
+  // threads 0.76 / 0.70 / 0.71 / 0.71 s; 16 threads alike at caps 8 and 16.
+  const int mzpeak_decode_threads = std::min(read_threads, 64);
 
   // Subsampling selection. The mask is exact for every input -- it is built
   // over the spectrum indices up front. The count over ALL input spectra,
@@ -2647,11 +2650,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // ahead on a memory budget (MzPeakStream::readAheadBudget(): 1/8 of
       // the memory, at most 2 GiB), with half its decoding threads, until
       // the loop's first take(), and so reads most or all of such a run
-      // before the loop starts. Only where the tagging threads outnumber the
-      // decoding ones: with as many decoding threads (up to 8), tagging, not
-      // reading, bounds the loop, and the memory bought nothing (spock, 1 and
-      // 8 threads, point and chunked archives).
-      const std::size_t read_ahead = read_threads > mzpeak_decode_threads ? FASTag::MzPeakStream::readAheadBudget() : 0;
+      // before the loop starts. Only above 8 threads: at 1 and 8, tagging,
+      // not reading, bounds the loop, and the memory bought nothing (spock,
+      // point and chunked archives).
+      const std::size_t read_ahead = read_threads > 8 ? FASTag::MzPeakStream::readAheadBudget() : 0;
 #ifdef __GLIBC__
       // glibc grows the heap of a thread's arena (64 MiB reserved each) a few
       // pages at a time, one mprotect() per step, and each holds the

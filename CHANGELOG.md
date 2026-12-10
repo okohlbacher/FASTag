@@ -77,6 +77,17 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   128 threads (75 % at 1 thread), except on the point archive at 64 threads (unchanged). With
   `FASTAG_TIMING`, a new line `FASTAG_MZPEAK_STREAM` says when the stream reached its budget, how far it had read
   when the tagging loop began, and when it ended. Output is byte-identical.
+- **mzPeak input: up to 64 decoding threads instead of 8.** Every mzPeak pass of a tagging run (the stream, the
+  metadata pass, the probe's peak pass, `-out_spectra`) decodes with `-threads` threads, at most 64 (`-probe_input`
+  and `-dump_spectrum` keep 8); the read-ahead above uses half of them. The cap of 8 dated from an OpenMS that set up
+  every decoding thread's reader anew for each batch; with 8, the tagging loop waited for the stream from about 32
+  threads on. The read-ahead still starts above 8 threads, as before. Measured on node dax (PXD064064
+  `1st_DDA_phospho_0_4`, 166,697 spectra; 5 interleaved runs, medians, caps 8 / 16 / 32 / 64): point archive 2.63 /
+  2.40 / 2.20 / 2.02 s at 64 threads and 2.73 / 2.36 / 2.24 / 1.94 s at 128; chunked archive 2.75 / 2.42 / 2.20 / 2.07
+  s and 2.71 / 2.39 / 2.24 / 1.95 s; the gate's 30,000-spectrum run 0.76 / 0.70 / 0.71 / 0.71 s at 64 threads; 16
+  threads alike at caps 8 and 16 (tagging bounds the run). The price is CPU time and memory: at 64 threads 50 to 89
+  CPU-s and 2.4 to 2.75 GiB peak on the point archive (128 threads: 75 to 101 CPU-s, 2.33 to 2.62 GiB). 1 to 8 threads
+  unchanged. Output is byte-identical.
 
 ### Fixed
 
