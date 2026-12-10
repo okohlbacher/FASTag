@@ -2630,9 +2630,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       const auto a = std::chrono::steady_clock::now();
       // The window: every thread's chunk, plus 4,096 spectra of slack. It
-      // bounds what the stream holds once the tagging loop runs: at most
-      // window untaken spectra, plus the decode batch MzPeakFile holds beside
-      // it while it waits (2,048 spectra, MS1 with their peaks). It is not a
+      // bounds what the stream holds once the tagging loop has taken what
+      // the read-ahead (below) held: from then on at most window untaken
+      // spectra, plus the decode batch MzPeakFile holds beside it while it
+      // waits (2,048 spectra, MS1 with their peaks). Until then the stream
+      // holds up to the read-ahead budget (all 166,697 spectra of a point
+      // archive at 64 threads, against a window of 20,480). It is not a
       // bound for the process: the stream also keeps the tolerance probe's
       // copies (up to 64), and the probe's candidate pass, while it runs,
       // holds a decode batch of its own and the accepted candidates (held).
@@ -2659,9 +2662,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // read-ahead), the check 0.6-0.9 s longer, 13-15 s of system time instead
       // of 9 (spock, 166,697-spectrum point archive). With a top pad of
       // 64 MiB, a heap made from here on is made writable whole, in one call.
-      // Only with the read-ahead: an arena then keeps up to the pad of freed
-      // memory, which at 1 thread was 0.4-0.6 GB more peak memory for no gain.
-      // Not when the user set the pad, or any malloc tunable, themselves.
+      // The pad is never undone: it holds for the rest of the process (the
+      // tagging loop's arenas, the writer, -out_spectra), each arena keeps up
+      // to the pad of freed memory, and setting it turns off glibc's dynamic
+      // mmap threshold. Hence only with the read-ahead: at 1 thread it was
+      // 0.4-0.6 GB more peak memory for no gain; at 64-128 threads peak
+      // memory stayed the same. Not when the user set the pad, or any malloc
+      // tunable, themselves.
       if (read_ahead > 0 && !std::getenv("MALLOC_TOP_PAD_") && !std::getenv("GLIBC_TUNABLES"))
         mallopt(M_TOP_PAD, 64 << 20);
 #endif

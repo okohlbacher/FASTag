@@ -57,8 +57,10 @@ namespace FASTag
     has reached it, so the takers should move forward through the run, as
     FASTag's monotonic chunks do. A spectrum wakes only the take() waiting
     for it. At most @p window untaken spectra are held,
-    except before the first take(): then the reader may read ahead, holding
-    more, up to an estimated @p read_ahead bytes (the constructor's).
+    except around the first take(): before it, the reader may read ahead,
+    holding more, up to an estimated @p read_ahead bytes (the constructor's);
+    after it, the reader reads on only once the takers have brought what it
+    held down below @p window.
 
     MS1 spectra come with their metadata and no peaks: nothing in FASTag
     reads an MS1's peaks. Profile MS2 are centroided by take(), on the
@@ -129,7 +131,9 @@ namespace FASTag
       @brief Spectrum @p i, waiting until it is read. Each wanted index once.
 
       The first take() ends the read-ahead: from then on the reader waits
-      while @p window spectra are held.
+      while @p window or more spectra are held, so after a read-ahead it reads
+      on only once the takers have brought the held count below @p window
+      (to window - window/8, at most 256 below).
       @param[in] i the spectrum index
       @param[in,out] picker the calling thread's own peak picker (PeakPickerHiRes is not thread-safe)
       @return the spectrum, centroided as start()'s policy says
