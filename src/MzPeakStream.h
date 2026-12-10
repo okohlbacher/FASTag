@@ -52,7 +52,9 @@ namespace FASTag
     wanted index exactly once, from any thread, and finish(). Spectra are
     produced in file order; one taken out of order waits until the reader
     has reached it, so the takers should move forward through the run, as
-    FASTag's monotonic chunks do. At most @p window untaken spectra are held.
+    FASTag's monotonic chunks do. At most @p window untaken spectra are held,
+    except before the first take(): then the reader may read ahead, holding
+    more, up to an estimated @p read_ahead bytes (the constructor's).
 
     MS1 spectra come with their metadata and no peaks: nothing in FASTag
     reads an MS1's peaks. Profile MS2 are centroided by take(), on the
@@ -64,10 +66,12 @@ namespace FASTag
     /**
       @brief Starts reading @p path, decoding with @p threads OpenMP threads.
       @param[in] path the mzPeak archive
-      @param[in] threads OpenMP threads for decoding
+      @param[in] threads OpenMP threads for decoding (half of them while reading ahead)
       @param[in] window the most untaken spectra held at once (at least 1)
+      @param[in] read_ahead before the first take(), the reader may hold more than @p window spectra while the
+                 spectra it holds come to less than this many bytes (estimated; 0: never more than @p window)
     */
-    MzPeakStream(const std::string& path, int threads, std::size_t window);
+    MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead = 0);
     /// @brief Stops the reader (if it still runs) and waits for it.
     ~MzPeakStream() override;
     MzPeakStream(const MzPeakStream&) = delete;
@@ -103,7 +107,25 @@ namespace FASTag
                Centroid::Policy picking = Centroid::Policy{true});
 
     /**
+      @brief A read-ahead budget for the constructor: 1/8 of the memory this process may use, at most 2 GiB.
+
+      The memory is the physical memory, or less where a limit says so (on
+      Linux: the memory limit of the process's cgroup or of any cgroup above
+      it; SLURM_MEM_PER_NODE).
+
+      @return the budget in bytes; 0 when the memory is not known
+    */
+    static std::size_t readAheadBudget();
+
+    /// @brief The untaken spectra held now (for tests and diagnostics).
+    /// @return the count
+    std::size_t held() const;
+
+    /**
       @brief Spectrum @p i, waiting until it is read. Each wanted index once.
+
+      The first take() ends the read-ahead: from then on the reader waits
+      while @p window spectra are held.
       @param[in] i the spectrum index
       @param[in,out] picker the calling thread's own peak picker (PeakPickerHiRes is not thread-safe)
       @return the spectrum, centroided as start()'s policy says
@@ -162,7 +184,8 @@ namespace FASTag
       @brief Takes over the next spectrum in file order (IMSDataConsumer; reader thread).
 
       MS1 peaks are cleared; a wanted spectrum is moved into the window,
-      waiting while the window is full.
+      waiting while the window is full (and, before the first take(), the
+      read-ahead budget spent).
 
       @param[in,out] s the spectrum; moved from when wanted
     */
@@ -172,10 +195,11 @@ namespace FASTag
 
   private:
     struct Aborted {};
-    void run_(int threads);
+    void run_();
 
     const std::string path_;
     const std::size_t window_;
+    const std::size_t read_ahead_;
     OpenMS::ExperimentalSettings settings_;
 
     mutable std::mutex mutex_;
@@ -194,6 +218,8 @@ namespace FASTag
     bool peaks_seen_ = false;   ///< reader thread only: mzPeakPasses() counted this pass's peaks
     std::size_t produced_ = 0;  ///< spectra below have been read (mutex_)
     std::size_t held_ = 0;      ///< untaken spectra in slots_ (mutex_)
+    std::size_t held_bytes_ = 0;  ///< their estimated size, counted until the first take() (mutex_)
+    bool taking_ = false;       ///< take() was called: the read-ahead is over (mutex_)
     std::size_t waiting_[STRIPES] = {};  ///< take()s waiting, per stripe (mutex_)
     std::unordered_map<std::size_t, OpenMS::MSSpectrum> slots_;
     std::vector<char> mask_;
@@ -201,6 +227,8 @@ namespace FASTag
     Centroid::Policy picking_{true};  ///< set by start(), before the first spectrum
     std::map<std::size_t, OpenMS::MSSpectrum> copies_;
     std::atomic<std::size_t> picked_{0}, pick_failed_{0};
+    int threads_ = 1;   ///< the decoding threads once taking (set before the reader starts)
+    int decoding_ = 0;  ///< reader thread only: the decoding threads it uses now
     std::thread reader_;
   };
 

@@ -11,10 +11,25 @@
 #include <OpenMS/PROCESSING/CENTROIDING/PeakPickerHiRes.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <utility>
 
 #ifdef _OPENMP
 #include <omp.h>
+#endif
+
+#ifdef _WIN32
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+#else
+#  include <unistd.h>
 #endif
 
 using namespace OpenMS;
@@ -65,6 +80,77 @@ namespace FASTag
       return f;
     }
 
+    /// The memory a held spectrum costs, estimated: its peaks and data arrays, its precursors, and 1 KiB for the slot
+    /// (the map node, the MSSpectrum and its metadata; 752 B per held centroided MS2 were measured on top of its
+    /// peaks). Only the read-ahead is bounded by it.
+    std::size_t heldBytes(const MSSpectrum& s)
+    {
+      std::size_t b = 1024 + s.size() * sizeof(Peak1D) + s.getPrecursors().size() * sizeof(Precursor);
+      for (const auto& a : s.getFloatDataArrays()) b += a.size() * sizeof(float);
+      for (const auto& a : s.getIntegerDataArrays()) b += a.size() * sizeof(Int);
+      for (const auto& a : s.getStringDataArrays()) b += a.size() * sizeof(std::string);
+      return b;
+    }
+
+#ifdef __linux__
+    /// The lowest memory limit of the cgroup of this process and of every cgroup above it (v2 memory.max, v1
+    /// memory.limit_in_bytes), 0 when none is set or visible. A batch scheduler often limits the job, a cgroup above
+    /// the task's.
+    std::uint64_t cgroupMemoryLimit()
+    {
+      std::ifstream in("/proc/self/cgroup");
+      std::string line;
+      std::uint64_t lowest = 0;
+      while (std::getline(in, line))
+      {
+        // <id>:<controllers>:<path>; v2 has no controllers
+        const std::size_t a = line.find(':');
+        const std::size_t b = a == std::string::npos ? a : line.find(':', a + 1);
+        if (b == std::string::npos) continue;
+        const std::string controllers = "," + line.substr(a + 1, b - a - 1) + ",";
+        std::string root, file;
+        if (controllers == ",,") root = "/sys/fs/cgroup", file = "memory.max";
+        else if (controllers.find(",memory,") != std::string::npos)
+          root = "/sys/fs/cgroup/memory", file = "memory.limit_in_bytes";
+        else continue;
+        for (std::string dir = line.substr(b + 1);;)
+        {
+          std::ifstream f(root + dir + "/" + file);
+          std::string v;
+          // "max" and v1's near-2^63 are no limit
+          const std::uint64_t limit = f >> v ? std::strtoull(v.c_str(), nullptr, 10) : 0;
+          if (limit > 0 && limit < (std::uint64_t(1) << 62) && (lowest == 0 || limit < lowest)) lowest = limit;
+          const std::size_t slash = dir.rfind('/');
+          if (dir.empty() || slash == std::string::npos) break;
+          dir.erase(slash);
+        }
+      }
+      return lowest;
+    }
+#endif
+
+    /// The memory this process may use: the physical memory, or a lower limit; 0 when not known.
+    std::uint64_t memoryLimit()
+    {
+      std::uint64_t mem = 0;
+#ifdef _WIN32
+      MEMORYSTATUSEX m;
+      m.dwLength = sizeof(m);
+      if (GlobalMemoryStatusEx(&m)) mem = m.ullTotalPhys;
+#else
+      const long pages = sysconf(_SC_PHYS_PAGES), page = sysconf(_SC_PAGESIZE);
+      if (pages > 0 && page > 0) mem = static_cast<std::uint64_t>(pages) * static_cast<std::uint64_t>(page);
+#endif
+      const auto lower = [&mem](std::uint64_t limit) {
+        if (limit > 0 && (mem == 0 || limit < mem)) mem = limit;
+      };
+#ifdef __linux__
+      lower(cgroupMemoryLimit());
+#endif
+      if (const char* slurm = std::getenv("SLURM_MEM_PER_NODE")) lower(std::strtoull(slurm, nullptr, 10) << 20);
+      return mem;
+    }
+
     /// An OpenMS exception for anything else the reader throws.
     [[noreturn]] void rethrowAsOpenMS(const std::exception_ptr& e, const std::string& path)
     {
@@ -84,10 +170,11 @@ namespace FASTag
     }
   }
 
-  MzPeakStream::MzPeakStream(const std::string& path, int threads, std::size_t window)
-    : path_(path), window_(std::max<std::size_t>(1, window))
+  MzPeakStream::MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead)
+    : path_(path), window_(std::max<std::size_t>(1, window)), read_ahead_(read_ahead)
   {
-    reader_ = std::thread([this, threads] { run_(threads); });
+    threads_ = std::max(1, threads);
+    reader_ = std::thread([this] { run_(); });
   }
 
   MzPeakStream::~MzPeakStream()
@@ -96,9 +183,17 @@ namespace FASTag
     if (reader_.joinable()) reader_.join();
   }
 
-  void MzPeakStream::run_(int threads)
+  void MzPeakStream::run_()
   {
-    setThreads(threads);
+    // Reading ahead, half the threads: the acquisition check decodes the
+    // same archive meanwhile (FASTag), and the two passes share a critical
+    // section for every reader they set up and the allocator. With all of
+    // them, the check took 1.1 s longer on a 166,697-spectrum point archive
+    // (3.2 instead of 2.1 s at 8 decoding threads), more than the read-ahead
+    // saved; with half, 0.3-0.5 s, and the reader still reads most of the
+    // run before the loop starts.
+    decoding_ = read_ahead_ > 0 ? std::max(1, threads_ / 2) : threads_;
+    setThreads(decoding_);
     std::exception_ptr error;
     try
     {
@@ -161,6 +256,23 @@ namespace FASTag
     return expected_;
   }
 
+  std::size_t MzPeakStream::readAheadBudget()
+  {
+    // 1/8: the read-ahead comes on top of what the run needs anyway (2.6-2.9 GB
+    // at 16-128 threads on a 166,697-spectrum point archive, where reading all
+    // of it ahead adds about 1 GB), and a cluster job's limit is often tight.
+    // 2 GiB holds such a run whole (centroided MS2 cost about 6.6 KB each, MS1
+    // without peaks about 1 KB), and still 87,000 profile MS2 of 24 KB.
+    constexpr std::uint64_t CAP = std::uint64_t(2) << 30;
+    return static_cast<std::size_t>(std::min(CAP, memoryLimit() / 8));
+  }
+
+  std::size_t MzPeakStream::held() const
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return held_;
+  }
+
   void MzPeakStream::start(std::vector<char> mask, std::set<std::size_t> keep_copy, Centroid::Policy picking)
   {
     {
@@ -196,17 +308,25 @@ namespace FASTag
       copies_.emplace(i, std::move(c));
     }
     if (!mask_.empty() && (i >= mask_.size() || !mask_[i])) return;
-    bool wake = false;
+    bool wake = false, taking = false;
     {
       std::unique_lock<std::mutex> lock(mutex_);
-      space_cv_.wait(lock, [this] { return held_ < window_ || aborted_; });
+      // Until the first take() (FASTag: until its tagging loop starts, after
+      // the acquisition check's own pass over the archive), the window alone
+      // would stop the reader for seconds with nobody taking.
+      space_cv_.wait(lock, [this] { return held_ < window_ || (!taking_ && held_bytes_ < read_ahead_) || aborted_; });
       if (aborted_) throw Aborted();
+      taking = taking_;
+      if (!taking_) held_bytes_ += heldBytes(s);
       slots_.emplace(i, std::move(s));
       ++held_;
       produced_ = i + 1;
       wake = waiting_[i % STRIPES] > 0;
     }
     if (wake) data_cv_[i % STRIPES].notify_all();
+    // All threads again once taking, from the next decode batch on
+    // (MzPeakFile decodes a batch with the calling thread's OpenMP threads).
+    if (taking && decoding_ != threads_) setThreads(decoding_ = threads_);
   }
 
   MSSpectrum MzPeakStream::take(std::size_t i, PeakPickerHiRes& picker)
@@ -215,6 +335,9 @@ namespace FASTag
     bool space = false;
     {
       std::unique_lock<std::mutex> lock(mutex_);
+      // The read-ahead ends: held_ only falls from here, and the reader
+      // resumes once it is below the window again.
+      taking_ = true;
       if (produced_ <= i && !done_ && !aborted_)
       {
         const std::size_t stripe = i % STRIPES;

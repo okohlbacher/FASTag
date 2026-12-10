@@ -2627,17 +2627,27 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       const auto a = std::chrono::steady_clock::now();
       // The window: every thread's chunk, plus 4,096 spectra of slack. It
-      // bounds what the stream holds: at most window untaken spectra, plus
-      // the decode batch MzPeakFile holds beside it while it waits (2,048
-      // spectra, MS1 with their peaks). It is not a bound for the process:
-      // the stream also keeps the tolerance probe's copies (up to 64), and
-      // the probe's candidate pass, while it runs, holds a decode batch of
-      // its own and the accepted candidates (held).
+      // bounds what the stream holds once the tagging loop runs: at most
+      // window untaken spectra, plus the decode batch MzPeakFile holds beside
+      // it while it waits (2,048 spectra, MS1 with their peaks). It is not a
+      // bound for the process: the stream also keeps the tolerance probe's
+      // copies (up to 64), and the probe's candidate pass, while it runs,
+      // holds a decode batch of its own and the accepted candidates (held).
+      //
+      // Started right away, the stream reads while the acquisition check and
+      // the probes read the archive in passes of their own (about 2 s on a
+      // 166,697-spectrum archive). Bounded by the window, it stopped after
+      // the first 20,000-40,000 spectra and waited for the loop; it now reads
+      // ahead on a memory budget (MzPeakStream::readAheadBudget(): 1/8 of
+      // the memory, at most 2 GiB), with half its decoding threads, until
+      // the loop's first take(), and so reads most or all of such a run
+      // before the loop starts. Only where the tagging threads outnumber the
+      // decoding ones: with as many decoding threads (up to 8), tagging, not
+      // reading, bounds the loop, and the memory bought nothing (spock, 1 and
+      // 8 threads, point and chunked archives).
       mzs = std::make_unique<FASTag::MzPeakStream>(
-          in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096);
-      // Started right away, the stream fills its window while the
-      // acquisition check and the probes read the archive in passes of
-      // their own; the window bounds what it holds meanwhile.
+          in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096,
+          read_threads > mzpeak_decode_threads ? FASTag::MzPeakStream::readAheadBudget() : 0);
       draw_run_samples(mzs->size());
       mzs->start(sample_mask, probe_idx, pick_mzpeak);
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
