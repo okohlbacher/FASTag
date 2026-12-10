@@ -57,6 +57,20 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   longer exits 3; and under `FASTAG_TIMING`, a pass that hands out only MS1 no longer counts in
   `FASTAG_MZPEAK peak_passes`. A new line `FASTAG_MZPEAK_MS1 with_peaks=<n>` counts the MS1 spectra OpenMS handed out
   with peaks (0 with the option).
+- **mzPeak input: the tagging stream reads ahead during the acquisition check, and wakes only the thread a
+  spectrum is for.** Started at the open, the stream held at most threads x 256 + 4,096 spectra, so it stopped after
+  the first 20,000-40,000 and waited about 2 s, until the acquisition check's own pass over the archive was done.
+  Above 8 threads (where the tagging threads outnumber the 8 decoding ones) it now reads on until tagging starts,
+  with 4 decoding threads, holding the spectra up to a memory budget: 1/8 of the memory the process may use (the
+  physical memory, or a lower cgroup or `SLURM_MEM_PER_NODE` limit), at most 2 GiB; at the budget it waits as
+  before. A spectrum read now wakes only the thread waiting for it: every thread waiting at the start of its
+  256-spectrum chunk was woken 32 times per 2,048 spectra. Measured on node spock (PXD064064
+  `1st_DDA_phospho_0_4`, 166,697 spectra; 3 runs, medians, against the state before this change): chunked archive
+  8.9 to 6.7 s at 64 threads, 9.9 to 6.7 s at 128; point archive 6.2 to 6.1 s at 64, 6.7 to 6.3 s at 128 (there the
+  acquisition check takes 0.6-0.8 s longer while the stream reads beside it); 1 and 8 threads unchanged (within
+  0.2 s). Peak memory: +1.0 GiB on the point archive at 64 and 128 threads (2.6-2.7 to 3.6 GiB), +0.2-0.5 GiB on the
+  chunked one, unchanged at 1 and 8 threads. Voluntary context switches 35-76 % fewer (10 % more on the point archive
+  at 64 threads). Output is byte-identical.
 
 ## 1.22.0 (2026-12-09)
 

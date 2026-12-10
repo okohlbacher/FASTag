@@ -21,6 +21,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstddef>
+#include <deque>
 #include <exception>
 #include <functional>
 #include <map>
@@ -52,7 +53,8 @@ namespace FASTag
     wanted index exactly once, from any thread, and finish(). Spectra are
     produced in file order; one taken out of order waits until the reader
     has reached it, so the takers should move forward through the run, as
-    FASTag's monotonic chunks do. At most @p window untaken spectra are held,
+    FASTag's monotonic chunks do. A spectrum wakes only the take() waiting
+    for it. At most @p window untaken spectra are held,
     except before the first take(): then the reader may read ahead, holding
     more, up to an estimated @p read_ahead bytes (the constructor's).
 
@@ -196,19 +198,36 @@ namespace FASTag
   private:
     struct Aborted {};
     void run_();
+    /// With mutex_ held: every waiting take() checks again (after done_ or aborted_ was set).
+    void wakeTakers_();
 
     const std::string path_;
     const std::size_t window_;
     const std::size_t read_ahead_;
+    /// Once the window is full, the reader waits until at most resume_ spectra are held: a take() wakes it once
+    /// per window/8 spectra (at most 256), not once per spectrum, as when it resumed at window - 1.
+    const std::size_t resume_;
     OpenMS::ExperimentalSettings settings_;
 
     mutable std::mutex mutex_;
     std::condition_variable header_cv_, space_cv_;
-    /// take(i) waits on data_cv_[i % STRIPES]: a spectrum wakes only the
-    /// takers of its stripe, not every waiting thread (at 64 threads, waking
-    /// all of them per spectrum spent more time in the kernel than tagging).
-    static constexpr std::size_t STRIPES = 64;
-    std::condition_variable data_cv_[STRIPES];
+    /// A take() waiting for spectrum @c want, on a condition variable of its own: the spectrum wakes that take()
+    /// and no other. Striped by index (i % 64), every taker waiting at the start of its 256-spectrum chunk shared
+    /// one stripe and was woken 32 times per 2,048 spectra; at 64-128 threads the reader spent 9-18 ms per decode
+    /// batch handing them out instead of 2 ms.
+    struct Waiter
+    {
+      std::size_t want;             ///< the index it waits for
+      std::condition_variable* cv;  ///< its condition variable, in cvs_
+      bool operator>(const Waiter& o) const { return want > o.want; }
+    };
+    std::vector<Waiter> waiters_;  ///< a min-heap by want (mutex_); holds only want >= produced_
+    /// The takers' condition variables, one for each take() ever waiting at once; a deque, so they stay in place
+    /// and the reader can notify one after it released mutex_ (mutex_).
+    std::deque<std::condition_variable> cvs_;
+    std::vector<std::condition_variable*> free_cvs_;  ///< of cvs_, those no take() waits on (mutex_)
+    std::vector<std::condition_variable*> wake_;  ///< reader thread only: the takers its spectrum satisfies
+    bool reader_waiting_ = false;  ///< the reader waits for room (mutex_)
     bool have_size_ = false, started_ = false, done_ = false;
     /// Set under mutex_; atomic because consumeSpectrum() reads it without the lock for a spectrum outside the mask.
     std::atomic<bool> aborted_{false};
@@ -220,7 +239,6 @@ namespace FASTag
     std::size_t held_ = 0;      ///< untaken spectra in slots_ (mutex_)
     std::size_t held_bytes_ = 0;  ///< their estimated size, counted until the first take() (mutex_)
     bool taking_ = false;       ///< take() was called: the read-ahead is over (mutex_)
-    std::size_t waiting_[STRIPES] = {};  ///< take()s waiting, per stripe (mutex_)
     std::unordered_map<std::size_t, OpenMS::MSSpectrum> slots_;
     std::vector<char> mask_;
     std::set<std::size_t> keep_copy_;

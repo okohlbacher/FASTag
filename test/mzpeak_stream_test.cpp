@@ -19,6 +19,10 @@
 // The read-ahead (G): before the first take(), the reader holds more than
 // the window, up to its byte budget and no further; the first take() brings
 // the window back, and abort() stops a reader waiting on the budget.
+// The hand-off (H): a spectrum wakes the take() that waits for it, also when
+// the takers wait out of order and before the reader starts, and the reader,
+// which resumes only once the takers made room for several spectra, never
+// waits for a taker that waits for it.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -819,6 +823,86 @@ int main()
               FASTag::MzPeakStream::readAheadBudget() <= (std::size_t(2) << 30),
           "readAheadBudget() is known and at most 2 GiB (" + std::to_string(FASTag::MzPeakStream::readAheadBudget()) +
               ")");
+  }
+
+  // H. The hand-off. Bounded: a lost wake-up fails instead of hanging.
+  {
+    const auto bounded = [](const char* what, auto&& f) {
+      auto run = std::async(std::launch::async, f);
+      if (run.wait_for(std::chrono::seconds(300)) != std::future_status::ready)
+      {
+        std::cerr << "FAIL: " << what << ": a take() was not woken within 300 s\n";
+        std::_Exit(1);
+      }
+      run.get();
+    };
+    // H1. 8 takers, each taking every 8th spectrum from the end of the run
+    // backwards, all blocked before start(): each wait is for another index,
+    // and the latest wants are woken first in no order the reader knows.
+    bounded("out of order", [&] {
+      FASTag::MzPeakStream stream(archive, 2, n);
+      static_cast<void>(stream.size());
+      constexpr int T = 8;
+      std::vector<std::future<Size>> takers;
+      for (int t = 0; t < T; ++t)
+        takers.push_back(std::async(std::launch::async, [&, t] {
+          PeakPickerHiRes p;
+          Size right = 0;
+          for (long i = static_cast<long>(n) - 1 - t; i >= 0; i -= T)
+          {
+            try
+            {
+              const MSSpectrum got = stream.take(static_cast<std::size_t>(i), p);
+              compare(got, want[static_cast<Size>(i)], "out of order " + std::to_string(i));
+              right += got.getNativeID() == want[static_cast<Size>(i)].getNativeID();
+            }
+            catch (const Exception::BaseException& e)
+            {
+              check(false, "out of order take(" + std::to_string(i) + "): " + e.what());
+            }
+          }
+          return right;
+        }));
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      stream.start({}, {});
+      Size right = 0;
+      for (auto& f : takers) right += f.get();
+      check(right == n, "out of order: " + std::to_string(right) + " of " + std::to_string(n) + " spectra taken right");
+      stream.finish();
+    });
+    // H2. Many takers in monotonic chunks (as FASTag's loop) through a window
+    // smaller than their chunks together, on the many-batch archive: the
+    // reader waits for room again and again, and every spectrum arrives.
+    bounded("small window", [&] {
+      const std::string big = (dir / "big.mzpeak").string();
+      const Size nb = 16 * 2048 + 1;
+      FASTag::MzPeakStream stream(big, 2, 300);
+      check(stream.size() == nb, "small window: the many-batch archive holds its spectra");
+      stream.start({}, {});
+      constexpr int T = 16;
+      std::vector<std::unique_ptr<PeakPickerHiRes>> pickers(T);
+      for (auto& p : pickers) p = std::make_unique<PeakPickerHiRes>();
+      Size right = 0;
+#pragma omp parallel for num_threads(T) schedule(FASTAG_MONOTONIC dynamic, 64) reduction(+ : right)
+      for (long i = 0; i < static_cast<long>(nb); ++i)
+      {
+#ifdef _OPENMP
+        PeakPickerHiRes& p = *pickers[static_cast<size_t>(omp_get_thread_num())];
+#else
+        PeakPickerHiRes& p = *pickers[0];
+#endif
+        try
+        {
+          right += stream.take(static_cast<std::size_t>(i), p).getNativeID() == "index=" + std::to_string(i);
+        }
+        catch (const Exception::BaseException& e)
+        {
+          check(false, "small window take(" + std::to_string(i) + "): " + e.what());
+        }
+      }
+      check(right == nb, "small window: " + std::to_string(right) + " of " + std::to_string(nb) + " taken right");
+      stream.finish();
+    });
   }
 
   std::error_code ec;

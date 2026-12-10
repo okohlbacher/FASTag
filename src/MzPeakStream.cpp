@@ -171,7 +171,8 @@ namespace FASTag
   }
 
   MzPeakStream::MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead)
-    : path_(path), window_(std::max<std::size_t>(1, window)), read_ahead_(read_ahead)
+    : path_(path), window_(std::max<std::size_t>(1, window)), read_ahead_(read_ahead),
+      resume_(window_ - std::clamp<std::size_t>(window_ / 8, 1, 256))
   {
     threads_ = std::max(1, threads);
     reader_ = std::thread([this] { run_(); });
@@ -224,9 +225,17 @@ namespace FASTag
       }
       error_ = error;
       done_ = true;
+      wakeTakers_();
     }
     header_cv_.notify_all();
-    for (auto& cv : data_cv_) cv.notify_all();
+  }
+
+  void MzPeakStream::wakeTakers_()
+  {
+    // Under mutex_: a take() frees its condition variable only after it
+    // reacquired the lock, so none is reused before its notify.
+    for (const Waiter& w : waiters_) w.cv->notify_one();
+    waiters_.clear();
   }
 
   void MzPeakStream::setExperimentalSettings(const ExperimentalSettings& exp)
@@ -308,22 +317,36 @@ namespace FASTag
       copies_.emplace(i, std::move(c));
     }
     if (!mask_.empty() && (i >= mask_.size() || !mask_[i])) return;
-    bool wake = false, taking = false;
+    bool taking = false;
     {
       std::unique_lock<std::mutex> lock(mutex_);
       // Until the first take() (FASTag: until its tagging loop starts, after
       // the acquisition check's own pass over the archive), the window alone
       // would stop the reader for seconds with nobody taking.
-      space_cv_.wait(lock, [this] { return held_ < window_ || (!taking_ && held_bytes_ < read_ahead_) || aborted_; });
+      if (held_ >= window_ && (taking_ || held_bytes_ >= read_ahead_) && !aborted_)
+      {
+        reader_waiting_ = true;
+        space_cv_.wait(lock, [this] { return held_ <= resume_ || aborted_; });
+        reader_waiting_ = false;
+      }
       if (aborted_) throw Aborted();
       taking = taking_;
       if (!taking_) held_bytes_ += heldBytes(s);
       slots_.emplace(i, std::move(s));
       ++held_;
       produced_ = i + 1;
-      wake = waiting_[i % STRIPES] > 0;
+      while (!waiters_.empty() && waiters_.front().want < produced_)
+      {
+        wake_.push_back(waiters_.front().cv);
+        std::pop_heap(waiters_.begin(), waiters_.end(), std::greater<>());
+        waiters_.pop_back();
+      }
     }
-    if (wake) data_cv_[i % STRIPES].notify_all();
+    // Outside the lock, so the woken take() does not block on it at once. A
+    // condition variable reused meanwhile by another take() (this one's
+    // returned first, on a spurious wake-up) costs that one a spurious wake-up.
+    for (std::condition_variable* cv : wake_) cv->notify_one();
+    wake_.clear();
     // All threads again once taking, from the next decode batch on
     // (MzPeakFile decodes a batch with the calling thread's OpenMP threads).
     if (taking && decoding_ != threads_) setThreads(decoding_ = threads_);
@@ -331,8 +354,9 @@ namespace FASTag
 
   MSSpectrum MzPeakStream::take(std::size_t i, PeakPickerHiRes& picker)
   {
-    MSSpectrum s;
-    bool space = false;
+    // The slot leaves the map under the lock and is freed after it.
+    decltype(slots_)::node_type slot;
+    bool wake_reader = false;
     {
       std::unique_lock<std::mutex> lock(mutex_);
       // The read-ahead ends: held_ only falls from here, and the reader
@@ -340,10 +364,18 @@ namespace FASTag
       taking_ = true;
       if (produced_ <= i && !done_ && !aborted_)
       {
-        const std::size_t stripe = i % STRIPES;
-        ++waiting_[stripe];
-        data_cv_[stripe].wait(lock, [this, i] { return produced_ > i || done_ || aborted_; });
-        --waiting_[stripe];
+        std::condition_variable* cv = nullptr;
+        if (free_cvs_.empty()) cv = &cvs_.emplace_back();
+        else
+        {
+          cv = free_cvs_.back();
+          free_cvs_.pop_back();
+        }
+        waiters_.push_back({i, cv});
+        std::push_heap(waiters_.begin(), waiters_.end(), std::greater<>());
+        cv->wait(lock, [this, i] { return produced_ > i || done_ || aborted_; });
+        // Out of waiters_ now: the reader removed it on producing i, wakeTakers_() on done_ or aborted_.
+        free_cvs_.push_back(cv);
       }
       const auto it = slots_.find(i);
       if (it == slots_.end())
@@ -353,11 +385,16 @@ namespace FASTag
         throw Exception::Precondition(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION,
                                       "mzPeak spectrum " + std::to_string(i) + " not read, or taken twice");
       }
-      s = std::move(it->second);
-      slots_.erase(it);
-      space = held_-- == window_;
+      slot = slots_.extract(it);
+      --held_;
+      if (reader_waiting_ && held_ <= resume_)
+      {
+        reader_waiting_ = false;
+        wake_reader = true;
+      }
     }
-    if (space) space_cv_.notify_one();
+    if (wake_reader) space_cv_.notify_one();
+    MSSpectrum s = std::move(slot.mapped());
     const int r = Centroid::apply(s, picker, picking_);
     if (r > 0) ++picked_;
     else if (r < 0) ++pick_failed_;
@@ -377,9 +414,9 @@ namespace FASTag
       std::lock_guard<std::mutex> lock(mutex_);
       if (done_ || aborted_) return;
       aborted_ = true;
+      wakeTakers_();
     }
     header_cv_.notify_all();
-    for (auto& cv : data_cv_) cv.notify_all();
     space_cv_.notify_all();
   }
 
