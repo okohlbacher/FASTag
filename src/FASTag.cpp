@@ -3575,9 +3575,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         return ILLEGAL_PARAMETERS;
       }
     }
+    // (std::cerr's precision is restored: every number printed after this
+    // line had 2 significant digits, the run's "Tolerance by analyzer: ...
+    // tagged at" line and the FASTAG_TIMING lines included)
     if (mzs)
+    {
+      const std::streamsize precision = std::cerr.precision();
       std::cerr << "Tolerance by analyzer: mzPeak probe pass " << std::fixed << std::setprecision(2) << mzpeak_pass_s
-                << std::defaultfloat << " s" << std::endl;
+                << std::defaultfloat << std::setprecision(precision) << " s" << std::endl;
+    }
     FASTag::Param base_it = len_params.front();
     base_it.frag_tol = itms_tol;
     base_it.tol_ppm = false;

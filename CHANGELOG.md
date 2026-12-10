@@ -78,6 +78,18 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   `FASTAG_TIMING`, a new line `FASTAG_MZPEAK_STREAM` says when the stream reached its budget, how far it had read
   when the tagging loop began, and when it ended. Output is byte-identical.
 
+### Fixed
+
+- **stderr of an mzPeak run: numbers after the probe-pass line had 2 significant digits.** The line
+  `Tolerance by analyzer: mzPeak probe pass <s> s` set `std::cerr` to 2 significant digits and did not set it back,
+  so every number FASTag wrote to `std::cerr` directly after it had 2 too (OpenMS's log lines were not affected): the
+  run's `Tolerance by analyzer: <n> ion-trap MS2 tagged at
+  <x> Da, <m> other MS2 at <y> ppm` line (`-fragment_tolerance_itms 0.125` printed as `0.12`, `-fragment_tolerance
+  12.5` as `12`, 150 as `1.5e+02`) and every `FASTAG_TIMING` value. The precision is now restored after the line;
+  the line itself is unchanged, and so is the output of every run whose tolerances have at most 2 significant digits
+  (the defaults). `-out` and every output file are byte-identical. Test: `mzpeak_tolerance_by_analyzer` compares the
+  summary line of an mzPeak run with 3-digit tolerances with the mzML run's.
+
 ## 1.22.0 (2026-12-09)
 
 Output changes only for `-qc_psm_calibration` tables that were refused before, for interval ends that read
