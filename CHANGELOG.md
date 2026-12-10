@@ -64,13 +64,18 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   with 4 decoding threads, holding the spectra up to a memory budget: 1/8 of the memory the process may use (the
   physical memory, or a lower cgroup or `SLURM_MEM_PER_NODE` limit), at most 2 GiB; at the budget it waits as
   before. A spectrum read now wakes only the thread waiting for it: every thread waiting at the start of its
-  256-spectrum chunk was woken 32 times per 2,048 spectra. Measured on node spock (PXD064064
-  `1st_DDA_phospho_0_4`, 166,697 spectra; 3 runs, medians, against the state before this change): chunked archive
-  8.9 to 6.7 s at 64 threads, 9.9 to 6.7 s at 128; point archive 6.2 to 6.1 s at 64, 6.7 to 6.3 s at 128 (there the
-  acquisition check takes 0.6-0.8 s longer while the stream reads beside it); 1 and 8 threads unchanged (within
-  0.2 s). Peak memory: +1.0 GiB on the point archive at 64 and 128 threads (2.6-2.7 to 3.6 GiB), +0.2-0.5 GiB on the
-  chunked one, unchanged at 1 and 8 threads. Voluntary context switches 35-76 % fewer (10 % more on the point archive
-  at 64 threads). Output is byte-identical.
+  256-spectrum chunk was woken 32 times per 2,048 spectra. On Linux, while it reads ahead, glibc's heap gets a
+  64 MiB top pad: glibc grew each decoding thread's heap a few pages at a time, one `mprotect()` per step (606,000
+  in a run at 64 threads), each blocking every page fault in the process, and the acquisition check took 0.6-0.9 s
+  longer; not when `MALLOC_TOP_PAD_` or `GLIBC_TUNABLES` is set. Measured on node spock (PXD064064
+  `1st_DDA_phospho_0_4`, 166,697 spectra; 3 interleaved runs, medians, against the state before this change):
+  chunked archive 8.4 to 6.1 s at 64 threads, 9.3 to 6.2 s at 128; point archive 6.2 to 5.9 s at 64 (5.4-6.0 s
+  over the runs), 6.6 to 5.9 s at 128; 1 and 8 threads unchanged (within 0.2 s). Peak memory: +1.0 GiB on the point
+  archive at 64 and 128 threads (2.6-2.7 to 3.6 GiB), +0.0-0.4 GiB on the chunked one, unchanged at 1 and 8
+  threads (the chunked archive's varies by 0.6 GiB from run to run). Voluntary context switches 35-75 % fewer,
+  except on the point archive at 64 threads (unchanged). With
+  `FASTAG_TIMING`, a new line `FASTAG_MZPEAK_STREAM` says when the stream reached its budget, how far it had read
+  when the tagging loop began, and when it ended. Output is byte-identical.
 
 ## 1.22.0 (2026-12-09)
 

@@ -23,6 +23,9 @@
 #ifdef FASTAG_MIMALLOC
 #include <mimalloc.h> // Windows: mimalloc with CRT redirection (CMakeLists.txt)
 #endif
+#ifdef __GLIBC__
+#include <malloc.h> // mallopt (the mzPeak read-ahead)
+#endif
 
 using namespace OpenMS;
 
@@ -2646,6 +2649,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // reading, bounds the loop, and the memory bought nothing (spock, 1 and
       // 8 threads, point and chunked archives).
       const std::size_t read_ahead = read_threads > mzpeak_decode_threads ? FASTag::MzPeakStream::readAheadBudget() : 0;
+#ifdef __GLIBC__
+      // glibc grows the heap of a thread's arena (64 MiB reserved each) a few
+      // pages at a time, one mprotect() per step, and each holds the
+      // process's memory-map lock for writing: every page fault of every
+      // thread waits for it. Reading ahead, the stream's decoding threads
+      // grow their heaps by about 1 GB while the acquisition check runs:
+      // 606,000 such calls in a run at 64 threads (401,000 without the
+      // read-ahead), the check 0.6-0.9 s longer, 13-15 s of system time instead
+      // of 9 (spock, 166,697-spectrum point archive). With a top pad of
+      // 64 MiB, a heap made from here on is made writable whole, in one call.
+      // Only with the read-ahead: an arena then keeps up to the pad of freed
+      // memory, which at 1 thread was 0.4-0.6 GB more peak memory for no gain.
+      // Not when the user set the pad, or any malloc tunable, themselves.
+      if (read_ahead > 0 && !std::getenv("MALLOC_TOP_PAD_") && !std::getenv("GLIBC_TUNABLES"))
+        mallopt(M_TOP_PAD, 64 << 20);
+#endif
       mzs = std::make_unique<FASTag::MzPeakStream>(
           in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096, read_ahead);
       draw_run_samples(mzs->size());
