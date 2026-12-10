@@ -23,7 +23,8 @@
 // The hand-off (H): a spectrum wakes the take() that waits for it, also when
 // the takers wait out of order and before the reader starts, and the reader,
 // which resumes only once the takers made room for several spectra, never
-// waits for a taker that waits for it; abort() and a read error wake every
+// waits for a taker that waits for it, also with many takers in chunks of
+// one through a small window (H2b); abort() and a read error wake every
 // take() still waiting (H3, H4).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
@@ -930,6 +931,44 @@ int main()
       }
       check(right == nb, "small window: " + std::to_string(right) + " of " + std::to_string(nb) + " taken right");
       stream.finish();
+    });
+    // H2b. The same with 32 takers in chunks of 1 through a window of 33:
+    // the reader waits for room again and again (until 29 are held), and
+    // the take() that brings the count there wakes it; a lost wake-up hangs
+    // (bounded). Three rounds.
+    bounded("lock-free takes", [&] {
+      const std::string big = (dir / "big.mzpeak").string();
+      const Size nb = 16 * 2048 + 1;
+      for (int round = 0; round < 3; ++round)
+      {
+        FASTag::MzPeakStream stream(big, 2, 33);
+        static_cast<void>(stream.size());
+        stream.start({}, {});
+        constexpr int T = 32;
+        std::vector<std::unique_ptr<PeakPickerHiRes>> pickers(T);
+        for (auto& p : pickers) p = std::make_unique<PeakPickerHiRes>();
+        Size right = 0;
+#pragma omp parallel for num_threads(T) schedule(FASTAG_MONOTONIC dynamic, 1) reduction(+ : right)
+        for (long i = 0; i < static_cast<long>(nb); ++i)
+        {
+#ifdef _OPENMP
+          PeakPickerHiRes& p = *pickers[static_cast<size_t>(omp_get_thread_num())];
+#else
+          PeakPickerHiRes& p = *pickers[0];
+#endif
+          try
+          {
+            right += stream.take(static_cast<std::size_t>(i), p).getNativeID() == "index=" + std::to_string(i);
+          }
+          catch (const Exception::BaseException& e)
+          {
+            check(false, "lock-free take(" + std::to_string(i) + "): " + e.what());
+          }
+        }
+        check(right == nb, "lock-free takes: " + std::to_string(right) + " of " + std::to_string(nb) + " taken right");
+        check(stream.held() == 0, "lock-free takes: nothing held at the end");
+        stream.finish();
+      }
     });
     // H3. abort() while the reader waits for room (one spectrum taken, the
     // window full) and four takers wait, out of order, for spectra the
