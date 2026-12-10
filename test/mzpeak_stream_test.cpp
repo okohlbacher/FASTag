@@ -936,7 +936,7 @@ int main()
     // the reader waits for room again and again (until 29 are held), and
     // the take() that brings the count there wakes it; a lost wake-up hangs
     // (bounded). Three rounds.
-    bounded("lock-free takes", [&] {
+    bounded("32 takers, window 33", [&] {
       const std::string big = (dir / "big.mzpeak").string();
       const Size nb = 16 * 2048 + 1;
       for (int round = 0; round < 3; ++round)
@@ -962,11 +962,11 @@ int main()
           }
           catch (const Exception::BaseException& e)
           {
-            check(false, "lock-free take(" + std::to_string(i) + "): " + e.what());
+            check(false, "32 takers, window 33: take(" + std::to_string(i) + "): " + e.what());
           }
         }
-        check(right == nb, "lock-free takes: " + std::to_string(right) + " of " + std::to_string(nb) + " taken right");
-        check(stream.held() == 0, "lock-free takes: nothing held at the end");
+        check(right == nb, "32 takers, window 33: " + std::to_string(right) + " of " + std::to_string(nb) + " taken right");
+        check(stream.held() == 0, "32 takers, window 33: nothing held at the end");
         stream.finish();
       }
     });
