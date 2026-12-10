@@ -2645,9 +2645,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // decoding ones: with as many decoding threads (up to 8), tagging, not
       // reading, bounds the loop, and the memory bought nothing (spock, 1 and
       // 8 threads, point and chunked archives).
+      const std::size_t read_ahead = read_threads > mzpeak_decode_threads ? FASTag::MzPeakStream::readAheadBudget() : 0;
       mzs = std::make_unique<FASTag::MzPeakStream>(
-          in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096,
-          read_threads > mzpeak_decode_threads ? FASTag::MzPeakStream::readAheadBudget() : 0);
+          in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096, read_ahead);
       draw_run_samples(mzs->size());
       mzs->start(sample_mask, probe_idx, pick_mzpeak);
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
@@ -5841,6 +5841,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
               << " slow_reads=" << n_slow << " slow_read=" << s_slow << " tag=" << s_tag
               << " ring_wait=" << s_ring << " idle=" << s_idle;
     std::cerr << std::endl;
+    // Where the mzPeak stream stood when it reached its read-ahead budget, when
+    // the loop took its first spectrum and when it ended (seconds since the
+    // program start; -1: did not happen).
+    if (mzs)
+    {
+      const FASTag::MzPeakStream::Progress p = mzs->progress();
+      const auto at = [](const std::optional<Clock::time_point>& t) {
+        return t ? std::chrono::duration<double>(*t - g_t_program).count() : -1.0;
+      };
+      std::cerr << "FASTAG_MZPEAK_STREAM budget_at=" << at(p.budget) << " budget_held=" << p.budget_held
+                << " first_take_at=" << at(p.first_take) << " first_take_produced=" << p.first_take_produced
+                << " first_take_held=" << p.first_take_held << " read_done_at=" << at(p.done) << std::endl;
+    }
   }
   t_step = std::chrono::steady_clock::now();
   // Once, at the end. Profile MS2 is a property of the archive the user

@@ -225,6 +225,7 @@ namespace FASTag
       }
       error_ = error;
       done_ = true;
+      progress_.done = std::chrono::steady_clock::now();
       wakeTakers_();
     }
     header_cv_.notify_all();
@@ -282,6 +283,12 @@ namespace FASTag
     return held_;
   }
 
+  MzPeakStream::Progress MzPeakStream::progress() const
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return progress_;
+  }
+
   void MzPeakStream::start(std::vector<char> mask, std::set<std::size_t> keep_copy, Centroid::Policy picking)
   {
     {
@@ -325,6 +332,11 @@ namespace FASTag
       // would stop the reader for seconds with nobody taking.
       if (held_ >= window_ && (taking_ || held_bytes_ >= read_ahead_) && !aborted_)
       {
+        if (!taking_ && !progress_.budget)
+        {
+          progress_.budget = std::chrono::steady_clock::now();
+          progress_.budget_held = held_;
+        }
         reader_waiting_ = true;
         space_cv_.wait(lock, [this] { return held_ <= resume_ || aborted_; });
         reader_waiting_ = false;
@@ -361,6 +373,12 @@ namespace FASTag
       std::unique_lock<std::mutex> lock(mutex_);
       // The read-ahead ends: held_ only falls from here, and the reader
       // resumes once it is below the window again.
+      if (!taking_)
+      {
+        progress_.first_take = std::chrono::steady_clock::now();
+        progress_.first_take_produced = produced_;
+        progress_.first_take_held = held_;
+      }
       taking_ = true;
       if (produced_ <= i && !done_ && !aborted_)
       {

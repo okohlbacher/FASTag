@@ -19,6 +19,7 @@
 #include <OpenMS/METADATA/ExperimentalSettings.h>
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <deque>
@@ -26,6 +27,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -170,6 +172,19 @@ namespace FASTag
     /// @return the count
     std::size_t passed() const { return next_; }
 
+    /// Where the reader stood at three moments (FASTAG_TIMING): a moment that did not come has no time.
+    struct Progress
+    {
+      std::optional<std::chrono::steady_clock::time_point> budget;  ///< it first waited on the read-ahead budget
+      std::size_t budget_held = 0;                                  ///< spectra held then
+      std::optional<std::chrono::steady_clock::time_point> first_take;  ///< the first take() came
+      std::size_t first_take_produced = 0, first_take_held = 0;  ///< spectra read (by index) and held then
+      std::optional<std::chrono::steady_clock::time_point> done;  ///< the reader ended
+    };
+    /// @brief Where the reader stood when it reached its budget, at the first take() and at its end.
+    /// @return the moments so far
+    Progress progress() const;
+
     // IMSDataConsumer, called by MzPeakFile::transform() on the reader thread.
     /**
       @brief Stores the run-level settings (IMSDataConsumer; reader thread).
@@ -239,6 +254,7 @@ namespace FASTag
     std::size_t held_ = 0;      ///< untaken spectra in slots_ (mutex_)
     std::size_t held_bytes_ = 0;  ///< their estimated size, counted until the first take() (mutex_)
     bool taking_ = false;       ///< take() was called: the read-ahead is over (mutex_)
+    Progress progress_;         ///< (mutex_)
     std::unordered_map<std::size_t, OpenMS::MSSpectrum> slots_;
     std::vector<char> mask_;
     std::set<std::size_t> keep_copy_;
