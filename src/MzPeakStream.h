@@ -96,9 +96,13 @@ namespace FASTag
       @throw OpenMS::Exception::BaseException the reader's error
     */
     virtual OpenMS::MSSpectrum take(std::size_t i, OpenMS::PeakPickerHiRes& picker) = 0;
-    /// @brief A spectrum of start()'s @p keep_copy, as take() gives it (valid once finish() has returned).
-    /// @param[in] i the spectrum index
-    /// @return the spectrum; an empty one if it could not be read
+    /**
+      @brief A spectrum of start()'s @p keep_copy, as take() gives it (valid once finish() has returned).
+      @param[in] i the spectrum index
+      @return the spectrum; an empty one for an index not in @p keep_copy
+      @throw OpenMS::Exception::BaseException MzPeakRandomAccess: the read's error, for a spectrum that was not taken
+             (MzPeakStream read every spectrum: its error came from finish())
+    */
     virtual OpenMS::MSSpectrum copy(std::size_t i) const = 0;
     /// @brief Stops the reading: waiting take()s throw. Thread-safe; for a failed tagging loop.
     virtual void abort() = 0;
@@ -458,7 +462,9 @@ namespace FASTag
     own, made on its first read and kept until the end (a thread-local cache finds it without a lock), so they may
     be called from any threads at once; the OpenMP threads of the tagging loop and of the reads before it are the
     same threads and share their readers. copy() reads through a reader of its own. abort() and finish() have
-    nothing to stop or report: an error is thrown by the call that meets it.
+    nothing to stop or report: an error is thrown by the call that meets it. Only the spectra asked for are
+    decoded, so damage in the peaks of spectra no call reads (outside a -subsample mask, say) goes unnoticed, as
+    with an indexed mzML; the stream decodes every spectrum and fails the run on any of them.
   */
   class MzPeakRandomAccess : public MzPeakInput
   {

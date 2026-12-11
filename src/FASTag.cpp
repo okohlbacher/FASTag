@@ -5900,17 +5900,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (mzs)
   {
     // The reader's own error, if any (a short or corrupt archive), and then
-    // the tolerance probe over the copies it kept.
+    // the tolerance probe over the copies it kept. Read by index, a copy of
+    // a spectrum the loop did not take is read here, and its error fails
+    // the run as the stream's would have.
     try
     {
       mzs->finish();
+      tolerance_probe([&](Size i) { return mzs->copy(i); });
     }
     catch (...)
     {
       drop_partial();
       throw;
     }
-    tolerance_probe([&](Size i) { return mzs->copy(i); });
   }
   if (timing)
   {

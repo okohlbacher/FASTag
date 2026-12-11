@@ -1104,7 +1104,8 @@ namespace FASTag
     if (i >= keep_copy_.size() || !keep_copy_[i]) return MSSpectrum();
     const auto it = copies_.find(i);
     if (it != copies_.end()) return it->second;
-    // Not taken (outside the mask): read now, as take() would have.
+    // Not taken (outside the mask): read now, as take() would have. A read that fails throws, as take() does: the
+    // stream reads every spectrum, so a spectrum it cannot read fails its run before anything asks for a copy.
     try
     {
       if (!copy_reader_) copy_reader_ = std::make_unique<OnDiscMzPeakExperiment>(*base_);
@@ -1118,9 +1119,9 @@ namespace FASTag
       Centroid::apply(s, *copy_picker_, picking_);
       return copies_.emplace(i, std::move(s)).first->second;
     }
-    catch (const Exception::BaseException&)
+    catch (...)
     {
-      return MSSpectrum();  // as MzPeakStream's copy of a spectrum it did not read
+      rethrowAsOpenMS(std::current_exception(), path_);
     }
   }
 

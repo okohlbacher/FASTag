@@ -133,7 +133,10 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   and 64 threads, the test data). `FASTAG_MZPEAK_PATH=random` in a build without it warns and streams; another value
   warns and is ignored. Under `FASTAG_TIMING`, a line `FASTAG_MZPEAK_PATH stream|random` names the path. stderr by
   index: a damaged peak array is reported as `error reading mzPeak spectrum:` where the stream says `error reading
-  mzPeak spectra:` (exit 3 either way).
+  mzPeak spectra:` (exit 3 either way). By index a run decodes only the spectra it reads (those it tags, and the
+  probes'), so damage in the peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML,
+  where the stream, which decodes every spectrum, exits 3; a damaged spectrum the tolerance probe reads fails
+  the run (exit 3, no output) as on the stream.
 
 ### Fixed
 

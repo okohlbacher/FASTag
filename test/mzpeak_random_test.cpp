@@ -8,8 +8,9 @@
 //   B. read() against readMzPeakSpectra() (a subset with an MS1, the profile MS2 and the MS3; rounds);
 //   C. probe() against probeMzPeakMetadata() under limits that stop it by MS2 count, by spectra count and not at all;
 //   D. screen() against screenMzPeakMetadata(): a sparse draw with an ion-trap predicate, with and without limits;
-//   E. errors: an unreadable archive throws from the constructor; a damaged peak member throws from take() and
-//      read() (an OpenMS exception), the metadata-only reads still work; an index past the end throws;
+//   E. errors: an unreadable archive throws from the constructor; a damaged peak member throws from take(),
+//      read() and copy() of a spectrum not taken (an OpenMS exception), the metadata-only reads still work; an
+//      index past the end throws;
 //   F. take() and copy() from plain std::threads at once (no OpenMP team), one thread alternating between two
 //      instances, against take() on one thread.
 // With the argument "threads" only F runs: the ThreadSanitizer run, free of the OpenMP runtime (which TSan cannot
@@ -473,6 +474,30 @@ int main(int argc, char** argv)
           read_threw = true;
         }
         check(read_threw, "a damaged peak member fails read()");
+        // copy() of spectra the loop did not take reads them then, and fails where take() did (it returned an empty
+        // spectrum, and a run whose tolerance probe met the damage outside its -subsample mask exited 0)
+        {
+          FASTag::MzPeakRandomAccess rc(damaged, 1);
+          std::set<std::size_t> every;
+          for (Size i = 0; i < n; ++i) every.insert(i);
+          rc.start(std::vector<char>(n, 0), every, FASTag::Centroid::Policy{true});
+          rc.finish();
+          std::size_t copy_failed = 0;
+          for (Size i = 0; i < n; ++i)
+          {
+            try
+            {
+              static_cast<void>(rc.copy(i));
+            }
+            catch (const Exception::BaseException&)
+            {
+              ++copy_failed;
+            }
+          }
+          check(copy_failed > 0 && copy_failed == failed,
+                "a damaged peak member fails copy() of a spectrum not taken where it fails take(): " +
+                    std::to_string(copy_failed) + " and " + std::to_string(failed));
+        }
         // the metadata stays readable: the probe and the screen
         const FASTag::Acquisition::ProbeLimits lim{4000, 40000};
         check(sameMeta(ra.probe(lim, threads), FASTag::probeMzPeakMetadata(archive, lim, 1)),
