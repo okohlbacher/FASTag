@@ -24,7 +24,7 @@
 #include <mimalloc.h> // Windows: mimalloc with CRT redirection (CMakeLists.txt)
 #endif
 #ifdef __GLIBC__
-#include <malloc.h> // mallopt (the mzPeak read-ahead)
+#include <malloc.h> // mallopt (mzPeak input)
 #endif
 
 using namespace OpenMS;
@@ -616,6 +616,32 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (!getFlag_("stream") && !probe_mode && !dump_mode && !data_paths_mode && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "-threads 0: using " << n << " of " << cores << " logical cores." << std::endl;
   }
+#ifdef __GLIBC__
+  // glibc grows the heap of a thread's arena (64 MiB reserved each) a few
+  // pages at a time, one mprotect() per step, and each holds the process's
+  // memory-map lock for writing: every page fault of every thread waits for
+  // it. An mzPeak run's decoding threads grow their heaps by about 1 GB while
+  // the acquisition check runs (606,000 such calls in a run at 64 threads,
+  // the check 0.6-0.9 s longer, spock, 166,697-spectrum point archive). With
+  // a top pad of 64 MiB, a heap is made writable whole, in one call. The pad
+  // counts when a heap is made, so it is set here, before the first thread
+  // of the run: resolveMods_() loads OpenMS's modification database on
+  // threads of its own, and the archive's readers reuse their arenas, made
+  // without a pad when it was set only at the stream (dax, 166,697 spectra:
+  // the open 0.24 -> 0.21 s, the run 0.02-0.15 s shorter at 2-128 threads).
+  // It is never undone: each arena keeps up to the pad of freed memory, and
+  // setting it turns off glibc's dynamic mmap threshold; hence not at 1
+  // thread (0.4-0.6 GB more peak memory for no gain; at 2-128 threads peak
+  // memory stayed the same), and not when the user set the pad, or any
+  // malloc tunable, themselves.
+  {
+    const std::string pin = getStringOption_("in");
+    if (omp_get_max_threads() > 1 && !getFlag_("stream") && !probe_mode && !dump_mode && !pin.empty()
+        && (FileHandler::getTypeByFileName(pin) == FileTypes::MZPEAK || MzPeakFile::isMzPeak(pin))
+        && !std::getenv("MALLOC_TOP_PAD_") && !std::getenv("GLIBC_TUNABLES"))
+      mallopt(M_TOP_PAD, 64 << 20);
+  }
+#endif
 
   if (getFlag_("stream") || probe_mode || dump_mode || data_paths_mode || qc_read_mode)
   {
@@ -2654,26 +2680,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // not reading, bounds the loop, and the memory bought nothing (spock,
       // point and chunked archives).
       const std::size_t read_ahead = read_threads > 8 ? FASTag::MzPeakStream::readAheadBudget() : 0;
-#ifdef __GLIBC__
-      // glibc grows the heap of a thread's arena (64 MiB reserved each) a few
-      // pages at a time, one mprotect() per step, and each holds the
-      // process's memory-map lock for writing: every page fault of every
-      // thread waits for it. Reading ahead, the stream's decoding threads
-      // grow their heaps by about 1 GB while the acquisition check runs:
-      // 606,000 such calls in a run at 64 threads (401,000 without the
-      // read-ahead), the check 0.6-0.9 s longer, 13-15 s of system time instead
-      // of 9 (spock, 166,697-spectrum point archive). With a top pad of
-      // 64 MiB, a heap made from here on is made writable whole, in one call.
-      // The pad is never undone: it holds for the rest of the process (the
-      // tagging loop's arenas, the writer, -out_spectra), each arena keeps up
-      // to the pad of freed memory, and setting it turns off glibc's dynamic
-      // mmap threshold. Hence only with the read-ahead: at 1 thread it was
-      // 0.4-0.6 GB more peak memory for no gain; at 64-128 threads peak
-      // memory stayed the same. Not when the user set the pad, or any malloc
-      // tunable, themselves.
-      if (read_ahead > 0 && !std::getenv("MALLOC_TOP_PAD_") && !std::getenv("GLIBC_TUNABLES"))
-        mallopt(M_TOP_PAD, 64 << 20);
-#endif
       mzs = std::make_unique<FASTag::MzPeakStream>(
           in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096, read_ahead);
       draw_run_samples(mzs->size());

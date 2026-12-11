@@ -64,8 +64,8 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   with 4 decoding threads, holding the spectra up to a memory budget: 1/8 of the memory the process may use (the
   physical memory, or a lower cgroup or `SLURM_MEM_PER_NODE` limit), at most 2 GiB; at the budget it waits as
   before. A spectrum read now wakes only the thread waiting for it: every thread waiting at the start of its
-  256-spectrum chunk was woken 32 times per 2,048 spectra. On Linux, in a run that reads ahead, glibc's heap gets
-  a 64 MiB top pad for the rest of the run (an arena then keeps up to 64 MiB of freed memory, and glibc's dynamic
+  256-spectrum chunk was woken 32 times per 2,048 spectra. On Linux, glibc's heap gets a 64 MiB top pad for the
+  rest of the run (in every mzPeak run above 1 thread, from its start: see below) (an arena then keeps up to 64 MiB of freed memory, and glibc's dynamic
   mmap threshold is off): glibc grew each decoding thread's heap a few pages at a time, one `mprotect()` per step (606,000
   in a run at 64 threads), each blocking every page fault in the process, and the acquisition check took 0.6-0.9 s
   longer; not when `MALLOC_TOP_PAD_` or `GLIBC_TUNABLES` is set. Measured on node spock (PXD064064
@@ -99,6 +99,15 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   1.97, 1.98 to 1.95; the gate's 30,000-spectrum run 0.71 to 0.69 s at 64 threads and 0.62 to 0.59 at 128. At 64
   threads 79 instead of 87 CPU-s and 8,000 instead of 63,000 voluntary context switches; peak memory unchanged. Output
   is byte-identical.
+- **mzPeak input: the glibc top pad from the start of the run.** The 64 MiB top pad (above) was set when the tagging
+  stream started, only in a run that reads ahead (above 8 threads). glibc applies it when it makes a heap, and by
+  then OpenMS had loaded its modification database on threads of its own, whose heaps, made without the pad, the
+  archive's reading threads reused. It is now set at the start of every mzPeak run above 1 thread; still not at 1
+  thread, nor when `MALLOC_TOP_PAD_` or `GLIBC_TUNABLES` is set. Measured on node dax (166,697 spectra; 5 interleaved
+  runs, medians): opening the archive 0.24 to 0.21 s; point archive 14.97 to 14.82 s at 2 threads, 4.90 to 4.77 at 8,
+  3.46 to 3.40 at 16, 2.00 to 1.95 at 64, 1.91 to 1.89 at 128; chunked archive 14.97 to 14.78, 4.77 to 4.86, 3.41 to
+  3.19, 2.01 to 1.96, 1.87 to 1.84; the gate's 30,000-spectrum run 5.90 to 5.82 s at 2 threads and alike (within
+  0.02 s) at 16-128. Peak memory unchanged at 2-128 threads. Output is byte-identical.
 
 ### Fixed
 
