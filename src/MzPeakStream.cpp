@@ -9,11 +9,16 @@
 #include <OpenMS/FORMAT/MzPeakFile.h>
 #include <OpenMS/FORMAT/OPTIONS/PeakFileOptions.h>
 #include <OpenMS/PROCESSING/CENTROIDING/PeakPickerHiRes.h>
+#ifdef FASTAG_HAVE_MZPEAK_RANDOM_ACCESS
+#include <OpenMS/FORMAT/OnDiscMzPeakExperiment.h>
+#endif
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <utility>
 
 #ifdef _OPENMP
@@ -935,4 +940,279 @@ namespace FASTag
     if (settings) *settings = std::move(consumer.settings);
     return true;
   }
+
+  /****************************************************************************/
+  // MzPeakStream's reads before the loop: passes of their own over its archive.
+  MzPeakScreen MzPeakStream::screen(int threads, const std::vector<char>& draw,
+                                    const std::function<bool(const MSSpectrum&)>& keep,
+                                    const Acquisition::ProbeLimits* limits)
+  {
+    return screenMzPeakMetadata(path_, threads, draw, keep, limits);
+  }
+
+  void MzPeakStream::read(int threads, const std::vector<std::size_t>& indices,
+                          const std::function<void(MSSpectrum&)>& sink, Centroid::Policy picking)
+  {
+    readMzPeakSpectra(path_, threads, indices, sink, picking);
+  }
+
+  std::vector<Acquisition::Ms2Meta> MzPeakStream::probe(const Acquisition::ProbeLimits& limits, int threads)
+  {
+    return probeMzPeakMetadata(path_, limits, threads);
+  }
+
+  bool mzPeakRandomAccessSupported()
+  {
+#ifdef FASTAG_HAVE_MZPEAK_RANDOM_ACCESS
+    return true;
+#else
+    return false;
+#endif
+  }
+
+#ifdef FASTAG_HAVE_MZPEAK_RANDOM_ACCESS
+  /****************************************************************************/
+  namespace
+  {
+    /// MzPeakRandomAccess instances made so far: each one's id_ (never 0, the empty cache's).
+    std::atomic<std::uint64_t> g_random_access_ids{0};
+
+    /// @p body(k) for k in [0, @p n) on a team of @p team threads, in dynamic chunks of @p chunk; the exception of
+    /// each k is kept in @p failed (an exception must not leave the region).
+    template <typename Body>
+    void forEachIndex(std::size_t n, int team, int chunk, std::vector<std::exception_ptr>& failed, Body&& body)
+    {
+      failed.assign(n, nullptr);
+      static_cast<void>(team);   // used by the pragma only
+      static_cast<void>(chunk);  // used by the pragma only
+#pragma omp parallel for num_threads(team) schedule(dynamic, chunk)
+      for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(n); ++k)
+      {
+        try
+        {
+          body(static_cast<std::size_t>(k));
+        }
+        catch (...)
+        {
+          failed[static_cast<std::size_t>(k)] = std::current_exception();
+        }
+      }
+    }
+  }
+
+  MzPeakRandomAccess::MzPeakRandomAccess(const std::string& path, int threads)
+    : path_(path), threads_(std::max(1, threads)), id_(++g_random_access_ids),
+      base_(std::make_unique<OnDiscMzPeakExperiment>())
+  {
+    // MzPeakStream's options (peakReader()): the MS1 come without peaks.
+    PeakFileOptions opt;
+#ifdef FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS
+    opt.setSkipPeaksMSLevels({1});
+#endif
+    try
+    {
+      countOpen();
+      base_->openFile(path, opt);
+    }
+    catch (...)
+    {
+      rethrowAsOpenMS(std::current_exception(), path);
+    }
+    settings_ = base_->getExperimentalSettings();
+    if (!settings_) settings_ = std::make_shared<const ExperimentalSettings>();
+  }
+
+  MzPeakRandomAccess::~MzPeakRandomAccess() = default;
+
+  std::size_t MzPeakRandomAccess::size()
+  {
+    return base_->getNrSpectra();
+  }
+
+  void MzPeakRandomAccess::start(std::vector<char> /*mask*/, std::set<std::size_t> keep_copy, Centroid::Policy picking)
+  {
+    // (the mask needs nothing here: take() reads what it is asked for)
+    keep_copy_.assign(size(), 0);
+    for (const std::size_t i : keep_copy)
+      if (i < keep_copy_.size()) keep_copy_[i] = 1;
+    picking_ = picking;
+  }
+
+  MzPeakRandomAccess::PerThread& MzPeakRandomAccess::local_()
+  {
+    // The last instance this thread read from, without a lock; else this instance's entry for the thread (made on
+    // its first read; a thread id reused by a new thread takes over its dead predecessor's, which no one uses).
+    struct Cache
+    {
+      std::uint64_t id = 0;
+      PerThread* local = nullptr;
+    };
+    thread_local Cache cache;
+    if (cache.id == id_) return *cache.local;
+    std::lock_guard<std::mutex> lock(locals_mutex_);
+    std::unique_ptr<PerThread>& p = locals_[std::this_thread::get_id()];
+    if (!p)
+    {
+      auto made = std::make_unique<PerThread>();
+      made->reader = std::make_unique<OnDiscMzPeakExperiment>(*base_);
+      p = std::move(made);
+    }
+    cache = {id_, p.get()};
+    return *p;
+  }
+
+  PeakPickerHiRes& MzPeakRandomAccess::picker_()
+  {
+    PerThread& p = local_();
+    if (!p.picker) p.picker = std::make_unique<PeakPickerHiRes>();
+    return *p.picker;
+  }
+
+  void MzPeakRandomAccess::notePeaks_(const MSSpectrum& s)
+  {
+    if (s.empty()) return;
+    if (s.getMSLevel() == 1) ++g_ms1_with_peaks;
+    if (!peaks_seen_.load(std::memory_order_relaxed) && !peaks_seen_.exchange(true)) ++g_peak_passes;
+  }
+
+  MSSpectrum MzPeakRandomAccess::take(std::size_t i, PeakPickerHiRes& picker)
+  {
+    // What MzPeakStream hands out: the spectrum as the stream's MzPeakFile pass decodes it (consumeSpectrum()), MS1
+    // and MSn above 2 without peaks, then centroided as take() centroids.
+    MSSpectrum s = reader_().getSpectrum(i);
+    notePeaks_(s);
+    if (s.getMSLevel() != 2)
+    {
+      s.clear(false);
+      s.shrink_to_fit();
+    }
+    const int r = Centroid::apply(s, picker, picking_);
+    if (r > 0) ++picked_;
+    else if (r < 0) ++pick_failed_;
+    // The tolerance probe's copy (MzPeakStream copies the spectrum it holds and centroids the copy the same way)
+    if (i < keep_copy_.size() && keep_copy_[i])
+    {
+      std::lock_guard<std::mutex> lock(copy_mutex_);
+      copies_.emplace(i, s);
+    }
+    return s;
+  }
+
+  MSSpectrum MzPeakRandomAccess::copy(std::size_t i) const
+  {
+    std::lock_guard<std::mutex> lock(copy_mutex_);
+    if (i >= keep_copy_.size() || !keep_copy_[i]) return MSSpectrum();
+    const auto it = copies_.find(i);
+    if (it != copies_.end()) return it->second;
+    // Not taken (outside the mask): read now, as take() would have.
+    try
+    {
+      if (!copy_reader_) copy_reader_ = std::make_unique<OnDiscMzPeakExperiment>(*base_);
+      if (!copy_picker_) copy_picker_ = std::make_unique<PeakPickerHiRes>();
+      MSSpectrum s = copy_reader_->getSpectrum(i);
+      if (s.getMSLevel() != 2)
+      {
+        s.clear(false);
+        s.shrink_to_fit();
+      }
+      Centroid::apply(s, *copy_picker_, picking_);
+      return copies_.emplace(i, std::move(s)).first->second;
+    }
+    catch (const Exception::BaseException&)
+    {
+      return MSSpectrum();  // as MzPeakStream's copy of a spectrum it did not read
+    }
+  }
+
+  std::vector<Acquisition::Ms2Meta> MzPeakRandomAccess::probe(const Acquisition::ProbeLimits& limits, int /*threads*/)
+  {
+    // probeMzPeakMetadata()'s result: it reads the MS2 only, in file order, and stops before the MS2 that would be
+    // past max_spectra of them or once it collected max_ms2. Read here in rounds of at least the MS2 still wanted
+    // (each gives at most one), in parallel, and taken in order: a round never reads past where that pass stops but
+    // for the minimum round at its end. A read that fails is rethrown where the pass would have met it.
+    std::vector<Acquisition::Ms2Meta> out;
+    if (limits.max_ms2 == 0 || limits.max_spectra == 0) return out;
+    const std::size_t n = size();
+    const std::size_t min_round = static_cast<std::size_t>(threads_) * 16;
+    std::size_t i = 0, ms2_seen = 0;
+    std::vector<std::size_t> idx;
+    std::vector<std::optional<Acquisition::Ms2Meta>> got;
+    std::vector<std::exception_ptr> failed;
+    while (i < n && ms2_seen < limits.max_spectra && out.size() < limits.max_ms2)
+    {
+      const std::size_t want =
+          std::min(limits.max_spectra - ms2_seen, std::max(limits.max_ms2 - out.size(), min_round));
+      idx.clear();
+      // (the MS level as MzPeakFile selects by it: a spectrum without one is MS1)
+      for (; i < n && idx.size() < want; ++i)
+        if (base_->getSpectrumMSLevel(i) == 2) idx.push_back(i);
+      ms2_seen += idx.size();
+      got.assign(idx.size(), std::nullopt);
+      forEachIndex(idx.size(), threads_, 8, failed,
+                   [&](std::size_t k) { got[k] = Acquisition::fromSpectrum(reader_().getSpectrumMetadata(idx[k])); });
+      for (std::size_t k = 0; k < idx.size() && out.size() < limits.max_ms2; ++k)
+      {
+        if (failed[k]) rethrowAsOpenMS(failed[k], path_);
+        if (got[k]) out.push_back(*got[k]);
+      }
+    }
+    return out;
+  }
+
+  MzPeakScreen MzPeakRandomAccess::screen(int threads, const std::vector<char>& draw,
+                                          const std::function<bool(const MSSpectrum&)>& keep,
+                                          const Acquisition::ProbeLimits* limits)
+  {
+    MzPeakScreen out;
+    const std::size_t n = size();
+    // The draw is by index: a run of another length would screen other spectra.
+    if (draw.size() != n)
+    {
+      throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path_,
+                                  "mzPeak metadata pass: " + std::to_string(n) + " of " + std::to_string(n)
+                                      + " spectra read, " + std::to_string(draw.size()) + " expected");
+    }
+    if (limits) out.ms2 = probe(*limits, threads);
+    std::vector<std::size_t> idx;
+    for (std::size_t i = 0; i < n; ++i)
+      if (draw[i]) idx.push_back(i);
+    std::vector<char> kept(idx.size(), 0);
+    std::vector<std::exception_ptr> failed;
+    forEachIndex(idx.size(), threads_, 8, failed,
+                 [&](std::size_t k) { kept[k] = keep(reader_().getSpectrumMetadata(idx[k])) ? 1 : 0; });
+    for (std::size_t k = 0; k < idx.size(); ++k)
+    {
+      if (failed[k]) rethrowAsOpenMS(failed[k], path_);
+      if (kept[k]) out.kept.push_back(idx[k]);
+    }
+    return out;
+  }
+
+  void MzPeakRandomAccess::read(int /*threads*/, const std::vector<std::size_t>& indices,
+                                const std::function<void(MSSpectrum&)>& sink, Centroid::Policy picking)
+  {
+    // readMzPeakSpectra(): each spectrum as its pass decodes it, centroided, to the sink in order. In rounds, so at
+    // most a round of spectra is held at once.
+    const std::size_t round = static_cast<std::size_t>(threads_) * 64;
+    std::vector<MSSpectrum> got;
+    std::vector<std::exception_ptr> failed;
+    for (std::size_t a = 0; a < indices.size(); a += round)
+    {
+      const std::size_t m = std::min(round, indices.size() - a);
+      got.assign(m, MSSpectrum());
+      forEachIndex(m, threads_, 1, failed, [&](std::size_t k) {
+        MSSpectrum s = reader_().getSpectrum(indices[a + k]);
+        notePeaks_(s);
+        Centroid::apply(s, picker_(), picking);
+        got[k] = std::move(s);
+      });
+      for (std::size_t k = 0; k < m; ++k)
+      {
+        if (failed[k]) rethrowAsOpenMS(failed[k], path_);
+        sink(got[k]);
+        got[k] = MSSpectrum();
+      }
+    }
+  }
+#endif
 }

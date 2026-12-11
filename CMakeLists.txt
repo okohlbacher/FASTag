@@ -59,11 +59,21 @@ endif()
 check_cxx_source_compiles("#include <OpenMS/FORMAT/OPTIONS/PeakFileOptions.h>
 int main() { OpenMS::PeakFileOptions o; o.setSkipPeaksMSLevels({1}); return o.containsSkipPeaksMSLevel(1) ? 0 : 1; }"
   FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
+# OnDiscMzPeakExperiment (an OpenMS with random access to mzPeak spectra): mzPeak input can then be read by index,
+# each tagging thread through its own reader (MzPeakRandomAccess, FASTAG_MZPEAK_PATH=random; the default is the
+# stream). Without it, the stream only.
+unset(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS CACHE)
+check_cxx_source_compiles("#include <OpenMS/FORMAT/OnDiscMzPeakExperiment.h>
+int main() { OpenMS::OnDiscMzPeakExperiment e; return e.isOpen() ? 1 : 0; }"
+  FASTAG_HAVE_MZPEAK_RANDOM_ACCESS)
 unset(CMAKE_REQUIRED_LIBRARIES)
 if(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
   add_compile_definitions(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
 else()
   message(WARNING "FASTag: this OpenMS has no PeakFileOptions::setSkipPeaksMSLevels; mzPeak input converts the MS1 peaks it drops")
+endif()
+if(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS)
+  add_compile_definitions(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS)
 endif()
 
 # OpenMP, declared rather than inherited.
@@ -1307,6 +1317,19 @@ if(FASTAG_BUILD_TESTS)
                              FASTAG_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures")
   add_test(NAME mzpeak_stream_test COMMAND mzpeak_stream_test)
   set_tests_properties(mzpeak_stream_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  # mzPeak read by index (MzPeakRandomAccess, FASTAG_MZPEAK_PATH=random) against the stream, spectrum by spectrum:
+  # take() from several threads with a mask, the copies, read(), the acquisition probe and the screen against the
+  # stream's passes, and the errors of an unreadable or damaged archive. SKIPs without OnDiscMzPeakExperiment.
+  add_executable(mzpeak_random_test test/mzpeak_random_test.cpp src/MzPeakStream.cpp)
+  target_link_libraries(mzpeak_random_test PRIVATE fastag_core)
+  if(OpenMP_CXX_FOUND)
+    target_link_libraries(mzpeak_random_test PRIVATE OpenMP::OpenMP_CXX)
+  endif()
+  target_compile_definitions(mzpeak_random_test PRIVATE
+                             FASTAG_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures")
+  add_test(NAME mzpeak_random_test COMMAND mzpeak_random_test)
+  set_tests_properties(mzpeak_random_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # The mzML fast path against OpenMS itself: the tag TSV carries neither RT
   # nor precursor charge, so only a direct field-by-field comparison proves

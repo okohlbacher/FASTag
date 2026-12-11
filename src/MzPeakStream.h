@@ -41,6 +41,7 @@
 namespace OpenMS
 {
   class PeakPickerHiRes;
+  class OnDiscMzPeakExperiment;
 }
 
 namespace FASTag
@@ -48,6 +49,104 @@ namespace FASTag
   // centroidProfileMs2 (Centroid.h): mzPeak archives converted from raw files
   // routinely carry profile MS2, and tagging profile samples instead of peaks
   // costs recall.
+
+  /// What screenMzPeakMetadata() found.
+  struct MzPeakScreen
+  {
+    std::vector<std::size_t> kept;          ///< the drawn spectra that @p keep accepted, ascending
+    std::vector<Acquisition::Ms2Meta> ms2;  ///< with limits: what probeMzPeakMetadata() returns under them
+  };
+
+  /**
+    @brief The mzPeak input of a tagging run: its spectra by index, for several threads, and the reads before the loop.
+
+    Two readers: MzPeakStream reads the archive once, in file order, on a thread of its own, and the tagging threads
+    take the spectra from it; its reads before the loop (screen(), read(), probe()) are passes of their own over the
+    archive. MzPeakRandomAccess (with an OpenMS that has OnDiscMzPeakExperiment) reads each spectrum by index where it
+    is needed, every OpenMP thread through a reader of its own, as the mzML index is read; its reads before the loop
+    read only the spectra they need. Both give the same spectra, the same screen and the same probe.
+
+    Use: size() and settings() (after the archive's header), start() with the spectra wanted, take() each wanted index
+    exactly once from the tagging threads (OpenMP threads of one team), finish(); copy() after finish().
+  */
+  class MzPeakInput
+  {
+  public:
+    virtual ~MzPeakInput() = default;
+    /// @brief The number of spectra in the run.
+    /// @return the count
+    /// @throw OpenMS::Exception::BaseException the reader's error, if the archive cannot be opened
+    virtual std::size_t size() = 0;
+    /// @brief The run-level settings (valid once size() has returned).
+    /// @return the settings
+    virtual const OpenMS::ExperimentalSettings& settings() const = 0;
+    /**
+      @brief The spectra the run takes, and those it wants a copy of (MzPeakStream::start()).
+      @param[in] mask per index, whether the spectrum will be taken (empty = all)
+      @param[in] keep_copy indices of spectra copy() gives after finish(), whatever the mask says
+      @param[in] picking what take(), copy() and read() do with profile MS2
+    */
+    virtual void start(std::vector<char> mask, std::set<std::size_t> keep_copy, Centroid::Policy picking) = 0;
+    /**
+      @brief Spectrum @p i, as the tagging loop reads it: MS1 (and MSn above 2) without peaks, profile MS2
+      centroided as start() says (on the calling thread, with @p picker).
+      @param[in] i the spectrum index (each wanted index once)
+      @param[in,out] picker the calling thread's own peak picker
+      @return the spectrum
+      @throw OpenMS::Exception::BaseException the reader's error
+    */
+    virtual OpenMS::MSSpectrum take(std::size_t i, OpenMS::PeakPickerHiRes& picker) = 0;
+    /// @brief A spectrum of start()'s @p keep_copy, as take() gives it (valid once finish() has returned).
+    /// @param[in] i the spectrum index
+    /// @return the spectrum; an empty one if it could not be read
+    virtual OpenMS::MSSpectrum copy(std::size_t i) const = 0;
+    /// @brief Stops the reading: waiting take()s throw. Thread-safe; for a failed tagging loop.
+    virtual void abort() = 0;
+    /// @brief After the loop: rethrows the reader's error, if any.
+    /// @throw OpenMS::Exception::BaseException the reader's error
+    virtual void finish() = 0;
+    /// @brief The number of profile MS2 centroided by take().
+    /// @return the count
+    virtual std::size_t picked() const = 0;
+    /// @brief The number of profile MS2 take() kept as profile (picking failed).
+    /// @return the count
+    virtual std::size_t pickFailed() const = 0;
+    /**
+      @brief screenMzPeakMetadata() of this archive: the drawn spectra's metadata to @p keep, and with @p limits
+      the acquisition probe.
+      @param[in] threads OpenMP threads for decoding (MzPeakStream)
+      @param[in] draw per spectrum index, whether to screen it; its size is the run's spectrum count
+      @param[in] keep called with each drawn spectrum (metadata only, concurrently by MzPeakRandomAccess); true keeps
+                 its index
+      @param[in] limits when not nullptr, the acquisition probe's limits
+      @return what screenMzPeakMetadata() returns
+      @throw OpenMS::Exception::BaseException the reader's error
+    */
+    virtual MzPeakScreen screen(int threads, const std::vector<char>& draw,
+                                const std::function<bool(const OpenMS::MSSpectrum&)>& keep,
+                                const Acquisition::ProbeLimits* limits) = 0;
+    /**
+      @brief readMzPeakSpectra() of this archive: the spectra at @p indices to @p sink, in their order.
+      @param[in] threads OpenMP threads for decoding (MzPeakStream)
+      @param[in] indices the spectrum indices, ascending
+      @param[in] sink called with each spectrum, on the calling thread
+      @param[in] picking what to do with profile MS2
+      @throw OpenMS::Exception::BaseException the reader's error (the first in index order)
+    */
+    virtual void read(int threads, const std::vector<std::size_t>& indices,
+                      const std::function<void(OpenMS::MSSpectrum&)>& sink, Centroid::Policy picking) = 0;
+    /**
+      @brief probeMzPeakMetadata() of this archive.
+      @param[in] limits how many spectra and MS2 to read at most
+      @param[in] threads OpenMP threads for decoding (MzPeakStream)
+      @return the Ms2Meta of its first MS2, in file order
+      @throw OpenMS::Exception::BaseException the reader's error
+    */
+    virtual std::vector<Acquisition::Ms2Meta> probe(const Acquisition::ProbeLimits& limits, int threads) = 0;
+    /// @brief "stream" or "random" (FASTAG_MZPEAK_PATH's values)
+    /// @return the name
+    virtual const char* name() const = 0;
+  };
 
   /**
     @brief One pass over an mzPeak archive, consumed by index from several threads.
@@ -68,7 +167,7 @@ namespace FASTag
     reads an MS1's peaks. Profile MS2 are centroided by take(), on the
     calling thread (centroidProfileMs2()), as start()'s policy says.
   */
-  class MzPeakStream : public OpenMS::Interfaces::IMSDataConsumer
+  class MzPeakStream : public OpenMS::Interfaces::IMSDataConsumer, public MzPeakInput
   {
   public:
     /**
@@ -94,10 +193,10 @@ namespace FASTag
       @throw OpenMS::Exception::BaseException the reader's error (non-OpenMS errors as ParseError), if it failed
              before the size was known; a later error is left to take() and finish()
     */
-    std::size_t size();
+    std::size_t size() override;
     /// @brief The run-level settings (valid once size() has returned).
     /// @return the settings
-    const OpenMS::ExperimentalSettings& settings() const { return settings_; }
+    const OpenMS::ExperimentalSettings& settings() const override { return settings_; }
 
     /**
       @brief Lets the reader go on past the header.
@@ -112,7 +211,7 @@ namespace FASTag
       @param[in] picking what take() and the copies do with profile MS2
     */
     void start(std::vector<char> mask, std::set<std::size_t> keep_copy = {},
-               Centroid::Policy picking = Centroid::Policy{true});
+               Centroid::Policy picking = Centroid::Policy{true}) override;
 
     /**
       @brief A read-ahead budget for the constructor: 1/8 of the memory this process may use, at most 2 GiB.
@@ -142,7 +241,7 @@ namespace FASTag
       @throw OpenMS::Exception::BaseException the reader's error
       @throw OpenMS::Exception::Precondition after abort(), or when @p i was not read or already taken
     */
-    OpenMS::MSSpectrum take(std::size_t i, OpenMS::PeakPickerHiRes& picker);
+    OpenMS::MSSpectrum take(std::size_t i, OpenMS::PeakPickerHiRes& picker) override;
 
     /**
       @brief A spectrum kept by start()'s @p keep_copy.
@@ -152,28 +251,38 @@ namespace FASTag
       @param[in] i the spectrum index
       @return the copy; an empty spectrum if it was not read
     */
-    OpenMS::MSSpectrum copy(std::size_t i) const;
+    OpenMS::MSSpectrum copy(std::size_t i) const override;
 
     /**
       @brief Stops reading: the reader ends early, and waiting take()s throw.
 
       Thread-safe; for a failed tagging loop.
     */
-    void abort();
+    void abort() override;
 
     /**
       @brief Waits for the reader to end; rethrows its error.
       @throw OpenMS::Exception::BaseException the reader's error
       @throw OpenMS::Exception::ParseError if the archive held fewer spectra than it announced
     */
-    void finish();
+    void finish() override;
 
     /// @brief The number of profile MS2 centroided by take().
     /// @return the count
-    std::size_t picked() const { return picked_.load(); }
+    std::size_t picked() const override { return picked_.load(); }
     /// @brief The number of profile MS2 take() kept as profile (picking failed).
     /// @return the count
-    std::size_t pickFailed() const { return pick_failed_.load(); }
+    std::size_t pickFailed() const override { return pick_failed_.load(); }
+    /// @brief screenMzPeakMetadata() of this stream's archive (a pass of its own).
+    MzPeakScreen screen(int threads, const std::vector<char>& draw, const std::function<bool(const OpenMS::MSSpectrum&)>& keep,
+                        const Acquisition::ProbeLimits* limits) override;
+    /// @brief readMzPeakSpectra() of this stream's archive (a pass of its own).
+    void read(int threads, const std::vector<std::size_t>& indices, const std::function<void(OpenMS::MSSpectrum&)>& sink,
+              Centroid::Policy picking) override;
+    /// @brief probeMzPeakMetadata() of this stream's archive (a pass of its own).
+    std::vector<Acquisition::Ms2Meta> probe(const Acquisition::ProbeLimits& limits, int threads) override;
+    /// @brief "stream"
+    const char* name() const override { return "stream"; }
     /// @brief The number of spectra the reader passed (held, or dropped by the mask); valid once finish() has returned.
     /// @return the count
     std::size_t passed() const { return next_; }
@@ -333,6 +442,93 @@ namespace FASTag
     std::thread reader_;
   };
 
+#ifdef FASTAG_HAVE_MZPEAK_RANDOM_ACCESS
+  /**
+    @brief mzPeak input read by index: each thread reads the spectra it takes through a reader of its own.
+
+    OpenMS's OnDiscMzPeakExperiment opens the archive once (its spectrum metadata map; the rest of the metadata is
+    read beside it, on a thread of its own) and decodes a spectrum on request. take() reads its spectrum on the
+    calling thread, as the mzML index is read: no producer thread and no hand-off, so the reading scales with the
+    tagging threads, and a spectrum is allocated and freed on the thread that tags it. The reads before the loop read
+    only the spectra they need: probe() the metadata of the run's first MS2 (up to its limits), screen() also the
+    metadata of the drawn spectra, read() the spectra asked for, each in parallel. The spectra are MzPeakStream's
+    (OnDiscMzPeakExperiment gives what MzPeakFile::transform() gives, here with MzPeakStream's options).
+
+    Every thread that reads (take(), and the threads of screen(), read() and probe()) reads through a reader of its
+    own, made on its first read and kept until the end (a thread-local cache finds it without a lock), so they may
+    be called from any threads at once; the OpenMP threads of the tagging loop and of the reads before it are the
+    same threads and share their readers. copy() reads through a reader of its own. abort() and finish() have
+    nothing to stop or report: an error is thrown by the call that meets it.
+  */
+  class MzPeakRandomAccess : public MzPeakInput
+  {
+  public:
+    /**
+      @brief Opens @p path (FASTAG_MZPEAK_PATH=random; the stream is FASTag's default).
+      @param[in] path the mzPeak archive
+      @param[in] threads the OpenMP threads of screen(), read() and probe() (the tagging loop's team)
+      @throw OpenMS::Exception::BaseException when the archive cannot be opened (other errors as ParseError)
+    */
+    MzPeakRandomAccess(const std::string& path, int threads);
+    ~MzPeakRandomAccess() override;
+    MzPeakRandomAccess(const MzPeakRandomAccess&) = delete;
+    MzPeakRandomAccess& operator=(const MzPeakRandomAccess&) = delete;
+
+    std::size_t size() override;
+    const OpenMS::ExperimentalSettings& settings() const override { return *settings_; }
+    void start(std::vector<char> mask, std::set<std::size_t> keep_copy, Centroid::Policy picking) override;
+    OpenMS::MSSpectrum take(std::size_t i, OpenMS::PeakPickerHiRes& picker) override;
+    OpenMS::MSSpectrum copy(std::size_t i) const override;
+    void abort() override {}
+    void finish() override {}
+    std::size_t picked() const override { return picked_.load(); }
+    std::size_t pickFailed() const override { return pick_failed_.load(); }
+    MzPeakScreen screen(int threads, const std::vector<char>& draw, const std::function<bool(const OpenMS::MSSpectrum&)>& keep,
+                        const Acquisition::ProbeLimits* limits) override;
+    void read(int threads, const std::vector<std::size_t>& indices, const std::function<void(OpenMS::MSSpectrum&)>& sink,
+              Centroid::Policy picking) override;
+    std::vector<Acquisition::Ms2Meta> probe(const Acquisition::ProbeLimits& limits, int threads) override;
+    /// @brief "random"
+    const char* name() const override { return "random"; }
+
+  private:
+    /// What a reading thread owns: its reader, and its peak picker for read() (made on first use).
+    struct PerThread
+    {
+      std::unique_ptr<OpenMS::OnDiscMzPeakExperiment> reader;
+      std::unique_ptr<OpenMS::PeakPickerHiRes> picker;
+    };
+    /// The calling thread's, made on its first call.
+    PerThread& local_();
+    /// The reader of the calling thread.
+    OpenMS::OnDiscMzPeakExperiment& reader_() { return *local_().reader; }
+    /// The peak picker of the calling thread (read()).
+    OpenMS::PeakPickerHiRes& picker_();
+    /// Counts a spectrum handed out (mzPeakPasses(): one peak pass, once a spectrum with peaks was).
+    void notePeaks_(const OpenMS::MSSpectrum& s);
+
+    const std::string path_;
+    const int threads_;
+    const std::uint64_t id_;  ///< unique per instance in the process: the thread-local cache's key
+    std::unique_ptr<OpenMS::OnDiscMzPeakExperiment> base_;
+    std::shared_ptr<const OpenMS::ExperimentalSettings> settings_;
+    std::mutex locals_mutex_;
+    std::map<std::thread::id, std::unique_ptr<PerThread>> locals_;  ///< each reading thread's (locals_mutex_)
+    std::vector<char> keep_copy_;  ///< per index: whether copy() is asked for it
+    Centroid::Policy picking_{true};
+    mutable std::mutex copy_mutex_;
+    mutable std::map<std::size_t, OpenMS::MSSpectrum> copies_;  ///< made by take(), else by copy() (copy_mutex_)
+    mutable std::unique_ptr<OpenMS::OnDiscMzPeakExperiment> copy_reader_;  ///< copy()'s (copy_mutex_)
+    mutable std::unique_ptr<OpenMS::PeakPickerHiRes> copy_picker_;         ///< copy()'s (copy_mutex_)
+    std::atomic<std::size_t> picked_{0}, pick_failed_{0};
+    std::atomic<bool> peaks_seen_{false};
+  };
+#endif
+
+  /// @brief Whether this build can read mzPeak by index (MzPeakRandomAccess: an OpenMS with OnDiscMzPeakExperiment).
+  /// @return true if so
+  bool mzPeakRandomAccessSupported();
+
   /**
     @brief Reads the spectra at @p indices of an mzPeak archive in one pass.
 
@@ -367,12 +563,6 @@ namespace FASTag
   std::vector<Acquisition::Ms2Meta> probeMzPeakMetadata(const std::string& path, const Acquisition::ProbeLimits& limits,
                                                         int threads);
 
-  /// What screenMzPeakMetadata() found.
-  struct MzPeakScreen
-  {
-    std::vector<std::size_t> kept;          ///< the drawn spectra that @p keep accepted, ascending
-    std::vector<Acquisition::Ms2Meta> ms2;  ///< with limits: what probeMzPeakMetadata() returns under them
-  };
   /**
     @brief A metadata-only pass over every spectrum: screens a draw, and can collect the acquisition probe on the way.
 

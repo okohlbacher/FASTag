@@ -39,6 +39,12 @@
 # (INPUT_FILE_CORRUPT), names the archive, and leaves no output and no temporary file. With FASTAG_BASELINE_BIN
 # (a release before the screen, e.g. 1.22.0) the baseline must exit the same.
 #
+# The counts above are the stream's (FASTAG_MZPEAK_PATH=stream, the default). Read by index (FASTAG_MZPEAK_PATH=random, with an
+# OpenMS that has OnDiscMzPeakExperiment), every run opens its archive once and every read before the loop reads only
+# the spectra it needs: 1 open and 1 peak pass on every path above, -out_spectra included (its export reads by index
+# too); the tags, the QC and digest reports, the acquisition call and the probe lines equal the stream's on every
+# path, and the corrupt archives fail as they do there. A build without it says so and the random checks are skipped.
+#
 # Exits 77 (ctest SKIP) when the build has no mzPeak support or OpenMS's shared data is unreachable.
 set -u
 export LC_ALL=C
@@ -72,7 +78,8 @@ ck "ion-trap archive written" "$rc" "0"
 run wo -in "$OUT/orbi.mzML" -out "$OUT/wo.tsv" -out_spectra "$OUT/orbi.mzpeak" "${ALL[@]}"
 ck "Orbitrap archive written" "$?" "0"
 
-# The counts.
+# The counts: the stream's.
+export FASTAG_MZPEAK_PATH=stream
 run o -in "$OUT/orbi.mzpeak" -out "$OUT/o.tsv" -qc_out "$OUT/o.qc.tsv" -digest_out "$OUT/o.dg.tsv" -threads 4
 ck "Orbitrap run exits 0" "$?" "0"
 ck "Orbitrap run: stream + one metadata pass, no candidate peak pass" "$(passes o)" "opens=2 peak_passes=1"
@@ -126,11 +133,63 @@ run om -in "$OUT/orbi.mzML" -out "$OUT/om.tsv" -threads 4
 ck "Orbitrap mzML run exits 0" "$?" "0"
 identical "Orbitrap: tags from the archive == tags from the mzML" "$OUT/om.tsv" "$OUT/o.tsv"
 ck "Orbitrap run: no ion-trap MS2" "$(grep -c '^Tolerance by analyzer: 0 ion-trap MS2 tagged at' "$OUT/o.log")" "1"
+unset FASTAG_MZPEAK_PATH
+run d_probe -in "$OUT/orbi.mzpeak" -out "$OUT/d_probe.tsv" -threads 4 -uniform_tolerance -acquisition_check off
+ck "without FASTAG_MZPEAK_PATH: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d_probe.log")" "FASTAG_MZPEAK_PATH stream"
+
+# Read by index: the same runs, one open and one peak pass each, the same outputs and lines.
+FASTAG_MZPEAK_PATH=random run r_probe -in "$OUT/orbi.mzpeak" -out "$OUT/r_probe.tsv" -threads 4 -uniform_tolerance \
+    -acquisition_check off
+if [ "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/r_probe.log")" != "FASTAG_MZPEAK_PATH random" ]; then
+  echo "  note: this build cannot read mzPeak by index (no OnDiscMzPeakExperiment); the random-access checks are skipped"
+else
+  export FASTAG_MZPEAK_PATH=random
+  run r_o -in "$OUT/orbi.mzpeak" -out "$OUT/r_o.tsv" -qc_out "$OUT/r_o.qc.tsv" -digest_out "$OUT/r_o.dg.tsv" -threads 4
+  ck "random: Orbitrap run exits 0" "$?" "0"
+  run r_i -in "$OUT/itms.mzpeak" -out "$OUT/r_i.tsv" -threads 4
+  ck "random: ion-trap run exits 0" "$?" "0"
+  run r_o_off -in "$OUT/orbi.mzpeak" -out "$OUT/r_o_off.tsv" -qc_out "$OUT/r_o_off.qc.tsv" -digest_out "$OUT/r_o_off.dg.tsv" \
+      -threads 4 -acquisition_check off
+  run r_i_off -in "$OUT/itms.mzpeak" -out "$OUT/r_i_off.tsv" -threads 4 -acquisition_check off
+  run r_o_uni -in "$OUT/orbi.mzpeak" -out "$OUT/r_o_uni.tsv" -qc_out "$OUT/r_o_uni.qc.tsv" -digest_out "$OUT/r_o_uni.dg.tsv" \
+      -threads 4 -uniform_tolerance
+  run r_o_min -in "$OUT/orbi.mzpeak" -out "$OUT/r_o_min.tsv" -threads 4 -uniform_tolerance -acquisition_check off
+  run r_o_exp -in "$OUT/orbi.mzpeak" -out "$OUT/r_o_exp.tsv" -out_spectra "$OUT/r_o_exp.mzpeak" -threads 4
+  run r_o_1 -in "$OUT/orbi.mzpeak" -out "$OUT/r_o_1.tsv" -threads 1
+  FASTAG_TEST_HOOKS=1 FASTAG_TEST_FAIL_MZPEAK_SCREEN=1 run r_o_fb -in "$OUT/orbi.mzpeak" -out "$OUT/r_o_fb.tsv" -threads 4
+  ck "random: failed metadata pass: exit 0" "$?" "0"
+  FASTAG_TEST_HOOKS=1 FASTAG_TEST_FAIL_MZPEAK_SCREEN=1 run r_i_fb -in "$OUT/itms.mzpeak" -out "$OUT/r_i_fb.tsv" -threads 4
+  ck "random: failed metadata pass, ion trap: exit 0" "$?" "0"
+  for r in o i o_off i_off o_uni o_min o_exp o_fb i_fb; do
+    ck "random: $r reads by index" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/r_$r.log")" "FASTAG_MZPEAK_PATH random"
+    ck "random: $r opens the archive once, one peak pass" "$(passes r_$r)" "opens=1 peak_passes=1"
+    identical "random: $r tags == the stream's" "$OUT/$r.tsv" "$OUT/r_$r.tsv"
+    ck "random: $r the acquisition call == the stream's" "$(grep '^Acquisition check: ' "$OUT/r_$r.log")" \
+       "$(grep '^Acquisition check: ' "$OUT/$r.log")"
+    ck "random: $r the probe pass line == the stream's (count)" "$(probe_lines r_$r)" "$(probe_lines $r)"
+    ck "random: $r the per-analyser line == the stream's" "$(grep '^Tolerance by analyzer: [0-9a-z]' "$OUT/r_$r.log" | grep -v 'probe pass')" \
+       "$(grep '^Tolerance by analyzer: [0-9a-z]' "$OUT/$r.log" | grep -v 'probe pass')"
+  done
+  identical "random: -threads 1 tags == the stream's" "$OUT/o.tsv" "$OUT/r_o_1.tsv"
+  for r in o o_off o_uni; do
+    identical "random: $r QC report == the stream's" "$OUT/$r.qc.tsv" "$OUT/r_$r.qc.tsv"
+    identical "random: $r digest report == the stream's" "$OUT/$r.dg.tsv" "$OUT/r_$r.dg.tsv"
+  done
+  ck "random: -out_spectra .mzpeak members == the stream's" "$("${FASTAG_PYTHON:-python3}" -I - "$OUT/o_exp.mzpeak" "$OUT/r_o_exp.mzpeak" <<'PYEOF'
+import sys, zipfile
+a, b = (zipfile.ZipFile(p) for p in sys.argv[1:3])
+na, nb = [i.filename for i in a.infolist()], [i.filename for i in b.infolist()]
+print("same" if na == nb and all(a.read(n) == b.read(n) for n in na) else "differ")
+PYEOF
+)" "same"
+  unset FASTAG_MZPEAK_PATH
+fi
 
 # The export against the baseline (a release before the screen): the archive's members and the mzML. The mzML
 # carries the run's completion time (minute resolution: two runs straddling a minute differ), the checksum over
 # it, and FASTag's version (in the data processing's software), so those are masked, with the index offsets a
-# version of another length moves (tools/baseline_canon.py masks the same). The order of an exported spectrum's
+# version of another length moves (tools/baseline_canon.py masks the same). The archive's index names the writer
+# (OpenMS) with a version that carries its build date, so that is masked too. The order of an exported spectrum's
 # parameters follows the order in which the process first met their names (see the header).
 PY=${FASTAG_PYTHON:-python3}
 mzml_masked() { tr -d '\r' < "$1" | sed -E 's/completionTime="[^"]*"//; s/(name="completion time" value=")[^"]*"/\1"/; s/<fileChecksum>[^<]*</<fileChecksum></; s/(<software id="so_dp_[^"]*" version=")[^"]*"/\1"/; s/(<offset [^>]*>)[0-9]+</\1</; s/(<indexListOffset>)[0-9]+</\1</'; }
@@ -154,21 +213,31 @@ else
     done
     masked_same "$a: -out_spectra .mzML (-threads 1) == baseline (time, checksum, version masked)" \
       "$OUT/x_$a.new/s.mzML" "$OUT/x_$a.base/s.mzML"
-    ck "$a: -out_spectra .mzpeak members == baseline" "$("$PY" -I - "$OUT/x_$a.new/s.mzpeak" "$OUT/x_$a.base/s.mzpeak" <<'PYEOF'
-import sys, zipfile
-a, b = (zipfile.ZipFile(p) for p in sys.argv[1:3])
-na, nb = [i.filename for i in a.infolist()], [i.filename for i in b.infolist()]
-print("same" if na == nb and all(a.read(n) == b.read(n) for n in na) else "differ")
+    ck "$a: -out_spectra .mzpeak members == baseline (writer version masked)" "$("$PY" -I - "$OUT/x_$a.new/s.mzpeak" "$OUT/x_$a.base/s.mzpeak" <<'PYEOF'
+import json, sys, zipfile
+def members(p):  # name -> bytes; the index's software versions (OpenMS's, with its build date) masked
+    z = zipfile.ZipFile(p)
+    out = []
+    for i in z.infolist():
+        d = z.read(i.filename)
+        if i.filename == "mzpeak_index.json":
+            j = json.loads(d)
+            for s in j.get("metadata", {}).get("software_list", []):
+                s["version"] = ""
+            d = json.dumps(j, sort_keys=True).encode()
+        out.append((i.filename, d))
+    return out
+print("same" if members(sys.argv[1]) == members(sys.argv[2]) else "differ")
 PYEOF
 )" "same"
   done
 fi
 
 # Corrupt archives: exit 3, the archive named, nothing left behind.
-corrupt() {  # corrupt <name> <archive>: exit 3, no output, no temporary
+corrupt() {  # corrupt <name> <archive> [stream|random]: exit 3, no output, no temporary
   local name="$1" arc="$2" rc d="$OUT/$1"
   mkdir -p "$d"
-  ( cd "$d" && "$BIN" -in "$arc" -out t.tsv -qc_out q.tsv -out_spectra s.mzML -threads 4 > log 2>&1 ); rc=$?
+  ( cd "$d" && FASTAG_MZPEAK_PATH="${3:-}" "$BIN" -in "$arc" -out t.tsv -qc_out q.tsv -out_spectra s.mzML -threads 4 > log 2>&1 ); rc=$?
   ck "$name: exit 3 (INPUT_FILE_CORRUPT)" "$rc" "3"
   ck "$name: the archive named" "$(grep -c "$(basename "$arc")" "$d/log" | sed 's/^[1-9][0-9]*$/yes/')" "yes"
   ck "$name: nothing left behind" "$(cd "$d" && ls -A | grep -v '^log$' | tr '\n' ' ')" ""
@@ -182,7 +251,8 @@ corrupt() {  # corrupt <name> <archive>: exit 3, no output, no temporary
 }
 SIZE=$(wc -c < "$OUT/orbi.mzpeak" | tr -d ' ')
 head -c $((SIZE / 2)) "$OUT/orbi.mzpeak" > "$OUT/truncated.mzpeak"
-corrupt truncated "$OUT/truncated.mzpeak"
+corrupt truncated "$OUT/truncated.mzpeak" stream
+corrupt r_truncated "$OUT/truncated.mzpeak" random
 damage() {  # damage <archive> <copy>: the peak member is stored, not compressed: overwrite 4 KiB in its middle
   cp "$1" "$2"
   "$PY" -I - "$2" <<'PYEOF'
@@ -205,14 +275,18 @@ PYEOF
 if command -v "$PY" >/dev/null 2>&1; then
   # Orbitrap: the probe passes (its screen keeps no candidate, so no peak pass), the tagging stream finds it.
   damage "$OUT/orbi.mzpeak" "$OUT/orbi_damaged.mzpeak"
-  corrupt orbi_damaged "$OUT/orbi_damaged.mzpeak"
-  ck "orbi_damaged: found by the tagging stream, after the probe" \
-     "$(grep -c '^Tolerance by analyzer: .*The probe draw found 0 ion-trap MS2' "$OUT/orbi_damaged/log")" "1"
   # Ion trap: the probe's candidate peak pass finds it, before any output is opened.
   damage "$OUT/itms.mzpeak" "$OUT/itms_damaged.mzpeak"
-  corrupt itms_damaged "$OUT/itms_damaged.mzpeak"
-  ck "itms_damaged: found by the probe's peak pass" \
-     "$(grep -c '^Tolerance by analyzer: .*The probe draw found' "$OUT/itms_damaged/log")" "0"
+  # Both paths: by index, the probe reads the drawn candidates' peaks (ion trap) and the loop the rest.
+  for pp in stream random; do
+    pre=; [ $pp = random ] && pre=r_
+    corrupt ${pre}orbi_damaged "$OUT/orbi_damaged.mzpeak" $pp
+    ck "${pre}orbi_damaged: found by the tagging stream, after the probe" \
+       "$(grep -c '^Tolerance by analyzer: .*The probe draw found 0 ion-trap MS2' "$OUT/${pre}orbi_damaged/log")" "1"
+    corrupt ${pre}itms_damaged "$OUT/itms_damaged.mzpeak" $pp
+    ck "${pre}itms_damaged: found by the probe's peak pass" \
+       "$(grep -c '^Tolerance by analyzer: .*The probe draw found' "$OUT/${pre}itms_damaged/log")" "0"
+  done
 else
   echo "  note: no $PY; the damaged peak member cases are skipped"
 fi

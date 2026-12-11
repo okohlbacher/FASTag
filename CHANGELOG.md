@@ -112,6 +112,28 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   3.46 to 3.40 at 16, 2.00 to 1.95 at 64, 1.91 to 1.89 at 128; chunked archive 14.97 to 14.78, 4.77 to 4.86, 3.41 to
   3.19, 2.01 to 1.96, 1.87 to 1.84; the gate's 30,000-spectrum run 5.90 to 5.82 s at 2 threads and alike (within
   0.02 s) at 16-128. Peak memory unchanged at 2-128 threads. Output is byte-identical.
+- **mzPeak input: reading by index, as an option (`FASTAG_MZPEAK_PATH=random`).** Built against an OpenMS with
+  `OnDiscMzPeakExperiment` (CMake detects it on every configure; not the CI pin, so not in the release builds), FASTag
+  can read an mzPeak archive by index, as it reads an indexed mzML: each tagging thread reads the spectra it tags
+  through a reader of its own, and the reads before the loop (the acquisition check's probe, the ion-trap screen and
+  its candidates' peaks, the tolerance probe's spectra) read only the spectra they need, their metadata from the map
+  the open reads, instead of passes over the archive: a run opens its archive once and decodes its peaks once,
+  `-out_spectra` included. The stream stays the default (`FASTAG_MZPEAK_PATH` unset or `stream`): by index the loop
+  starts sooner and the run takes less CPU time, but in the loop a read by index costs the tagging thread more than
+  taking a spectrum the stream's decoding threads read ahead, so the run as a whole is not faster. Measured on node
+  dax (PXD064064 `1st_DDA_phospho_0_4`, 166,697 spectra, and the gate's 32,513-spectrum run; 3 interleaved runs after
+  a warm-up, medians), stream / by index: point archive 28.48 / 29.12 s at 1 thread, 7.95 / 7.78 at 4, 4.29 / 4.25 at
+  8, 2.53 / 2.47 at 16, 1.18 / 1.18 at 64, 1.12 / 1.11 at 128; chunked archive 4.27 / 4.41, 2.53 / 2.51, 1.22 / 1.25,
+  1.18 / 1.14 at 8, 16, 64, 128; the gate's point archive 1.82 / 1.84, 1.03 / 1.09, 0.57 / 0.63, 0.50 / 0.57. By
+  index: before the loop 0.22 s instead of 0.30-0.80 s on the large run, 21-45 % less CPU time at 4-128 threads and
+  9 % at 1 (point archive at 64 threads: 32 instead of 54 CPU-s; the gate's run 6-20 %), peak memory alike but on the
+  point archive at 16-128 threads (1.95-2.13 instead of 2.34-2.52 GiB). In the loop the tagging threads read for 5.1
+  and 11.2 thread-s at 64 threads (point, chunked) where they waited 0.3 and 0.6 s for the stream, on the gate's run
+  3.0 s where they waited 0.03 s. Every output is byte-identical on either path (both archives point and chunked at 8
+  and 64 threads, the test data). `FASTAG_MZPEAK_PATH=random` in a build without it warns and streams; another value
+  warns and is ignored. Under `FASTAG_TIMING`, a line `FASTAG_MZPEAK_PATH stream|random` names the path. stderr by
+  index: a damaged peak array is reported as `error reading mzPeak spectrum:` where the stream says `error reading
+  mzPeak spectra:` (exit 3 either way).
 
 ### Fixed
 

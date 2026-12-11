@@ -2659,8 +2659,55 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         probe_idx.insert(c * cluster_step + k);
   };
   t_step = step_("setup", t_step);
-  std::unique_ptr<FASTag::MzPeakStream> mzs;
+  // mzPeak input is read by index (MzPeakRandomAccess, with an OpenMS that
+  // has OnDiscMzPeakExperiment) or streamed (MzPeakStream): the same spectra
+  // either way. FASTAG_MZPEAK_PATH=stream|random chooses; the default is
+  // the stream. By index, every tagging thread reads the spectra it tags
+  // through a reader of its own, as with the mzML index, and the reads
+  // before the loop (the acquisition probe, the probe's candidates, the
+  // copies the tolerance probe reads) read only the spectra they need
+  // instead of passes over the whole archive: the loop starts sooner and
+  // the run takes 20-45 % less CPU time, but in the loop a read by index
+  // costs the tagging thread more than taking a spectrum the stream's
+  // decoding threads read ahead, and the run as a whole is not faster
+  // (CHANGELOG 1.23.0 has the measurements).
+  std::unique_ptr<FASTag::MzPeakInput> mzs;
+  bool mzpeak_random = false;
   if (mzpeak_in)
+  {
+    const char* path_env = std::getenv("FASTAG_MZPEAK_PATH");
+    const std::string path_choice = path_env ? path_env : "";
+    if (path_choice == "stream") mzpeak_random = false;
+    else if (path_choice == "random")
+    {
+      if (!FASTag::mzPeakRandomAccessSupported())
+        OPENMS_LOG_WARN << "FASTAG_MZPEAK_PATH=random: this build cannot read mzPeak by index (its OpenMS has no "
+                           "OnDiscMzPeakExperiment); streaming the archive." << std::endl;
+      mzpeak_random = FASTag::mzPeakRandomAccessSupported();
+    }
+    else if (!path_choice.empty())
+      OPENMS_LOG_WARN << "FASTAG_MZPEAK_PATH='" << path_choice << "' is neither 'stream' nor 'random'; ignored."
+                      << std::endl;
+  }
+  if (mzpeak_in && mzpeak_random)
+  {
+#ifdef FASTAG_HAVE_MZPEAK_RANDOM_ACCESS
+    try
+    {
+      const auto a = std::chrono::steady_clock::now();
+      mzs = std::make_unique<FASTag::MzPeakRandomAccess>(in, read_threads);
+      draw_run_samples(mzs->size());
+      mzs->start(sample_mask, probe_idx, pick_mzpeak);
+      g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+    }
+    catch (const Exception::BaseException& e)
+    {
+      OPENMS_LOG_ERROR << e.what() << std::endl;
+      return INPUT_FILE_CORRUPT;
+    }
+#endif
+  }
+  else if (mzpeak_in)
   {
     try
     {
@@ -2998,8 +3045,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (hooks && std::strcmp(hooks, "1") == 0 && std::getenv("FASTAG_TEST_FAIL_MZPEAK_SCREEN"))
         throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, in,
                                     "FASTAG_TEST_FAIL_MZPEAK_SCREEN: the metadata pass fails");
-      mzpeak_screen = FASTag::screenMzPeakMetadata(
-          in, mzpeak_decode_threads, probe_cand,
+      // (random access: the keep test runs on several threads at once; is_itms reads run_imap only)
+      mzpeak_screen = mzs->screen(
+          mzpeak_decode_threads, probe_cand,
           [&](const MSSpectrum& s) {
             return s.getMSLevel() == 2 && !s.getPrecursors().empty() && (compl_auto || (by_analyzer && is_itms(s)));
           },
@@ -3033,6 +3081,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       Acq::ProbeSource src;
       src.mzpeak = mzpeak_in;
       src.mzpeak_threads = mzpeak_decode_threads;
+      src.mzpeak_input = mzs.get();
       src.mgf = mgf.get();
       src.fastmz = fastmz.get();
       src.ra = vra.get();
@@ -3404,8 +3453,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           if (cand[i]) cand_idx.push_back(i);
       if (mzpeak_screen && cand_idx.empty()) return out;
       Size k = 0;
-      FASTag::readMzPeakSpectra(
-          in, mzpeak_decode_threads, cand_idx,
+      mzs->read(
+          mzpeak_decode_threads, cand_idx,
           [&](MSSpectrum& s) {
             const Size i = cand_idx[k++];
             if (!base(s)) return;
@@ -5891,9 +5940,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // Where the mzPeak stream stood when it reached its read-ahead budget, when
     // the loop took its first spectrum and when it ended (seconds since the
     // program start; -1: did not happen).
-    if (mzs)
+    if (const auto* stream = dynamic_cast<const FASTag::MzPeakStream*>(mzs.get()))
     {
-      const FASTag::MzPeakStream::Progress p = mzs->progress();
+      const FASTag::MzPeakStream::Progress p = stream->progress();
       const auto at = [](const std::optional<Clock::time_point>& t) {
         return t ? std::chrono::duration<double>(*t - g_t_program).count() : -1.0;
       };
@@ -7823,7 +7872,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       };
       if (mzpeak_in)
       {
-        FASTag::readMzPeakSpectra(in, mzpeak_decode_threads, kept_idx, clean, pick_mzpeak);
+        mzs->read(mzpeak_decode_threads, kept_idx, clean, pick_mzpeak);
         return;
       }
       for (const Size i : kept_idx)
@@ -7975,6 +8024,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       const FASTag::MzPeakPasses passes = FASTag::mzPeakPasses();
       std::cerr << "FASTAG_MZPEAK opens=" << passes.opens << " peak_passes=" << passes.peak_passes << std::endl;
       std::cerr << "FASTAG_MZPEAK_MS1 with_peaks=" << passes.ms1_with_peaks << std::endl;
+      std::cerr << "FASTAG_MZPEAK_PATH " << (mzs ? mzs->name() : "none") << std::endl;
     }
   }
   // 1.16.6: the exit codes below fail the run, so main() keeps none of its
