@@ -2616,7 +2616,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // 16 / 32 / 64: 2.63 / 2.40 / 2.20 / 2.02 s at 64 threads, 2.73 / 2.36 /
   // 2.24 / 1.94 s at 128 (the chunked archive alike); 30k spectra at 64
   // threads 0.76 / 0.70 / 0.71 / 0.71 s; 16 threads alike at caps 8 and 16.
-  const int mzpeak_decode_threads = std::min(read_threads, 64);
+  // The decoding threads run beside the tagging ones: where those fill the
+  // processors this process may use (-threads 0 takes half the logical
+  // cores), the decoders get what is left, but at least half the tagging
+  // threads and at least 8. dax, the run on 64 cores at -threads 64: caps 8 /
+  // 32 / 64 1.99 / 1.80 / 1.96 s (point), 2.04 / 1.78 / 1.98 s (chunked);
+  // on 16 cores at -threads 16: caps 8 and 16 alike.
+  const int mzpeak_decode_threads =
+      std::min({read_threads, 64, std::max({8, read_threads / 2, omp_get_num_procs() - read_threads})});
 
   // Subsampling selection. The mask is exact for every input -- it is built
   // over the spectrum indices up front. The count over ALL input spectra,

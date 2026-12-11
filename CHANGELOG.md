@@ -87,7 +87,11 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   s and 2.71 / 2.39 / 2.24 / 1.95 s; the gate's 30,000-spectrum run 0.76 / 0.70 / 0.71 / 0.71 s at 64 threads; 16
   threads alike at caps 8 and 16 (tagging bounds the run). The price is CPU time and memory: at 64 threads 50 to 89
   CPU-s and 2.4 to 2.75 GiB peak on the point archive (128 threads: 75 to 101 CPU-s, 2.33 to 2.62 GiB). 1 to 8 threads
-  unchanged. Output is byte-identical.
+  unchanged. Where the tagging threads fill the processors the process may use (its CPU affinity, e.g. `taskset` or a
+  batch job's CPU set), the decoding threads get the processors left, but at least half of `-threads` and at least 8:
+  on 64 cores of dax at `-threads 64`, caps 8 / 32 / 64 took 1.99 / 1.80 / 1.96 s on the point archive and 2.04 / 1.78
+  / 1.98 s on the chunked one (the rule gives 32); on 16 cores at `-threads 16`, caps 8 and 16 were alike (it gives 8).
+  Output is byte-identical.
 - **mzPeak input: the stream hands spectra over without a lock or an allocation per spectrum.** The reader put each
   spectrum into a hash map under the stream's lock, and the tagging thread took it out under the same lock and freed
   the map node the reader had allocated: at 64 threads, 5-11 tagging threads were on average inside `free()` or
