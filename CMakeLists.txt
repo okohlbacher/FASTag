@@ -489,8 +489,7 @@ if(FASTAG_BUILD_TESTS)
   # ---- 1.12 D: unit tests ----
   set(FASTAG_UNIT_TESTS_D species_call_test digest_v2_test alkylation_test alkylation_tags_test)
   # ---- 1.12 F: unit tests ----
-  set(FASTAG_UNIT_TESTS_F output_guard_test replace_file_test census_test census_ids_test census_score_test
-                            chunk_flusher_test)
+  set(FASTAG_UNIT_TESTS_F output_guard_test replace_file_test census_test census_ids_test census_score_test)
   # ---- 1.13 digqual: unit tests ----
   set(FASTAG_UNIT_TESTS_DIGQUAL digest_quality_test)
   # ---- 1.13 #18: unit tests ----

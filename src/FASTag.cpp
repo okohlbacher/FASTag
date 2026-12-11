@@ -7,7 +7,6 @@
 // --------------------------------------------------------------------------
 
 #include "FASTagTool.h"
-#include "ChunkFlusher.h"
 #include "Presets.h"
 #include "RemovedOptions.h"
 #include "Terminus.h"
@@ -5385,18 +5384,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // to make the writer hold the loop back through the block ring at high
   // thread counts. 4 MB, emptied at the end of every block; larger only
   // holds more memory.
-  //
-  // The chunks are written by a thread of their own (ChunkFlusher.h), in the
-  // order they are handed over, while the writer composes the next: the
-  // write was about three quarters of the writer's time, and at 128 threads
-  // the writer alone took longer than the loop (the run then waited
-  // 0.17-0.19 s for it after the loop, dax). The streams below belong to the
-  // flusher from the writer's first chunk until the writer's
-  // flusher.finish().
   constexpr size_t WRITE_CHUNK = size_t(4) << 20;
   std::string tsv_pending, rtsv_pending, ctsv_pending;
-  FASTag::ChunkFlusher flusher;
-  auto drain = [&flusher](std::ofstream& os, std::string& pending) { flusher.put(os, pending); };
+  auto drain = [](std::ofstream& os, std::string& pending)
+  {
+    if (pending.empty()) return;
+    os.write(pending.data(), static_cast<std::streamsize>(pending.size()));
+    pending.clear();
+  };
   auto put_rows = [&](std::ofstream& os, std::string& pending, const std::string& text)
   {
     pending += text;
@@ -5548,7 +5543,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   using Clock = std::chrono::steady_clock;
   const auto t_loop_start = Clock::now();
   double t_readers = 0, t_prep = 0, t_parallel = 0, t_write = 0, t_write_busy = 0;
-  // (write_busy: the writer composing the chunks; flush_busy: their writes, ChunkFlusher)
   auto secs = [](Clock::time_point a, Clock::time_point b)
   { return std::chrono::duration<double>(b - a).count(); };
 
@@ -5670,18 +5664,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         }
         ring_cv.notify_all();
       }
-      flusher.finish();  // every chunk written before the writer is joined
     }
     catch (...)
     {
       write_failed = std::current_exception();
-      try
-      {
-        flusher.finish();  // the streams are the caller's again
-      }
-      catch (...)
-      {
-      }
       {
         std::lock_guard<std::mutex> guard(ring_mutex);
         write_abort = true;
@@ -5957,7 +5943,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
               << " pre_loop=" << secs(g_t_program, t_loop_start)
               << " readers=" << t_readers << " prep=" << t_prep
               << " parallel=" << t_parallel << " write=" << t_write
-              << " write_busy=" << t_write_busy << " flush_busy=" << flusher.busySeconds()
+              << " write_busy=" << t_write_busy
               << " loop_total=" << total
               << " unaccounted_in_loop="
               << (total - t_readers - t_prep - t_parallel - t_write)
