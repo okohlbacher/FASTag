@@ -22,16 +22,18 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <exception>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <set>
 #include <string>
 #include <thread>
-#include <unordered_map>
 #include <vector>
 
 #include "Centroid.h"
@@ -216,9 +218,51 @@ namespace FASTag
 
   private:
     struct Aborted {};
+    /// The spectra handed over, in blocks of BLOCK consecutive indices. A slot is raw storage: the reader
+    /// move-constructs a spectrum into it, and the take() that claims it moves it out and destroys the shell. A
+    /// block lives from the reader's first spectrum in its range until its last one is taken and the reader has
+    /// left the range; then it goes back to the reader for another range. No allocation per spectrum, and no
+    /// memory one thread allocated that another frees (the map node per spectrum did both).
+    struct Block
+    {
+      struct Slot
+      {
+        alignas(OpenMS::MSSpectrum) unsigned char raw[sizeof(OpenMS::MSSpectrum)];
+      };
+      Block();
+      OpenMS::MSSpectrum* at(std::size_t o) { return std::launder(reinterpret_cast<OpenMS::MSSpectrum*>(slots[o].raw)); }
+      std::unique_ptr<Slot[]> slots;
+      /// Per slot: k + 1 while it holds an untaken spectrum of range k, else 0. A take() claims its slot by
+      /// exchanging k + 1 for 0, so a slot is taken once, and a block reused for another range is not taken from.
+      std::unique_ptr<std::atomic<std::uint32_t>[]> state;
+      /// The untaken spectra in it, plus 1 while the reader fills it; who brings it to 0 retires the block.
+      std::atomic<std::size_t> refs{0};
+    };
+    static constexpr std::size_t BLOCK = 256;
+    static constexpr std::size_t NO_WANT = static_cast<std::size_t>(-1);
+
     void run_();
     /// With mutex_ held: every waiting take() checks again (after done_ or aborted_ was set).
     void wakeTakers_();
+    /// Reader thread: the spectra below @p upto are read (held or dropped); wakes the take()s waiting for them.
+    void publish_(std::size_t upto);
+    /// Reader thread: waits while the window and the budget are spent (spectrum @p i is next).
+    void waitForRoom_(std::size_t i);
+    /// Reader thread: moves @p s into the slot of index @p i.
+    void stage_(std::size_t i, OpenMS::MSSpectrum& s);
+    /// Reader thread: leaves the block it fills.
+    void leaveBlock_();
+    /// Drops a reference to block @p k (@p b); the last one retires it.
+    void release_(std::size_t k, Block* b);
+    /// Claims the slot of index @p i: the spectrum is there and untaken. Without a lock.
+    Block* claim_(std::size_t i);
+    /// Whether the slot of index @p i holds its untaken spectrum (does not claim it).
+    bool ready_(std::size_t i) const;
+    /// After a take(): wakes the reader once the takers made room.
+    void tookOne_();
+    /// Reader thread: whether it waits, with @p held spectra held (the window is spent, and before the first take()
+    /// also the read-ahead budget).
+    bool full_(std::size_t held) const;
 
     const std::string path_;
     const std::size_t window_;
@@ -240,13 +284,16 @@ namespace FASTag
       std::condition_variable* cv;  ///< its condition variable, in cvs_
       bool operator>(const Waiter& o) const { return want > o.want; }
     };
-    std::vector<Waiter> waiters_;  ///< a min-heap by want (mutex_); holds only want >= produced_
+    std::vector<Waiter> waiters_;  ///< a min-heap by want (mutex_)
+    /// The smallest want in waiters_ (NO_WANT: none); written under mutex_, read by the reader after each spectrum
+    /// without it: only when a take() waits for a spectrum the reader has passed does it take the lock.
+    std::atomic<std::size_t> min_want_{NO_WANT};
     /// The takers' condition variables, one for each take() ever waiting at once; a deque, so they stay in place
     /// and the reader can notify one after it released mutex_ (mutex_).
     std::deque<std::condition_variable> cvs_;
     std::vector<std::condition_variable*> free_cvs_;  ///< of cvs_, those no take() waits on (mutex_)
-    std::vector<std::condition_variable*> wake_;  ///< reader thread only: the takers its spectrum satisfies
-    bool reader_waiting_ = false;  ///< the reader waits for room (mutex_)
+    std::vector<std::condition_variable*> wake_;  ///< reader thread only: the takers its spectra satisfy
+    std::atomic<bool> reader_waiting_{false};  ///< the reader waits for room (written under mutex_)
     bool have_size_ = false, started_ = false, done_ = false;
     /// Set under mutex_; atomic because consumeSpectrum() reads it without the lock for a spectrum outside the mask.
     std::atomic<bool> aborted_{false};
@@ -254,12 +301,28 @@ namespace FASTag
     std::size_t expected_ = 0;
     std::size_t next_ = 0;      ///< reader thread only: index of the next spectrum
     bool peaks_seen_ = false;   ///< reader thread only: mzPeakPasses() counted this pass's peaks
-    std::size_t produced_ = 0;  ///< spectra below have been read (mutex_)
-    std::size_t held_ = 0;      ///< untaken spectra in slots_ (mutex_)
-    std::size_t held_bytes_ = 0;  ///< their estimated size, counted until the first take() (mutex_)
-    bool taking_ = false;       ///< take() was called: the read-ahead is over (mutex_)
-    Progress progress_;         ///< (mutex_)
-    std::unordered_map<std::size_t, OpenMS::MSSpectrum> slots_;
+    std::size_t produced_ = 0;  ///< the spectra below have been read, held or dropped (mutex_)
+    std::atomic<std::size_t> read_{0};  ///< next_, for progress() (reader writes)
+    /// Spectra staged by the reader (it alone writes it) and taken by the takers; held is the difference. Apart, so
+    /// the reader's count does not share a cache line with the takers' count.
+    alignas(64) std::atomic<std::size_t> staged_{0};
+    alignas(64) std::atomic<std::size_t> taken_{0};
+    alignas(64) std::atomic<bool> taking_{false};  ///< take() was called: the read-ahead is over
+    Progress progress_;  ///< (mutex_)
+    /// Block of each range of BLOCK indices while it is in use (null before and after); set up with the size.
+    std::unique_ptr<std::atomic<Block*>[]> blocks_;
+    std::size_t nblocks_ = 0;
+    std::atomic<bool> sized_{false};  ///< blocks_ and expected_ are set (once, before the first spectrum)
+    Block* cur_ = nullptr;  ///< reader thread only: the block it fills, of range cur_k_
+    std::size_t cur_k_ = 0;
+    std::size_t taken_seen_ = 0;    ///< reader thread only: taken_ when last read
+    std::size_t staged_bytes_ = 0;  ///< reader thread only: estimated bytes staged before the first take()
+    std::mutex pool_mutex_;
+    std::vector<std::unique_ptr<Block>> free_blocks_;  ///< retired blocks, for the reader (pool_mutex_)
+    /// Reader thread only: retired blocks beyond what the window needs, their slots freed (a read-ahead leaves many).
+    /// The rest of a block lives until the stream ends: a take() of an index never staged, or staged and taken
+    /// already, may still read its state through a stale pointer, and must find it there.
+    std::vector<std::unique_ptr<Block>> shells_;
     std::vector<char> mask_;
     std::set<std::size_t> keep_copy_;
     Centroid::Policy picking_{true};  ///< set by start(), before the first spectrum

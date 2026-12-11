@@ -170,6 +170,12 @@ namespace FASTag
     }
   }
 
+  MzPeakStream::Block::Block()
+    : slots(new Slot[BLOCK]), state(new std::atomic<std::uint32_t>[BLOCK])
+  {
+    for (std::size_t o = 0; o < BLOCK; ++o) state[o].store(0, std::memory_order_relaxed);
+  }
+
   MzPeakStream::MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead)
     : path_(path), window_(std::max<std::size_t>(1, window)), read_ahead_(read_ahead),
       resume_(window_ - std::clamp<std::size_t>(window_ / 8, 1, 256))
@@ -182,6 +188,15 @@ namespace FASTag
   {
     abort();
     if (reader_.joinable()) reader_.join();
+    // The blocks still in use, with the spectra no take() claimed (after an abort or a failed loop).
+    for (std::size_t k = 0; k < nblocks_; ++k)
+    {
+      Block* b = blocks_[k].load(std::memory_order_acquire);
+      if (!b) continue;
+      for (std::size_t o = 0; o < BLOCK; ++o)
+        if (b->state[o].load(std::memory_order_relaxed) != 0) b->at(o)->~MSSpectrum();
+      delete b;
+    }
   }
 
   void MzPeakStream::run_()
@@ -208,6 +223,7 @@ namespace FASTag
     {
       error = std::current_exception();
     }
+    leaveBlock_();
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (!error && !aborted_ && next_ != expected_)
@@ -224,6 +240,7 @@ namespace FASTag
         }
       }
       error_ = error;
+      produced_ = std::max(produced_, next_);
       done_ = true;
       progress_.done = std::chrono::steady_clock::now();
       wakeTakers_();
@@ -237,6 +254,7 @@ namespace FASTag
     // reacquired the lock, so none is reused before its notify.
     for (const Waiter& w : waiters_) w.cv->notify_one();
     waiters_.clear();
+    min_want_.store(NO_WANT, std::memory_order_seq_cst);
   }
 
   void MzPeakStream::setExperimentalSettings(const ExperimentalSettings& exp)
@@ -248,6 +266,10 @@ namespace FASTag
   {
     std::unique_lock<std::mutex> lock(mutex_);
     expected_ = expectedSpectra;
+    nblocks_ = (expected_ + BLOCK - 1) / BLOCK;
+    blocks_.reset(new std::atomic<Block*>[nblocks_]);
+    for (std::size_t k = 0; k < nblocks_; ++k) blocks_[k].store(nullptr, std::memory_order_relaxed);
+    sized_.store(true, std::memory_order_release);
     have_size_ = true;
     header_cv_.notify_all();
     // No spectrum before start(): it says which ones to keep.
@@ -279,8 +301,9 @@ namespace FASTag
 
   std::size_t MzPeakStream::held() const
   {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return held_;
+    // taken_ first: every spectrum counted in it was staged before, so the difference never goes below 0
+    const std::size_t taken = taken_.load(std::memory_order_seq_cst);
+    return staged_.load(std::memory_order_seq_cst) - taken;
   }
 
   MzPeakStream::Progress MzPeakStream::progress() const
@@ -296,10 +319,159 @@ namespace FASTag
       mask_ = std::move(mask);
       keep_copy_ = std::move(keep_copy);
       picking_ = picking;
-      slots_.reserve(window_);
       started_ = true;
     }
     header_cv_.notify_all();
+  }
+
+  bool MzPeakStream::full_(std::size_t held) const
+  {
+    // Until the first take() (FASTag: until its tagging loop starts, after the acquisition check's own pass over
+    // the archive), the window alone would stop the reader for seconds with nobody taking.
+    return held >= window_ && (taking_.load(std::memory_order_relaxed) || staged_bytes_ >= read_ahead_);
+  }
+
+  void MzPeakStream::publish_(std::size_t upto)
+  {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      produced_ = std::max(produced_, upto);
+      while (!waiters_.empty() && waiters_.front().want < produced_)
+      {
+        wake_.push_back(waiters_.front().cv);
+        std::pop_heap(waiters_.begin(), waiters_.end(), std::greater<>());
+        waiters_.pop_back();
+      }
+      min_want_.store(waiters_.empty() ? NO_WANT : waiters_.front().want, std::memory_order_seq_cst);
+    }
+    // Outside the lock, so the woken take() does not block on it at once. A
+    // condition variable reused meanwhile by another take() (this one's
+    // returned first, on a spurious wake-up) costs that one a spurious wake-up.
+    for (std::condition_variable* cv : wake_) cv->notify_one();
+    wake_.clear();
+  }
+
+  void MzPeakStream::waitForRoom_(std::size_t i)
+  {
+    // What the takers took, as the reader last read it: the held count it gives is at least the true one, so
+    // the shared counters are read only when that count says the reader may have to wait.
+    const std::size_t staged = staged_.load(std::memory_order_relaxed);
+    if (!full_(staged - taken_seen_) && !aborted_) return;
+    taken_seen_ = taken_.load(std::memory_order_acquire);
+    if (!full_(staged - taken_seen_) && !aborted_) return;
+    publish_(i);
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (!taking_.load(std::memory_order_relaxed) && !progress_.budget)
+    {
+      progress_.budget = std::chrono::steady_clock::now();
+      progress_.budget_held = staged - taken_seen_;
+    }
+    // The flag is set again before every sleep: a take() clears it when it wakes the reader, and a wake-up that
+    // finds no room yet must not leave the reader asleep with the flag down. seq_cst with tookOne_(): either a
+    // take() sees the reader waiting, or the reader sees the take().
+    const auto room = [&] { return aborted_ || staged - taken_.load(std::memory_order_seq_cst) <= resume_; };
+    for (;;)
+    {
+      reader_waiting_.store(true, std::memory_order_seq_cst);
+      if (room()) break;
+      space_cv_.wait(lock);
+    }
+    reader_waiting_.store(false, std::memory_order_relaxed);
+    if (aborted_) throw Aborted();
+    taken_seen_ = taken_.load(std::memory_order_acquire);
+  }
+
+  void MzPeakStream::stage_(std::size_t i, MSSpectrum& s)
+  {
+    const std::size_t k = i / BLOCK, o = i % BLOCK;
+    if (!cur_ || cur_k_ != k)
+    {
+      leaveBlock_();
+      // A block retired by the takers, else a shell, else a new one; the slots of free blocks beyond what the
+      // window needs are freed here, by the thread that allocated them.
+      std::size_t first_shell = shells_.size();
+      {
+        std::lock_guard<std::mutex> lock(pool_mutex_);
+        if (!free_blocks_.empty())
+        {
+          cur_ = free_blocks_.back().release();
+          free_blocks_.pop_back();
+        }
+        const std::size_t keep = window_ / BLOCK + 8;
+        while (free_blocks_.size() > keep)
+        {
+          shells_.push_back(std::move(free_blocks_.back()));
+          free_blocks_.pop_back();
+        }
+      }
+      for (std::size_t s = first_shell; s < shells_.size(); ++s) shells_[s]->slots.reset();
+      if (!cur_ && !shells_.empty())
+      {
+        cur_ = shells_.back().release();
+        shells_.pop_back();
+      }
+      if (!cur_) cur_ = new Block();
+      if (!cur_->slots) cur_->slots.reset(new Block::Slot[BLOCK]);
+      cur_k_ = k;
+      cur_->refs.store(1, std::memory_order_relaxed);
+      blocks_[k].store(cur_, std::memory_order_seq_cst);  // (seq_cst: ordered before the state stores, see ready_())
+    }
+    if (read_ahead_ > 0 && !taking_.load(std::memory_order_relaxed)) staged_bytes_ += heldBytes(s);
+    new (cur_->slots[o].raw) MSSpectrum(std::move(s));
+    cur_->refs.fetch_add(1, std::memory_order_relaxed);
+    staged_.store(staged_.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);  // the reader alone writes it
+    // The spectrum is there (release); seq_cst with take()'s wait: either the take() sees it, or the reader sees
+    // the take() waiting (min_want_, consumeSpectrum()).
+    cur_->state[o].store(static_cast<std::uint32_t>(k + 1), std::memory_order_seq_cst);
+  }
+
+  void MzPeakStream::leaveBlock_()
+  {
+    if (!cur_) return;
+    Block* b = cur_;
+    cur_ = nullptr;
+    release_(cur_k_, b);
+  }
+
+  void MzPeakStream::release_(std::size_t k, Block* b)
+  {
+    if (b->refs.fetch_sub(1, std::memory_order_acq_rel) != 1) return;
+    blocks_[k].store(nullptr, std::memory_order_release);
+    std::lock_guard<std::mutex> lock(pool_mutex_);
+    free_blocks_.emplace_back(b);
+  }
+
+  MzPeakStream::Block* MzPeakStream::claim_(std::size_t i)
+  {
+    if (!sized_.load(std::memory_order_acquire) || i >= expected_) return nullptr;
+    const std::size_t k = i / BLOCK;
+    Block* b = blocks_[k].load(std::memory_order_acquire);
+    if (!b) return nullptr;
+    std::uint32_t full = static_cast<std::uint32_t>(k + 1);
+    return b->state[i % BLOCK].compare_exchange_strong(full, 0, std::memory_order_acq_rel) ? b : nullptr;
+  }
+
+  bool MzPeakStream::ready_(std::size_t i) const
+  {
+    if (!sized_.load(std::memory_order_acquire) || i >= expected_) return false;
+    const std::size_t k = i / BLOCK;
+    const Block* b = blocks_[k].load(std::memory_order_seq_cst);
+    return b && b->state[i % BLOCK].load(std::memory_order_seq_cst) == static_cast<std::uint32_t>(k + 1);
+  }
+
+  void MzPeakStream::tookOne_()
+  {
+    // seq_cst with waitForRoom_(): either the reader sees this take(), or this take() sees the reader waiting
+    const std::size_t taken = taken_.fetch_add(1, std::memory_order_seq_cst) + 1;
+    if (!reader_waiting_.load(std::memory_order_seq_cst)) return;
+    // The reader waits: what it staged stands still. Checked again under the lock, against the count then (the
+    // reader may have woken and gone back to sleep in between).
+    if (staged_.load(std::memory_order_acquire) - taken > resume_) return;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!reader_waiting_.load(std::memory_order_relaxed)) return;
+    if (staged_.load(std::memory_order_relaxed) - taken_.load(std::memory_order_seq_cst) > resume_) return;
+    reader_waiting_.store(false, std::memory_order_relaxed);
+    space_cv_.notify_one();
   }
 
   void MzPeakStream::consumeSpectrum(SpectrumType& s)
@@ -310,6 +482,7 @@ namespace FASTag
     if (aborted_) throw Aborted();
     notePeaks(peaks_seen_, s);
     const std::size_t i = next_++;
+    read_.store(next_, std::memory_order_relaxed);
     // MS1 peaks are never read (OpenMS skips them where it can, peakReader()); holding them would only cost memory.
     if (s.getMSLevel() != 2)
     {
@@ -323,65 +496,46 @@ namespace FASTag
       Centroid::apply(c, picker, picking_);
       copies_.emplace(i, std::move(c));
     }
-    if (!mask_.empty() && (i >= mask_.size() || !mask_[i])) return;
-    bool taking = false;
+    if (mask_.empty() || (i < mask_.size() && mask_[i]))
     {
-      std::unique_lock<std::mutex> lock(mutex_);
-      // Until the first take() (FASTag: until its tagging loop starts, after
-      // the acquisition check's own pass over the archive), the window alone
-      // would stop the reader for seconds with nobody taking.
-      if (held_ >= window_ && (taking_ || held_bytes_ >= read_ahead_) && !aborted_)
-      {
-        if (!taking_ && !progress_.budget)
-        {
-          progress_.budget = std::chrono::steady_clock::now();
-          progress_.budget_held = held_;
-        }
-        reader_waiting_ = true;
-        space_cv_.wait(lock, [this] { return held_ <= resume_ || aborted_; });
-        reader_waiting_ = false;
-      }
-      if (aborted_) throw Aborted();
-      taking = taking_;
-      if (!taking_) held_bytes_ += heldBytes(s);
-      slots_.emplace(i, std::move(s));
-      ++held_;
-      produced_ = i + 1;
-      while (!waiters_.empty() && waiters_.front().want < produced_)
-      {
-        wake_.push_back(waiters_.front().cv);
-        std::pop_heap(waiters_.begin(), waiters_.end(), std::greater<>());
-        waiters_.pop_back();
-      }
+      waitForRoom_(i);
+      stage_(i, s);
     }
-    // Outside the lock, so the woken take() does not block on it at once. A
-    // condition variable reused meanwhile by another take() (this one's
-    // returned first, on a spurious wake-up) costs that one a spurious wake-up.
-    for (std::condition_variable* cv : wake_) cv->notify_one();
-    wake_.clear();
+    // A take() waits for a spectrum the reader has passed: wake it. Otherwise no lock per spectrum: a take()
+    // finds a spectrum by its slot.
+    if (min_want_.load(std::memory_order_seq_cst) < next_) publish_(next_);
     // All threads again once taking, from the next decode batch on
     // (MzPeakFile decodes a batch with the calling thread's OpenMP threads).
-    if (taking && decoding_ != threads_) setThreads(decoding_ = threads_);
+    if (decoding_ != threads_ && taking_.load(std::memory_order_relaxed)) setThreads(decoding_ = threads_);
   }
 
   MSSpectrum MzPeakStream::take(std::size_t i, PeakPickerHiRes& picker)
   {
-    // The slot leaves the map under the lock and is freed after it.
-    decltype(slots_)::node_type slot;
-    bool wake_reader = false;
+    // The read-ahead ends with the first take().
+    if (!taking_.load(std::memory_order_acquire))
     {
-      std::unique_lock<std::mutex> lock(mutex_);
-      // The read-ahead ends: held_ only falls from here, and the reader
-      // resumes once it is below the window again.
-      if (!taking_)
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (!taking_.load(std::memory_order_relaxed))
       {
         progress_.first_take = std::chrono::steady_clock::now();
-        progress_.first_take_produced = produced_;
-        progress_.first_take_held = held_;
+        progress_.first_take_produced = read_.load(std::memory_order_relaxed);
+        progress_.first_take_held = held();
+        taking_.store(true, std::memory_order_seq_cst);
       }
-      taking_ = true;
-      if (produced_ <= i && !done_ && !aborted_)
+    }
+    Block* b = claim_(i);
+    if (!b)
+    {
+      std::unique_lock<std::mutex> lock(mutex_);
+      while (!(b = claim_(i)))
       {
+        if (produced_ > i || done_ || aborted_)
+        {
+          if (error_) rethrowAsOpenMS(error_, path_);
+          if (aborted_) throw Exception::Precondition(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, "mzPeak read stopped");
+          throw Exception::Precondition(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION,
+                                        "mzPeak spectrum " + std::to_string(i) + " not read, or taken twice");
+        }
         std::condition_variable* cv = nullptr;
         if (free_cvs_.empty()) cv = &cvs_.emplace_back();
         else
@@ -391,28 +545,19 @@ namespace FASTag
         }
         waiters_.push_back({i, cv});
         std::push_heap(waiters_.begin(), waiters_.end(), std::greater<>());
-        cv->wait(lock, [this, i] { return produced_ > i || done_ || aborted_; });
-        // Out of waiters_ now: the reader removed it on producing i, wakeTakers_() on done_ or aborted_.
+        // seq_cst with stage_(): the reader then sees this wait, or the predicate sees the spectrum
+        min_want_.store(waiters_.front().want, std::memory_order_seq_cst);
+        cv->wait(lock, [this, i] { return ready_(i) || produced_ > i || done_ || aborted_; });
+        // Out of waiters_ once the reader passed i (publish_()) or ended (wakeTakers_()); woken by the spectrum
+        // before that, the entry goes at the reader's next publish_(), which a stale wake-up of cv costs nothing.
         free_cvs_.push_back(cv);
       }
-      const auto it = slots_.find(i);
-      if (it == slots_.end())
-      {
-        if (error_) rethrowAsOpenMS(error_, path_);
-        if (aborted_) throw Exception::Precondition(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, "mzPeak read stopped");
-        throw Exception::Precondition(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION,
-                                      "mzPeak spectrum " + std::to_string(i) + " not read, or taken twice");
-      }
-      slot = slots_.extract(it);
-      --held_;
-      if (reader_waiting_ && held_ <= resume_)
-      {
-        reader_waiting_ = false;
-        wake_reader = true;
-      }
     }
-    if (wake_reader) space_cv_.notify_one();
-    MSSpectrum s = std::move(slot.mapped());
+    MSSpectrum* slot = b->at(i % BLOCK);
+    MSSpectrum s(std::move(*slot));
+    slot->~MSSpectrum();
+    release_(i / BLOCK, b);
+    tookOne_();
     const int r = Centroid::apply(s, picker, picking_);
     if (r > 0) ++picked_;
     else if (r < 0) ++pick_failed_;

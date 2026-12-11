@@ -88,6 +88,17 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   threads alike at caps 8 and 16 (tagging bounds the run). The price is CPU time and memory: at 64 threads 50 to 89
   CPU-s and 2.4 to 2.75 GiB peak on the point archive (128 threads: 75 to 101 CPU-s, 2.33 to 2.62 GiB). 1 to 8 threads
   unchanged. Output is byte-identical.
+- **mzPeak input: the stream hands spectra over without a lock or an allocation per spectrum.** The reader put each
+  spectrum into a hash map under the stream's lock, and the tagging thread took it out under the same lock and freed
+  the map node the reader had allocated: at 64 threads, 5-11 tagging threads were on average inside `free()` or
+  waiting for a heap lock. Now the reader moves each spectrum into a slot of a preallocated block (256 consecutive
+  spectra, reused once taken), a tagging thread claims its slot with one atomic exchange, and the lock is taken only
+  to wait: a tagging thread for a spectrum not read yet, the reader for room. Measured on node dax (166,697 spectra;
+  5 interleaved runs, medians, both sides with the decoding cap above): point archive 4.94 to 4.86 s at 8 threads,
+  3.51 to 3.26 at 16, 2.02 to 1.99 at 64, 1.91 to 1.88 at 128; chunked archive 5.09 to 5.03, 3.46 to 3.37, 2.13 to
+  1.97, 1.98 to 1.95; the gate's 30,000-spectrum run 0.71 to 0.69 s at 64 threads and 0.62 to 0.59 at 128. At 64
+  threads 79 instead of 87 CPU-s and 8,000 instead of 63,000 voluntary context switches; peak memory unchanged. Output
+  is byte-identical.
 
 ### Fixed
 
