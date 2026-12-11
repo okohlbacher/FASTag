@@ -3,7 +3,7 @@
 // The tagging loop in FASTag.cpp keeps two kinds of state:
 //   - PerThread: counters and samples summed over threads after the loop;
 //   - Block: per-spectrum results of one block of the output ring, written
-//     in input order by write_block.
+//     in input order by write_row.
 // Each 1.12 cluster gets ONE sub-struct of each kind here and edits only its
 // own (PLAN-INTEGRATION section 2.1): E data types (#2/#6/#7/#9/#15 counters),
 // A hand-off (#5 shortlist records), D organism/chemistry (#3g alkylation

@@ -5275,8 +5275,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return res;
   };
 
-  // Per-row (evalue, is_entrapment) in FILE order, appended block by block
-  // in write_block -- the q_db post-pass walks the written TSV and this
+  // Per-row (evalue, is_entrapment) in FILE order, appended spectrum by
+  // spectrum in write_row -- the q_db post-pass walks the written TSV and this
   // vector in lockstep. ~17 bytes/row: the cost of a whole-run calibration
   // curve.
   std::vector<std::pair<double, bool>> row_meta;
@@ -5360,7 +5360,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   };
 
   // -species consumes (spectrum id, tag) pairs from the REPORTED rows,
-  // collected in write_block as each row is written: id + tag is far smaller
+  // collected in write_row as each row is written: id + tag is far smaller
   // than the rows, which are recycled per block.
   const bool species_use_gapped = getFlag_("species_use_gapped");
   // Per spectrum: (tag, E-value) of every row that may count, in row order.
@@ -5369,12 +5369,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // contract 2); the c/z rows it leaves out (writer thread only).
   size_t species_cz_excluded = 0;
 
-  // Write one finished block's rows in index order and recycle the buffers.
+  // Write one recorded spectrum's rows and recycle its buffers (write_row),
+  // and empty the chunks at the end of each block (end_block).
   //
-  // Runs on the writer thread, one block at a time and in block order (see
-  // the loop), so everything it appends to -- the streams, the glyco
-  // counters, row_meta, by_spec, kept_idx -- is touched by one thread only
-  // and read after the last write is joined.
+  // Runs on the writer thread, spectrum by spectrum in input order (see the
+  // loop), so everything it appends to -- the streams, the glyco counters,
+  // row_meta, by_spec, kept_idx -- is touched by one thread only and read
+  // after the last write is joined.
   //
   // Rows go to the files in chunks of a few MB, not one stream insertion per
   // spectrum. libstdc++'s filebuf hands any insertion of 1 KiB or more to a
@@ -5396,81 +5397,81 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     pending += text;
     if (pending.size() >= WRITE_CHUNK) drain(os, pending);
   };
-  auto write_block = [&](Block& b, size_t n_used)
+  auto write_row = [&](Block& b, size_t i)
   {
-    for (size_t i = 0; i < n_used; ++i)
+    if (glyco_on && !b.glyco_rows[i].empty())
     {
-      if (glyco_on && !b.glyco_rows[i].empty())
-      {
-        gtsv << b.glyco_rows[i];
-        // 4th field is the 0/1 flag; count flagged spectra for the summary.
-        size_t tp = b.glyco_rows[i].find('\t');
-        for (int f = 0; f < 2 && tp != std::string::npos; ++f)
-          tp = b.glyco_rows[i].find('\t', tp + 1);
-        if (tp != std::string::npos && b.glyco_rows[i].compare(tp + 1, 1, "1") == 0) ++n_glyco;
-        ++n_glyco_scanned;
-        b.glyco_rows[i].clear();
-      }
-      if (census_on && !b.acc.f.census_rows[i].empty())
-      {
-        put_rows(ctsv, ctsv_pending, b.acc.f.census_rows[i]);
-        b.acc.f.census_rows[i].clear();
-      }
-      if (!b.keep[i]) continue;
-      put_rows(tsv, tsv_pending, b.rows[i]);
-      if (recon_on && !b.recon_rows[i].empty()) { put_rows(rtsv, rtsv_pending, b.recon_rows[i]); b.recon_rows[i].clear(); }
-      if (recon_ids_on)
-      {
-        for (PeptideIdentification& id : b.recon_id_lists[i]) recon_ids.push_back(std::move(id));
-        b.recon_id_lists[i].clear();
-      }
-      if (entrap_on)
-      {
-        row_meta.insert(row_meta.end(), b.row_meta[i].begin(), b.row_meta[i].end());
-        b.row_meta[i].clear();
-      }
-      if (want_species)
-      {
-        // Every row of the spectrum: the written ones, or all of them when
-        // -subsume_tags left some out of -out (Block::species_rows).
-        const std::string& r = b.species_rows[i].empty() ? b.rows[i] : b.species_rows[i];
-        size_t start = 0, row = 0, rix = 0;
-        // 1.13 item 10: per-row series of a two-pass hybrid spectrum.
-        const std::vector<char>* rser =
-            hybrid_both && !b.row_series[i].empty() ? &b.row_series[i] : nullptr;
-        std::string id, tag;
-        bool gapped = false;
-        double evalue = 0;
-        while (start < r.size())
-        {
-          size_t nl = r.find('\n', start);
-          if (nl == std::string::npos) nl = r.size();
-          const bool row_is_cz = rser && rix < rser->size() && (*rser)[rix];
-          ++rix;
-          // #6: a row of a losing precursor hypothesis is no species
-          // evidence (the per-row flag from tag_one, not a TSV column).
-          if (species_sel_on && !b.row_species[i][row++]) { start = nl + 1; continue; }
-          // #15 phase B: a c/z row (Block::row_cz, one flag per spectrum,
-          // every row of it alike) is left out and counted.
-          if (b.row_cz[i] || row_is_cz) ++species_cz_excluded;
-          else if (readSpeciesFields_(r, start, nl, id, tag, gapped, evalue))
-          {
-            // Skip GAPPED tags unless asked for. A gap spells two residues
-            // from one summed mass -- an inference, not a read -- and an
-            // exact k-mer lookup cannot tell the difference, so a gapped tag
-            // matches taxa it never evidenced. Measured on PXD000001: with
-            // gapped tags admitted, the true genus falls from rank 1 to rank
-            // 20 and cereal genomes take the top of the table.
-            if (species_use_gapped) gapped = false;
-            if (!gapped) by_spec[std::move(id)].emplace_back(std::move(tag), evalue);
-          }
-          start = nl + 1;
-        }
-      }
-      b.rows[i].clear();
-      if (want_species) b.species_rows[i].clear();
-      if (want_out && b.keep_target[i]) kept_idx.push_back(static_cast<Size>(b.base + i));
+      gtsv << b.glyco_rows[i];
+      // 4th field is the 0/1 flag; count flagged spectra for the summary.
+      size_t tp = b.glyco_rows[i].find('\t');
+      for (int f = 0; f < 2 && tp != std::string::npos; ++f)
+        tp = b.glyco_rows[i].find('\t', tp + 1);
+      if (tp != std::string::npos && b.glyco_rows[i].compare(tp + 1, 1, "1") == 0) ++n_glyco;
+      ++n_glyco_scanned;
+      b.glyco_rows[i].clear();
     }
+    if (census_on && !b.acc.f.census_rows[i].empty())
+    {
+      put_rows(ctsv, ctsv_pending, b.acc.f.census_rows[i]);
+      b.acc.f.census_rows[i].clear();
+    }
+    if (!b.keep[i]) return;
+    put_rows(tsv, tsv_pending, b.rows[i]);
+    if (recon_on && !b.recon_rows[i].empty()) { put_rows(rtsv, rtsv_pending, b.recon_rows[i]); b.recon_rows[i].clear(); }
+    if (recon_ids_on)
+    {
+      for (PeptideIdentification& id : b.recon_id_lists[i]) recon_ids.push_back(std::move(id));
+      b.recon_id_lists[i].clear();
+    }
+    if (entrap_on)
+    {
+      row_meta.insert(row_meta.end(), b.row_meta[i].begin(), b.row_meta[i].end());
+      b.row_meta[i].clear();
+    }
+    if (want_species)
+    {
+      // Every row of the spectrum: the written ones, or all of them when
+      // -subsume_tags left some out of -out (Block::species_rows).
+      const std::string& r = b.species_rows[i].empty() ? b.rows[i] : b.species_rows[i];
+      size_t start = 0, row = 0, rix = 0;
+      // 1.13 item 10: per-row series of a two-pass hybrid spectrum.
+      const std::vector<char>* rser =
+          hybrid_both && !b.row_series[i].empty() ? &b.row_series[i] : nullptr;
+      std::string id, tag;
+      bool gapped = false;
+      double evalue = 0;
+      while (start < r.size())
+      {
+        size_t nl = r.find('\n', start);
+        if (nl == std::string::npos) nl = r.size();
+        const bool row_is_cz = rser && rix < rser->size() && (*rser)[rix];
+        ++rix;
+        // #6: a row of a losing precursor hypothesis is no species
+        // evidence (the per-row flag from tag_one, not a TSV column).
+        if (species_sel_on && !b.row_species[i][row++]) { start = nl + 1; continue; }
+        // #15 phase B: a c/z row (Block::row_cz, one flag per spectrum,
+        // every row of it alike) is left out and counted.
+        if (b.row_cz[i] || row_is_cz) ++species_cz_excluded;
+        else if (readSpeciesFields_(r, start, nl, id, tag, gapped, evalue))
+        {
+          // Skip GAPPED tags unless asked for. A gap spells two residues
+          // from one summed mass -- an inference, not a read -- and an
+          // exact k-mer lookup cannot tell the difference, so a gapped tag
+          // matches taxa it never evidenced. Measured on PXD000001: with
+          // gapped tags admitted, the true genus falls from rank 1 to rank
+          // 20 and cereal genomes take the top of the table.
+          if (species_use_gapped) gapped = false;
+          if (!gapped) by_spec[std::move(id)].emplace_back(std::move(tag), evalue);
+        }
+        start = nl + 1;
+      }
+    }
+    b.rows[i].clear();
+    if (want_species) b.species_rows[i].clear();
+    if (want_out && b.keep_target[i]) kept_idx.push_back(static_cast<Size>(b.base + i));
+  };
+  auto end_block = [&]()
+  {
     drain(tsv, tsv_pending);
     if (recon_on) drain(rtsv, rtsv_pending);
     if (census_on) drain(ctsv, ctsv_pending);
@@ -5591,18 +5592,31 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // buffers: one being written, one being finished by the stragglers, one
   // taking the frontier.
   //
-  // The writer is a plain thread, not a team member, and both sides wait on
-  // a condition variable: nobody spins while a block is written (spinning
-  // team members steal enough bandwidth from the writer to cost more than
-  // the single region saves).
+  // The writer is a plain thread, not a team member, and the team waits for
+  // it on a condition variable: nobody spins while a block is written
+  // (spinning team members steal enough bandwidth from the writer to cost
+  // more than the single region saves).
+  //
+  // The writer writes each spectrum as soon as it and every spectrum before
+  // it are recorded, not once its whole block is: writing a block only when
+  // its last spectrum was recorded left the last block (up to BLOCK spectra
+  // of rows, a fifth of the output on a run of 166,697 spectra) to be written
+  // after the loop, 0.2-0.3 s at 64-128 threads while the team stood idle.
+  // When it has caught up with the team, the writer sleeps WRITER_NAP and
+  // looks again (at most ~1,000 wake-ups a second, whatever the thread
+  // count, and at most that long after the loop); the team does nothing for
+  // it but mark each spectrum recorded.
   const size_t n_blocks = static_cast<size_t>((n_spec + static_cast<SignedSize>(BLOCK) - 1)
                                               / static_cast<SignedSize>(BLOCK));
   auto block_size = [&](size_t k)
   { return static_cast<size_t>(std::min<SignedSize>(n_spec - static_cast<SignedSize>(k * BLOCK),
                                                     static_cast<SignedSize>(BLOCK))); };
-  // Spectra of each block not yet recorded; the writer takes a block at 0.
-  std::unique_ptr<std::atomic<size_t>[]> pending(new std::atomic<size_t>[std::max<size_t>(n_blocks, 1)]);
-  for (size_t k = 0; k < n_blocks; ++k) pending[k].store(block_size(k), std::memory_order_relaxed);
+  // Per spectrum: 1 once its slot is final (recorded, or skipped). Released
+  // by the team, acquired by the writer.
+  const size_t n_flags = std::max<size_t>(static_cast<size_t>(n_spec), 1);
+  std::unique_ptr<std::atomic<unsigned char>[]> recorded(new std::atomic<unsigned char>[n_flags]);
+  for (size_t i = 0; i < n_flags; ++i) recorded[i].store(0, std::memory_order_relaxed);
+  constexpr std::chrono::milliseconds WRITER_NAP{1};
   std::mutex ring_mutex;
   std::condition_variable ring_cv;
   size_t open_upto = std::min(RING, n_blocks);  ///< blocks below have a prepared buffer (ring_mutex)
@@ -5626,13 +5640,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       for (size_t k = 0; k < n_blocks; ++k)
       {
-        {
-          std::unique_lock<std::mutex> lock(ring_mutex);
-          ring_cv.wait(lock, [&] { return pending[k].load(std::memory_order_acquire) == 0; });
-        }
-        const auto a = Clock::now();
+        auto a = Clock::now();
         Block& b = blocks[k % RING];
-        write_block(b, block_size(k));
+        const size_t n = block_size(k);
+        for (size_t i = 0; i < n; ++i)
+        {
+          if (!recorded[k * BLOCK + i].load(std::memory_order_acquire))
+          {
+            t_write_busy += secs(a, Clock::now());
+            while (!recorded[k * BLOCK + i].load(std::memory_order_acquire))
+              std::this_thread::sleep_for(WRITER_NAP);
+            a = Clock::now();
+          }
+          write_row(b, i);
+        }
+        end_block();
         if (k + RING < n_blocks) prep_block(b, (k + RING) * BLOCK, block_size(k + RING));
         t_write_busy += secs(a, Clock::now());
         {
@@ -5797,11 +5819,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           if (mzs) mzs->abort();
         }
       }
-      if (pending[k].fetch_sub(1, std::memory_order_acq_rel) == 1)
-      {
-        std::lock_guard<std::mutex> guard(ring_mutex);
-        ring_cv.notify_all();
-      }
+      recorded[static_cast<size_t>(i)].store(1, std::memory_order_release);
     };
 #pragma omp for schedule(FASTAG_MONOTONIC dynamic, CHUNK) nowait
     for (SignedSize i = 0; i < tail_from; ++i) one(i);
