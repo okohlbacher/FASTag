@@ -2671,7 +2671,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // before the loop (the acquisition probe, the probe's candidates, the
   // copies the tolerance probe reads) read only the spectra they need
   // instead of passes over the whole archive: the loop starts sooner and
-  // the run takes 20-45 % less CPU time, but in the loop a read by index
+  // the run takes 20-50 % less CPU time, but in the loop a read by index
   // costs the tagging thread more than taking a spectrum the stream's
   // decoding threads read ahead, and the run as a whole is not faster
   // (CHANGELOG 1.23.0 has the measurements).

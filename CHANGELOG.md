@@ -84,7 +84,7 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   threads on. The read-ahead still starts above 8 threads, as before. Measured on node dax (PXD064064
   `1st_DDA_phospho_0_4`, 166,697 spectra; 5 interleaved runs, medians, caps 8 / 16 / 32 / 64): point archive 2.63 /
   2.40 / 2.20 / 2.02 s at 64 threads and 2.73 / 2.36 / 2.24 / 1.94 s at 128; chunked archive 2.75 / 2.42 / 2.20 / 2.07
-  s and 2.71 / 2.39 / 2.24 / 1.95 s; the gate's 30,000-spectrum run 0.76 / 0.70 / 0.71 / 0.71 s at 64 threads; 16
+  s and 2.71 / 2.39 / 2.24 / 1.95 s; the gate's 32,513-spectrum run 0.76 / 0.70 / 0.71 / 0.71 s at 64 threads; 16
   threads alike at caps 8 and 16 (tagging bounds the run). The price is CPU time and memory: at 64 threads 50 to 89
   CPU-s and 2.4 to 2.75 GiB peak on the point archive (128 threads: 75 to 101 CPU-s, 2.33 to 2.62 GiB). 1 to 8 threads
   unchanged. Where the tagging threads fill the processors the process may use (its CPU affinity, e.g. `taskset` or a
@@ -100,7 +100,7 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   to wait: a tagging thread for a spectrum not read yet, the reader for room. Measured on node dax (166,697 spectra;
   5 interleaved runs, medians, both sides with the decoding cap above): point archive 4.94 to 4.86 s at 8 threads,
   3.51 to 3.26 at 16, 2.02 to 1.99 at 64, 1.91 to 1.88 at 128; chunked archive 5.09 to 5.03, 3.46 to 3.37, 2.13 to
-  1.97, 1.98 to 1.95; the gate's 30,000-spectrum run 0.71 to 0.69 s at 64 threads and 0.62 to 0.59 at 128. At 64
+  1.97, 1.98 to 1.95; the gate's 32,513-spectrum run 0.71 to 0.69 s at 64 threads and 0.62 to 0.59 at 128. At 64
   threads 79 instead of 87 CPU-s and 8,000 instead of 63,000 voluntary context switches; peak memory unchanged. Output
   is byte-identical.
 - **mzPeak input: the glibc top pad from the start of the run.** The 64 MiB top pad (above) was set when the tagging
@@ -110,7 +110,7 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   thread, nor when `MALLOC_TOP_PAD_` or `GLIBC_TUNABLES` is set. Measured on node dax (166,697 spectra; 5 interleaved
   runs, medians): opening the archive 0.24 to 0.21 s; point archive 14.97 to 14.82 s at 2 threads, 4.90 to 4.77 at 8,
   3.46 to 3.40 at 16, 2.00 to 1.95 at 64, 1.91 to 1.89 at 128; chunked archive 14.97 to 14.78, 4.77 to 4.86, 3.41 to
-  3.19, 2.01 to 1.96, 1.87 to 1.84; the gate's 30,000-spectrum run 5.90 to 5.82 s at 2 threads and alike (within
+  3.19, 2.01 to 1.96, 1.87 to 1.84; the gate's 32,513-spectrum run 5.90 to 5.82 s at 2 threads and alike (within
   0.02 s) at 16-128. Peak memory unchanged at 2-128 threads. Output is byte-identical.
 - **mzPeak input: reading by index, as an option (`FASTAG_MZPEAK_PATH=random`).** Built against an OpenMS with
   `OnDiscMzPeakExperiment` (CMake detects it on every configure; not the CI pin, so not in the release builds), FASTag
@@ -124,22 +124,25 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   dax (PXD064064 `1st_DDA_phospho_0_4`, 166,697 spectra, and the gate's 32,513-spectrum run; 3 interleaved runs after
   a warm-up, medians), stream / by index: point archive 28.48 / 29.12 s at 1 thread, 7.95 / 7.78 at 4, 4.29 / 4.25 at
   8, 2.53 / 2.47 at 16, 1.18 / 1.18 at 64, 1.12 / 1.11 at 128; chunked archive 4.27 / 4.41, 2.53 / 2.51, 1.22 / 1.25,
-  1.18 / 1.14 at 8, 16, 64, 128; the gate's point archive 1.82 / 1.84, 1.03 / 1.09, 0.57 / 0.63, 0.50 / 0.57. By
-  index: before the loop 0.22 s instead of 0.30-0.80 s on the large run, 21-45 % less CPU time at 4-128 threads and
-  9 % at 1 (point archive at 64 threads: 32 instead of 54 CPU-s; the gate's run 6-20 %), peak memory alike but on the
-  point archive at 16-128 threads (1.95-2.13 instead of 2.34-2.52 GiB). In the loop the tagging threads read for 5.1
-  and 11.2 thread-s at 64 threads (point, chunked) where they waited 0.3 and 0.6 s for the stream, on the gate's run
-  3.0 s where they waited 0.03 s. Every output is byte-identical on either path (both archives point and chunked at 8
-  and 64 threads, the test data). `FASTAG_MZPEAK_PATH=random` in a build without it warns and streams; another value
-  warns and is ignored. Under `FASTAG_TIMING`, a line `FASTAG_MZPEAK_PATH stream|random` names the path. stderr by
-  index: a damaged peak array is reported as `error reading mzPeak spectrum:` where the stream says `error reading
-  mzPeak spectra:` (exit 3 either way). By index a run decodes only the spectra it reads (those it tags, and the
-  probes'), so damage in the peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML,
-  where the stream, which decodes every spectrum, exits 3; a damaged spectrum the tolerance probe reads fails
-  the run (exit 3, no output) as on the stream. The tolerance probe reads nothing under `-tolerance_by_analyzer`
-  (the default), whose per-analyser tolerance withholds its only outcome, a warning, for every input but MGF: the
-  stream no longer keeps its 64 copies then, and by index nothing is read for it after the loop (it read up to 64
-  spectra, outside the `-subsample` mask too).
+  1.18 / 1.14 at 8, 16, 64, 128; the gate's point archive 1.82 / 1.84, 1.03 / 1.09, 0.57 / 0.63, 0.50 / 0.57. By index
+  (medians; at 8 and 64 threads over 11 runs, these 3, 3 more and a review's 5, with their range where the stream's
+  varies): before the loop 0.22-0.27 s instead of 0.30-0.95 s on the large run (1-128 threads; 0.27 against 0.95 s at
+  1 thread), 21-48 % less CPU time at 4-128 threads and 9 % at 1 (at 64 threads: point archive 32 instead of 52 CPU-s,
+  the stream's 46-58; chunked 35 instead of 66, the stream's 61-70; the gate's run 6-20 %), peak memory alike but on
+  the point archive at 16-128 threads (1.95-2.13 instead of 2.34-2.52 GiB). In the loop the tagging threads read for
+  5.6 and 11.5 thread-s at 64 threads (point, chunked; 4.9-6.3 and 10.3-12.4) where they waited for the stream 0.4 and
+  2.8 s (0.1-2.2 and 0.4-5.0: that wait varies from run to run), on the gate's run 3.0 s (2.6-3.3) where they waited
+  0.03 s (up to 1.5). Every output is byte-identical on either path (both archives point and chunked at 8 and 64
+  threads, the test data). `FASTAG_MZPEAK_PATH=random` in a build without it warns and streams; another value warns
+  and is ignored. Under `FASTAG_TIMING`, a line `FASTAG_MZPEAK_PATH stream|random` names the path. stderr by index: a
+  damaged peak array is reported as `error reading mzPeak spectrum:` where the stream says `error reading mzPeak
+  spectra:` (exit 3 either way). By index a run decodes only the spectra it reads (those it tags, and the probes'), so
+  damage in the peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML, where the
+  stream, which decodes every spectrum, exits 3; a damaged spectrum the tolerance probe reads fails the run (exit 3,
+  no output) as on the stream. The tolerance probe reads nothing under `-tolerance_by_analyzer` (the default), whose
+  per-analyser tolerance withholds its only outcome, a warning, for every input but MGF: the stream no longer keeps
+  its 64 copies then, and by index nothing is read for it after the loop (it read up to 64 spectra, outside the
+  `-subsample` mask too).
 
 ### Fixed
 
