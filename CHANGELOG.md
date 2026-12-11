@@ -79,7 +79,10 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   when the tagging loop began, and when it ended. Output is byte-identical.
 - **mzPeak input: up to 64 decoding threads instead of 8.** Every mzPeak pass of a tagging run (the stream, the
   metadata pass, the probe's peak pass, `-out_spectra`) decodes with `-threads` threads, at most 64 (`-probe_input`
-  and `-dump_spectrum` keep 8); the read-ahead above uses half of them. The cap of 8 dated from an OpenMS that set up
+  and `-dump_spectrum` keep 8); the read-ahead above uses half of them. Only with an OpenMS whose MzPeakFile keeps
+  each decoding thread's reader across batches (OpenMS 79ddabaf59; CMake's `FASTAG_HAVE_MZPEAK_PERSISTENT_READERS`
+  says whether the build has one): with any other OpenMS, the one CI and the release builds use (efc0382897) among
+  them, the cap stays 8, as more decoding threads read slower there. The cap of 8 dated from an OpenMS that set up
   every decoding thread's reader anew for each batch; with 8, the tagging loop waited for the stream from about 32
   threads on. The read-ahead still starts above 8 threads, as before. Measured on node dax (PXD064064
   `1st_DDA_phospho_0_4`, 166,697 spectra; 5 interleaved runs, medians, caps 8 / 16 / 32 / 64): point archive 2.63 /
