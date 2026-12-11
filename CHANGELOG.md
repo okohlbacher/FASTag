@@ -136,7 +136,10 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   mzPeak spectra:` (exit 3 either way). By index a run decodes only the spectra it reads (those it tags, and the
   probes'), so damage in the peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML,
   where the stream, which decodes every spectrum, exits 3; a damaged spectrum the tolerance probe reads fails
-  the run (exit 3, no output) as on the stream.
+  the run (exit 3, no output) as on the stream. The tolerance probe reads nothing under `-tolerance_by_analyzer`
+  (the default), whose per-analyser tolerance withholds its only outcome, a warning, for every input but MGF: the
+  stream no longer keeps its 64 copies then, and by index nothing is read for it after the loop (it read up to 64
+  spectra, outside the `-subsample` mask too).
 
 ### Fixed
 

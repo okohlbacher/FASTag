@@ -2634,7 +2634,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const uint32_t subsample_seed = static_cast<uint32_t>(getIntOption_("subsample_seed"));
   const bool subsampling = subsample_n > 0 || subsample_frac > 0.0;
   FASTag::SampleMask sample_mask;
-  // The spectra the tolerance probe (phase 5) reads.
+  // The spectra the tolerance probe (phase 5) reads. Its only outcome is a
+  // warning, which -tolerance_by_analyzer on withholds for every input but
+  // MGF: then it draws and reads none (for mzPeak: no copies kept, and by
+  // index none read after the loop).
+  const bool tol_probe_on = !by_analyzer || mgf_in;
   std::set<Size> probe_idx;
   // Both depend on the run's size and the options only, and are drawn once,
   // as soon as the size is known: for mzPeak at the open, so the stream
@@ -2651,10 +2655,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // over its gradient, and the probe wants the file's TIGHTEST peak
     // spacing, not a typical one.
     constexpr Size CLUSTERS = 8;  // 8 spectra each
-    const Size probe_want = std::min<Size>(n, 64);
+    const Size probe_want = tol_probe_on ? std::min<Size>(n, 64) : 0;
     const Size per_cluster = std::max<Size>(1, probe_want / CLUSTERS);
     const Size cluster_step = std::max<Size>(1, n / CLUSTERS);
-    for (Size c = 0; c < CLUSTERS; ++c)
+    for (Size c = 0; c < CLUSTERS && probe_want > 0; ++c)
       for (Size k = 0; k < per_cluster && c * cluster_step + k < n; ++k)
         probe_idx.insert(c * cluster_step + k);
   };
@@ -3222,7 +3226,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       const double tol = p.tol_ppm ? at_mz * p.frag_tol * 1e-6 : p.frag_tol;
       // 1.15.5: under -tolerance_by_analyzer on, ion-trap spectra with
       // analyzer information get their own tolerance; MGF carries none.
-      if (tol > 0 && tightest > 20.0 * tol && (!by_analyzer || mgf_in))
+      if (tol > 0 && tightest > 20.0 * tol && tol_probe_on)
       {
         OPENMS_LOG_WARN
           << "No two peaks anywhere in this file are closer than " << tightest
@@ -3238,9 +3242,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const auto t_probe_a = std::chrono::steady_clock::now();
   // mzPeak is read once, in file order, so its probe runs on copies the
   // reader keeps aside (probe_idx, given at the open), after the loop.
-  // Its only outcome is the warning, which -tolerance_by_analyzer on
-  // withholds for every input but MGF: then nothing is read for it.
-  if (!mzs && (!by_analyzer || mgf_in)) tolerance_probe(read_spectrum);
+  // Without tol_probe_on nothing is read for it.
+  if (!mzs && tol_probe_on) tolerance_probe(read_spectrum);
   t_step = step_("tol_probe", t_step);
 
   // 1.13 item 15: -complement_tolerance_unit auto (src/ComplementTol.h).
@@ -5906,7 +5909,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     try
     {
       mzs->finish();
-      tolerance_probe([&](Size i) { return mzs->copy(i); });
+      if (tol_probe_on) tolerance_probe([&](Size i) { return mzs->copy(i); });
     }
     catch (...)
     {
