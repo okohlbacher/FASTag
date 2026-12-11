@@ -145,6 +145,25 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   reads nothing under `-tolerance_by_analyzer` (the default), whose per-analyser tolerance withholds its only outcome,
   a warning, for every input but MGF: the stream no longer keeps its 64 copies then, and by index nothing is read for
   it after the loop (it read up to 64 spectra, outside the `-subsample` mask too).
+- **Every input: the tag table is written while the run is tagged, not block by block.** The writing thread wrote a
+  block of 65,536 spectra only once the last of them was tagged, so a run's last block (on a run of 166,697 spectra
+  its last 35,625, a fifth of the rows; on a run of at most 65,536 spectra all of them) was written after the tagging
+  loop while every tagging thread waited, on mzML, mzPeak and the other formats alike (on the large run below
+  0.16-0.21 s at 64 threads and 0.26-0.30 s at 128). It now writes each spectrum's rows as soon as that spectrum and
+  every one before it are tagged, and sleeps 1 ms when it has caught up; the tagging threads only mark each spectrum
+  done. Measured on node dax (PXD064064 `1st_DDA_phospho_0_4`, 166,697 spectra, and the gate's 32,513-spectrum run; 5
+  interleaved runs after a warm-up, medians, against the state before this change), wall time on the mzPeak stream /
+  by index: point archive 1.09 to 1.01 / 1.12 to 1.02 s at 128 threads, 1.19 to 1.06 / 1.19 to 1.02 at 64, 2.51 to
+  2.43 / 2.51 to 2.36 at 16; chunked archive 1.16 to 1.04 / 1.17 to 1.07, 1.21 to 1.07 / 1.25 to 1.06, 2.50 to 2.41 /
+  2.51 to 2.43; indexed mzML 0.88 to 0.77 at 128 threads, 0.89 to 0.75 at 64, 2.32 to 2.13 at 16; the gate's point
+  archive 0.50 to 0.42 / 0.56 to 0.48 at 128, 0.55 to 0.49 / 0.63 to 0.52 at 64, 1.76 to 1.65 / 1.84 to 1.72 at 8,
+  11.20 to 11.12 / 11.79 to 11.70 at 1 (3 runs). At 8 threads on the large run, where the last block took 0.02-0.07 s,
+  the changes are within the run-to-run range: on the stream 4.25 to 4.30 s (point, 7 runs; 4.28 to 4.31 in an earlier
+  round of 5) and 4.27 to 4.30 (chunked; 4.19 to 4.24), by index 4.28 to 4.20 and 4.37 to 4.34. At 128 threads the
+  writing thread itself now bounds the loop (0.37-0.41 s of work for the 367 MB table). CPU time and peak memory
+  unchanged (within the run-to-run range); the naps add at most 1,000 voluntary context switches a second. Under
+  `FASTAG_TIMING`, `write=` (the loop's wait for the writing thread) drops from 0.16-0.21 to 0.01-0.04 s at 64 threads
+  and from 0.26-0.30 to 0.16-0.19 s at 128 (medians). Output is byte-identical.
 
 ### Fixed
 
