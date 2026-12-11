@@ -132,17 +132,19 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   the point archive at 16-128 threads (1.95-2.13 instead of 2.34-2.52 GiB). In the loop the tagging threads read for
   5.6 and 11.5 thread-s at 64 threads (point, chunked; 4.9-6.3 and 10.3-12.4) where they waited for the stream 0.4 and
   2.8 s (0.1-2.2 and 0.4-5.0: that wait varies from run to run), on the gate's run 3.0 s (2.6-3.3) where they waited
-  0.03 s (up to 1.5). Every output is byte-identical on either path (both archives point and chunked at 8 and 64
-  threads, the test data). `FASTAG_MZPEAK_PATH=random` in a build without it warns and streams; another value warns
-  and is ignored. Under `FASTAG_TIMING`, a line `FASTAG_MZPEAK_PATH stream|random` names the path. stderr by index: a
-  damaged peak array is reported as `error reading mzPeak spectrum:` where the stream says `error reading mzPeak
-  spectra:` (exit 3 either way). By index a run decodes only the spectra it reads (those it tags, and the probes'), so
-  damage in the peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML, where the
-  stream, which decodes every spectrum, exits 3; a damaged spectrum the tolerance probe reads fails the run (exit 3,
-  no output) as on the stream. The tolerance probe reads nothing under `-tolerance_by_analyzer` (the default), whose
-  per-analyser tolerance withholds its only outcome, a warning, for every input but MGF: the stream no longer keeps
-  its 64 copies then, and by index nothing is read for it after the loop (it read up to 64 spectra, outside the
-  `-subsample` mask too).
+  0.03 s (up to 1.5). A later check of 3 runs on each of two builds (the one before the review's fixes and the one
+  after) stayed within these ranges and gave the same figures on both, but for the gate's run by index, which read
+  3.9 s (3.1-4.2), and the chunked stream's wait, down to 0.25 s. Every output is byte-identical on either path (both
+  archives point and chunked at 8 and 64 threads, the test data). `FASTAG_MZPEAK_PATH=random` in a build without it
+  warns and streams; another value warns and is ignored. Under `FASTAG_TIMING`, a line
+  `FASTAG_MZPEAK_PATH stream|random` names the path. stderr by index: a damaged peak array is reported as `error
+  reading mzPeak spectrum:` where the stream says `error reading mzPeak spectra:` (exit 3 either way). By index a run
+  decodes only the spectra it reads (those it tags, and the probes'), so damage in the peaks of spectra outside a
+  `-subsample` mask goes unnoticed, as with an indexed mzML, where the stream, which decodes every spectrum, exits 3;
+  a damaged spectrum the tolerance probe reads fails the run (exit 3, no output) as on the stream. The tolerance probe
+  reads nothing under `-tolerance_by_analyzer` (the default), whose per-analyser tolerance withholds its only outcome,
+  a warning, for every input but MGF: the stream no longer keeps its 64 copies then, and by index nothing is read for
+  it after the loop (it read up to 64 spectra, outside the `-subsample` mask too).
 
 ### Fixed
 
