@@ -70,12 +70,13 @@ int main() { OpenMS::OnDiscMzPeakExperiment e; return e.isOpen() ? 1 : 0; }"
   FASTAG_HAVE_MZPEAK_RANDOM_ACCESS)
 # An OpenMS whose MzPeakFile keeps each decoding thread's reader across batches (OpenMS 79ddabaf59): mzPeak input may
 # then decode with up to 64 threads (src/FASTag.cpp, mzpeak_decode_threads). Without it MzPeakFile rebuilds every
-# thread's reader for each batch, more decoding threads read slower, and FASTag keeps 8. 79ddabaf59 changed no
-# installed header (its Spectra::metadata_map() is in the vendored mzPeak library, whose headers are never installed),
-# so the check takes MzPeakFile::setSpectrumIndices(): installed, and added on top of 79ddabaf59 (OpenMS 375426dc46,
-# inside the reader class 79ddabaf59 made), so no OpenMS has it without the kept readers. An OpenMS with the readers
-# but not this method keeps 8: slower at 32 threads and up, never wrong. CI's OpenMS (efc0382897) has neither. Both
-# commits were on OpenMS branches not yet in develop (2026-12-11): check the marker again when they are merged.
+# thread's reader for each batch, more decoding threads read slower (dax, 64 threads, pin-like OpenMS: 10.7 s with
+# cap 64 against 4.4 s with 8), and FASTag keeps 8. 79ddabaf59 changed no installed header (its
+# Spectra::metadata_map() is in the vendored mzPeak library, whose headers are never installed), so this checks a
+# stand-in: MzPeakFile::setSpectrumIndices() (OpenMS 375426dc46). Nothing in the code ties the two; the only link is
+# that 375426dc46 sits after 79ddabaf59 on the same OpenMS branch, not yet in develop (2026-12-11). An OpenMS with the
+# readers but without the method keeps 8: slower at 32 threads and up, never wrong. CI's OpenMS (efc0382897) has
+# neither. Replace this check with a marker of 79ddabaf59 itself once it is upstream.
 unset(FASTAG_HAVE_MZPEAK_PERSISTENT_READERS CACHE)
 check_cxx_source_compiles("#include <OpenMS/FORMAT/MzPeakFile.h>
 int main() { OpenMS::MzPeakFile f; f.setSpectrumIndices({0}); return f.hasSpectrumIndices() ? 0 : 1; }"
@@ -91,6 +92,9 @@ if(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS)
 endif()
 if(FASTAG_HAVE_MZPEAK_PERSISTENT_READERS)
   add_compile_definitions(FASTAG_HAVE_MZPEAK_PERSISTENT_READERS)
+  message(STATUS "FASTag: mzPeak decodes with up to 64 threads (OpenMS has MzPeakFile::setSpectrumIndices)")
+else()
+  message(STATUS "FASTag: mzPeak decodes with up to 8 threads (OpenMS has no MzPeakFile::setSpectrumIndices)")
 endif()
 
 # OpenMP, declared rather than inherited.

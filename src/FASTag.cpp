@@ -2609,14 +2609,18 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // sized by them.
   constexpr int CHUNK = 256, TAIL_CHUNK = 16;
   const int read_threads = std::max(1, omp_get_max_threads());
-  // Decoding threads for mzPeak. Where MzPeakFile keeps each decoding
-  // thread's reader across batches (OpenMS 79ddabaf59; CMake's
-  // FASTAG_HAVE_MZPEAK_PERSISTENT_READERS): -threads, at most 64. Without
-  // it (CI's and the releases' OpenMS pin, efc0382897, among them), each
-  // thread's reader is set up anew for every batch, one at a time, so more
-  // threads cost more than they decode: at most 8, as before (4-16 were
+  // Decoding threads for mzPeak. Where CMake finds the stand-in for an
+  // OpenMS that keeps each decoding thread's reader across batches
+  // (FASTAG_HAVE_MZPEAK_PERSISTENT_READERS, which tests
+  // MzPeakFile::setSpectrumIndices; on today's OpenMS branches that only
+  // comes after 79ddabaf59, which keeps the readers): -threads, at most 64.
+  // Otherwise at most 8, as before. That is right for an OpenMS that sets up
+  // each thread's reader anew for every batch (CI's and the releases' pin,
+  // efc0382897), where more threads cost more than they decode (4-16 were
   // alike at 64 tagging threads, 1.0-1.2 s on a 27k-spectrum run; 64 took
-  // 2.2 s). With kept readers and 8, the tagging loop waited for the stream
+  // 2.2 s; dax, 166,697 spectra, 64 threads: cap 64 10.7 s, cap 8 4.4 s), and
+  // only cautious for an OpenMS that keeps the readers without the method.
+  // With kept readers and 8, the tagging loop waited for the stream
   // from about 32 threads on. dax, 166,697-spectrum point archive, caps 8 /
   // 16 / 32 / 64: 2.63 / 2.40 / 2.20 / 2.02 s at 64 threads, 2.73 / 2.36 /
   // 2.24 / 1.94 s at 128 (the chunked archive alike); 30k spectra at 64
