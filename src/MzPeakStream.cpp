@@ -942,25 +942,11 @@ namespace FASTag
   }
 
   /****************************************************************************/
-  // MzPeakStream's reads before the loop: passes of their own over its archive (the screen by index where it can).
+  // MzPeakStream's reads before the loop: passes of their own over its archive.
   MzPeakScreen MzPeakStream::screen(int threads, const std::vector<char>& draw,
                                     const std::function<bool(const MSSpectrum&)>& keep,
                                     const Acquisition::ProbeLimits* limits)
   {
-#ifdef FASTAG_HAVE_MZPEAK_RANDOM_ACCESS
-    // By index, as MzPeakRandomAccess screens: the metadata of the drawn spectra and of the probe's MS2, in
-    // parallel, instead of a pass that decodes the metadata of every spectrum (the same result:
-    // mzpeak_random_test, D). Opened while this stream reads the archive, the reader shares the stream's metadata
-    // map and extras (OpenMS shares the Index of a read that still runs), so its open is cheap. If it fails, the
-    // pass runs as before and reports what it finds (FASTag drops a failed screen and reads on without it).
-    try
-    {
-      return MzPeakRandomAccess(path_, threads).screen(threads, draw, keep, limits);
-    }
-    catch (...)
-    {
-    }
-#endif
     return screenMzPeakMetadata(path_, threads, draw, keep, limits);
   }
 
