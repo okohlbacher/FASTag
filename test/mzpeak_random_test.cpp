@@ -404,6 +404,18 @@ int main(int argc, char** argv)
       check(!ref.kept.empty() && got.kept == ref.kept,
             what + ": kept " + std::to_string(got.kept.size()) + ", the pass " + std::to_string(ref.kept.size()));
       check(sameMeta(got.ms2, ref.ms2) && (l == nullptr) == ref.ms2.empty(), what + ": the acquisition probe");
+      // The stream's screen(): by index, while the stream reads the archive (it waits on its window of 16), sharing
+      // the stream's open archive; then the stream is read to its end.
+      FASTag::MzPeakStream stream(archive, 2, 16);
+      check(stream.size() == n, what + ": stream size()");
+      stream.start({});
+      const FASTag::MzPeakScreen sgot = stream.screen(threads, draw, keep, l);
+      check(sgot.kept == ref.kept, what + ": the stream's screen() kept " + std::to_string(sgot.kept.size()) +
+                                       ", the pass " + std::to_string(ref.kept.size()));
+      check(sameMeta(sgot.ms2, ref.ms2), what + ": the stream's screen(), the acquisition probe");
+      PeakPickerHiRes p;
+      for (Size i = 0; i < n; ++i) static_cast<void>(stream.take(i, p));
+      stream.finish();
     }
     bool threw = false;
     try

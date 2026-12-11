@@ -61,9 +61,10 @@ namespace FASTag
     @brief The mzPeak input of a tagging run: its spectra by index, for several threads, and the reads before the loop.
 
     Two readers: MzPeakStream reads the archive once, in file order, on a thread of its own, and the tagging threads
-    take the spectra from it; its reads before the loop (screen(), read(), probe()) are passes of their own over the
-    archive. MzPeakRandomAccess (with an OpenMS that has OnDiscMzPeakExperiment) reads each spectrum by index where it
-    is needed, every OpenMP thread through a reader of its own, as the mzML index is read; its reads before the loop
+    take the spectra from it; its reads before the loop (read(), probe()) are passes of their own over the archive, and
+    screen() reads by index beside the stream, as MzPeakRandomAccess does, where the build can (else a pass too).
+    MzPeakRandomAccess (with an OpenMS that has OnDiscMzPeakExperiment) reads each spectrum by index where it is
+    needed, every OpenMP thread through a reader of its own, as the mzML index is read; its reads before the loop
     read only the spectra they need. Both give the same spectra, the same screen and the same probe.
 
     Use: size() and settings() (after the archive's header), start() with the spectra wanted, take() each wanted index
@@ -277,7 +278,8 @@ namespace FASTag
     /// @brief The number of profile MS2 take() kept as profile (picking failed).
     /// @return the count
     std::size_t pickFailed() const override { return pick_failed_.load(); }
-    /// @brief screenMzPeakMetadata() of this stream's archive (a pass of its own).
+    /// @brief What screenMzPeakMetadata() of this stream's archive gives: read by index beside the stream
+    /// (MzPeakRandomAccess::screen(), sharing the stream's open archive) where the build can, else that pass.
     MzPeakScreen screen(int threads, const std::vector<char>& draw, const std::function<bool(const OpenMS::MSSpectrum&)>& keep,
                         const Acquisition::ProbeLimits* limits) override;
     /// @brief readMzPeakSpectra() of this stream's archive (a pass of its own).
