@@ -23,6 +23,9 @@
 #ifdef FASTAG_MIMALLOC
 #include <mimalloc.h> // Windows: mimalloc with CRT redirection (CMakeLists.txt)
 #endif
+#ifdef __GLIBC__
+#include <malloc.h> // mallopt (mzML and mzPeak input)
+#endif
 
 using namespace OpenMS;
 
@@ -613,6 +616,26 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (!getFlag_("stream") && !probe_mode && !dump_mode && !data_paths_mode && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "-threads 0: using " << n << " of " << cores << " logical cores." << std::endl;
   }
+#ifdef __GLIBC__
+  // glibc grows the heap of a thread's arena (64 MiB reserved each) a few
+  // pages at a time, one mprotect() per step, and each step holds the
+  // process's memory-map lock for writing: every page fault of every thread
+  // waits for it. The worker threads of an mzML or mzPeak run grow their heaps
+  // that way (mzML at 128 threads: 68,000 such calls and 8 s of system time;
+  // dax, 166,697 spectra). With a top pad of 64 MiB a heap is made writable
+  // whole, in one call. The pad counts when a heap is made, so it is set here,
+  // before the first thread of the run. It is never undone, and setting it
+  // turns off glibc's dynamic mmap threshold; hence not at 1 thread, and not
+  // when the user set the pad, or any malloc tunable, themselves.
+  {
+    const std::string pin = getStringOption_("in");
+    const FileTypes::Type pin_type = pin.empty() ? FileTypes::UNKNOWN : FileHandler::getTypeByFileName(pin);
+    if (omp_get_max_threads() > 1 && !getFlag_("stream") && !probe_mode && !dump_mode && !pin.empty()
+        && (pin_type == FileTypes::MZPEAK || pin_type == FileTypes::MZML || MzPeakFile::isMzPeak(pin))
+        && !std::getenv("MALLOC_TOP_PAD_") && !std::getenv("GLIBC_TUNABLES"))
+      mallopt(M_TOP_PAD, 64 << 20);
+  }
+#endif
 
   if (getFlag_("stream") || probe_mode || dump_mode || data_paths_mode || qc_read_mode)
   {
