@@ -24,7 +24,7 @@
 #include <mimalloc.h> // Windows: mimalloc with CRT redirection (CMakeLists.txt)
 #endif
 #ifdef __GLIBC__
-#include <malloc.h> // mallopt (mzPeak input)
+#include <malloc.h> // mallopt (mzPeak and mzML input)
 #endif
 
 using namespace OpenMS;
@@ -634,10 +634,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // thread (0.4-0.6 GB more peak memory for no gain; at 2-128 threads peak
   // memory stayed the same), and not when the user set the pad, or any
   // malloc tunable, themselves.
+  // mzML input too: its tagging threads grow their heaps the same way (70,000
+  // mprotect calls at 128 threads; dax, 166,697 spectra: system time
+  // 9.5 -> 2.0 s, 2.7-5.8 CPU-s less, wall time unchanged).
   {
     const std::string pin = getStringOption_("in");
+    const FileTypes::Type pin_type = pin.empty() ? FileTypes::UNKNOWN : FileHandler::getTypeByFileName(pin);
     if (omp_get_max_threads() > 1 && !getFlag_("stream") && !probe_mode && !dump_mode && !pin.empty()
-        && (FileHandler::getTypeByFileName(pin) == FileTypes::MZPEAK || MzPeakFile::isMzPeak(pin))
+        && (pin_type == FileTypes::MZPEAK || pin_type == FileTypes::MZML || MzPeakFile::isMzPeak(pin))
         && !std::getenv("MALLOC_TOP_PAD_") && !std::getenv("GLIBC_TUNABLES"))
       mallopt(M_TOP_PAD, 64 << 20);
   }
