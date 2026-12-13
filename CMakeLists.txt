@@ -688,7 +688,8 @@ if(FASTAG_BUILD_TESTS)
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME heap_pad_test
              COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/heap_pad_test.sh $<TARGET_FILE:FASTag>
-                     ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+                     ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                     ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mgf)
     set_tests_properties(heap_pad_test PROPERTIES SKIP_RETURN_CODE 77)
   endif()
 
