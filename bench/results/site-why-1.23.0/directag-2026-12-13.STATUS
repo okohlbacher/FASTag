@@ -1,0 +1,6 @@
+2026-12-13 22:01:01 CET directag PXD047793 rep 1: wall 665.36 s, maxrss 71564496 kB, rc 0, tags -, pre_busy 5.3, foreign 4.55 (ok)
+2026-12-13 22:11:31 CET directag PXD047793 rep 2: wall 623.02 s, maxrss 71721640 kB, rc 0, tags -, pre_busy 4.7, foreign 4.52 (ok)
+2026-12-13 22:22:59 CET directag PXD047793 rep 3: wall 658.80 s, maxrss 71531852 kB, rc 0, tags -, pre_busy 4.9, foreign 4.50 (ok)
+2026-12-13 22:30:01 CET directag PXD028735 rep 1: wall 386.92 s, maxrss 151712 kB, rc 0, tags -, pre_busy 4.3, foreign 4.33 (ok)
+2026-12-13 22:36:30 CET directag PXD028735 rep 2: wall 387.71 s, maxrss 151776 kB, rc 0, tags -, pre_busy 3.8, foreign 4.48 (ok)
+2026-12-13 22:43:11 CET directag PXD028735 rep 3: wall 388.65 s, maxrss 152248 kB, rc 0, tags -, pre_busy 6.3, foreign 4.69 (ok)
