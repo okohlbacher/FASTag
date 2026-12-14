@@ -61,6 +61,10 @@ DirecTag/FASTag ratios, median (range over the runs), from `classes.tsv` and `ra
 - **Tag identity** (amendment 2, decides nothing): the 247 FASTag rows of `raw.tsv` joined with those of
   `amend1-1218` on (arm, id, input, threads, rep): 247 equal `out_sha256`, 0 different, 0 unmatched on either side.
   Checked before the session's timings were read.
+- **Other benchmarks of this update** (FASTag only; they decide nothing here): amendment 2 placed them between its
+  tag and the pre-release session. The runs with the release asset could only follow its publication, so they ran
+  after the pre-release session: site-why and accuracy on 2026-12-14 07:05–07:18 CET (before this session), input
+  formats from 11:04 CET (after it).
 - **Build** (`build.txt`): release asset `FASTag-1.23.0-linux-x64.tar.gz`, sha256 `37ee6c43…c953` on dax, equal to
   GitHub's digest; `FASTag.bin` sha256 `d9978266…f01f`; version line 1.23.0. In the FASTag source the release differs
   from the pre-release build (merge commit f56f0770) only in the version line of `CMakeLists.txt`. No `MALLOC_*` or

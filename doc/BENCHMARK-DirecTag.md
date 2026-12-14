@@ -285,9 +285,9 @@ PXD000001, above -- the two reach the same 98.62% ceiling.
 
 Everything above ran in an emulated `linux/amd64` container on Apple Silicon,
 so the speed figures are ratios between two tools, not absolute speeds. The
-native x86-64 head-to-head at equal thread counts (128) on public PXD data is
-the one at the top of this page
-([site-why-1.21.3](../bench/results/site-why-1.21.3/RESULT.md)).
+native x86-64 head-to-head at equal thread counts on public PXD data is at the
+top of this page ([directag-bench-2](../bench/results/directag-bench-2/RESULT.md)
+and [site-why-1.23.0](../bench/results/site-why-1.23.0/RESULT.md)).
 
 ## Summary
 
