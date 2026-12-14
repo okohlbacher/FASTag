@@ -2845,6 +2845,8 @@ jobs:
           [ "${FASTAG_SCORE_REQUIRED:-}" = 1 ] && REQ="$REQ score_identity_test ctd_diff_test"
           # macOS: the rpath audit's own test (it skips only off macOS or without its tools).
           [ "$RUNNER_OS" = macOS ] && REQ="$REQ macos_local_rpaths_test"
+          # Linux: the glibc heap pad's own test (it skips only off glibc or on a binary that cannot start).
+          [ "$RUNNER_OS" = Linux ] && REQ="$REQ heap_pad_test"
           # After a re-run (above), a required test it re-ran passes when it
           # passed there; any other one (a skip, a fixture the re-run pulled
           # in) only by its line in ctest.log.

@@ -2787,6 +2787,15 @@ MALLOC_MMAP_THRESHOLD_=33554432 MALLOC_TRIM_THRESHOLD_=131072 MALLOC_TOP_PAD_=0 
 
 Measured on these two data sets only; macOS and Windows use other allocators.
 
+Since 1.23.0, a run on mzML or mzPeak input with more than one thread sets glibc's top
+pad to 64 MiB and its mmap threshold to 32 MiB, so each thread's heap is made writable
+in one step instead of page by page (on PXD064064 at 128 threads, mzML: system time
+10.1 → 2.1 s). A thread's heap then keeps the memory it freed, up to 64 MiB; peak memory
+did not rise measurably on four data sets (PXD064064 as mzML and mzPeak, PXD028735,
+PXD046192 profile mzML) at 8-128 threads. Any `MALLOC_*` variable or
+`glibc.malloc` tunable in the environment, such as the line above, switches this off;
+`FASTAG_TIMING=1` prints `FASTAG_ALLOC heap_pad=64MiB mmap_threshold=32MiB` when it is on.
+
 Output is identical at every thread count (`threads_test` checks every output
 on the fixture). Row memory on the mzML path is bounded by a ring of three
 blocks of 65,536 spectra, so it grows with the file up to ~196,000 MS2 spectra

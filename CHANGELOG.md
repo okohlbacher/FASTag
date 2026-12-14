@@ -2,7 +2,7 @@
 
 ## Unreleased (1.23.0)
 
-mzPeak input is faster. Every output is byte-identical to 1.22.0 but one: in an `-out_spectra` `.mzML` written from
+mzPeak input is faster, and tagging is faster on every input. Every output is byte-identical to 1.22.0 but one: in an `-out_spectra` `.mzML` written from
 an mzPeak archive whose MS2 carry a parameter the MS1 lack ahead of one they share, the order of a spectrum's
 parameters can differ (the content is the same; see Changed). A minor release, as output bytes change.
 
@@ -47,6 +47,18 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   reported as before (exit 3), and the probe's peak pass then reads every candidate, as before. The mzPeak reader,
   now running from the open, stops within the decode batch it is in (at most 2,048 spectra) when the run is refused
   or fails, also among spectra outside the `-subsample` mask.
+- **Faster tagging; on Linux, a heap pad for mzML and mzPeak input.** The tagger reuses its per-spectrum working
+  memory per thread (about 69 fewer heap allocations per spectrum). On Linux, a run on mzML or mzPeak input with more than
+  one thread sets glibc's top pad to 64 MiB and its mmap threshold to 32 MiB before its threads start, so each
+  thread's heap is made writable in one step rather than page by page under the process's memory-map lock. Measured
+  on node data against the build without this change (PXD064064 `1st_DDA_phospho_0_4`, 155,126 MS2, 5 paired runs
+  per cell; PXD028735 `Gamma_01` timsTOF and PXD046192 profile mzML, 3): wall time 6 % lower at 1 thread (mzML and
+  mzPeak), 4-8 % at 8 threads, 5-9 % on mzPeak and 1-12 % on mzML at 64-128 threads (PXD064064 mzML at 128 threads:
+  system time 10.1 → 2.1 s); chunked mzPeak unchanged within its run-to-run spread, no cell slower beyond it, peak
+  memory not measurably higher, every output byte-identical (642 comparisons). The heap settings are skipped when any
+  `MALLOC_*` variable or `glibc.malloc` tunable is set (the README's memory recipe works as before); with
+  `FASTAG_TIMING=1` the line `FASTAG_ALLOC heap_pad=64MiB mmap_threshold=32MiB` says they are on. macOS and Windows
+  get the tagger change only.
 
 ## 1.22.0 (2026-12-09)
 

@@ -206,7 +206,20 @@ int main()
     const MSSpectrum s = synth("SAMPLER", 0, 3, pmz);
     FASTag::tagSpectrum(s, pmz, 0, p, tab);      // unknown charge
     FASTag::tagSpectrum(s, 0.0, 2, p, tab);      // no precursor
-    std::printf("6. empty, too-few-peaks, unknown charge and missing precursor all survive\n");
+    // A garbage peak far out in m/z (nothing drops a negative one) must not
+    // break the per-window peak budget (the CLI default is 10 per window).
+    {
+      FASTag::Param pw = p;
+      pw.peaks_per_window = 10;
+      const FASTag::Tables tw(pw);
+      MSSpectrum g = s;
+      g.emplace_back(-1e21, 1.0);
+      g.sortByPosition();
+      bool threw = false;
+      try { FASTag::tagSpectrum(g, pmz, 2, pw, tw); } catch (...) { threw = true; }
+      CHECK(!threw, "a peak at m/z -1e21 aborted tagging");
+    }
+    std::printf("6. empty, too-few-peaks, unknown charge, missing precursor and a garbage m/z all survive\n");
   }
 
   // 7. a gap bridges a missing peak, and spells it in the RIGHT ORDER

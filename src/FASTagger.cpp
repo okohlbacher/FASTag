@@ -427,10 +427,15 @@ namespace FASTag
       const PeakGrid* grid = nullptr;
     };
 
-    Prepared prepare(const MSSpectrum& in, double precursor_mz, int charge, const Param& p,
-                     const ComplementSpec& cs)
+    /// One Prepared per thread, refilled in place so its vectors keep their
+    /// capacity: valid until the next prepare() on this thread, like the grid
+    /// it points at.
+    const Prepared& prepare(const MSSpectrum& in, double precursor_mz, int charge, const Param& p,
+                            const ComplementSpec& cs)
     {
-      Prepared s;
+      static thread_local Prepared s;
+      s.spec.clear(false);   // peaks only: nothing here sets its metadata
+      s.rank.clear();
       s.precursor_mass = precursor_mz * charge - charge * PROTON;
       // +2 fragments are only sought from precursors of charge >= 3, as DirecTag
       // (Tabb et al. 2008) specifies.
@@ -601,14 +606,30 @@ namespace FASTag
       // strongest per window while keeping the existing total order for ranks.
       if (p.peaks_per_window > 0)
       {
+        // Peaks admitted per window, in a flat array from the lowest window:
+        // the precursor cut bounds the range to a few dozen windows. The range
+        // is checked on the m/z values, before any window index is formed: a
+        // garbage peak far out (nothing above drops a negative or huge m/z)
+        // keeps the map, a node per window, as before.
+        static thread_local std::vector<int> used_flat;
         std::map<long, int> used;
+        double lo_mz = 0, hi_mz = 0;
+        for (size_t i = 0; i < order.size(); ++i)
+        {
+          const double mz = work[order[i]].getMZ();
+          if (i == 0 || mz < lo_mz) lo_mz = mz;
+          if (i == 0 || mz > hi_mz) hi_mz = mz;
+        }
+        const bool flat = !order.empty() && lo_mz > -1e6 && hi_mz < 1e8 && hi_mz - lo_mz < 4000 * PEAK_WINDOW_MZ;
+        const long w_lo = flat ? static_cast<long>(lo_mz / PEAK_WINDOW_MZ) : 0;
+        if (flat) used_flat.assign(static_cast<size_t>(static_cast<long>(hi_mz / PEAK_WINDOW_MZ) - w_lo) + 1, 0);
         static thread_local std::vector<uint32_t> keep;
         keep.clear();
         keep.reserve(std::min(order.size(), cap));
         for (uint32_t i : order)
         {
           const long w = static_cast<long>(work[i].getMZ() / PEAK_WINDOW_MZ);
-          int& n = used[w];
+          int& n = flat ? used_flat[static_cast<size_t>(w - w_lo)] : used[w];
           if (n >= p.peaks_per_window) continue;
           ++n;
           keep.push_back(i);
@@ -724,10 +745,13 @@ namespace FASTag
                                         ///< only with an E-value cutoff, else empty
     };
 
-    Graph buildGraph(const Prepared& s, const Param& p, const Alphabet& A, int charge)
+    /// Builds into @p g, a graph of an earlier spectrum: every member is
+    /// reset first (an empty goff or gspell switches gap handling off).
+    void buildGraph(const Prepared& s, const Param& p, const Alphabet& A, int charge, Graph& g)
     {
       const size_t n = s.spec.size();
-      Graph g;
+      g.dst.clear(); g.res.clear(); g.rsrc.clear(); g.rres.clear();
+      g.goff.clear(); g.gdst.clear(); g.gpair.clear(); g.gspell.clear();
       g.off.assign(n + 1, 0);
       g.roff.assign(n + 1, 0);
       // Scratch reused across calls (one buildGraph per spectrum x charge inside
@@ -870,7 +894,6 @@ namespace FASTag
             if (p.max_evalue > 0) g.gspell.push_back(e.spell);
           }
       }
-      return g;
     }
 
     /// The score terms that depend on a path's PEAKS only, not on the masses
@@ -1386,11 +1409,20 @@ namespace FASTag
     }
 
     /// One graph per fragment charge, graphs[z - 1] for charge z.
-    std::vector<Graph> buildGraphs(const Prepared& s, const Param& p, const Alphabet& A)
+    /// Per thread, rebuilt in place so the graphs keep their capacity: valid
+    /// until the next buildGraphs() on this thread. Graphs beyond this
+    /// spectrum's charges wait in a spare list, not freed.
+    const std::vector<Graph>& buildGraphs(const Prepared& s, const Param& p, const Alphabet& A)
     {
-      std::vector<Graph> graphs;
-      graphs.reserve(static_cast<size_t>(s.n_frag_charges));
-      for (int z = 1; z <= s.n_frag_charges; ++z) graphs.push_back(buildGraph(s, p, A, z));
+      static thread_local std::vector<Graph> graphs, spare;
+      const size_t nz = static_cast<size_t>(s.n_frag_charges);
+      while (graphs.size() > nz) { spare.push_back(std::move(graphs.back())); graphs.pop_back(); }
+      while (graphs.size() < nz)
+      {
+        if (spare.empty()) graphs.emplace_back();
+        else { graphs.push_back(std::move(spare.back())); spare.pop_back(); }
+      }
+      for (int z = 1; z <= s.n_frag_charges; ++z) buildGraph(s, p, A, z, graphs[static_cast<size_t>(z) - 1]);
       return graphs;
     }
 
@@ -1988,7 +2020,18 @@ namespace FASTag
     // cap counts distinct results. Extension reaches the same physical tag by
     // different N/C splits (28% of rows at extension 6). Keying on the exact
     // reported values, not rounded ones, keeps the few that genuinely differ.
+    // Every key seen is a tag in out, so with a small cap (the default 50) a
+    // scan of out answers it without a set node per tag; the set stays for an
+    // unbounded or large cap, where the scan would turn quadratic.
     std::set<std::tuple<std::string, int, double, double>> seen;
+    const bool scan_seen = p.max_tag_count > 0 && p.max_tag_count <= 64;
+    const auto fresh = [&](const Tag& t) {
+      if (!scan_seen) return seen.emplace(t.seq, t.charge, t.nterm_mass, t.cterm_mass).second;
+      for (const Tag& o : out)
+        if (o.nterm_mass == t.nterm_mass && o.cterm_mass == t.cterm_mass && o.charge == t.charge && o.seq == t.seq)
+          return false;
+      return true;
+    };
 
     const std::vector<uint32_t>& flat = pathPeaks();
     // A reported tag's path peaks (Tag::path_mz), ascending m/z.
@@ -1998,9 +2041,9 @@ namespace FASTag
       return c.tag;
     };
 
-    for (const uint32_t i : by_rank)
+    for (size_t r = 0; r < by_rank.size(); ++r)
     {
-      ScoredTag& cand = scored[i];
+      ScoredTag& cand = scored[by_rank[r]];
       Tag& t = cand.tag;
       // The gap penalty ORDERS but does not FILTER. Tagging is a sensitive
       // prefilter: the cutoff answers "is this worth reporting at all" on the
@@ -2018,7 +2061,10 @@ namespace FASTag
       const double raw = t.gapped ? t.evalue / gap_penalty : t.evalue;
       if (p.max_evalue > 0 && raw > p.max_evalue) continue;
       build(cand);
-      if (!seen.emplace(t.seq, t.charge, t.nterm_mass, t.cterm_mass).second) continue;
+      if (!fresh(t)) continue;
+      // One allocation for the capped list instead of doubling into it.
+      if (out.empty() && p.max_tag_count > 0)
+        out.reserve(std::min(static_cast<size_t>(p.max_tag_count), by_rank.size() - r));
       out.push_back(std::move(with_path(cand)));
       if (p.max_tag_count > 0 && static_cast<int>(out.size()) >= p.max_tag_count) break;
     }
@@ -2073,7 +2119,7 @@ namespace FASTag
   {
     if (in.empty() || !(precursor_mz > 0) || !std::isfinite(precursor_mz)) return {};
     if (charge <= 0) charge = 2;
-    const Prepared s = prepare(in, precursor_mz, charge, p, ComplementSpec::fromParam(p));
+    const Prepared& s = prepare(in, precursor_mz, charge, p, ComplementSpec::fromParam(p));
     std::vector<int> out = s.n_with_compl;
     out[0] = static_cast<int>(s.spec.size());
     return out;
@@ -2130,11 +2176,11 @@ namespace FASTag
     if (p.tag_length < 1 || in.empty() || !(precursor_mz > 0) || !std::isfinite(precursor_mz)) return {};
     if (charge <= 0) charge = 2;
 
-    const Prepared s = prepare(in, precursor_mz, charge, p, tables.complement());
+    const Prepared& s = prepare(in, precursor_mz, charge, p, tables.complement());
     const bool enough = s.spec.size() >= minPeaks(p);
     fillDiag(diag, s, enough);
     if (!enough) return {};
-    const std::vector<Graph> graphs = buildGraphs(s, p, tables.alphabet());
+    const std::vector<Graph>& graphs = buildGraphs(s, p, tables.alphabet());
     countEdges(diag, graphs);
     return tagPrepared(s, graphs, p, tables, multiplicity);
   }
@@ -2152,19 +2198,19 @@ namespace FASTag
 
     // Neither the preprocessing nor the graphs read tag_length, so one of each
     // serves every length; built only once some length has enough peaks.
-    const Prepared s = prepare(in, precursor_mz, charge, params[0], tables[0].complement());
-    std::vector<Graph> graphs;
+    const Prepared& s = prepare(in, precursor_mz, charge, params[0], tables[0].complement());
+    const std::vector<Graph>* graphs = nullptr;
     bool enough = false;
     for (size_t i = 0; i < params.size(); ++i)
     {
       if (params[i].tag_length < 1 || s.spec.size() < minPeaks(params[i])) continue;
       enough = true;
-      if (graphs.empty())
+      if (!graphs)
       {
-        graphs = buildGraphs(s, params[0], tables[0].alphabet());
-        countEdges(diag, graphs);
+        graphs = &buildGraphs(s, params[0], tables[0].alphabet());
+        countEdges(diag, *graphs);
       }
-      out[i] = tagPrepared(s, graphs, params[i], tables[i], multiplicity);
+      out[i] = tagPrepared(s, *graphs, params[i], tables[i], multiplicity);
     }
     fillDiag(diag, s, enough);
     return out;

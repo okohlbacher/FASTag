@@ -23,6 +23,9 @@
 #ifdef FASTAG_MIMALLOC
 #include <mimalloc.h> // Windows: mimalloc with CRT redirection (CMakeLists.txt)
 #endif
+#ifdef __GLIBC__
+#include <malloc.h> // mallopt (mzML and mzPeak input)
+#endif
 
 using namespace OpenMS;
 
@@ -613,6 +616,39 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (!getFlag_("stream") && !probe_mode && !dump_mode && !data_paths_mode && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "-threads 0: using " << n << " of " << cores << " logical cores." << std::endl;
   }
+#ifdef __GLIBC__
+  // glibc grows the heap of a thread's arena (64 MiB reserved each) a few
+  // pages at a time, one mprotect() per step, each under the process's
+  // memory-map lock. The worker threads of an mzML or mzPeak run grow their
+  // heaps that way (dax, PXD064064, 166,697 spectra, mzML at 128 threads:
+  // 68,000 such calls, 8 s of system time). With a top pad of 64 MiB a heap
+  // is made writable whole, in one call. The pad counts when a heap is made,
+  // so it is set here, before the first thread of the run. It is never
+  // undone, and a thread's heap then keeps the memory it freed (up to its
+  // 64 MiB); peak memory did not rise measurably on four data sets at 8-128
+  // threads, but rose by 0.4-0.6 GB at 1 thread, hence not there. Setting
+  // the pad also stops glibc from raising its mmap threshold above 128 KiB;
+  // the main thread would then map and unmap every block of that size anew
+  // (the workers take theirs from their padded heaps), so the threshold is
+  // set to 32 MiB, the ceiling glibc's own adjustment reaches.
+  // Neither is set when the user tuned glibc's malloc (any MALLOC_* variable
+  // or glibc.malloc tunable), nor in the modes that do not tag.
+  {
+    const std::string pin = getParam_().getValue("in").toString();  // raw: checked later, per mode
+    const FileTypes::Type pin_type = pin.empty() ? FileTypes::UNKNOWN : FileHandler::getTypeByFileName(pin);
+    const char* tunables = std::getenv("GLIBC_TUNABLES");
+    bool user_tuned = tunables && std::strstr(tunables, "glibc.malloc.");
+    for (char** e = environ; *e && !user_tuned; ++e) user_tuned = std::strncmp(*e, "MALLOC_", 7) == 0;
+    if (omp_get_max_threads() > 1 && !user_tuned && !pin.empty() && !getFlag_("stream") && !probe_mode && !dump_mode
+        && !data_paths_mode && !qc_read_mode && !qc_merge_mode
+        && (pin_type == FileTypes::MZPEAK || pin_type == FileTypes::MZML || MzPeakFile::isMzPeak(pin)))
+    {
+      const bool set = mallopt(M_TOP_PAD, 64 << 20) == 1 && mallopt(M_MMAP_THRESHOLD, 32 << 20) == 1;
+      if (std::getenv("FASTAG_TIMING"))
+        std::cerr << (set ? "FASTAG_ALLOC heap_pad=64MiB mmap_threshold=32MiB" : "FASTAG_ALLOC heap_pad=refused") << std::endl;
+    }
+  }
+#endif
 
   if (getFlag_("stream") || probe_mode || dump_mode || data_paths_mode || qc_read_mode)
   {
