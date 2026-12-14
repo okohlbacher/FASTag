@@ -16,6 +16,16 @@
 // (screenMzPeakMetadata()): spectrum by spectrum, the MS level, the
 // precursor and the ion-trap class it gives equal those of a full read, and
 // its acquisition probe equals probeMzPeakMetadata()'s (F).
+// The read-ahead (G): before the first take(), the reader holds more than
+// the window, up to its byte budget and no further; the first take() brings
+// the window back, and abort() stops a reader waiting on the budget; with
+// a mask, only the spectra in it are held, and the probe's copies are kept.
+// The hand-off (H): a spectrum wakes the take() that waits for it, also when
+// the takers wait out of order and before the reader starts, and the reader,
+// which resumes only once the takers made room for several spectra, never
+// waits for a taker that waits for it, also with many takers in chunks of
+// one through a small window (H2b); abort() and a read error wake every
+// take() still waiting (H3, H4).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -45,6 +55,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifdef _OPENMP
@@ -644,6 +655,396 @@ int main()
       threw = true;
     }
     check(threw, "a draw longer than the run throws ParseError");
+  }
+
+  // E. MS1 spectra keep their place in the run, without peaks; with an OpenMS that can skip them
+  // (PeakFileOptions::setSkipPeaksMSLevels) OpenMS hands out none of their peaks, to the stream or to readMzPeakSpectra.
+  {
+    PeakMap mixed;
+    for (Size i = 0; i < 8; ++i)
+    {
+      MSSpectrum s = ref[i];
+      if (i % 2 == 0)
+      {
+        s.setMSLevel(1);
+        s.setPrecursors({});
+      }
+      check(!s.empty(), "MS1 archive: spectrum " + std::to_string(i) + " has peaks");
+      mixed.addSpectrum(s);
+    }
+    const std::string ms1 = (dir / "ms1.mzpeak").string();
+    MzPeakFile().store(ms1, mixed);
+    // per pass, the MS1 spectra OpenMS handed out with peaks: none where it skips them, else all four
+#ifdef FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS
+    const std::size_t ms1_decoded = 0;
+#else
+    const std::size_t ms1_decoded = 4;
+#endif
+    std::size_t before = FASTag::mzPeakPasses().ms1_with_peaks;
+    {
+      FASTag::MzPeakStream stream(ms1, 2, 3);
+      check(stream.size() == mixed.size(), "MS1 archive: size() counts the MS1 spectra");
+      stream.start({}, {});
+      PeakPickerHiRes p;
+      for (Size i = 0; i < mixed.size(); ++i)
+      {
+        const MSSpectrum got = stream.take(i, p);
+        check(got.getMSLevel() == mixed[i].getMSLevel(), "MS1 archive: spectrum " + std::to_string(i) + " MS level");
+        check(got.getMSLevel() == 2 ? got.size() == mixed[i].size() : got.empty(),
+              "MS1 archive: spectrum " + std::to_string(i) + ": MS2 with peaks, MS1 without");
+      }
+      stream.finish();
+    }
+    std::size_t decoded = FASTag::mzPeakPasses().ms1_with_peaks - before;
+    check(decoded == ms1_decoded, "MS1 archive: the stream got " + std::to_string(decoded) + " MS1 with peaks");
+    before = FASTag::mzPeakPasses().ms1_with_peaks;
+    std::vector<MSSpectrum> got;
+    FASTag::readMzPeakSpectra(ms1, 2, {1, 3, 5, 7}, [&got](MSSpectrum& s) { got.push_back(s); });
+    check(got.size() == 4, "MS1 archive: readMzPeakSpectra hands out the MS2");
+    for (Size k = 0; k < got.size(); ++k)
+    {
+      check(got[k].getNativeID() == mixed[2 * k + 1].getNativeID() && got[k].size() == mixed[2 * k + 1].size(),
+            "MS1 archive: MS2 " + std::to_string(k) + " read whole, in place");
+    }
+    decoded = FASTag::mzPeakPasses().ms1_with_peaks - before;
+    check(decoded == ms1_decoded, "MS1 archive: readMzPeakSpectra got " + std::to_string(decoded) + " MS1 with peaks");
+  }
+
+  // G. The read-ahead. FASTag starts the stream at the open, and its loop
+  // takes the first spectrum only after the acquisition check's own pass
+  // over the archive: bounded by the window alone, the reader waited
+  // through it.
+  {
+    // How many spectra the stream holds once its reader stops: polled until
+    // the count has not moved for 0.5 s (bounded; 0 or 1 counts as not yet
+    // started, a reader at its budget holds more).
+    const auto settled = [](const FASTag::MzPeakStream& s) {
+      std::size_t last = s.held(), still = 0;
+      for (int k = 0; k < 3000 && (last <= 1 || still < 25); ++k)
+      {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const std::size_t now = s.held();
+        still = now == last ? still + 1 : 0;
+        last = now;
+      }
+      return last;
+    };
+    // G1. With a budget the run fits in, the reader holds every spectrum
+    // before the first take(), though the window is 2; then the takers get
+    // them all, right. Without a budget, the window holds.
+    {
+      FASTag::MzPeakStream stream(archive, 2, 2, std::size_t(1) << 30);
+      static_cast<void>(stream.size());
+      stream.start({}, {});
+      const std::size_t held = settled(stream);
+      check(held == n, "read-ahead: " + std::to_string(held) + " of " + std::to_string(n) +
+                           " spectra held before the first take(), window 2");
+      std::vector<std::unique_ptr<PeakPickerHiRes>> pickers(4);
+      for (auto& p : pickers) p = std::make_unique<PeakPickerHiRes>();
+#pragma omp parallel for num_threads(4) schedule(FASTAG_MONOTONIC dynamic, 4)
+      for (long i = 0; i < static_cast<long>(n); ++i)
+      {
+#ifdef _OPENMP
+        PeakPickerHiRes& p = *pickers[static_cast<size_t>(omp_get_thread_num())];
+#else
+        PeakPickerHiRes& p = *pickers[0];
+#endif
+        try
+        {
+          compare(stream.take(static_cast<std::size_t>(i), p), want[static_cast<Size>(i)],
+                  "read-ahead spectrum " + std::to_string(i));
+        }
+        catch (const Exception::BaseException& e)
+        {
+          check(false, std::string("read-ahead take(") + std::to_string(i) + "): " + e.what());
+        }
+      }
+      stream.finish();
+    }
+    {
+      FASTag::MzPeakStream stream(archive, 2, 2);
+      static_cast<void>(stream.size());
+      stream.start({}, {});
+      const std::size_t held = settled(stream);
+      check(held == 2, "no read-ahead: the window holds " + std::to_string(held) + " spectra, want 2");
+      stream.abort();
+      stream.finish();
+    }
+
+    // G2. A budget smaller than the run (the many-batch archive of E2, its
+    // spectra about 1.5 KB each by heldBytes()): the reader stops at it; the
+    // first take() ends the read-ahead, and the reader goes on within the
+    // window (1) to the end of the run.
+    const std::string big = (dir / "big.mzpeak").string();
+    const Size nb = 16 * 2048 + 1;
+    constexpr std::size_t budget = 64 * 1024;
+    try
+    {
+      FASTag::MzPeakStream stream(big, 2, 1, budget);
+      check(stream.size() == nb, "budget: the many-batch archive holds its spectra");
+      stream.start({}, {});
+      const std::size_t held = settled(stream);
+      // each spectrum counts at least 1 KiB, so at most budget / 1 KiB + 1 are held
+      check(held > 1 && held <= budget / 1024 + 1,
+            "budget: " + std::to_string(held) + " spectra held before the first take(), want 2-65");
+      PeakPickerHiRes p;
+      Size right = 0;
+      for (Size i = 0; i < nb; ++i) right += stream.take(i, p).getNativeID() == "index=" + std::to_string(i);
+      check(right == nb, "budget: " + std::to_string(right) + " of " + std::to_string(nb) + " spectra taken right");
+      check(stream.held() == 0, "budget: nothing held at the end");
+      stream.finish();
+    }
+    catch (const Exception::BaseException& e)
+    {
+      check(false, std::string("budget: ") + e.what());
+    }
+
+    // G3. abort() while the reader waits on the budget (bounded, not a hang).
+    try
+    {
+      FASTag::MzPeakStream stream(big, 2, 1, budget);
+      static_cast<void>(stream.size());
+      stream.start({}, {});
+      const std::size_t held = settled(stream);
+      check(held > 1 && held < nb, "budget abort: the reader waits on the budget (" + std::to_string(held) + " held)");
+      auto stop = std::async(std::launch::async, [&stream] {
+        stream.abort();
+        stream.finish();
+      });
+      if (stop.wait_for(std::chrono::seconds(120)) != std::future_status::ready)
+      {
+        std::cerr << "FAIL: abort() of a reader waiting on its budget did not return within 120 s\n";
+        std::_Exit(1);
+      }
+      stop.get();
+    }
+    catch (const Exception::BaseException& e)
+    {
+      check(false, std::string("budget abort: ") + e.what());
+    }
+    // G4. The read-ahead as FASTag starts it, with a subsampling mask and the
+    // tolerance probe's copies: only the spectra in the mask are held, the
+    // copies are kept, and the takers get every spectrum in the mask, right.
+    {
+      std::vector<char> mask(n, 0);
+      Size in_mask = 0;
+      for (Size i = 0; i < n; ++i)
+      {
+        mask[i] = i % 3 != 0;
+        in_mask += mask[i] ? 1 : 0;
+      }
+      const std::set<std::size_t> probe = {1, 3, profile_at};
+      FASTag::MzPeakStream stream(archive, 2, 2, std::size_t(1) << 30);
+      static_cast<void>(stream.size());
+      stream.start(mask, probe);
+      const std::size_t held = settled(stream);
+      check(held == in_mask, "read-ahead with a mask: " + std::to_string(held) + " spectra held, want the " +
+                                 std::to_string(in_mask) + " in the mask");
+      for (const std::size_t i : probe)
+        if (i < n) compare(stream.copy(i), want[i], "read-ahead copy " + std::to_string(i));
+      PeakPickerHiRes p;
+      for (Size i = 0; i < n; ++i)
+        if (mask[i]) compare(stream.take(i, p), want[i], "read-ahead with a mask, spectrum " + std::to_string(i));
+      check(stream.held() == 0, "read-ahead with a mask: nothing held at the end");
+      stream.finish();
+    }
+    check(FASTag::MzPeakStream::readAheadBudget() > 0 &&
+              FASTag::MzPeakStream::readAheadBudget() <= (std::size_t(2) << 30),
+          "readAheadBudget() is known and at most 2 GiB (" + std::to_string(FASTag::MzPeakStream::readAheadBudget()) +
+              ")");
+  }
+
+  // H. The hand-off. Bounded: a lost wake-up fails instead of hanging.
+  {
+    const auto bounded = [](const char* what, auto&& f) {
+      auto run = std::async(std::launch::async, f);
+      if (run.wait_for(std::chrono::seconds(300)) != std::future_status::ready)
+      {
+        std::cerr << "FAIL: " << what << ": a take() was not woken within 300 s\n";
+        std::_Exit(1);
+      }
+      run.get();
+    };
+    // H1. 8 takers, each taking every 8th spectrum from the end of the run
+    // backwards, all blocked before start(): each wait is for another index,
+    // and the latest wants are woken first in no order the reader knows.
+    bounded("out of order", [&] {
+      FASTag::MzPeakStream stream(archive, 2, n);
+      static_cast<void>(stream.size());
+      constexpr int T = 8;
+      std::vector<std::future<Size>> takers;
+      for (int t = 0; t < T; ++t)
+        takers.push_back(std::async(std::launch::async, [&, t] {
+          PeakPickerHiRes p;
+          Size right = 0;
+          for (long i = static_cast<long>(n) - 1 - t; i >= 0; i -= T)
+          {
+            try
+            {
+              const MSSpectrum got = stream.take(static_cast<std::size_t>(i), p);
+              compare(got, want[static_cast<Size>(i)], "out of order " + std::to_string(i));
+              right += got.getNativeID() == want[static_cast<Size>(i)].getNativeID();
+            }
+            catch (const Exception::BaseException& e)
+            {
+              check(false, "out of order take(" + std::to_string(i) + "): " + e.what());
+            }
+          }
+          return right;
+        }));
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      stream.start({}, {});
+      Size right = 0;
+      for (auto& f : takers) right += f.get();
+      check(right == n, "out of order: " + std::to_string(right) + " of " + std::to_string(n) + " spectra taken right");
+      stream.finish();
+    });
+    // H2. Many takers in monotonic chunks (as FASTag's loop) through a window
+    // smaller than their chunks together, on the many-batch archive: the
+    // reader waits for room again and again, and every spectrum arrives.
+    bounded("small window", [&] {
+      const std::string big = (dir / "big.mzpeak").string();
+      const Size nb = 16 * 2048 + 1;
+      FASTag::MzPeakStream stream(big, 2, 300);
+      check(stream.size() == nb, "small window: the many-batch archive holds its spectra");
+      stream.start({}, {});
+      constexpr int T = 16;
+      std::vector<std::unique_ptr<PeakPickerHiRes>> pickers(T);
+      for (auto& p : pickers) p = std::make_unique<PeakPickerHiRes>();
+      Size right = 0;
+#pragma omp parallel for num_threads(T) schedule(FASTAG_MONOTONIC dynamic, 64) reduction(+ : right)
+      for (long i = 0; i < static_cast<long>(nb); ++i)
+      {
+#ifdef _OPENMP
+        PeakPickerHiRes& p = *pickers[static_cast<size_t>(omp_get_thread_num())];
+#else
+        PeakPickerHiRes& p = *pickers[0];
+#endif
+        try
+        {
+          right += stream.take(static_cast<std::size_t>(i), p).getNativeID() == "index=" + std::to_string(i);
+        }
+        catch (const Exception::BaseException& e)
+        {
+          check(false, "small window take(" + std::to_string(i) + "): " + e.what());
+        }
+      }
+      check(right == nb, "small window: " + std::to_string(right) + " of " + std::to_string(nb) + " taken right");
+      stream.finish();
+    });
+    // H2b. The same with 32 takers in chunks of 1 through a window of 33:
+    // the reader waits for room again and again (until 29 are held), and
+    // the take() that brings the count there wakes it; a lost wake-up hangs
+    // (bounded). Three rounds.
+    bounded("32 takers, window 33", [&] {
+      const std::string big = (dir / "big.mzpeak").string();
+      const Size nb = 16 * 2048 + 1;
+      for (int round = 0; round < 3; ++round)
+      {
+        FASTag::MzPeakStream stream(big, 2, 33);
+        static_cast<void>(stream.size());
+        stream.start({}, {});
+        constexpr int T = 32;
+        std::vector<std::unique_ptr<PeakPickerHiRes>> pickers(T);
+        for (auto& p : pickers) p = std::make_unique<PeakPickerHiRes>();
+        Size right = 0;
+#pragma omp parallel for num_threads(T) schedule(FASTAG_MONOTONIC dynamic, 1) reduction(+ : right)
+        for (long i = 0; i < static_cast<long>(nb); ++i)
+        {
+#ifdef _OPENMP
+          PeakPickerHiRes& p = *pickers[static_cast<size_t>(omp_get_thread_num())];
+#else
+          PeakPickerHiRes& p = *pickers[0];
+#endif
+          try
+          {
+            right += stream.take(static_cast<std::size_t>(i), p).getNativeID() == "index=" + std::to_string(i);
+          }
+          catch (const Exception::BaseException& e)
+          {
+            check(false, "32 takers, window 33: take(" + std::to_string(i) + "): " + e.what());
+          }
+        }
+        check(right == nb, "32 takers, window 33: " + std::to_string(right) + " of " + std::to_string(nb) + " taken right");
+        check(stream.held() == 0, "32 takers, window 33: nothing held at the end");
+        stream.finish();
+      }
+    });
+    // H3. abort() while the reader waits for room (one spectrum taken, the
+    // window full) and four takers wait, out of order, for spectra the
+    // reader has not reached: every one of them throws, and finish() returns.
+    bounded("abort with waiting takers", [&] {
+      const std::string big = (dir / "big.mzpeak").string();
+      const Size nb = 16 * 2048 + 1;
+      FASTag::MzPeakStream stream(big, 2, 8);
+      check(stream.size() == nb, "abort with waiting takers: the many-batch archive holds its spectra");
+      stream.start({}, {});
+      PeakPickerHiRes p;
+      static_cast<void>(stream.take(0, p));
+      for (int k = 0; k < 500 && stream.held() < 8; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      check(stream.held() == 8,
+            "abort with waiting takers: the reader fills the window (" + std::to_string(stream.held()) + " held)");
+      std::vector<std::future<bool>> takers;
+      for (const Size i : {nb - 1, Size(5000), nb / 2, Size(20000)})
+        takers.push_back(std::async(std::launch::async, [&stream, i] {
+          PeakPickerHiRes q;
+          try
+          {
+            static_cast<void>(stream.take(i, q));
+          }
+          catch (const Exception::BaseException&)
+          {
+            return true;
+          }
+          return false;
+        }));
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      stream.abort();
+      for (auto& t : takers) check(t.get(), "abort with waiting takers: a take() blocked when abort() came throws");
+      stream.finish();
+    });
+    // H4. A read error wakes the takers that wait for spectra the reader
+    // never reaches (the peak member damaged as in C2; the window holds the
+    // run, so the reader never waits for room): each returns its spectrum,
+    // right, or throws, and the last one throws.
+    {
+      const std::string damaged = (dir / "damaged-takers.mzpeak").string();
+      fs::copy_file(archive, damaged, fs::copy_options::overwrite_existing);
+      if (damagePeakMember(damaged))
+        bounded("read error with waiting takers", [&] {
+          FASTag::MzPeakStream stream(damaged, 1, n);
+          static_cast<void>(stream.size());
+          std::vector<std::future<bool>> takers;
+          const std::vector<Size> wants = {n - 1, n - 2, n / 2 + 1, 0};
+          for (const Size i : wants)
+            takers.push_back(std::async(std::launch::async, [&, i] {
+              PeakPickerHiRes q;
+              try
+              {
+                compare(stream.take(i, q), want[i], "read error with waiting takers, spectrum " + std::to_string(i));
+              }
+              catch (const Exception::BaseException&)
+              {
+                return true;
+              }
+              return false;
+            }));
+          std::this_thread::sleep_for(std::chrono::milliseconds(200));
+          stream.start({}, {});
+          check(takers[0].get(), "read error with waiting takers: the take() of the last spectrum throws");
+          for (std::size_t k = 1; k < takers.size(); ++k) static_cast<void>(takers[k].get());
+          bool threw = false;
+          try
+          {
+            stream.finish();
+          }
+          catch (const Exception::BaseException&)
+          {
+            threw = true;
+          }
+          check(threw, "read error with waiting takers: finish() reports the read error");
+        });
+    }
   }
 
   std::error_code ec;

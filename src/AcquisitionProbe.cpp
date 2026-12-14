@@ -176,7 +176,8 @@ namespace FASTag::Acquisition
     {
       if (src.mzpeak)
       {
-        r.ms2 = FASTag::probeMzPeakMetadata(in, lim, src.mzpeak_threads);
+        r.ms2 = src.mzpeak_input ? src.mzpeak_input->probe(lim, src.mzpeak_threads)
+                                 : FASTag::probeMzPeakMetadata(in, lim, src.mzpeak_threads);
       }
       else
       {
