@@ -2616,11 +2616,34 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // sized by them.
   constexpr int CHUNK = 256, TAIL_CHUNK = 16;
   const int read_threads = std::max(1, omp_get_max_threads());
-  // Decoding threads for mzPeak, capped: MzPeakFile opens a reader per
-  // decoding thread for every batch of spectra, one at a time, so more
-  // threads cost more than they decode. 4-16 were alike at 64 tagging
-  // threads (1.0-1.2 s on a 27k-spectrum run); 64 took 2.2 s.
+  // Decoding threads for mzPeak. Where CMake finds the stand-in for an
+  // OpenMS that keeps each decoding thread's reader across batches
+  // (FASTAG_HAVE_MZPEAK_PERSISTENT_READERS, which tests
+  // MzPeakFile::setSpectrumIndices; on today's OpenMS branches that only
+  // comes after 79ddabaf59, which keeps the readers): -threads, at most 64.
+  // Otherwise at most 8, as before. That is right for an OpenMS that sets up
+  // each thread's reader anew for every batch (CI's and the releases' pin,
+  // efc0382897), where more threads cost more than they decode (4-16 were
+  // alike at 64 tagging threads, 1.0-1.2 s on a 27k-spectrum run; 64 took
+  // 2.2 s; dax, 166,697 spectra, 64 threads: cap 64 10.7 s, cap 8 4.4 s), and
+  // only cautious for an OpenMS that keeps the readers without the method.
+  // With kept readers and 8, the tagging loop waited for the stream
+  // from about 32 threads on. dax, 166,697-spectrum point archive, caps 8 /
+  // 16 / 32 / 64: 2.63 / 2.40 / 2.20 / 2.02 s at 64 threads, 2.73 / 2.36 /
+  // 2.24 / 1.94 s at 128 (the chunked archive alike); 30k spectra at 64
+  // threads 0.76 / 0.70 / 0.71 / 0.71 s; 16 threads alike at caps 8 and 16.
+  // The decoding threads run beside the tagging ones: where those fill the
+  // processors this process may use (-threads 0 takes half the logical
+  // cores), the decoders get what is left, but at least half the tagging
+  // threads and at least 8. dax, the run on 64 cores at -threads 64: caps 8 /
+  // 32 / 64 1.99 / 1.80 / 1.96 s (point), 2.04 / 1.78 / 1.98 s (chunked);
+  // on 16 cores at -threads 16: caps 8 and 16 alike.
+#ifdef FASTAG_HAVE_MZPEAK_PERSISTENT_READERS
+  const int mzpeak_decode_threads =
+      std::min({read_threads, 64, std::max({8, read_threads / 2, omp_get_num_procs() - read_threads})});
+#else
   const int mzpeak_decode_threads = std::min(read_threads, 8);
+#endif
 
   // Subsampling selection. The mask is exact for every input -- it is built
   // over the spectrum indices up front. The count over ALL input spectra,
@@ -2631,7 +2654,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const uint32_t subsample_seed = static_cast<uint32_t>(getIntOption_("subsample_seed"));
   const bool subsampling = subsample_n > 0 || subsample_frac > 0.0;
   FASTag::SampleMask sample_mask;
-  // The spectra the tolerance probe (phase 5) reads.
+  // The spectra the tolerance probe (phase 5) reads. Its only outcome is a
+  // warning, which -tolerance_by_analyzer on withholds for every input but
+  // MGF: then it draws and reads none (for mzPeak: no copies kept, and by
+  // index none read after the loop).
+  const bool tol_probe_on = !by_analyzer || mgf_in;
   std::set<Size> probe_idx;
   // Both depend on the run's size and the options only, and are drawn once,
   // as soon as the size is known: for mzPeak at the open, so the stream
@@ -2648,32 +2675,91 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // over its gradient, and the probe wants the file's TIGHTEST peak
     // spacing, not a typical one.
     constexpr Size CLUSTERS = 8;  // 8 spectra each
-    const Size probe_want = std::min<Size>(n, 64);
+    const Size probe_want = tol_probe_on ? std::min<Size>(n, 64) : 0;
     const Size per_cluster = std::max<Size>(1, probe_want / CLUSTERS);
     const Size cluster_step = std::max<Size>(1, n / CLUSTERS);
-    for (Size c = 0; c < CLUSTERS; ++c)
+    for (Size c = 0; c < CLUSTERS && probe_want > 0; ++c)
       for (Size k = 0; k < per_cluster && c * cluster_step + k < n; ++k)
         probe_idx.insert(c * cluster_step + k);
   };
   t_step = step_("setup", t_step);
-  std::unique_ptr<FASTag::MzPeakStream> mzs;
+  // mzPeak input is read by index (MzPeakRandomAccess, with an OpenMS that
+  // has OnDiscMzPeakExperiment) or streamed (MzPeakStream): the same spectra
+  // either way. FASTAG_MZPEAK_PATH=stream|random chooses; the default is
+  // the stream. By index, every tagging thread reads the spectra it tags
+  // through a reader of its own, as with the mzML index, and the reads
+  // before the loop (the acquisition probe, the probe's candidates, the
+  // copies the tolerance probe reads) read only the spectra they need
+  // instead of passes over the whole archive: the loop starts sooner and
+  // the run takes 20-50 % less CPU time, but in the loop a read by index
+  // costs the tagging thread more than taking a spectrum the stream's
+  // decoding threads read ahead, and the run as a whole is not faster
+  // (CHANGELOG 1.23.0 has the measurements).
+  std::unique_ptr<FASTag::MzPeakInput> mzs;
+  bool mzpeak_random = false;
   if (mzpeak_in)
+  {
+    const char* path_env = std::getenv("FASTAG_MZPEAK_PATH");
+    const std::string path_choice = path_env ? path_env : "";
+    if (path_choice == "stream") mzpeak_random = false;
+    else if (path_choice == "random")
+    {
+      if (!FASTag::mzPeakRandomAccessSupported())
+        OPENMS_LOG_WARN << "FASTAG_MZPEAK_PATH=random: this build cannot read mzPeak by index (its OpenMS has no "
+                           "OnDiscMzPeakExperiment); streaming the archive." << std::endl;
+      mzpeak_random = FASTag::mzPeakRandomAccessSupported();
+    }
+    else if (!path_choice.empty())
+      OPENMS_LOG_WARN << "FASTAG_MZPEAK_PATH='" << path_choice << "' is neither 'stream' nor 'random'; ignored."
+                      << std::endl;
+  }
+  if (mzpeak_in && mzpeak_random)
+  {
+#ifdef FASTAG_HAVE_MZPEAK_RANDOM_ACCESS
+    try
+    {
+      const auto a = std::chrono::steady_clock::now();
+      mzs = std::make_unique<FASTag::MzPeakRandomAccess>(in, read_threads);
+      draw_run_samples(mzs->size());
+      mzs->start(sample_mask, probe_idx, pick_mzpeak);
+      g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+    }
+    catch (const Exception::BaseException& e)
+    {
+      OPENMS_LOG_ERROR << e.what() << std::endl;
+      return INPUT_FILE_CORRUPT;
+    }
+#endif
+  }
+  else if (mzpeak_in)
   {
     try
     {
       const auto a = std::chrono::steady_clock::now();
       // The window: every thread's chunk, plus 4,096 spectra of slack. It
-      // bounds what the stream holds: at most window untaken spectra, plus
-      // the decode batch MzPeakFile holds beside it while it waits (2,048
-      // spectra, MS1 with their peaks). It is not a bound for the process:
-      // the stream also keeps the tolerance probe's copies (up to 64), and
-      // the probe's candidate pass, while it runs, holds a decode batch of
-      // its own and the accepted candidates (held).
+      // bounds what the stream holds once the tagging loop has taken what
+      // the read-ahead (below) held: from then on at most window untaken
+      // spectra, plus the decode batch MzPeakFile holds beside it while it
+      // waits (2,048 spectra, MS1 with their peaks). Until then the stream
+      // holds up to the read-ahead budget (all 166,697 spectra of a point
+      // archive at 64 threads, against a window of 20,480). It is not a
+      // bound for the process: the stream also keeps the tolerance probe's
+      // copies (up to 64), and the probe's candidate pass, while it runs,
+      // holds a decode batch of its own and the accepted candidates (held).
+      //
+      // Started right away, the stream reads while the acquisition check and
+      // the probes read the archive in passes of their own (about 2 s on a
+      // 166,697-spectrum archive). Bounded by the window, it stopped after
+      // the first 20,000-40,000 spectra and waited for the loop; it now reads
+      // ahead on a memory budget (MzPeakStream::readAheadBudget(): 1/8 of
+      // the memory, at most 2 GiB), with half its decoding threads, until
+      // the loop's first take(), and so reads most or all of such a run
+      // before the loop starts. Only above 8 threads: at 1 and 8, tagging,
+      // not reading, bounds the loop, and the memory bought nothing (spock,
+      // point and chunked archives).
+      const std::size_t read_ahead = read_threads > 8 ? FASTag::MzPeakStream::readAheadBudget() : 0;
       mzs = std::make_unique<FASTag::MzPeakStream>(
-          in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096);
-      // Started right away, the stream fills its window while the
-      // acquisition check and the probes read the archive in passes of
-      // their own; the window bounds what it holds meanwhile.
+          in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096, read_ahead);
       draw_run_samples(mzs->size());
       mzs->start(sample_mask, probe_idx, pick_mzpeak);
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
@@ -2983,8 +3069,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (hooks && std::strcmp(hooks, "1") == 0 && std::getenv("FASTAG_TEST_FAIL_MZPEAK_SCREEN"))
         throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, in,
                                     "FASTAG_TEST_FAIL_MZPEAK_SCREEN: the metadata pass fails");
-      mzpeak_screen = FASTag::screenMzPeakMetadata(
-          in, mzpeak_decode_threads, probe_cand,
+      // (random access: the keep test runs on several threads at once; is_itms reads run_imap only)
+      mzpeak_screen = mzs->screen(
+          mzpeak_decode_threads, probe_cand,
           [&](const MSSpectrum& s) {
             return s.getMSLevel() == 2 && !s.getPrecursors().empty() && (compl_auto || (by_analyzer && is_itms(s)));
           },
@@ -3018,6 +3105,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       Acq::ProbeSource src;
       src.mzpeak = mzpeak_in;
       src.mzpeak_threads = mzpeak_decode_threads;
+      src.mzpeak_input = mzs.get();
       src.mgf = mgf.get();
       src.fastmz = fastmz.get();
       src.ra = vra.get();
@@ -3158,7 +3246,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       const double tol = p.tol_ppm ? at_mz * p.frag_tol * 1e-6 : p.frag_tol;
       // 1.15.5: under -tolerance_by_analyzer on, ion-trap spectra with
       // analyzer information get their own tolerance; MGF carries none.
-      if (tol > 0 && tightest > 20.0 * tol && (!by_analyzer || mgf_in))
+      if (tol > 0 && tightest > 20.0 * tol && tol_probe_on)
       {
         OPENMS_LOG_WARN
           << "No two peaks anywhere in this file are closer than " << tightest
@@ -3174,9 +3262,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const auto t_probe_a = std::chrono::steady_clock::now();
   // mzPeak is read once, in file order, so its probe runs on copies the
   // reader keeps aside (probe_idx, given at the open), after the loop.
-  // Its only outcome is the warning, which -tolerance_by_analyzer on
-  // withholds for every input but MGF: then nothing is read for it.
-  if (!mzs && (!by_analyzer || mgf_in)) tolerance_probe(read_spectrum);
+  // Without tol_probe_on nothing is read for it.
+  if (!mzs && tol_probe_on) tolerance_probe(read_spectrum);
   t_step = step_("tol_probe", t_step);
 
   // 1.13 item 15: -complement_tolerance_unit auto (src/ComplementTol.h).
@@ -3389,8 +3476,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           if (cand[i]) cand_idx.push_back(i);
       if (mzpeak_screen && cand_idx.empty()) return out;
       Size k = 0;
-      FASTag::readMzPeakSpectra(
-          in, mzpeak_decode_threads, cand_idx,
+      mzs->read(
+          mzpeak_decode_threads, cand_idx,
           [&](MSSpectrum& s) {
             const Size i = cand_idx[k++];
             if (!base(s)) return;
@@ -3575,9 +3662,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         return ILLEGAL_PARAMETERS;
       }
     }
+    // (std::cerr's precision is restored: every number printed after this
+    // line had 2 significant digits, the run's "Tolerance by analyzer: ...
+    // tagged at" line and the FASTAG_TIMING lines included)
     if (mzs)
+    {
+      const std::streamsize precision = std::cerr.precision();
       std::cerr << "Tolerance by analyzer: mzPeak probe pass " << std::fixed << std::setprecision(2) << mzpeak_pass_s
-                << std::defaultfloat << " s" << std::endl;
+                << std::defaultfloat << std::setprecision(precision) << " s" << std::endl;
+    }
     FASTag::Param base_it = len_params.front();
     base_it.frag_tol = itms_tol;
     base_it.tol_ppm = false;
@@ -5202,8 +5295,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return res;
   };
 
-  // Per-row (evalue, is_entrapment) in FILE order, appended block by block
-  // in write_block -- the q_db post-pass walks the written TSV and this
+  // Per-row (evalue, is_entrapment) in FILE order, appended spectrum by
+  // spectrum in write_row -- the q_db post-pass walks the written TSV and this
   // vector in lockstep. ~17 bytes/row: the cost of a whole-run calibration
   // curve.
   std::vector<std::pair<double, bool>> row_meta;
@@ -5287,7 +5380,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   };
 
   // -species consumes (spectrum id, tag) pairs from the REPORTED rows,
-  // collected in write_block as each row is written: id + tag is far smaller
+  // collected in write_row as each row is written: id + tag is far smaller
   // than the rows, which are recycled per block.
   const bool species_use_gapped = getFlag_("species_use_gapped");
   // Per spectrum: (tag, E-value) of every row that may count, in row order.
@@ -5296,12 +5389,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // contract 2); the c/z rows it leaves out (writer thread only).
   size_t species_cz_excluded = 0;
 
-  // Write one finished block's rows in index order and recycle the buffers.
+  // Write one recorded spectrum's rows and recycle its buffers (write_row),
+  // and empty the chunks at the end of each block (end_block).
   //
-  // Runs on the writer thread, one block at a time and in block order (see
-  // the loop), so everything it appends to -- the streams, the glyco
-  // counters, row_meta, by_spec, kept_idx -- is touched by one thread only
-  // and read after the last write is joined.
+  // Runs on the writer thread, spectrum by spectrum in input order (see the
+  // loop), so everything it appends to -- the streams, the glyco counters,
+  // row_meta, by_spec, kept_idx -- is touched by one thread only and read
+  // after the last write is joined.
   //
   // Rows go to the files in chunks of a few MB, not one stream insertion per
   // spectrum. libstdc++'s filebuf hands any insertion of 1 KiB or more to a
@@ -5323,81 +5417,81 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     pending += text;
     if (pending.size() >= WRITE_CHUNK) drain(os, pending);
   };
-  auto write_block = [&](Block& b, size_t n_used)
+  auto write_row = [&](Block& b, size_t i)
   {
-    for (size_t i = 0; i < n_used; ++i)
+    if (glyco_on && !b.glyco_rows[i].empty())
     {
-      if (glyco_on && !b.glyco_rows[i].empty())
-      {
-        gtsv << b.glyco_rows[i];
-        // 4th field is the 0/1 flag; count flagged spectra for the summary.
-        size_t tp = b.glyco_rows[i].find('\t');
-        for (int f = 0; f < 2 && tp != std::string::npos; ++f)
-          tp = b.glyco_rows[i].find('\t', tp + 1);
-        if (tp != std::string::npos && b.glyco_rows[i].compare(tp + 1, 1, "1") == 0) ++n_glyco;
-        ++n_glyco_scanned;
-        b.glyco_rows[i].clear();
-      }
-      if (census_on && !b.acc.f.census_rows[i].empty())
-      {
-        put_rows(ctsv, ctsv_pending, b.acc.f.census_rows[i]);
-        b.acc.f.census_rows[i].clear();
-      }
-      if (!b.keep[i]) continue;
-      put_rows(tsv, tsv_pending, b.rows[i]);
-      if (recon_on && !b.recon_rows[i].empty()) { put_rows(rtsv, rtsv_pending, b.recon_rows[i]); b.recon_rows[i].clear(); }
-      if (recon_ids_on)
-      {
-        for (PeptideIdentification& id : b.recon_id_lists[i]) recon_ids.push_back(std::move(id));
-        b.recon_id_lists[i].clear();
-      }
-      if (entrap_on)
-      {
-        row_meta.insert(row_meta.end(), b.row_meta[i].begin(), b.row_meta[i].end());
-        b.row_meta[i].clear();
-      }
-      if (want_species)
-      {
-        // Every row of the spectrum: the written ones, or all of them when
-        // -subsume_tags left some out of -out (Block::species_rows).
-        const std::string& r = b.species_rows[i].empty() ? b.rows[i] : b.species_rows[i];
-        size_t start = 0, row = 0, rix = 0;
-        // 1.13 item 10: per-row series of a two-pass hybrid spectrum.
-        const std::vector<char>* rser =
-            hybrid_both && !b.row_series[i].empty() ? &b.row_series[i] : nullptr;
-        std::string id, tag;
-        bool gapped = false;
-        double evalue = 0;
-        while (start < r.size())
-        {
-          size_t nl = r.find('\n', start);
-          if (nl == std::string::npos) nl = r.size();
-          const bool row_is_cz = rser && rix < rser->size() && (*rser)[rix];
-          ++rix;
-          // #6: a row of a losing precursor hypothesis is no species
-          // evidence (the per-row flag from tag_one, not a TSV column).
-          if (species_sel_on && !b.row_species[i][row++]) { start = nl + 1; continue; }
-          // #15 phase B: a c/z row (Block::row_cz, one flag per spectrum,
-          // every row of it alike) is left out and counted.
-          if (b.row_cz[i] || row_is_cz) ++species_cz_excluded;
-          else if (readSpeciesFields_(r, start, nl, id, tag, gapped, evalue))
-          {
-            // Skip GAPPED tags unless asked for. A gap spells two residues
-            // from one summed mass -- an inference, not a read -- and an
-            // exact k-mer lookup cannot tell the difference, so a gapped tag
-            // matches taxa it never evidenced. Measured on PXD000001: with
-            // gapped tags admitted, the true genus falls from rank 1 to rank
-            // 20 and cereal genomes take the top of the table.
-            if (species_use_gapped) gapped = false;
-            if (!gapped) by_spec[std::move(id)].emplace_back(std::move(tag), evalue);
-          }
-          start = nl + 1;
-        }
-      }
-      b.rows[i].clear();
-      if (want_species) b.species_rows[i].clear();
-      if (want_out && b.keep_target[i]) kept_idx.push_back(static_cast<Size>(b.base + i));
+      gtsv << b.glyco_rows[i];
+      // 4th field is the 0/1 flag; count flagged spectra for the summary.
+      size_t tp = b.glyco_rows[i].find('\t');
+      for (int f = 0; f < 2 && tp != std::string::npos; ++f)
+        tp = b.glyco_rows[i].find('\t', tp + 1);
+      if (tp != std::string::npos && b.glyco_rows[i].compare(tp + 1, 1, "1") == 0) ++n_glyco;
+      ++n_glyco_scanned;
+      b.glyco_rows[i].clear();
     }
+    if (census_on && !b.acc.f.census_rows[i].empty())
+    {
+      put_rows(ctsv, ctsv_pending, b.acc.f.census_rows[i]);
+      b.acc.f.census_rows[i].clear();
+    }
+    if (!b.keep[i]) return;
+    put_rows(tsv, tsv_pending, b.rows[i]);
+    if (recon_on && !b.recon_rows[i].empty()) { put_rows(rtsv, rtsv_pending, b.recon_rows[i]); b.recon_rows[i].clear(); }
+    if (recon_ids_on)
+    {
+      for (PeptideIdentification& id : b.recon_id_lists[i]) recon_ids.push_back(std::move(id));
+      b.recon_id_lists[i].clear();
+    }
+    if (entrap_on)
+    {
+      row_meta.insert(row_meta.end(), b.row_meta[i].begin(), b.row_meta[i].end());
+      b.row_meta[i].clear();
+    }
+    if (want_species)
+    {
+      // Every row of the spectrum: the written ones, or all of them when
+      // -subsume_tags left some out of -out (Block::species_rows).
+      const std::string& r = b.species_rows[i].empty() ? b.rows[i] : b.species_rows[i];
+      size_t start = 0, row = 0, rix = 0;
+      // 1.13 item 10: per-row series of a two-pass hybrid spectrum.
+      const std::vector<char>* rser =
+          hybrid_both && !b.row_series[i].empty() ? &b.row_series[i] : nullptr;
+      std::string id, tag;
+      bool gapped = false;
+      double evalue = 0;
+      while (start < r.size())
+      {
+        size_t nl = r.find('\n', start);
+        if (nl == std::string::npos) nl = r.size();
+        const bool row_is_cz = rser && rix < rser->size() && (*rser)[rix];
+        ++rix;
+        // #6: a row of a losing precursor hypothesis is no species
+        // evidence (the per-row flag from tag_one, not a TSV column).
+        if (species_sel_on && !b.row_species[i][row++]) { start = nl + 1; continue; }
+        // #15 phase B: a c/z row (Block::row_cz, one flag per spectrum,
+        // every row of it alike) is left out and counted.
+        if (b.row_cz[i] || row_is_cz) ++species_cz_excluded;
+        else if (readSpeciesFields_(r, start, nl, id, tag, gapped, evalue))
+        {
+          // Skip GAPPED tags unless asked for. A gap spells two residues
+          // from one summed mass -- an inference, not a read -- and an
+          // exact k-mer lookup cannot tell the difference, so a gapped tag
+          // matches taxa it never evidenced. Measured on PXD000001: with
+          // gapped tags admitted, the true genus falls from rank 1 to rank
+          // 20 and cereal genomes take the top of the table.
+          if (species_use_gapped) gapped = false;
+          if (!gapped) by_spec[std::move(id)].emplace_back(std::move(tag), evalue);
+        }
+        start = nl + 1;
+      }
+    }
+    b.rows[i].clear();
+    if (want_species) b.species_rows[i].clear();
+    if (want_out && b.keep_target[i]) kept_idx.push_back(static_cast<Size>(b.base + i));
+  };
+  auto end_block = [&]()
+  {
     drain(tsv, tsv_pending);
     if (recon_on) drain(rtsv, rtsv_pending);
     if (census_on) drain(ctsv, ctsv_pending);
@@ -5518,18 +5612,31 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // buffers: one being written, one being finished by the stragglers, one
   // taking the frontier.
   //
-  // The writer is a plain thread, not a team member, and both sides wait on
-  // a condition variable: nobody spins while a block is written (spinning
-  // team members steal enough bandwidth from the writer to cost more than
-  // the single region saves).
+  // The writer is a plain thread, not a team member, and the team waits for
+  // it on a condition variable: nobody spins while a block is written
+  // (spinning team members steal enough bandwidth from the writer to cost
+  // more than the single region saves).
+  //
+  // The writer writes each spectrum as soon as it and every spectrum before
+  // it are recorded, not once its whole block is: writing a block only when
+  // its last spectrum was recorded left the last block (up to BLOCK spectra
+  // of rows, a fifth of the output on a run of 166,697 spectra) to be written
+  // after the loop, 0.2-0.3 s at 64-128 threads while the team stood idle.
+  // When it has caught up with the team, the writer sleeps WRITER_NAP and
+  // looks again (at most ~1,000 wake-ups a second, whatever the thread
+  // count, and at most that long after the loop); the team does nothing for
+  // it but mark each spectrum recorded.
   const size_t n_blocks = static_cast<size_t>((n_spec + static_cast<SignedSize>(BLOCK) - 1)
                                               / static_cast<SignedSize>(BLOCK));
   auto block_size = [&](size_t k)
   { return static_cast<size_t>(std::min<SignedSize>(n_spec - static_cast<SignedSize>(k * BLOCK),
                                                     static_cast<SignedSize>(BLOCK))); };
-  // Spectra of each block not yet recorded; the writer takes a block at 0.
-  std::unique_ptr<std::atomic<size_t>[]> pending(new std::atomic<size_t>[std::max<size_t>(n_blocks, 1)]);
-  for (size_t k = 0; k < n_blocks; ++k) pending[k].store(block_size(k), std::memory_order_relaxed);
+  // Per spectrum: 1 once its slot is final (recorded, or skipped). Released
+  // by the team, acquired by the writer.
+  const size_t n_flags = std::max<size_t>(static_cast<size_t>(n_spec), 1);
+  std::unique_ptr<std::atomic<unsigned char>[]> recorded(new std::atomic<unsigned char>[n_flags]);
+  for (size_t i = 0; i < n_flags; ++i) recorded[i].store(0, std::memory_order_relaxed);
+  constexpr std::chrono::milliseconds WRITER_NAP{1};
   std::mutex ring_mutex;
   std::condition_variable ring_cv;
   size_t open_upto = std::min(RING, n_blocks);  ///< blocks below have a prepared buffer (ring_mutex)
@@ -5553,13 +5660,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       for (size_t k = 0; k < n_blocks; ++k)
       {
-        {
-          std::unique_lock<std::mutex> lock(ring_mutex);
-          ring_cv.wait(lock, [&] { return pending[k].load(std::memory_order_acquire) == 0; });
-        }
-        const auto a = Clock::now();
+        auto a = Clock::now();
         Block& b = blocks[k % RING];
-        write_block(b, block_size(k));
+        const size_t n = block_size(k);
+        for (size_t i = 0; i < n; ++i)
+        {
+          if (!recorded[k * BLOCK + i].load(std::memory_order_acquire))
+          {
+            t_write_busy += secs(a, Clock::now());
+            while (!recorded[k * BLOCK + i].load(std::memory_order_acquire))
+              std::this_thread::sleep_for(WRITER_NAP);
+            a = Clock::now();
+          }
+          write_row(b, i);
+        }
+        end_block();
         if (k + RING < n_blocks) prep_block(b, (k + RING) * BLOCK, block_size(k + RING));
         t_write_busy += secs(a, Clock::now());
         {
@@ -5724,11 +5839,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           if (mzs) mzs->abort();
         }
       }
-      if (pending[k].fetch_sub(1, std::memory_order_acq_rel) == 1)
-      {
-        std::lock_guard<std::mutex> guard(ring_mutex);
-        ring_cv.notify_all();
-      }
+      recorded[static_cast<size_t>(i)].store(1, std::memory_order_release);
     };
 #pragma omp for schedule(FASTAG_MONOTONIC dynamic, CHUNK) nowait
     for (SignedSize i = 0; i < tail_from; ++i) one(i);
@@ -5830,17 +5941,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (mzs)
   {
     // The reader's own error, if any (a short or corrupt archive), and then
-    // the tolerance probe over the copies it kept.
+    // the tolerance probe over the copies it kept. Read by index, a copy of
+    // a spectrum the loop did not take is read here, and its error fails
+    // the run as the stream's would have.
     try
     {
       mzs->finish();
+      if (tol_probe_on) tolerance_probe([&](Size i) { return mzs->copy(i); });
     }
     catch (...)
     {
       drop_partial();
       throw;
     }
-    tolerance_probe([&](Size i) { return mzs->copy(i); });
   }
   if (timing)
   {
@@ -5867,6 +5980,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
               << " slow_reads=" << n_slow << " slow_read=" << s_slow << " tag=" << s_tag
               << " ring_wait=" << s_ring << " idle=" << s_idle;
     std::cerr << std::endl;
+    // Where the mzPeak stream stood when it reached its read-ahead budget, when
+    // the loop took its first spectrum and when it ended (seconds since the
+    // program start; -1: did not happen).
+    if (const auto* stream = dynamic_cast<const FASTag::MzPeakStream*>(mzs.get()))
+    {
+      const FASTag::MzPeakStream::Progress p = stream->progress();
+      const auto at = [](const std::optional<Clock::time_point>& t) {
+        return t ? std::chrono::duration<double>(*t - g_t_program).count() : -1.0;
+      };
+      std::cerr << "FASTAG_MZPEAK_STREAM budget_at=" << at(p.budget) << " budget_held=" << p.budget_held
+                << " first_take_at=" << at(p.first_take) << " first_take_produced=" << p.first_take_produced
+                << " first_take_held=" << p.first_take_held << " read_done_at=" << at(p.done) << std::endl;
+    }
   }
   t_step = std::chrono::steady_clock::now();
   // Once, at the end. Profile MS2 is a property of the archive the user
@@ -7789,7 +7915,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       };
       if (mzpeak_in)
       {
-        FASTag::readMzPeakSpectra(in, mzpeak_decode_threads, kept_idx, clean, pick_mzpeak);
+        mzs->read(mzpeak_decode_threads, kept_idx, clean, pick_mzpeak);
         return;
       }
       for (const Size i : kept_idx)
@@ -7940,6 +8066,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       const FASTag::MzPeakPasses passes = FASTag::mzPeakPasses();
       std::cerr << "FASTAG_MZPEAK opens=" << passes.opens << " peak_passes=" << passes.peak_passes << std::endl;
+      std::cerr << "FASTAG_MZPEAK_MS1 with_peaks=" << passes.ms1_with_peaks << std::endl;
+      std::cerr << "FASTAG_MZPEAK_PATH " << (mzs ? mzs->name() : "none") << std::endl;
     }
   }
   // 1.16.6: the exit codes below fail the run, so main() keeps none of its
