@@ -404,3 +404,95 @@ in which every changed line must be a version field.
 the FASTag build; runs, inputs, settings, analysis and wording rules stay fixed. The release source is fixed before the
 pre-release session runs, the release session must run and be published, and its outcome rules are fixed above, so the
 pre-release results cannot select the release build or the session that gives the headline.
+
+### Amendment 3 (2026-12-14, after the timings of sessions main-1216, amend1-1218, amend2-pr-0007 and amend2-0718 had been read; tag `prereg/directag-bench-2c`)
+
+**What happened.** The release session of amendment 2, `amend2-0718` (FASTag 1.23.0), ended COMPLETE and gave the
+general wording; the pre-release session `amend2-pr-0007` is its PROVISIONAL record. Both were read and are proposed
+for publication in pull request #357, which also proposes the 1.23.0 wording for README.md and
+doc/BENCHMARK-DirecTag.md (#358 for the project page); neither is merged. FASTag 1.23.1 is 1.23.0 plus pull request
+#359 (merge commit dc0950082b253c0761947d4f65873703283f891a): the OpenMS pin moves from `efc0382897` to the head of
+OpenMS/OpenMS#11233 (`cabcbfec42b1d0c00a3f45edaea995f180acfbc9`), which changes OpenMS's mzML and mzPeak reading;
+FASTag's mzPeak input code changes (no panel arm reads mzPeak); and FASTag writes the tag table while a run is tagged,
+not block by block, which affects arms A and B1. Its CHANGELOG states that the tags are byte-identical to those of
+1.23.0.
+
+**Timings read before this amendment.** All of the following were read before it was written. None timed a panel MGF,
+and DirecTag was timed only where stated:
+- FASTag-only development timings of the 1.23.1 changes on dax, data and spock (2026-12-09 to 2026-12-14): on O3's run
+  (its mirror mzML, sha256 `cdeb347015dba7992058cdd48a6b7989cbb50f2ac786988ba3aa4b465ebb2b8a`, byte-identical to
+  `in/O3.mzML`, and its mzPeak archives) and on the PXD003531 gate files; in output/mzpeak-skip-peaks-2026-12-10 also on
+  PXD028735 `Gamma_01` and a PXD046192 profile mzML. Records: output/mzpeak-speed-2026-12-09 (data),
+  output/mzpeak-skip-peaks-2026-12-10, output/mzpeak-why-1.23.0 and output/release-1.23.1. The last (dax, 2026-12-14,
+  20:43–21:03 CET) compared 1.23.0 with a candidate build (FASTag 72e07b4c on OpenMS 74bca84528, before the final pin)
+  at 1 to 128 threads.
+- The other benchmarks of the 1.23.0 update (output/bench-1.23.0): FASTag on O1's and O3's mirror mzML, on O3's mzPeak
+  archives, on an MGF written from O3's mzML and on the site-why and accuracy inputs; and DirecTag 1.4.21142 in its
+  site-why part, on PXD047793 and PXD028735, which are not in the panel (dax, 2026-12-13, 21:49–22:43 CET).
+
+**Timings that follow this amendment and precede its session.** The other benchmarks of this update (FASTag only:
+accuracy, site-why, the control runs of 1.21.3, 1.22.0 and 1.23.0, input formats, mzPeak speed) run with the 1.23.1
+release asset after this amendment is tagged and before the session, on the inputs of the 1.23.0 update listed above.
+They decide nothing in this benchmark: the session starts after they have ended, whatever their outcome, which its
+`build.txt` records.
+
+**Owner request (2026-12-14):** update the benchmarks for the paper with FASTag 1.23.1.
+
+**What changes: the FASTag build, nothing else.**
+
+- **Release source, fixed now.** The session runs on v1.23.1 only if (1) `git diff
+  dc0950082b253c0761947d4f65873703283f891a v1.23.1 -- src include cmake CMakeLists.txt data tools .github/env
+  .github/workflows .github/scripts` changes nothing but CMakeLists.txt's `project(FASTag VERSION …)` line (1.23.0 to
+  1.23.1) and `.github/env/openms-prebuilt.sha256` (the pinned digests of the prebuilt OpenMS installs CI may use; the
+  release process adds them after a pin move; they change no source file, and the build recipe they refer to is
+  covered by the other paths), and (2) v1.23.1's `.github/workflows/ci.yml` names `OPENMS_REF`
+  `cabcbfec42b1d0c00a3f45edaea995f180acfbc9` once (the value at dc0950082b, so (1) implies it). The check is
+  `srccheck_1231.py` beside this file (sha256 `21bc184b0784465667ad0dac52ea067ad9e62fbf1ce9438517e1b8140fe0e6be`),
+  run on the Mac once v1.23.1 is tagged; its output must end in `RELEASE SOURCE CHECK: PASS` and goes into `build.txt`.
+  If the check fails, no session of this amendment runs, and a new amendment is needed. If 1.23.1 is not published by
+  2027-01-31, no session of this amendment runs.
+- **One session, on the release.** No pre-release session runs. Once v1.23.1 is published and passes the check above,
+  one session with the release asset `FASTag-1.23.1-linux-x64.tar.gz` measures all 12 runs again, both tools, under the
+  frozen `bench2.sh`. Its sha256, computed on dax, must equal the digest GitHub reports for the asset, or no session
+  runs. It is unpacked at `/scratch/kohlbach/directag-bench-2/opt/fastag-1.23.1`; `FT_LABEL` is `fastag-1.23.1`,
+  `FT_SHA256` the sha256 of its `FASTag.bin`, and its version line must name 1.23.1. The session is published whatever
+  its outcome. **The headline for FASTag 1.23.1 comes from this session alone**; no row of another session is reused.
+- **Wording on the page and in the README.** If the session gives the general wording, the page and README carry it,
+  named as that of FASTag 1.23.1 (shortened only as §7.6 allows), in place of the 1.23.0 wording; `amend2-0718` stays in
+  RESULT.md as the record of that release. If the session gives no general wording (§7.5), `HEADLINE.md` says why, and
+  the page and README carry the wording of `amend2-0718` (as proposed in #357 and #358), named as that of FASTag 1.23.0,
+  with a notice beside it, as prominent as the wording, that the FASTag 1.23.1 session gave no general wording, linked
+  to its `HEADLINE.md`. No further 1.23.1 session runs without a new amendment.
+- **Attempts, malloc environment, DirecTag.** As in amendment 2: every session folder is an attempt and is published;
+  an attempt that aborts before its first timed row may be followed by a new attempt under a new name after the cause
+  is fixed and recorded; one that aborts after it is INCOMPLETE, gives no wording, and may be followed only for a
+  cause outside both tools; at most three attempts in all. The session starts only if
+  `env | grep -E '^(MALLOC_|GLIBC_TUNABLES)'` prints nothing in the shell that starts `bench2.sh` (recorded in
+  `build.txt`). DirecTag is measured again, both builds as frozen in §2, with the caches named in amendment 2.
+- **Analysis.** In §7.5, "not `fastag-1.21.6`" reads "not `fastag-1.23.1`" for this session: it is summarized with
+  `summarize.py SESSION OUT --release-label fastag-1.23.1`. The report without A2 (amendment 1) is given too.
+- **Tag identity, reported.** Before the session's timings are read, its FASTag rows of `raw.tsv` are joined with those
+  of `amend1-1218` and of `amend2-0718` on (`arm`, `id`, `input`, `threads`, `rep`), and the `out_sha256` of each pair
+  is compared. RESULT.md reports the counts of equal, different and unmatched rows and lists the rows that differ;
+  the result decides nothing.
+
+**Unchanged.** The runs (`runs.tsv`, 12 runs with A2) and their inputs, staged on 2026-12-08 and not staged again
+(checked against `inputs.sha256` by the harness); settings (§5); node and protocol (§3, §6); analysis, rounding,
+qualifiers and wording rules (§7, except the overrides above); what is published (§8). Sessions `main-1216`,
+`amend1-1218`, `amend2-pr-0007` and `amend2-0718` stay as they are, and RESULT.md keeps the 1.23.0 and 1.21.6
+headlines as the records of those releases beside the new session.
+
+**What else changes.** `PREREG.md` (this text) and its line in `SHA256SUMS`; `srccheck_1231.py` is added beside them.
+`bench2.sh`, `summarize.py`, `stage2.sh`, `runs.tsv` and `candidates-probe.tsv` stay byte-identical. The session is
+named `amend3-<HHMM>` (local start time) and runs from the files of the tag `prereg/directag-bench-2c` (git archive) on
+dax, after the other benchmarks of this update have ended (the end marker `run_all.sh` writes), since §3 allows no
+other benchmark of this project on dax during a session; the dax timing lock is held for its duration. Its published
+folder adds `build.txt` with the asset digest and the sha256 computed on dax, the sha256 of `FASTag.bin`, the version
+line, the malloc check, the outcome of the other benchmarks, and the output of `srccheck_1231.py` (the left-right log
+`dc0950082b…v1.23.1`, the files changed, the `OPENMS_REF` line and the full diff of the paths in (1)).
+
+**Bias.** This amendment is made after the 1.23.0 ratios and the timings above were read. It changes only the FASTag
+build; runs, inputs, settings, analysis and wording rules stay fixed. The release source and the check are fixed before
+the session, the session must run and be published whatever the other benchmarks show, and which wording the page and
+README carry follows from its outcome by the rule above, so no result can select the build, the session or the
+published wording.
