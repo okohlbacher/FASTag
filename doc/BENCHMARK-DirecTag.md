@@ -1,45 +1,46 @@
 # FASTag vs DirecTag: accuracy, tag counts, runtime, memory
 
-**Speed and memory on 12 public runs (FASTag 1.21.6, preregistered, 2026-12-08).** On 12 selected public
+**Speed and memory on 12 public runs (FASTag 1.23.0, preregistered, 2026-12-14).** On 12 selected public
 ProteomeXchange runs from five instrument classes, tagged from identical MGF files written before timing (conversion
 not timed), with DirecTag's settings and both tools on the same 128 cores of one node (two AMD EPYC 9654), the
-DirecTag 1.4.21142/FASTag 1.21.6 wall-time ratio was 2.3× to 59× (median 27×), and the DirecTag/FASTag peak-memory
-ratio 0.84× to 14× (median 12×). On one core the wall-time ratio was 2.8× to 9.5× (median 4.7×). FASTag used more
-peak memory than DirecTag on two small runs: O1 (PXD000001) at 128 threads and Q1 (PXD069532) at 32 and 128 threads
-(87 MiB against 84 MiB; 69 and 75 MiB against 63 MiB).
+DirecTag 1.4.21142/FASTag 1.23.0 wall-time ratio was 2.4× to 59× (median 27×), and the DirecTag/FASTag peak-memory
+ratio 0.84× to 16× (median 12×). On one core the wall-time ratio was 2.9× to 9.6× (median 4.8×). FASTag used more
+peak memory than DirecTag on two small runs: O1 (PXD000001) at 128 threads and Q1 (PXD069532) at 8, 32 and 128
+threads (87 MiB against 84 MiB; 69, 69 and 75 MiB against 67, 63 and 63 MiB).
 
 | class (runs) | wall time, 128 threads | wall time, 1 thread | peak memory, 128 threads |
 |---|---|---|---|
-| Orbitrap HCD (3) | 24× (3.1–34) | 3.9× (2.8–4.5) | 12× (0.97–14) |
-| ion-trap CID (3) | 20× (8.2–35) | 8.3× (6.1–8.3) | 12× (5.6–14) |
-| timsTOF ddaPASEF (3) | 30× (22–45) | 4.6× (4.4–4.8) | 12× (10–14) |
-| Q-TOF (2) | 17× (2.3–31) | 6.5× (3.5–9.5) | 7.2× (0.84–14) |
-| Orbitrap Astral (1, A2) | 59× | 5.0× | 12× |
-| **all 12 runs** | **27× (2.3–59)** | **4.7× (2.8–9.5)** | **12× (0.84–14)** |
-| the 11 runs without A2 | 24× (2.3–45) | 4.6× (2.8–9.5) | 12× (0.84–14) |
+| Orbitrap HCD (3) | 23× (3.2–35) | 4.1× (2.9–4.7) | 11× (0.97–14) |
+| ion-trap CID (3) | 21× (8.1–34) | 8.2× (6.3–8.7) | 12× (5.7–13) |
+| timsTOF ddaPASEF (3) | 30× (22–46) | 4.8× (4.5–4.9) | 12× (9.8–16) |
+| Q-TOF (2) | 17× (2.4–32) | 6.6× (3.6–9.6) | 7.0× (0.84–13) |
+| Orbitrap Astral (1, A2) | 59× | 5.0× | 14× |
+| **all 12 runs** | **27× (2.4–59)** | **4.8× (2.9–9.6)** | **12× (0.84–16)** |
+| the 11 runs without A2 | 23× (2.4–46) | 4.8× (2.9–9.6) | 12× (0.84–16) |
 
-DirecTag/FASTag ratios, median (range over the runs). By size at 128 threads: 8.2× on the five small runs (under
-50,000 MS2 in the MGF), 30× on the five medium runs, 39× on the two large runs (over 150,000); on one core 6.1×, 4.8×
-and 4.6×. The median of the five class medians, a check on the weighting, is 24× at 128 threads and 5.0× on one
+DirecTag/FASTag ratios, median (range over the runs). By size at 128 threads: 8.1× on the five small runs (under
+50,000 MS2 in the MGF), 30× on the five medium runs, 41× on the two large runs (over 150,000); on one core 6.3×, 4.9×
+and 4.7×. The median of the five class medians, a check on the weighting, is 23× at 128 threads and 5.0× on one
 core. A2, the only Astral run, replaced A1 (a DIA run that FASTag refuses, so the first session gave no general
 wording) by a fixed rule after that session's timings had been read; amendment 1 therefore also reports the figures
 without it. The panel was picked by hand, so the figures describe these runs, not every instrument or file. The
 frozen paragraph as `summarize.py` wrote it, with the class list and run names:
-[HEADLINE.md](../bench/results/directag-bench-2/results/amend1-1218/HEADLINE.md); protocol and amendment:
+[HEADLINE.md](../bench/results/directag-bench-2/results/amend2-0718/HEADLINE.md); protocol and amendments:
 [PREREG.md](../bench/results/directag-bench-2/PREREG.md); record:
 [directag-bench-2](../bench/results/directag-bench-2/RESULT.md).
 
-**One large run (FASTag 1.21.3, native x86-64, 2026-12-07; not part of the panel):** on the same node at 128
-threads and the settings below, FASTag 1.21.3 tags PXD047793 (24.7 GB timsTOF mzML) in 6.82 s with 479 MB peak RSS
-against DirecTag 1.4.21142's 626.56 s and 70.0 GB, and PXD028735 (32.3 GB raw diaPASEF) in 10.76 s, where DirecTag
-reads 0 spectra (medians of 3; both tools measured on the same node the same day). On PXD047793, one
-3-million-spectrum timsTOF run, DirecTag took 92 times the wall time and 146 times the peak memory of FASTag, both at
+**One large run (FASTag 1.23.0, native x86-64, 2026-12-14; not part of the panel):** on the same node at 128
+threads and the settings below, FASTag 1.23.0 tags PXD047793 (24.7 GB timsTOF mzML) in 5.48 s with 496 MB peak RSS
+against DirecTag 1.4.21142's 658.80 s and 69.9 GB, and PXD028735 (32.3 GB raw diaPASEF) in 4.55 s, where DirecTag
+reads 0 spectra (medians of 3; DirecTag measured on the same node on 2026-12-13). On PXD047793, one
+3-million-spectrum timsTOF run, DirecTag took 120 times the wall time and 141 times the peak memory of FASTag, both at
 128 threads; the ratio is for that run, not a general figure (the panel above gives the spread; the sections below
-give 2.15x and 6.25x on smaller files at 8 threads under emulation). On PXD000001 FASTag 1.21.3 writes
-the same tags as the release measured below (rank-1 90.91%, top 50 98.62%). Records:
-[site-why-1.21.3](../bench/results/site-why-1.21.3/RESULT.md) (with a same-node control of 1.15.0: 5.07 s and
-4.68 s), and on one AMD EPYC 7763 [site-why-1.15.0](../bench/results/site-why-1.15.0/RESULT.md) (7.13 s against
-732.69 s), [site-why-1.14.0](../bench/results/site-why-1.14.0/RESULT.md); accuracy at FASTag's defaults and on
+give 2.15x and 6.25x on smaller files at 8 threads under emulation). On PXD000001 FASTag 1.23.0 writes
+the same tags as 1.21.3 and as the release measured below (rank-1 90.91%, top 50 98.62%). Records:
+[site-why-1.23.0](../bench/results/site-why-1.23.0/RESULT.md); earlier
+[site-why-1.21.3](../bench/results/site-why-1.21.3/RESULT.md), and on one AMD EPYC 7763
+[site-why-1.15.0](../bench/results/site-why-1.15.0/RESULT.md) and
+[site-why-1.14.0](../bench/results/site-why-1.14.0/RESULT.md); accuracy at FASTag's defaults and on
 timsTOF and Astral runs: [accuracy-1.21.3](../bench/results/accuracy-1.21.3/RESULT.md).
 
 The sections below were measured 2026-09-07 against **DirecTag 1.4.21142**, the reference implementation
