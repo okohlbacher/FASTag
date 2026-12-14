@@ -228,7 +228,14 @@ namespace FASTag
     {
       error = std::current_exception();
     }
-    leaveBlock_();
+    try
+    {
+      leaveBlock_();
+    }
+    catch (...)  // (the retired-block list could not grow: reported, not std::terminate on the reader thread)
+    {
+      if (!error) error = std::current_exception();
+    }
     {
       std::lock_guard<std::mutex> lock(mutex_);
       if (!error && !aborted_ && next_ != expected_)
@@ -271,9 +278,12 @@ namespace FASTag
   {
     std::unique_lock<std::mutex> lock(mutex_);
     expected_ = expectedSpectra;
-    nblocks_ = (expected_ + BLOCK - 1) / BLOCK;
-    blocks_.reset(new std::atomic<Block*>[nblocks_]);
-    for (std::size_t k = 0; k < nblocks_; ++k) blocks_[k].store(nullptr, std::memory_order_relaxed);
+    // Built whole before it is published: if the allocation fails, the destructor sees no table (nblocks_ 0).
+    const std::size_t nblocks = (expected_ + BLOCK - 1) / BLOCK;
+    std::unique_ptr<std::atomic<Block*>[]> table(new std::atomic<Block*>[nblocks]);
+    for (std::size_t k = 0; k < nblocks; ++k) table[k].store(nullptr, std::memory_order_relaxed);
+    blocks_ = std::move(table);
+    nblocks_ = nblocks;
     sized_.store(true, std::memory_order_release);
     have_size_ = true;
     header_cv_.notify_all();
@@ -442,8 +452,9 @@ namespace FASTag
   {
     if (b->refs.fetch_sub(1, std::memory_order_acq_rel) != 1) return;
     blocks_[k].store(nullptr, std::memory_order_release);
+    std::unique_ptr<Block> owned(b);  // (freed, not leaked, if the list cannot grow)
     std::lock_guard<std::mutex> lock(pool_mutex_);
-    free_blocks_.emplace_back(b);
+    free_blocks_.push_back(std::move(owned));
   }
 
   MzPeakStream::Block* MzPeakStream::claim_(std::size_t i)
