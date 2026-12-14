@@ -452,9 +452,8 @@ namespace FASTag
   {
     if (b->refs.fetch_sub(1, std::memory_order_acq_rel) != 1) return;
     blocks_[k].store(nullptr, std::memory_order_release);
-    std::unique_ptr<Block> owned(b);  // (freed, not leaked, if the list cannot grow)
     std::lock_guard<std::mutex> lock(pool_mutex_);
-    free_blocks_.push_back(std::move(owned));
+    free_blocks_.emplace_back(b);  // (if the list cannot grow, b leaks: a stale take() may still read it, see blocks_)
   }
 
   MzPeakStream::Block* MzPeakStream::claim_(std::size_t i)
@@ -498,6 +497,10 @@ namespace FASTag
     if (aborted_) throw Aborted();
     notePeaks(peaks_seen_, s);
     const std::size_t i = next_++;
+    // (the block table holds the spectra the run announced; an archive that hands out more is damaged)
+    if (!sized_.load(std::memory_order_relaxed) || i >= expected_)
+      throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path_,
+                                  "mzPeak run announced " + std::to_string(expected_) + " spectra but held more");
     read_.store(next_, std::memory_order_relaxed);
     // MS1 peaks are never read (OpenMS skips them where it can, peakReader()); holding them would only cost memory.
     if (s.getMSLevel() != 2)
