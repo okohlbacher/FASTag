@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (1.23.0)
+## 1.23.0 (2026-12-14)
 
 mzPeak input is faster, and tagging is faster on every input. Every output is byte-identical to 1.22.0 but one: in an `-out_spectra` `.mzML` written from
 an mzPeak archive whose MS2 carry a parameter the MS1 lack ahead of one they share, the order of a spectrum's
@@ -51,7 +51,7 @@ parameters can differ (the content is the same; see Changed). A minor release, a
   memory per thread (about 69 fewer heap allocations per spectrum). On Linux, a run on mzML or mzPeak input with more than
   one thread sets glibc's top pad to 64 MiB and its mmap threshold to 32 MiB before its threads start, so each
   thread's heap is made writable in one step rather than page by page under the process's memory-map lock. Measured
-  on node data against the build without this change (PXD064064 `1st_DDA_phospho_0_4`, 155,126 MS2, 5 paired runs
+  on node dax against the build without this change (PXD064064 `1st_DDA_phospho_0_4`, 155,126 MS2, 5 paired runs
   per cell; PXD028735 `Gamma_01` timsTOF and PXD046192 profile mzML, 3): wall time 6 % lower at 1 thread (mzML and
   mzPeak), 4-8 % at 8 threads, 5-9 % on mzPeak and 1-12 % on mzML at 64-128 threads (PXD064064 mzML at 128 threads:
   system time 10.1 → 2.1 s); chunked mzPeak unchanged within its run-to-run spread, no cell slower beyond it, peak
