@@ -33,6 +33,7 @@ namespace FASTag
 {
   class IndexedMzMLReader;
   class MgfReader;
+  class MzPeakInput;
 }
 
 namespace FASTag::Acquisition
@@ -48,6 +49,8 @@ namespace FASTag::Acquisition
   {
     bool mzpeak = false;     ///< the run is mzPeak, read by path
     int mzpeak_threads = 1;  ///< OpenMP threads of the mzPeak metadata read
+    /// The run's opened mzPeak reader (MzPeakInput::probe()), or null: then a metadata pass of the archive by path
+    FASTag::MzPeakInput* mzpeak_input = nullptr;
     FASTag::MgfReader* mgf = nullptr;              ///< MGF reader, or null
     FASTag::IndexedMzMLReader* fastmz = nullptr;   ///< FASTag's fast indexed mzML reader, or null
     OpenMS::OnDiscMSExperiment* ondisc = nullptr;  ///< indexed mzML opened by OnDiscMSExperiment, or null

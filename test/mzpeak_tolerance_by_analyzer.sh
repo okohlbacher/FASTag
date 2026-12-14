@@ -14,6 +14,8 @@
 #      picks) and its measured complement window are those of the mzML run.
 #   M. The mzML reference, the per-analyser tolerance (default options otherwise): 139 ion-trap MS2.
 #   P. The archive, same options: the tags must be byte-identical to M's, the probe and its window too.
+#   M3, P3. Both again at -fragment_tolerance_itms 0.125 and -fragment_tolerance 12.5: the archive run's summary
+#      line ("Tolerance by analyzer: <n> ion-trap MS2 tagged at ...") prints them in full, as the mzML run's does.
 #
 # An archive written by an OpenMS without the filter string fix (OpenMS/OpenMS#10955; FASTag's CI pin
 # before it moves) carries no analyzer: the archive run must then find 0 ion-trap MS2 and give exactly the
@@ -99,6 +101,16 @@ fi
 ck "mzPeak run tags 139 ion-trap MS2" "$N" "139"
 ck "same ion-trap probe and complement window" "$(probe "$OUT/p.log")" "$(probe "$OUT/m.log")"
 identical "tags from the archive == tags from the mzML" "$OUT/m.tsv" "$OUT/p.tsv"
+# The summary line of an mzPeak run prints its tolerances as the mzML run does. The probe-pass line printed before
+# it used to leave std::cerr at 2 significant digits (0.125 Da as 0.12, 12.5 ppm as 12): tolerances of 3 digits.
+tagged() { grep -E '^Tolerance by analyzer: [0-9]+ ion-trap MS2 tagged at' "$1"; }
+run m3 -in "$MZ" -out "$OUT/m3.tsv" -out_spectra "$OUT/m3.mzML" -threads 4 -fragment_tolerance_itms 0.125 \
+    -fragment_tolerance 12.5
+run p3 -in "$OUT/all.mzpeak" -out "$OUT/p3.tsv" -threads 4 -fragment_tolerance_itms 0.125 -fragment_tolerance 12.5
+ck "mzPeak run, 3-digit tolerances, exits 0" "$?" "0"
+ck "mzPeak summary line prints 0.125 Da and 12.5 ppm" \
+   "$(tagged "$OUT/p3.log" | grep -c ' tagged at 0\.125 Da, [0-9]* other MS2 at 12\.5 ppm$')" "1"
+ck "mzPeak summary line == the mzML run's" "$(tagged "$OUT/p3.log")" "$(tagged "$OUT/m3.log")"
 # Thread-count determinism of the archive run.
 run p1 -in "$OUT/all.mzpeak" -out "$OUT/p1.tsv" -threads 1
 ck "mzPeak run at 1 thread exits 0" "$?" "0"

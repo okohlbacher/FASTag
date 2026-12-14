@@ -129,7 +129,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     }
 
     // Per-spectrum taxon support -> per-leaf spectrum counts. by_spec was
-    // collected in write_block, in write order.
+    // collected in write_row, in write order.
     // Two filters on what counts as evidence, both identities at their
     // defaults:
     //
