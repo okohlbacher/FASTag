@@ -60,7 +60,8 @@ DirecTag/FASTag ratios, median (range over the runs), from `classes.tsv` and `ra
 - **Sensitivity** (§7.9): the cohort without busy-node repetitions kept all 12 runs, so the wording carries no note.
 - **Tag identity** (amendment 2, decides nothing): the 247 FASTag rows of `raw.tsv` joined with those of
   `amend1-1218` on (arm, id, input, threads, rep): 247 equal `out_sha256`, 0 different, 0 unmatched on either side.
-  Checked before the session's timings were read.
+  Checked before the session's timing rows and summaries were read; only its progress log (`STATUS`, each cell's
+  completion time) had been seen.
 - **Other benchmarks of this update** (FASTag only; they decide nothing here): amendment 2 placed them between its
   tag and the pre-release session. The runs with the release asset could only follow its publication, so they ran
   after the pre-release session: site-why and accuracy on 2026-12-14 07:05–07:18 CET (before this session), input
@@ -128,7 +129,7 @@ DirecTag/FASTag ratios, median (range over the runs), from `classes.tsv`:
 | [main-1216](results/main-1216/) | 2026-12-08 06:30–10:19 | COMPLETE, but **no general wording**: FASTag refused every A1 run (PXD080350, a narrow-window DIA run that the selection rule of §4 did not catch; `raw_dia`). Kept unchanged as a record. Its 11 other runs gave 24× (2.4–48) wall time at 128 threads, 4.6× (2.8–9.4) on one core and 12× (0.88–16) peak memory. |
 | [amend1-1218](results/amend1-1218/) | 2026-12-08 12:18–15:31 | COMPLETE (grid check: 0 missing, extra or duplicate rows); A1 replaced by A2 (PXD061848, Orbitrap Astral DDA) under amendment 1; all 12 runs readable by both DirecTag builds and in the cohort. The 1.21.6 headline comes from this session alone; no row of main-1216 is reused. |
 | [amend2-pr-0007](results/amend2-pr-0007/) | 2026-12-14 00:07–03:15 | COMPLETE (grid check: 0 missing, extra or duplicate rows); amendment 2's pre-release session: the CI build of PR #354 (head 0099fb55, merge commit f56f0770, version line 1.22.0; `build.txt`). PROVISIONAL by design; no wording is taken from it. It gave 26× (2.3–58) wall time at 128 threads, 4.8× (2.9–9.7) on one core and 12× (0.84–16) peak memory. Tag identity against amend1-1218: 247 equal, 0 different, 0 unmatched; this check ran about two minutes after the session's headline had been read, not before as amendment 2 requires (it decides nothing). |
-| [amend2-0718](results/amend2-0718/) | 2026-12-14 07:18–10:19 | COMPLETE (grid check: 0 missing, extra or duplicate rows); amendment 2's release session with the v1.23.0 release asset; all 12 runs readable by both DirecTag builds and in the cohort. **The 1.23.0 headline comes from this session alone**; no row of another session is reused. |
+| [amend2-0718](results/amend2-0718/) | 2026-12-14 07:19–10:19 | COMPLETE (grid check: 0 missing, extra or duplicate rows); amendment 2's release session with the v1.23.0 release asset; all 12 runs readable by both DirecTag builds and in the cohort. **The 1.23.0 headline comes from this session alone**; no row of another session is reused. |
 
 ## Records (PREREG §8)
 
