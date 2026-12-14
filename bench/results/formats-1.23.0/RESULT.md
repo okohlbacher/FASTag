@@ -1,6 +1,6 @@
 # formats-1.23.0: one run as MGF, mzML and mzPeak, FASTag 1.23.0
 
-Measured on 2026-12-14 (11:04 to 11:27 CET) on **dax** (2x AMD EPYC 9654, 384 logical CPUs, node-local NVMe) with
+Measured on 2026-12-14 (11:04 to 11:26 CET) on **dax** (2x AMD EPYC 9654, 384 logical CPUs, node-local NVMe) with
 the FASTag 1.23.0 release asset (`fastag-1.23.0.provenance`: sha256 equal to the GitHub digest, `FASTag.bin`
 `d9978266…f01f`).
 
