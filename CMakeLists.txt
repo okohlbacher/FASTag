@@ -61,9 +61,9 @@ int main() { OpenMS::PeakFileOptions o; o.setSkipPeaksMSLevels({1}); return o.co
   FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
 # OnDiscMzPeakExperiment (an OpenMS with random access to mzPeak spectra): mzPeak input can then be read by index,
 # each tagging thread through its own reader (MzPeakRandomAccess, FASTAG_MZPEAK_PATH=random; the default is the
-# stream). Without it, the stream only. CI's OpenMS (ci.yml OPENMS_REF, efc0382897 in 1.23.0) has none, so CI
-# compiles none of MzPeakRandomAccess and mzpeak_random_test skips there: when the pin moves to an OpenMS with it,
-# give one CI cell mzpeak_random_test and mzpeak_passes_test (which runs every scenario by index too).
+# stream). Without it, the stream only. CI's OpenMS (ci.yml OPENMS_REF, the head of OpenMS/OpenMS#11233 since
+# 1.23.1) has it, so CI compiles MzPeakRandomAccess and runs mzpeak_random_test and mzpeak_passes_test (which runs
+# every scenario by index too); the pin of 1.22.0-1.23.0, efc0382897, had none.
 unset(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS CACHE)
 check_cxx_source_compiles("#include <OpenMS/FORMAT/OnDiscMzPeakExperiment.h>
 int main() { OpenMS::OnDiscMzPeakExperiment e; return e.isOpen() ? 1 : 0; }"
@@ -74,9 +74,10 @@ int main() { OpenMS::OnDiscMzPeakExperiment e; return e.isOpen() ? 1 : 0; }"
 # cap 64 against 4.4 s with 8), and FASTag keeps 8. 79ddabaf59 changed no installed header (its
 # Spectra::metadata_map() is in the vendored mzPeak library, whose headers are never installed), so this checks a
 # stand-in: MzPeakFile::setSpectrumIndices() (OpenMS 375426dc46). Nothing in the code ties the two; the only link is
-# that 375426dc46 sits after 79ddabaf59 on the same OpenMS branch, not yet in develop (2026-12-11). An OpenMS with the
-# readers but without the method keeps 8: slower at 32 threads and up, never wrong. CI's OpenMS (efc0382897) has
-# neither. Replace this check with a marker of 79ddabaf59 itself once it is upstream.
+# that 375426dc46 sits after 79ddabaf59 on the same OpenMS branch (OpenMS/OpenMS#11233, not yet in develop). An
+# OpenMS with the readers but without the method keeps 8: slower at 32 threads and up, never wrong. CI's OpenMS has
+# both since 1.23.1 (the pin of 1.22.0-1.23.0, efc0382897, had neither). Replace this check with a marker of
+# 79ddabaf59 itself once it is upstream.
 unset(FASTAG_HAVE_MZPEAK_PERSISTENT_READERS CACHE)
 check_cxx_source_compiles("#include <OpenMS/FORMAT/MzPeakFile.h>
 int main() { OpenMS::MzPeakFile f; f.setSpectrumIndices({0}); return f.hasSpectrumIndices() ? 0 : 1; }"

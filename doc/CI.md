@@ -931,10 +931,12 @@ owner-only signing, a conda lock.
 # CI: the OpenMS pin
 
 FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.yml` (the two move in lockstep).
-It is `efc0382897d4f8c3af48f6cf02cc29228392c656`: OpenMS develop at the merge of the mzPeak CV terms
+It is `cabcbfec42b1d0c00a3f45edaea995f180acfbc9`: the head of OpenMS/OpenMS#11233 (not yet merged; `OPENMS_PR` is `11233`), develop
+`867bb4a556` plus that pull request's mzPeak reading changes (decode-ahead, persistent per-thread readers, reads by
+index, MS levels without peaks, OpenMS/OpenMS#11084); FASTag 1.23.1 is the first release on it. Before it,
+`efc0382897d4f8c3af48f6cf02cc29228392c656` (FASTag 1.22.0 to 1.23.0): OpenMS develop at the merge of the mzPeak CV terms
 (OpenMS/OpenMS#11069, squash-merged 2026-12-08: `MzPeakFile::store()` writes the data file content, MS:1000524,
-and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `software_must` warnings are gone), not a
-later develop commit; FASTag 1.22.0 is the first release on it. FASTag 1.19.0 to 1.21.6 were built on
+and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `software_must` warnings are gone). FASTag 1.19.0 to 1.21.6 were built on
 `685e02901ade751836c3ea899c12a2268be579fe`, the merge of the mzQC reader (OpenMS/OpenMS#11039, squash-merged
 2026-12-03). FASTag 1.18.0 and 1.18.1 were built on
 `8024a93964`, that pull request's head before its last commit (an MSVC C4100 build fix) plus develop `db4a504491`

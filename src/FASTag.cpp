@@ -2622,8 +2622,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // MzPeakFile::setSpectrumIndices; on today's OpenMS branches that only
   // comes after 79ddabaf59, which keeps the readers): -threads, at most 64.
   // Otherwise at most 8, as before. That is right for an OpenMS that sets up
-  // each thread's reader anew for every batch (CI's and the releases' pin,
-  // efc0382897), where more threads cost more than they decode (4-16 were
+  // each thread's reader anew for every batch (CI's and the releases' pin
+  // up to 1.23.0, efc0382897), where more threads cost more than they decode (4-16 were
   // alike at 64 tagging threads, 1.0-1.2 s on a 27k-spectrum run; 64 took
   // 2.2 s; dax, 166,697 spectra, 64 threads: cap 64 10.7 s, cap 8 4.4 s), and
   // only cautious for an OpenMS that keeps the readers without the method.
