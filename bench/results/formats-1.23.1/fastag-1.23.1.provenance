@@ -1,0 +1,8 @@
+label fastag-1.23.1
+installed 2026-12-15 08:07:45 CET on dax
+source /scratch/kohlbach/bench-1.23.1/others/dl/v1.23.1/FASTag-1.23.1-linux-x64.tar.gz
+tarball_sha256 194bfe9e4b7db6cede0d3d7eb45b5eaa9a42b7e3d4bedc0aec47f3e27f6b24fb
+tarball_expected 194bfe9e4b7db6cede0d3d7eb45b5eaa9a42b7e3d4bedc0aec47f3e27f6b24fb (match)
+FASTag.bin_sha256 d7f616b5abc82deceffdddd968654ae248e32eb9d0b6e6e28a8fa208ea2706d8
+wrapper_sha256 bb96332bf36b03fb2c62a50e26e035cae5965ba9c9705191dbf598e5b7b3b5a6
+version Version: 1.23.1 (OpenMS 3.7.0-pre-HEAD-2026-12-14); RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific, Inc. All rights reserved.

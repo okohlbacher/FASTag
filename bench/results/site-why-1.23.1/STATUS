@@ -1,0 +1,17 @@
+start 2026-12-15 08:12:21 CET label fastag-1.23.1 FT /scratch/kohlbach/bench-1.23.1/others/opt/fastag-1.23.1/FASTag/FASTag T=128 REPS=3 DIRECTAG=0 QUIET=10 GATE_LOAD=0.25 lock /scratch/kohlbach/mzpeak-fixes/dax-timing.lock
+2026-12-15 08:12:24 CET fastag PXD000001 rep 0: wall 0.15 s, maxrss 73728 kB, rc 0, tags same_as_1.21.3, pre_busy 1.5, foreign 1.04 (ok)
+2026-12-15 08:12:54 CET fastag PXD047793 rep 0: wall 5.52 s, maxrss 511188 kB, rc 0, tags same_as_1.21.3, pre_busy 1.6, foreign 2.04 (ok)
+2026-12-15 08:13:05 CET fastag PXD047793 rep 1: wall 5.46 s, maxrss 505040 kB, rc 0, tags same_as_1.21.3, pre_busy 2.2, foreign 1.98 (ok)
+PXD047793 rep 1 done 2026-12-15 08:13:05 CET
+2026-12-15 08:13:16 CET fastag PXD047793 rep 2: wall 5.54 s, maxrss 508112 kB, rc 0, tags same_as_1.21.3, pre_busy 1.8, foreign 2.03 (ok)
+PXD047793 rep 2 done 2026-12-15 08:13:16 CET
+2026-12-15 08:13:29 CET fastag PXD047793 rep 3: wall 5.63 s, maxrss 514260 kB, rc 0, tags same_as_1.21.3, pre_busy 2.3, foreign 2.09 (ok)
+PXD047793 rep 3 done 2026-12-15 08:13:29 CET
+2026-12-15 08:14:07 CET fastag PXD028735 rep 0: wall 4.62 s, maxrss 1443840 kB, rc 0, tags same_as_1.21.3, pre_busy 1.7, foreign 1.89 (ok)
+2026-12-15 08:14:13 CET fastag PXD028735 rep 1: wall 4.54 s, maxrss 1428480 kB, rc 0, tags same_as_1.21.3, pre_busy 1.1, foreign 1.67 (ok)
+PXD028735 rep 1 done 2026-12-15 08:14:13 CET
+2026-12-15 08:14:18 CET fastag PXD028735 rep 2: wall 4.60 s, maxrss 1462272 kB, rc 0, tags same_as_1.21.3, pre_busy 2.2, foreign 1.66 (ok)
+PXD028735 rep 2 done 2026-12-15 08:14:18 CET
+2026-12-15 08:14:24 CET fastag PXD028735 rep 3: wall 4.63 s, maxrss 1431552 kB, rc 0, tags same_as_1.21.3, pre_busy 1.6, foreign 1.86 (ok)
+PXD028735 rep 3 done 2026-12-15 08:14:24 CET
+DONE 2026-12-15 08:14:24 CET

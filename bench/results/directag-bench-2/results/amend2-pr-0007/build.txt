@@ -1,0 +1,9 @@
+session amend2-pr-0007, amendment 2 (tag prereg/directag-bench-2b = 25080e3e36e14c7d3efaf32261784dcbb3f61c5c; protocol from git archive of the tag, /scratch/kohlbach/directag-bench-2/prereg-b)
+build: PR #354 head 0099fb55d46a1520ed2375daebfeb1364628f051; CI built merge f56f07703f5b38495c866bb51010cbfb26adf07d (tree equal to the head's)
+CI run 49158146682 (ci.yml), artifact 16694907389 FASTag-linux-x64-portable
+zip sha256 8810a5062ee80c29b41a37d3c85adc257ddc6ddf74cd34dd5be22e7e76445606 (= GitHub digest)
+tarball sha256 d3e35a7edaa29a6acf980632a2a70e91eaf78e1f36981533191f80f83cb7e0f1
+FASTag.bin sha256 0be1b4383cb62d1c9a88fd2b021640e27d9080514bbc9dcb51b2e5da6e813706
+version line: Version: 1.22.0 (OpenMS 3.7.0-pre-HEAD-2026-12-08); RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific, Inc. All rights reserved.
+malloc environment check (env | grep -E '^(MALLOC_|GLIBC_TUNABLES)'), 2026-12-14 00:07:06 CET:
+(empty)

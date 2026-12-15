@@ -1,0 +1,60 @@
+incident window 13:18:13Z-13:22:55Z (14:18:13-14:22:55 CET)
+
+== runs whose time on the CPU overlapped the window (start_utc .. start_utc + wall_s)
+A directag T3 t1 rep 3: 14:16:08-14:18:31 CET, wall 143.14 s, CPU 143.09 s, RSS 5385152 kB, overlap about 18 s (13 % of its wall time); gate wait 5 s, busy before 0.0000, load/core before 0.0086 after 0.0511, contended 0, status ok
+
+== runs whose gate wait overlapped the window (held back by the gate)
+warmup directag2 T3 t128 rep 0: gate 14:18:32-14:23:07 CET (275 s), then busy 0.0023, load/core 0.1945; wall 47.55 s, contended 0
+
+== the overlapping counted runs' cells: reps (wall s) here, in amend2-0718 and in amend1-1218
+A directag T3 1: amend3-1007 r1 144.08, r2 143.36, r3 143.14 (median 143.36); amend2-0718 r1 143.33, r2 143.04, r3 142.78 (median 143.04); amend1-1218 r1 143.10, r2 142.68, r3 142.94 (median 142.94)
+  the overlapping rep 3 is not the median rep; rank by wall: ['3', '2', '1'] (fastest first)
+  same input and threads, fastag: amend3-1007 r1 29.84, r2 29.87, r3 29.83 (median 29.84); amend2-0718 r1 29.95, r2 29.94, r3 29.99 (median 29.95)
+
+== the whole session: the harness's own records
+rows 451; status ['ok']; shell_rc ['0']
+gate wait: total 2.80 h; median 5 s; rows with > 10 s: 26
+busy before: max 0.1955; load/core before max 0.1945, after max 0.1889; rows with load/core after > 0.5: 0
+  amend2-0718: gate wait total 0.64 h, rows with > 10 s 0, contended 0, load/core after max 0.0779
+  amend1-1218: gate wait total 0.85 h, rows with > 10 s 8, contended 0, load/core after max 0.0481
+rows with a gate wait > 10 s, or contended, or load/core > 0.1 before or after:
+  B1 fastag O1 t1 rep 1: start 10:11:47 CET, gate 20 s, busy 0.0000, load/core 0.0047 -> 0.0047, contended 0, wall 0.99 s
+  A directag I1 t32 rep 3: start 11:09:39 CET, gate 1809 s, busy 0.1955, load/core 0.1928 -> 0.1889, contended 1, wall 5.54 s
+  A fastag I1 t32 rep 3: start 11:10:19 CET, gate 35 s, busy 0.0171, load/core 0.1480 -> 0.1480, contended 0, wall 0.59 s
+  A directag I1 t8 rep 1: start 11:10:26 CET, gate 5 s, busy 0.0006, load/core 0.1280 -> 0.1474, contended 0, wall 7.28 s
+  A fastag I1 t8 rep 1: start 11:10:38 CET, gate 5 s, busy 0.0001, load/core 0.1366 -> 0.1366, contended 0, wall 0.96 s
+  A fastag I1 t8 rep 2: start 11:10:45 CET, gate 5 s, busy 0.0177, load/core 0.1263 -> 0.1183, contended 0, wall 0.97 s
+  A directag I1 t8 rep 2: start 11:11:06 CET, gate 20 s, busy 0.0011, load/core 0.0866 -> 0.0820, contended 0, wall 7.39 s
+  A directag I1 t8 rep 3: start 11:12:04 CET, gate 50 s, busy 0.0089, load/core 0.0394 -> 0.0348, contended 0, wall 7.31 s
+  A fastag I1 t1 rep 1: start 11:13:14 CET, gate 20 s, busy 0.0000, load/core 0.0182 -> 0.0173, contended 0, wall 4.95 s
+  A fastag I1 t1 rep 2: start 11:13:40 CET, gate 20 s, busy 0.0180, load/core 0.0143 -> 0.0142, contended 0, wall 5.19 s
+  A directag I1 t1 rep 3: start 11:14:41 CET, gate 20 s, busy 0.0179, load/core 0.0131 -> 0.0316, contended 0, wall 30.66 s
+  B1 fastag I1 t8 rep 2: start 11:16:34 CET, gate 20 s, busy 0.0002, load/core 0.0386 -> 0.0386, contended 0, wall 0.63 s
+  A directag I2 t32 rep 3: start 11:21:15 CET, gate 20 s, busy 0.0090, load/core 0.0124 -> 0.0437, contended 0, wall 16.53 s
+  A fastag I2 t8 rep 1: start 11:21:52 CET, gate 20 s, busy 0.0001, load/core 0.0326 -> 0.0326, contended 0, wall 2.17 s
+  A fastag I2 t8 rep 2: start 11:34:52 CET, gate 712 s, busy 0.0460, load/core 0.1509 -> 0.1509, contended 0, wall 2.16 s
+  A fastag I2 t8 rep 3: start 11:35:01 CET, gate 5 s, busy 0.0319, load/core 0.1620 -> 0.1620, contended 0, wall 2.15 s
+  A directag I2 t8 rep 3: start 11:35:10 CET, gate 5 s, busy 0.0355, load/core 0.1624 -> 0.1498, contended 0, wall 26.90 s
+  A fastag I2 t1 rep 1: start 11:35:42 CET, gate 5 s, busy 0.0353, load/core 0.1507 -> 0.1415, contended 0, wall 14.96 s
+  A directag I2 t1 rep 1: start 11:36:19 CET, gate 20 s, busy 0.0482, load/core 0.1226 -> 0.1030, contended 0, wall 130.50 s
+  A directag I2 t1 rep 2: start 11:38:35 CET, gate 5 s, busy 0.0020, load/core 0.1038 -> 0.1172, contended 0, wall 125.89 s
+  A fastag I2 t1 rep 2: start 11:42:31 CET, gate 110 s, busy 0.0491, load/core 0.1348 -> 0.1260, contended 0, wall 14.98 s
+  A fastag I2 t1 rep 3: start 11:50:39 CET, gate 471 s, busy 0.0490, load/core 0.1141 -> 0.1025, contended 0, wall 15.02 s
+  A directag I2 t1 rep 3: start 11:51:01 CET, gate 5 s, busy 0.0480, load/core 0.1001 -> 0.1128, contended 0, wall 126.87 s
+  warmup fastag I2 t128 rep 0: start 11:57:44 CET, gate 276 s, busy 0.0496, load/core 0.0925 -> 0.0925, contended 0, wall 0.63 s
+  B1 fastag I2 t128 rep 1: start 12:00:23 CET, gate 155 s, busy 0.0499, load/core 0.0679 -> 0.0679, contended 0, wall 0.75 s
+  B1 fastag I2 t128 rep 3: start 12:02:56 CET, gate 140 s, busy 0.0472, load/core 0.0616 -> 0.0616, contended 0, wall 0.72 s
+  B1 fastag I2 t32 rep 1: start 12:03:20 CET, gate 20 s, busy 0.0410, load/core 0.0559 -> 0.0559, contended 0, wall 0.56 s
+  B1 fastag I2 t32 rep 3: start 12:04:07 CET, gate 35 s, busy 0.0498, load/core 0.0747 -> 0.0747, contended 0, wall 0.57 s
+  B1 fastag I2 t8 rep 1: start 12:05:00 CET, gate 50 s, busy 0.0476, load/core 0.0603 -> 0.0588, contended 0, wall 1.87 s
+  B1 fastag I2 t1 rep 1: start 12:06:44 CET, gate 80 s, busy 0.0259, load/core 0.0450 -> 0.0500, contended 0, wall 13.62 s
+  warmup directag2 I2 t128 rep 0: start 12:08:20 CET, gate 36 s, busy 0.0169, load/core 0.0472 -> 0.0589, contended 0, wall 16.91 s
+  A directag I3 t32 rep 1: start 12:43:05 CET, gate 1808 s, busy 0.1797, load/core 0.0532 -> 0.0475, contended 1, wall 36.82 s
+  A fastag I3 t32 rep 1: start 13:11:21 CET, gate 1659 s, busy 0.0172, load/core 0.0557 -> 0.0557, contended 0, wall 1.26 s
+  warmup directag2 T3 t128 rep 0: start 14:23:07 CET, gate 275 s, busy 0.0023, load/core 0.1945 -> 0.0891, contended 0, wall 47.55 s
+contended reps (PREREG 6.6; dropped by the frozen sensitivity check 7.9):
+  A directag I1 32 rep 3: amend3-1007 r1 4.76, r2 6.52, r3 5.54 (median 5.54); amend2-0718 r1 4.82, r2 4.84, r3 4.89 (median 4.84); the contended rep is the median rep
+  A directag I3 32 rep 1: amend3-1007 r1 36.82, r2 36.68, r3 34.61 (median 36.68); amend2-0718 r1 35.41, r2 34.75, r3 34.99 (median 34.99); the contended rep is not the median rep
+variant drop: 450 rows
+variant rep1: 451 rows
+variant rep2: 451 rows
