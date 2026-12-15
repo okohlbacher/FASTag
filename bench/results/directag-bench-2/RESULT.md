@@ -70,8 +70,8 @@ DirecTag/FASTag ratios, median (range over the runs), from `classes.tsv` and `ra
   12 runs (median 1.1×; `b2.tsv`), under the 1.5× that would have added a note.
 - **B1** (FASTag on the mzML of O1–O3, I1–I3 and A2): 0.53× to 1.2× its MGF wall time (`b1.tsv`). DirecTag cannot
   read these mzML files, so this gives no two-tool ratio on mzML (§4).
-- **Sensitivity** (§7.9): two DirecTag reps ran `contended` (below), so I1 and I3 leave the cohort without busy-node
-  repetitions, which keeps 10 runs. Its 128-thread median wall ratio is 29×, the same as the primary one (29.477 in
+- **Sensitivity** (§7.9): two DirecTag reps ran `contended` (below), so the cohort without busy-node repetitions drops I1
+  and I3 and keeps 10 runs. Its 128-thread median wall ratio is 29×, the same as the primary one (29.477 in
   both), so the wording carries no note.
 - **Tag identity** (amendment 3, decides nothing): the 247 FASTag rows of `raw.tsv` (19 warm-ups, 144 in arm A, 84 in
   arm B1) joined on (arm, id, input, threads, rep) with those of `amend1-1218` and with those of `amend2-0718`: 247
@@ -143,7 +143,7 @@ The frozen paragraph, as `summarize.py` wrote it ([HEADLINE.md](results/amend2-0
 > 12×). On one core the wall-time ratio was 2.9× (O1) to 9.6× (Q2) (median 4.8×). FASTag used more peak memory than
 > DirecTag on O1 (threads 128), Q1 (threads 8, 32, 128).
 
-The README and the project page shorten it under §7.6 (class list and run names dropped, no qualifier dropped):
+At that release, the README and the project page shortened it under §7.6 (class list and run names dropped, no qualifier dropped):
 
 > On 12 selected public ProteomeXchange runs from five instrument classes, tagged from identical MGF files written
 > before timing (conversion not timed), with DirecTag's settings and both tools on the same 128 cores of one node, the
@@ -209,7 +209,7 @@ The frozen paragraph, as `summarize.py` wrote it ([HEADLINE.md](results/amend1-1
 > 12×). On one core the wall-time ratio was 2.8× (O1) to 9.5× (Q2) (median 4.7×). FASTag used more peak memory than
 > DirecTag on O1 (threads 128), Q1 (threads 32, 128).
 
-The README and the project page shorten it under §7.6 (class list and run names dropped, no qualifier dropped):
+At that release, the README and the project page shortened it under §7.6 (class list and run names dropped, no qualifier dropped):
 
 > On 12 selected public ProteomeXchange runs from five instrument classes, tagged from identical MGF files written
 > before timing (conversion not timed), with DirecTag's settings and both tools on the same 128 cores of one node, the

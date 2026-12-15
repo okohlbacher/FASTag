@@ -2741,7 +2741,8 @@ History: thread scaling at default parameters was last measured with FASTag
 Exactive TMT8, 47,470 profile MS2): mzML 12.4 s / 0.46 GB at 16 threads and
 7.61 s / 0.88 GB at 128; mzPeak 4.19 s / 1.15 GB and 1.28 s / 2.66 GB with
 1.6's own mzPeak reader (since 1.8 mzPeak is read through OpenMS, see
-[mzPeak](#mzpeak)). Not re-measured since.
+[mzPeak](#mzpeak)). For FASTag 1.23.1 at the defaults on PXD064064, see
+[formats-1.23.1](bench/results/formats-1.23.1/RESULT.md).
 
 The two containers return the same tags on centroided input. On **profile**
 MS2, as in that PXD000865 run, they do not, and the times are not comparable either: the
