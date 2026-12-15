@@ -5,10 +5,12 @@ any timing, amendment 1 (§12) at tag `prereg/directag-bench-2a` (commit dcdb085
 at tag `prereg/directag-bench-2b` (commit 25080e3e) and amendment 3 (§12, FASTag 1.23.1) at tag
 `prereg/directag-bench-2c` (commit a19d97ef). `SHA256SUMS` lists the frozen files (`PREREG.md`, `runs.tsv`,
 `stage2.sh`, `bench2.sh`, `summarize.py`, `candidates-probe.tsv`); the harness checks them before it measures. Node:
-dax (2× AMD EPYC 9654, 384 logical CPUs, node-local NVMe). Every ratio below is taken from the outputs of the frozen
+dax (2× AMD EPYC 9654, 384 logical CPUs, node-local NVMe). The ratios below come from the outputs of the frozen
 `summarize.py` in [results/amend3-1007](results/amend3-1007/) (FASTag 1.23.1),
 [results/amend2-0718](results/amend2-0718/) (FASTag 1.23.0) and [results/amend1-1218](results/amend1-1218/) (FASTag
-1.21.6); run times and gate records come from each session's `raw.tsv`.
+1.21.6). The figures without A2 and the weighting check are computed from those outputs' `ratios.tsv` and
+`classes.tsv`, and the incident check of amend3-1007 from variant records ([incident-1007](incident-1007/)), as stated
+where they appear. Run times and gate records come from each session's `raw.tsv`.
 
 ## Result for FASTag 1.23.1 (session amend3-1007)
 
@@ -26,13 +28,17 @@ amendment 3 names, so §7.5 gives the general wording and does not mark it provi
 the 1.23.0 wording in the README and on the project page, named as that of FASTag 1.23.1; the 1.23.0 and 1.21.6
 results below stay as the records of those releases.
 
-Shortened under §7.6 for the README and the project page (class list and run names dropped, no qualifier dropped):
+Shortened under §7.6 (class list and run names dropped, no qualifier dropped):
 
 > On 12 selected public ProteomeXchange runs from five instrument classes, tagged from identical MGF files written
 > before timing (conversion not timed), with DirecTag's settings and both tools on the same 128 cores of one node, the
 > DirecTag 1.4.21142/FASTag 1.23.1 wall-time ratio was 2.3× to 65× (median 29×), and the DirecTag/FASTag peak-memory
 > ratio 0.84× to 16× (median 12×). On one core the wall-time ratio was 2.8× to 9.6× (median 4.8×). FASTag used more
 > peak memory than DirecTag on two small runs, one at 32 threads and one at 32 and 128 threads.
+
+The project page uses this paragraph with the tool versions named in its lead sentence instead of in the ratio, and
+with DirecTag's settings, the node's CPUs and "(under 100 MB for both tools)" added. The README and
+doc/BENCHMARK-DirecTag.md use it with the run names kept in the last sentence (O1 and Q1, with their peak memory).
 
 The two runs are O1 (PXD000001, 6,103 MGF blocks; 86.5 MiB against DirecTag's 84.0 MiB at 32 threads; both 84.0 MiB
 at 128 threads) and Q1 (PXD069532, 11,509 blocks; 69 and 75 MiB against 63 MiB at 32 and 128 threads). No other
@@ -104,10 +110,15 @@ from §3.
 - **Could it change the wording?** (a check that is not preregistered) Other load can only lengthen a run, and the
   overlapping rep was already the fastest of its cell, so without the disturbance the cell value and every ratio would
   be the same. The frozen `summarize.py`, run unchanged on copies of the records in which that rep's measurements are
-  replaced by those of rep 1 or of rep 2, writes the same paragraph word for word. With the rep left out, T3's cell
-  has two reps and is invalid (§7.1), so T3 leaves the cohort and §7.5 gives no general wording; the other 11 runs give
-  27× (2.3–65) at 128 threads, 4.9× (2.8–9.6) on one core and 12× (0.84–16) peak memory. That change comes from
-  removing a run, not from the measurement.
+  replaced by those of rep 1 or of rep 2, writes the same paragraph word for word. With the rep left out, T3's cell has
+  two reps and is invalid (§7.1), so T3 leaves the cohort and §7.5 gives no general wording; the other 11 runs give 27×
+  (2.3–65) at 128 threads, 4.9× (2.8–9.6) on one core and 12× (0.84–16) peak memory. That change comes from removing a
+  run, not from the measurement. Record: [incident-1007](incident-1007/). `incident.py` finds the runs that met the
+  other job (`incident.out`) and writes the three variant folders from results/amend3-1007 (`python3
+  incident-1007/incident.py results/amend3-1007/raw.tsv results/amend2-0718/raw.tsv results/amend1-1218/raw.tsv <dir>`;
+  their sha256 in `variants.sha256`); `run_incident_sens.sh` ran the frozen `summarize.py` of tag
+  `prereg/directag-bench-2c` on each (`run_incident_sens.out`), and `out-drop/`, `out-rep1/` and `out-rep2/` hold its
+  outputs.
 
 **Other load.** Between 10:39 and 13:11 CET the CPUs of the next run or their SMT siblings were often 5 % busy or
 more, and the gate held 24 runs for more than 10 s (two more waited longer than 10 s outside that period: 20 s at
