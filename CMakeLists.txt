@@ -6,7 +6,7 @@
 # 3.28: the floor .github/env/openms.yml (and so every CI and release build)
 # guarantees; README, BUILDING.md and BOM.md state the same.
 cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
-project(FASTag VERSION 1.23.0 LANGUAGES CXX)
+project(FASTag VERSION 1.23.1 LANGUAGES CXX)
 # Policy CMP0155 (NEW from 3.28) would scan every C++23 source for module
 # imports, which needs clang-scan-deps beside clang; FASTag uses no modules.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -46,6 +46,57 @@ if(OpenMS_VERSION VERSION_LESS 3.7 OR NOT TARGET OpenMS_CLI)
   message(FATAL_ERROR "FASTag needs OpenMS >= 3.7 with OpenMS_CLI (found ${OpenMS_VERSION}).")
 endif()
 message(STATUS "FASTag: using OpenMS ${OpenMS_VERSION} (${OpenMS_DIR})")
+# PeakFileOptions::setSkipPeaksMSLevels (OpenMS/OpenMS#11084): mzPeak input then does not convert the MS1 peaks,
+# which FASTag never reads. An OpenMS without it still builds FASTag (the peaks are decoded and dropped).
+include(CheckCXXSourceCompiles)
+unset(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS CACHE) # (checked on every configure: the OpenMS may have changed)
+# the imported target: try_compile() takes an ALIAS (OpenMS) only from CMake 3.29
+if(TARGET OpenMS::OpenMS)
+  set(CMAKE_REQUIRED_LIBRARIES OpenMS::OpenMS)
+else()
+  set(CMAKE_REQUIRED_LIBRARIES OpenMS)
+endif()
+check_cxx_source_compiles("#include <OpenMS/FORMAT/OPTIONS/PeakFileOptions.h>
+int main() { OpenMS::PeakFileOptions o; o.setSkipPeaksMSLevels({1}); return o.containsSkipPeaksMSLevel(1) ? 0 : 1; }"
+  FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
+# OnDiscMzPeakExperiment (an OpenMS with random access to mzPeak spectra): mzPeak input can then be read by index,
+# each tagging thread through its own reader (MzPeakRandomAccess, FASTAG_MZPEAK_PATH=random; the default is the
+# stream). Without it, the stream only. CI's OpenMS (ci.yml OPENMS_REF, the head of OpenMS/OpenMS#11233 since
+# 1.23.1) has it, so CI compiles MzPeakRandomAccess and runs mzpeak_random_test and mzpeak_passes_test (which runs
+# every scenario by index too); the pin of 1.22.0-1.23.0, efc0382897, had none.
+unset(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS CACHE)
+check_cxx_source_compiles("#include <OpenMS/FORMAT/OnDiscMzPeakExperiment.h>
+int main() { OpenMS::OnDiscMzPeakExperiment e; return e.isOpen() ? 1 : 0; }"
+  FASTAG_HAVE_MZPEAK_RANDOM_ACCESS)
+# An OpenMS whose MzPeakFile keeps each decoding thread's reader across batches (OpenMS 79ddabaf59): mzPeak input may
+# then decode with up to 64 threads (src/FASTag.cpp, mzpeak_decode_threads). Without it MzPeakFile rebuilds every
+# thread's reader for each batch, more decoding threads read slower (dax, 64 threads, pin-like OpenMS: 10.7 s with
+# cap 64 against 4.4 s with 8), and FASTag keeps 8. 79ddabaf59 changed no installed header (its
+# Spectra::metadata_map() is in the vendored mzPeak library, whose headers are never installed), so this checks a
+# stand-in: MzPeakFile::setSpectrumIndices() (OpenMS 375426dc46). Nothing in the code ties the two; the only link is
+# that 375426dc46 sits after 79ddabaf59 on the same OpenMS branch (OpenMS/OpenMS#11233, not yet in develop). An
+# OpenMS with the readers but without the method keeps 8: slower at 32 threads and up, never wrong. CI's OpenMS has
+# both since 1.23.1 (the pin of 1.22.0-1.23.0, efc0382897, had neither). Replace this check with a marker of
+# 79ddabaf59 itself once it is upstream.
+unset(FASTAG_HAVE_MZPEAK_PERSISTENT_READERS CACHE)
+check_cxx_source_compiles("#include <OpenMS/FORMAT/MzPeakFile.h>
+int main() { OpenMS::MzPeakFile f; f.setSpectrumIndices({0}); return f.hasSpectrumIndices() ? 0 : 1; }"
+  FASTAG_HAVE_MZPEAK_PERSISTENT_READERS)
+unset(CMAKE_REQUIRED_LIBRARIES)
+if(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
+  add_compile_definitions(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
+else()
+  message(WARNING "FASTag: this OpenMS has no PeakFileOptions::setSkipPeaksMSLevels; mzPeak input converts the MS1 peaks it drops")
+endif()
+if(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS)
+  add_compile_definitions(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS)
+endif()
+if(FASTAG_HAVE_MZPEAK_PERSISTENT_READERS)
+  add_compile_definitions(FASTAG_HAVE_MZPEAK_PERSISTENT_READERS)
+  message(STATUS "FASTag: mzPeak decodes with up to 64 threads (OpenMS has MzPeakFile::setSpectrumIndices)")
+else()
+  message(STATUS "FASTag: mzPeak decodes with up to 8 threads (OpenMS has no MzPeakFile::setSpectrumIndices)")
+endif()
 
 # OpenMP, declared rather than inherited.
 #
@@ -1297,6 +1348,19 @@ if(FASTAG_BUILD_TESTS)
                              FASTAG_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures")
   add_test(NAME mzpeak_stream_test COMMAND mzpeak_stream_test)
   set_tests_properties(mzpeak_stream_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  # mzPeak read by index (MzPeakRandomAccess, FASTAG_MZPEAK_PATH=random) against the stream, spectrum by spectrum:
+  # take() from several threads with a mask, the copies, read(), the acquisition probe and the screen against the
+  # stream's passes, and the errors of an unreadable or damaged archive. SKIPs without OnDiscMzPeakExperiment.
+  add_executable(mzpeak_random_test test/mzpeak_random_test.cpp src/MzPeakStream.cpp)
+  target_link_libraries(mzpeak_random_test PRIVATE fastag_core)
+  if(OpenMP_CXX_FOUND)
+    target_link_libraries(mzpeak_random_test PRIVATE OpenMP::OpenMP_CXX)
+  endif()
+  target_compile_definitions(mzpeak_random_test PRIVATE
+                             FASTAG_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures")
+  add_test(NAME mzpeak_random_test COMMAND mzpeak_random_test)
+  set_tests_properties(mzpeak_random_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # The mzML fast path against OpenMS itself: the tag TSV carries neither RT
   # nor precursor charge, so only a direct field-by-field comparison proves

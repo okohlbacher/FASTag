@@ -931,10 +931,12 @@ owner-only signing, a conda lock.
 # CI: the OpenMS pin
 
 FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.yml` (the two move in lockstep).
-It is `efc0382897d4f8c3af48f6cf02cc29228392c656`: OpenMS develop at the merge of the mzPeak CV terms
+It is `cabcbfec42b1d0c00a3f45edaea995f180acfbc9`: the head of OpenMS/OpenMS#11233 (not yet merged; `OPENMS_PR` is `11233`), develop
+`867bb4a556` plus that pull request's mzPeak reading changes (decode-ahead, persistent per-thread readers, reads by
+index, MS levels without peaks, OpenMS/OpenMS#11084); FASTag 1.23.1 is the first release on it. Before it,
+`efc0382897d4f8c3af48f6cf02cc29228392c656` (FASTag 1.22.0 to 1.23.0): OpenMS develop at the merge of the mzPeak CV terms
 (OpenMS/OpenMS#11069, squash-merged 2026-12-08: `MzPeakFile::store()` writes the data file content, MS:1000524,
-and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `software_must` warnings are gone), not a
-later develop commit; FASTag 1.22.0 is the first release on it. FASTag 1.19.0 to 1.21.6 were built on
+and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `software_must` warnings are gone). FASTag 1.19.0 to 1.21.6 were built on
 `685e02901ade751836c3ea899c12a2268be579fe`, the merge of the mzQC reader (OpenMS/OpenMS#11039, squash-merged
 2026-12-03). FASTag 1.18.0 and 1.18.1 were built on
 `8024a93964`, that pull request's head before its last commit (an MSVC C4100 build fix) plus develop `db4a504491`
@@ -986,7 +988,9 @@ later develop commit; FASTag 1.22.0 is the first release on it. FASTag 1.19.0 to
      ("windows-x64 build"), both at aa664c91; macOS from 47274146965 ("macos-arm64 build") at 72e0cf02, after the
      Studio's OpenMS build was fixed (#231). efc0382897's: main run 48069301309 at 3615a32f (the merge of #342):
      linux-x64 from job "linux-x64", linux-arm64 from "linux-arm64 build", macos-arm64 from "macos-arm64 build"
-     (relocatable: no absolute LC_RPATH); Windows from main run 48069301061, "windows-x64 build". `gh run view
+     (relocatable: no absolute LC_RPATH); Windows from main run 48069301061, "windows-x64 build". cabcbfec42's: main
+     run 49392914633 at dc095008 (the merge of #359), jobs "linux-x64 build", "linux-arm64 build" and "macos-arm64
+     build"; Windows from main run 49392914861, "windows-x64 build". `gh run view
      --log` needs a finished run; for a finished job of a running one, `gh api --allow-escape-sequences
      repos/<owner>/<repo>/actions/jobs/<job>/logs` (a job still running answers BlobNotFound, 2026-12-08).
   A main push fails when its own OpenMS cache save did not land (step "OpenMS cache saved": the key must be in

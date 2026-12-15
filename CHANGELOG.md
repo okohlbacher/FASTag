@@ -1,5 +1,101 @@
 # Changelog
 
+## 1.23.1 (2026-12-15)
+
+mzPeak input is faster, most of all at many threads: on node dax, a 166,697-spectrum archive is tagged in 1.05 s
+instead of 5.43 s at 64 threads, and in 26.5 instead of 29.9 s at 1 thread (see Changed). FASTag now builds against OpenMS at the head of
+OpenMS/OpenMS#11233 (`cabcbfec42`), whose mzPeak reading changes let FASTag's own mzPeak changes below work in the
+release builds. The tags and every other output are byte-identical to 1.23.0, except the OpenMS version an
+`-out_spectra` mzPeak archive records in `mzpeak_index.json` (as at every move of the OpenMS pin; its Parquet members
+are identical).
+
+### Changed
+
+- **OpenMS pin: the head of OpenMS/OpenMS#11233 (`cabcbfec42`), not yet merged.** Develop `867bb4a556` (11 develop
+  commits after the previous pin `efc0382897`) plus that pull request's mzPeak reading changes: the next batch is
+  decoded while the consumer takes one; each decoding thread keeps its reader across batches; reads of one archive
+  share its open index; the spectrum extras and the run settings are read beside the metadata map, which is built
+  faster (its first pass in four row ranges); `MetaInfoRegistry` looks up registered names without a lock; the
+  decode pool grows large blocks with `mremap`; spectra can be read by position (`MzPeakFile::setSpectrumIndices`,
+  `OnDiscMzPeakExperiment`); and chosen MS levels can be read without peaks
+  (`PeakFileOptions::setSkipPeaksMSLevels`, OpenMS/OpenMS#11084). With the FASTag changes below, measured on node dax
+  (PXD064064 `1st_DDA_phospho_0_4`, 166,697 spectra; one warm-up, then 5 interleaved runs per arm, medians, 1 thread
+  3 runs; 1.23.0 / 1.23.1):
+
+  | input | threads | wall s | CPU-s | peak RSS GiB |
+  |---|---|---|---|---|
+  | mzPeak, point | 1 | 29.88 / 26.47 | 37.6 / 31.3 | 2.12 / 1.79 |
+  | mzPeak, point | 8 | 7.13 / 4.16 | 49.8 / 40.2 | 2.43 / 1.87 |
+  | mzPeak, point | 16 | 5.65 / 2.35 | 48.4 / 40.8 | 2.48 / 2.35 |
+  | mzPeak, point | 64 | 5.43 / 1.05 | 69.0 / 52.5 | 2.59 / 2.39 |
+  | mzPeak, point | 128 | 6.01 / 1.02 | 102.2 / 50.8 | 2.59 / 2.42 |
+  | mzPeak, chunked | 1 | 30.28 / 26.48 | 40.9 / 31.7 | 2.17 / 2.05 |
+  | mzPeak, chunked | 8 | 7.97 / 4.06 | 71.2 / 41.9 | 2.90 / 2.26 |
+  | mzPeak, chunked | 16 | 8.24 / 2.32 | 75.7 / 43.3 | 2.91 / 2.52 |
+  | mzPeak, chunked | 64 | 8.16 / 1.08 | 101.4 / 63.6 | 2.91 / 2.48 |
+  | mzPeak, chunked | 128 | 8.81 / 1.09 | 135.3 / 61.7 | 3.35 / 2.43 |
+  | mzML | 8 | 3.83 / 3.77 | 29.3 / 29.2 | 0.62 / 0.61 |
+  | mzML | 64 | 0.90 / 0.73 | 30.5 / 30.1 | 0.62 / 0.62 |
+  | mzPeak, point, 32,513 spectra | 64 | 0.90 / 0.47 | 15.6 / 16.1 | 0.78 / 0.67 |
+
+  The mzML gain at 64 threads comes from the tag table's writer (below). Every `-out` was byte-identical (122 runs).
+- **mzPeak input: MS1 spectra without peaks.** FASTag never reads MS1 peaks; the tagging stream and the spectrum
+  reads now ask OpenMS for the MS1 spectra without peaks (CMake detects `PeakFileOptions::setSkipPeaksMSLevels`;
+  without it, nothing changes). A corrupt MS1 peak array (e.g. m/z and intensity counts that differ) is no longer
+  read, so an archive that is intact elsewhere no longer exits 3. Under `FASTAG_TIMING`, a pass that hands out only
+  MS1 no longer counts in `FASTAG_MZPEAK peak_passes`, and a new line `FASTAG_MZPEAK_MS1 with_peaks=<n>` counts the
+  MS1 spectra OpenMS handed out with peaks (0 with the option).
+- **mzPeak input: the tagging stream reads ahead during the acquisition check.** It held at most threads x 256 +
+  4,096 spectra, so it stopped after the first 20,000-40,000 and waited until the acquisition check's own pass was
+  done. Above 8 threads it now reads on until tagging starts, with half the decoding threads, up to a memory budget:
+  1/8 of the memory the process may use (the physical memory, or a lower cgroup or `SLURM_MEM_PER_NODE` limit), at
+  most 2 GiB. A spectrum read wakes only the thread waiting for it. Under `FASTAG_TIMING`, a new line
+  `FASTAG_MZPEAK_STREAM` says when the stream reached its budget, how far it had read when the tagging loop began, and
+  when it ended.
+- **mzPeak input: up to 64 decoding threads.** Every mzPeak pass of a tagging run (the stream, the metadata pass,
+  the probe's peak pass, `-out_spectra`) decodes with `-threads` threads, at most 64 (`-probe_input` and
+  `-dump_spectrum` keep 8). This needs an OpenMS whose `MzPeakFile` keeps each decoding thread's reader across
+  batches; CMake checks for `MzPeakFile::setSpectrumIndices()`, which comes with it, sets
+  `FASTAG_HAVE_MZPEAK_PERSISTENT_READERS` and prints the cap it chose; any other OpenMS keeps 8 (there more decoding
+  threads read slower). Where the tagging threads fill the processors the process may use (its CPU affinity, e.g.
+  `taskset` or a batch job's CPU set), the decoding threads get the processors left, but at least half of `-threads`
+  and at least 8.
+- **mzPeak input: the stream hands spectra over without a lock or an allocation per spectrum.** The reader moves
+  each spectrum into a slot of a preallocated block of 256, a tagging thread claims its slot with one atomic
+  exchange, and the lock is taken only to wait.
+- **mzPeak input: reading by index, as an option (`FASTAG_MZPEAK_PATH=random`).** FASTag can read an mzPeak archive
+  by index, as it reads an indexed mzML: each tagging thread reads the spectra it tags through a reader of its own
+  (`OnDiscMzPeakExperiment`), and the reads before the loop (the acquisition check's probe, the ion-trap screen and
+  its candidates' peaks, the tolerance probe's spectra) read only the spectra they need: a run opens its archive once
+  and decodes its peaks once, `-out_spectra` included. The stream stays the default (`FASTAG_MZPEAK_PATH` unset or
+  `stream`): by index the loop starts sooner and the run takes less CPU time, but the run as a whole is not faster.
+  `FASTAG_MZPEAK_PATH=random` in a build without `OnDiscMzPeakExperiment` warns and streams; another value warns and
+  is ignored. Under `FASTAG_TIMING`, a line `FASTAG_MZPEAK_PATH stream|random` names the path. stderr by index: a
+  damaged peak array is reported as `error reading mzPeak spectrum:` where the stream says `error reading mzPeak
+  spectra:` (exit 3 either way). By index a run decodes only the spectra it reads, so damage in the peaks of spectra
+  outside a `-subsample` mask goes unnoticed, as with an indexed mzML. The tolerance probe reads nothing under
+  `-tolerance_by_analyzer` (the default), whose per-analyser tolerance withholds its only outcome, a warning, for
+  every input but MGF: the stream no longer keeps its 64 copies then.
+- **Every input: the tag table is written while the run is tagged, not block by block.** The writing thread wrote a
+  block of 65,536 spectra only once the last of them was tagged, so a run's last block was written after the
+  tagging loop while every tagging thread waited. It now writes each spectrum's rows as soon as that spectrum and
+  every one before it are tagged, and sleeps 1 ms when it has caught up. Under `FASTAG_TIMING`, `write=` (the
+  loop's wait for the writing thread) drops accordingly.
+
+### Fixed
+
+- **stderr of an mzPeak run: numbers after the probe-pass line had 2 significant digits.** The line
+  `Tolerance by analyzer: mzPeak probe pass <s> s` set `std::cerr` to 2 significant digits and did not set it back,
+  so every number FASTag wrote to `std::cerr` directly after it had 2 too (OpenMS's log lines were not affected): the
+  run's `Tolerance by analyzer: <n> ion-trap MS2 tagged at <x> Da, <m> other MS2 at <y> ppm` line
+  (`-fragment_tolerance_itms 0.125` printed as `0.12`, `-fragment_tolerance 12.5` as `12`, 150 as `1.5e+02`) and
+  every `FASTAG_TIMING` value. The precision is now restored after the line; `-out` and every output file are
+  byte-identical. Test: `mzpeak_tolerance_by_analyzer` compares the summary line of an mzPeak run with 3-digit
+  tolerances with the mzML run's.
+- **mzPeak input: out of memory at the start of the stream.** If the stream's block table could not be allocated,
+  FASTag crashed (SIGSEGV) instead of exiting 3; a failure to grow its list of retired blocks ended the process
+  instead of failing the run.
+
 ## 1.23.0 (2026-12-14)
 
 mzPeak input is faster, and tagging is faster on every input. Every output is byte-identical to 1.22.0 but one: in an `-out_spectra` `.mzML` written from
