@@ -528,11 +528,11 @@ is tagged as read; `-pick_profile off` switches picking off for mzPeak too.
 commit above):
 
 - Reading is slower than reading the same run as mzML above one thread. On one
-  Orbitrap run (PXD064064, 166,697 spectra) at the defaults, FASTag 1.23.0 took
-  7.1x (point) and 10x (chunked) the mzML wall time at 128 threads (6.0 and 8.8 s
-  against 0.84 s), 1.8x and 2.1x at 8 threads, and 1.04x and 1.06x at 1 thread,
-  with the same tags (two AMD EPYC 9654;
-  [formats-1.23.0](bench/results/formats-1.23.0/RESULT.md)).
+  Orbitrap run (PXD064064, 166,697 spectra) at the defaults, FASTag 1.23.1 took
+  1.5x (point) and 1.6x (chunked) the mzML wall time at 128 threads (1.03 and
+  1.08 s against 0.69 s), 1.1x at 8 threads and 0.93x at 1 thread, with the
+  same tags (two AMD EPYC 9654;
+  [formats-1.23.1](bench/results/formats-1.23.1/RESULT.md)).
 - `-subsample` reads the whole archive and
   drop the spectra not chosen; they cannot skip ahead.
 - `-out_spectra` with an mzPeak input reads the archive once more, with its
@@ -2662,33 +2662,33 @@ walks through it and through PXD000001 with the expected results.
 
 ## Performance
 
-**FASTag 1.23.0 against DirecTag 1.4.21142 on 12 public runs** (preregistered
+**FASTag 1.23.1 against DirecTag 1.4.21142 on 12 public runs** (preregistered
 benchmark [directag-bench-2](bench/results/directag-bench-2/RESULT.md) with its
-amendments 1 and 2, measured on 2026-12-14 on one node with two AMD EPYC 9654). On 12
+amendments 1 to 3, measured on 2026-12-15 on one node with two AMD EPYC 9654). On 12
 selected public ProteomeXchange runs from five instrument classes, tagged from
 identical MGF files written before timing (conversion not timed), with DirecTag's
 settings and both tools on the same 128 cores of one node, the DirecTag
-1.4.21142/FASTag 1.23.0 wall-time ratio was 2.4× to 59× (median 27×), and the
+1.4.21142/FASTag 1.23.1 wall-time ratio was 2.3× to 65× (median 29×), and the
 DirecTag/FASTag peak-memory ratio 0.84× to 16× (median 12×). On one core the
-wall-time ratio was 2.9× to 9.6× (median 4.8×). FASTag used more peak memory than
-DirecTag on two small runs: O1 (PXD000001) at 128 threads and Q1 (PXD069532) at 8, 32
-and 128 threads (87 MiB against 84 MiB; 69, 69 and 75 MiB against 67, 63 and 63 MiB).
+wall-time ratio was 2.8× to 9.6× (median 4.8×). FASTag used more peak memory than
+DirecTag on two small runs: O1 (PXD000001) at 32 threads and Q1 (PXD069532) at 32
+and 128 threads (86.5 MiB against 84.0 MiB; 69 and 75 MiB against 63 MiB).
 
 DirecTag/FASTag ratios per instrument class, median (range over the class's runs):
 
 | class (runs) | wall time, 128 threads | wall time, 1 thread | peak memory, 128 threads |
 |---|---|---|---|
-| Orbitrap HCD (3) | 23× (3.2–35) | 4.1× (2.9–4.7) | 11× (0.97–14) |
-| ion-trap CID (3) | 21× (8.1–34) | 8.2× (6.3–8.7) | 12× (5.7–13) |
-| timsTOF ddaPASEF (3) | 30× (22–46) | 4.8× (4.5–4.9) | 12× (9.8–16) |
-| Q-TOF (2) | 17× (2.4–32) | 6.6× (3.6–9.6) | 7.0× (0.84–13) |
-| Orbitrap Astral (1, A2) | 59× | 5.0× | 14× |
-| **all 12 runs** | **27× (2.4–59)** | **4.8× (2.9–9.6)** | **12× (0.84–16)** |
-| the 11 runs without A2 | 23× (2.4–46) | 4.8× (2.9–9.6) | 12× (0.84–16) |
+| Orbitrap HCD (3) | 27× (3.2–38) | 4.1× (2.8–4.7) | 11× (1.0–14) |
+| ion-trap CID (3) | 22× (8.6–39) | 8.2× (6.2–8.5) | 12× (5.6–14) |
+| timsTOF ddaPASEF (3) | 33× (24–54) | 4.8× (4.5–4.9) | 12× (9.7–16) |
+| Q-TOF (2) | 17× (2.3–32) | 6.6× (3.6–9.6) | 7.1× (0.84–13) |
+| Orbitrap Astral (1, A2) | 65× | 5.0× | 14× |
+| **all 12 runs** | **29× (2.3–65)** | **4.8× (2.8–9.6)** | **12× (0.84–16)** |
+| the 11 runs without A2 | 27× (2.3–54) | 4.8× (2.8–9.6) | 12× (0.84–16) |
 
-At 128 threads the wall-time ratio was larger on larger runs: median 8.1× on the
-five small runs (under 50,000 MS2 in the MGF), 30× on the five medium runs and 41× on
-the two large runs (over 150,000); on one core it was not (6.3×, 4.9× and 4.7×). A2,
+At 128 threads the wall-time ratio was larger on larger runs: median 8.6× on the
+five small runs (under 50,000 MS2 in the MGF), 33× on the five medium runs and 46× on
+the two large runs (over 150,000); on one core it was not (6.2×, 4.9× and 4.7×). A2,
 the only Astral run, was picked by a fixed rule after the first session's timings
 had been read (it replaced A1, a DIA run that FASTag refuses), so the figures without
 it are given as well, as the amendment requires. The panel was picked by hand: these
@@ -2703,30 +2703,34 @@ threads, pinned to the same cores for both tools; one uncounted warm-up, median 
 3 runs; wall time and peak RSS of the whole run from `/usr/bin/time -v`. Protocol,
 run list, frozen scripts and digests:
 [PREREG.md](bench/results/directag-bench-2/PREREG.md) (tags `prereg/directag-bench-2`,
-`prereg/directag-bench-2a` and `prereg/directag-bench-2b`); per-run rows, ratios and
-summaries of every session, and the staging logs:
-[bench/results/directag-bench-2](bench/results/directag-bench-2/RESULT.md).
+`prereg/directag-bench-2a`, `prereg/directag-bench-2b` and `prereg/directag-bench-2c`);
+per-run rows, ratios and summaries of every session, and the staging logs:
+[bench/results/directag-bench-2](bench/results/directag-bench-2/RESULT.md). During the
+1.23.1 session another job ran on the node for about five minutes, contrary to the
+protocol; it overlapped the last 18 s of one DirecTag run, the fastest of its three
+repetitions, so no median changed (see the record).
 
-**One large run (not part of the panel above).** FASTag 1.23.0 (measured on
-2026-12-14) against DirecTag 1.4.21142 (measured on 2026-12-13), on the same node (384
+**One large run (not part of the panel above).** FASTag 1.23.1 (measured on
+2026-12-15) against DirecTag 1.4.21142 (measured on 2026-12-13), on the same node (384
 hardware threads, node-local NVMe, load per core below 0.25 before every run), 128
 threads, DirecTag's settings (tag length 3, 50 tags, 100 peaks, no gaps, no
 deisotoping, 0.02 Da), warm page cache, one uncounted FASTag warm-up, median of 3 runs,
 wall time and peak RSS from `/usr/bin/time -v`, end to end including reading the
 input and writing the tags:
 
-| data set | FASTag 1.23.0 | DirecTag 1.4.21142 |
+| data set | FASTag 1.23.1 | DirecTag 1.4.21142 |
 |---|---|---|
-| [PXD047793](https://www.ebi.ac.uk/pride/archive/projects/PXD047793) timsTOF, diaTracer pseudo-DDA mzML, 24.7 GB | **5.48 s, 496 MB**, 62,347,705 tags | 658.80 s, 69.9 GB |
-| [PXD028735](https://www.ebi.ac.uk/pride/archive/projects/PXD028735) raw diaPASEF mzML, 32.3 GB (`-acquisition_check warn`) | **4.55 s, 1.4 GB**, 864,815 tags | 387.71 s, reads 0 spectra |
+| [PXD047793](https://www.ebi.ac.uk/pride/archive/projects/PXD047793) timsTOF, diaTracer pseudo-DDA mzML, 24.7 GB | **5.54 s, 496 MB**, 62,347,705 tags | 658.80 s, 69.9 GB |
+| [PXD028735](https://www.ebi.ac.uk/pride/archive/projects/PXD028735) raw diaPASEF mzML, 32.3 GB (`-acquisition_check warn`) | **4.60 s, 1.4 GB**, 864,815 tags | 387.71 s, reads 0 spectra |
 
 On this one 3-million-spectrum timsTOF run (PXD047793, 24.7 GB), both tools at 128
-threads on the same node, DirecTag took 120 times the wall time and 141 times the
+threads on the same node, DirecTag took 119 times the wall time and 141 times the
 peak memory of FASTag. That ratio is for this run, not a general figure: the gap
 depends on the file, the instrument and the thread count (see the 12-run panel
 above). Harnesses, per-run rows, input sha256 and the release digest:
-[bench/results/site-why-1.23.0](bench/results/site-why-1.23.0/RESULT.md); earlier
-records: [site-why-1.21.3](bench/results/site-why-1.21.3/RESULT.md),
+[bench/results/site-why-1.23.1](bench/results/site-why-1.23.1/RESULT.md); earlier
+records: [site-why-1.23.0](bench/results/site-why-1.23.0/RESULT.md),
+[site-why-1.21.3](bench/results/site-why-1.21.3/RESULT.md),
 [site-why-1.15.0](bench/results/site-why-1.15.0/RESULT.md) and
 [site-why-1.14.0](bench/results/site-why-1.14.0/RESULT.md).
 Accuracy at these settings and at the defaults: see [Validation](#validation).
@@ -2736,8 +2740,8 @@ History: thread scaling at default parameters was last measured with FASTag
 [PXD000865](https://www.ebi.ac.uk/pride/archive/projects/PXD000865) (Q
 Exactive TMT8, 47,470 profile MS2): mzML 12.4 s / 0.46 GB at 16 threads and
 7.61 s / 0.88 GB at 128; mzPeak 4.19 s / 1.15 GB and 1.28 s / 2.66 GB with
-1.6's own mzPeak reader (since 1.8 mzPeak is read through OpenMS and is
-slower, see [mzPeak](#mzpeak)). Not re-measured since.
+1.6's own mzPeak reader (since 1.8 mzPeak is read through OpenMS, see
+[mzPeak](#mzpeak)). Not re-measured since.
 
 The two containers return the same tags on centroided input. On **profile**
 MS2, as in that PXD000865 run, they do not, and the times are not comparable either: the
@@ -2766,7 +2770,7 @@ grows with the thread count. Measured at the default settings with a build of co
 median 24,000 peaks per MS2) about 13 MB per thread, 2.1 GB at 128 threads; on
 centroided data with at most a few hundred peaks per spectrum (PXD047793) about 1 MB
 per thread. About a third of the growth is glibc allocator overhead. (The 1.4 GB in the
-table above is FASTag 1.23.0 at DirecTag-matched settings, 100 peaks per spectrum, on
+table above is FASTag 1.23.1 at DirecTag-matched settings, 100 peaks per spectrum, on
 another node.) Where memory is the limit, these glibc settings return freed memory
 sooner and lowered PXD028735 peak memory by 18 / 14 / 9 % at 128 / 64 / 16 threads, at
 10 / 7 / 6 % more run time (same build and node; no change on PXD047793; tags
