@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased (1.23.1)
+## 1.23.1 (2026-12-15)
 
-mzPeak input is faster, most of all at many threads. FASTag now builds against OpenMS at the head of
+mzPeak input is faster, most of all at many threads: on node dax, a 166,697-spectrum archive is tagged in 1.05 s
+instead of 5.43 s at 64 threads, and in 26.5 instead of 29.9 s at 1 thread (see Changed). FASTag now builds against OpenMS at the head of
 OpenMS/OpenMS#11233 (`cabcbfec42`), whose mzPeak reading changes let FASTag's own mzPeak changes below work in the
 release builds. The tags and every other output are byte-identical to 1.23.0, except the OpenMS version an
 `-out_spectra` mzPeak archive records in `mzpeak_index.json` (as at every move of the OpenMS pin; its Parquet members
@@ -17,7 +18,27 @@ are identical).
   faster (its first pass in four row ranges); `MetaInfoRegistry` looks up registered names without a lock; the
   decode pool grows large blocks with `mremap`; spectra can be read by position (`MzPeakFile::setSpectrumIndices`,
   `OnDiscMzPeakExperiment`); and chosen MS levels can be read without peaks
-  (`PeakFileOptions::setSkipPeaksMSLevels`, OpenMS/OpenMS#11084).
+  (`PeakFileOptions::setSkipPeaksMSLevels`, OpenMS/OpenMS#11084). With the FASTag changes below, measured on node dax
+  (PXD064064 `1st_DDA_phospho_0_4`, 166,697 spectra; one warm-up, then 5 interleaved runs per arm, medians, 1 thread
+  3 runs; 1.23.0 / 1.23.1):
+
+  | input | threads | wall s | CPU-s | peak RSS GiB |
+  |---|---|---|---|---|
+  | mzPeak, point | 1 | 29.88 / 26.47 | 37.6 / 31.3 | 2.12 / 1.79 |
+  | mzPeak, point | 8 | 7.13 / 4.16 | 49.8 / 40.2 | 2.43 / 1.87 |
+  | mzPeak, point | 16 | 5.65 / 2.35 | 48.4 / 40.8 | 2.48 / 2.35 |
+  | mzPeak, point | 64 | 5.43 / 1.05 | 69.0 / 52.5 | 2.59 / 2.39 |
+  | mzPeak, point | 128 | 6.01 / 1.02 | 102.2 / 50.8 | 2.59 / 2.42 |
+  | mzPeak, chunked | 1 | 30.28 / 26.48 | 40.9 / 31.7 | 2.17 / 2.05 |
+  | mzPeak, chunked | 8 | 7.97 / 4.06 | 71.2 / 41.9 | 2.90 / 2.26 |
+  | mzPeak, chunked | 16 | 8.24 / 2.32 | 75.7 / 43.3 | 2.91 / 2.52 |
+  | mzPeak, chunked | 64 | 8.16 / 1.08 | 101.4 / 63.6 | 2.91 / 2.48 |
+  | mzPeak, chunked | 128 | 8.81 / 1.09 | 135.3 / 61.7 | 3.35 / 2.43 |
+  | mzML | 8 | 3.83 / 3.77 | 29.3 / 29.2 | 0.62 / 0.61 |
+  | mzML | 64 | 0.90 / 0.73 | 30.5 / 30.1 | 0.62 / 0.62 |
+  | mzPeak, point, 32,513 spectra | 64 | 0.90 / 0.47 | 15.6 / 16.1 | 0.78 / 0.67 |
+
+  The mzML gain at 64 threads comes from the tag table's writer (below). Every `-out` was byte-identical (122 runs).
 - **mzPeak input: MS1 spectra without peaks.** FASTag never reads MS1 peaks; the tagging stream and the spectrum
   reads now ask OpenMS for the MS1 spectra without peaks (CMake detects `PeakFileOptions::setSkipPeaksMSLevels`;
   without it, nothing changes). A corrupt MS1 peak array (e.g. m/z and intensity counts that differ) is no longer
