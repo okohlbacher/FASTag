@@ -2695,9 +2695,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // before the loop (the acquisition probe, the probe's candidates, the
   // copies the tolerance probe reads) read only the spectra they need
   // instead of passes over the whole archive: the loop starts sooner and
-  // the run takes 20-50 % less CPU time, but in the loop a read by index
-  // costs the tagging thread more than taking a spectrum the stream's
-  // decoding threads read ahead (CHANGELOG 1.23.1).
+  // the run takes less CPU time (kim, 1.23.1, the runs below: 11-48 % less
+  // at 8-128 threads; at 192, 15-23 % less, the 32,513-spectrum gate run
+  // 15 % more), but in the loop a read by index costs the tagging thread
+  // more than taking a spectrum the stream's decoding threads read ahead.
   // The default reads by index above 8 tagging threads, where the build can,
   // and streams otherwise. Under -subsample it streams at any count:
   // streamed, every spectrum's peaks are decoded, by index only the sampled
@@ -2714,7 +2715,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // +9 / -166 / -204 MiB, -0.09 / -0.05 / -0.01 s; PXD047793, point: -1716 /
   // -2208 / -1396 MiB, +2.4 / +0.4 / -0.1 s; chunked: -1579 / -1748 / -134
   // MiB, +4.2 / +0.5 / -1.8 s. By index the peak grows with the threads (a reader
-  // each): more than 192 were not measured. At 8 and fewer the stream does
+  // each): on the chunked PXD047793 archive about 12.5 MiB per thread from
+  // 128 to 192, the stream's about 0.6, a trend that reaches the stream's
+  // peak near 200 threads; more than 192 were not measured, and
+  // FASTAG_MZPEAK_PATH=stream keeps the stream. At 8 and fewer the stream does
   // not read ahead, and by index changed the peak by -192 to +42 MiB and took
   // up to 9.3 % longer. FASTAG_MZPEAK_PATH=stream|random forces a path.
   constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index

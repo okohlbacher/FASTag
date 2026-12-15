@@ -37,7 +37,9 @@
 # is opened; on the Orbitrap archive the tagging stream, after the outputs were staged (the screen keeps no
 # candidate, so no peak pass runs before; 1.22.0 found it in the probe's pass). Either way the run exits 3
 # (INPUT_FILE_CORRUPT), names the archive, and leaves no output and no temporary file. With FASTAG_BASELINE_BIN
-# (a release before the screen, e.g. 1.22.0) the baseline must exit the same.
+# (a release before the screen, e.g. 1.22.0) the baseline must exit the same. So must a copy of the Orbitrap archive
+# with a chromatogram member that cannot be read (python3): the stream reads the chromatograms before any spectrum,
+# and by index the open reads them (1.23.2), so it exits 3 on every path, the default at -threads 16 included.
 #
 # The counts above are the stream's (FASTAG_MZPEAK_PATH=stream, the default at up to 8 threads). Read by index
 # (FASTAG_MZPEAK_PATH=random, and the default above 8 threads, with an OpenMS that has OnDiscMzPeakExperiment), every
@@ -227,8 +229,13 @@ PYEOF
        "FASTAG_MZPEAK_PATH $want"
     identical "without FASTAG_MZPEAK_PATH, -threads $t: tags == the stream's" "$OUT/o.tsv" "$OUT/d$t.tsv"
   done
-  ck "without FASTAG_MZPEAK_PATH, -threads 9: 9 threads counted" \
-     "$(sed -n 's/^FASTAG_THREADS threads=\([0-9]*\) .*/\1/p' "$OUT/d9.log")" "9"
+  # (a build without OpenMP runs one thread at any -threads: then only the path above is checked)
+  if [ "$(sed -n 's/^FASTAG_THREADS threads=\([0-9]*\) .*/\1/p' "$OUT/d16.log")" -gt 1 ] 2>/dev/null; then
+    ck "without FASTAG_MZPEAK_PATH, -threads 9: 9 threads counted" \
+       "$(sed -n 's/^FASTAG_THREADS threads=\([0-9]*\) .*/\1/p' "$OUT/d9.log")" "9"
+  else
+    echo "  note: this build runs one thread (no OpenMP); the -threads 9 count is not checked"
+  fi
 
   # The parameter order of -out_spectra .mzML by index (see the header).
   PYO=${FASTAG_PYTHON:-python3}
@@ -344,10 +351,11 @@ PYEOF
 fi
 
 # Corrupt archives: exit 3, the archive named, nothing left behind.
-corrupt() {  # corrupt <name> <archive> [stream|random]: exit 3, no output, no temporary
+corrupt() {  # corrupt <name> <archive> [stream|random|""] [threads, 4]: exit 3, no output, no temporary
   local name="$1" arc="$2" rc d="$OUT/$1"
   mkdir -p "$d"
-  ( cd "$d" && FASTAG_MZPEAK_PATH="${3:-}" "$BIN" -in "$arc" -out t.tsv -qc_out q.tsv -out_spectra s.mzML -threads 4 > log 2>&1 ); rc=$?
+  ( cd "$d" && FASTAG_MZPEAK_PATH="${3:-}" "$BIN" -in "$arc" -out t.tsv -qc_out q.tsv -out_spectra s.mzML \
+      -threads "${4:-4}" > log 2>&1 ); rc=$?
   ck "$name: exit 3 (INPUT_FILE_CORRUPT)" "$rc" "3"
   ck "$name: the archive named" "$(grep -c "$(basename "$arc")" "$d/log" | sed 's/^[1-9][0-9]*$/yes/')" "yes"
   ck "$name: nothing left behind" "$(cd "$d" && ls -A | grep -v '^log$' | tr '\n' ' ')" ""
@@ -397,6 +405,33 @@ if command -v "$PY" >/dev/null 2>&1; then
     ck "${pre}itms_damaged: found by the probe's peak pass" \
        "$(grep -c '^Tolerance by analyzer: .*The probe draw found' "$OUT/${pre}itms_damaged/log")" "0"
   done
+  # A chromatogram member that cannot be read (4 KiB that are not Parquet, listed in the index; OpenMS's writer stores
+  # no chromatograms): the stream reads the chromatograms before any spectrum, and by index the open reads them
+  # (1.23.2), so every path exits 3, the default at -threads 16 (by index) too.
+  "$PY" -I - "$OUT/orbi.mzpeak" "$OUT/chrom_bad.mzpeak" <<'PYEOF'
+import json, sys, zipfile
+src, dst = sys.argv[1:3]
+zi = zipfile.ZipFile(src)
+index = json.loads(zi.read("mzpeak_index.json"))
+index["files"].append({"name": "chromatograms_data.parquet", "entity_type": "chromatogram",
+                       "data_kind": "data_arrays", "column_mapping": [], "parameters": []})
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
+    for i in zi.infolist():
+        if i.filename != "mzpeak_index.json":
+            zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), zi.read(i.filename))
+    zo.writestr(zipfile.ZipInfo("chromatograms_data.parquet"), b"\xa5" * 4096)
+    zo.writestr(zipfile.ZipInfo("mzpeak_index.json"), json.dumps(index).encode())
+PYEOF
+  if [ $? != 0 ]; then
+    echo "  FAIL could not add a chromatogram member to the Orbitrap archive"; fail=1
+  else
+    corrupt chrom_bad "$OUT/chrom_bad.mzpeak" stream
+    corrupt d16_chrom_bad "$OUT/chrom_bad.mzpeak" "" 16
+    [ "$RANDOM_OK" = 1 ] && corrupt r_chrom_bad "$OUT/chrom_bad.mzpeak" random
+    for c in chrom_bad d16_chrom_bad; do
+      ck "$c: error reading mzPeak chromatograms" "$(grep -c 'error reading mzPeak chromatograms:' "$OUT/$c/log")" "1"
+    done
+  fi
   # Damage outside a -subsample mask. A copy of the Orbitrap archive with one Parquet row group per spectrum, the m/z
   # of its last spectrum damaged (with pyarrow; skipped without it). Streamed, every spectrum's peaks are decoded, so
   # the run exits 3 under -subsample too; by index only the sampled spectra's are, and the damage goes unnoticed. So

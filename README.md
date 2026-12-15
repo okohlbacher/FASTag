@@ -526,18 +526,21 @@ reads before tagging read only the spectra they need, so a run opens its
 archive once and decodes its peaks once. There the stream would read ahead, and
 reading by index needed less memory in nearly every case measured, on Linux at
 9-192 threads (CHANGELOG 1.23.2 has the numbers and the exceptions); macOS,
-Windows and more than 192 threads were not measured. The outputs are the same
-on both paths, the order of an exported spectrum's parameters included (by
-index the first spectra's metadata is read in file order first, as the stream
-meets it; on an archive whose MS2 carry a parameter the MS1 lack, the stream
-itself can meet an MS2's names first (seen on a 139-spectrum one), so its
-`-out_spectra` `.mzML` can order them differently from run to run, while by
-index the order is the file order in every run). By index, a damaged peak array is reported as `error
-reading mzPeak spectrum:` (the stream: `error reading mzPeak spectra:`; exit 3
-either way). By index only the spectra a run reads are decoded, so damage in
-the peaks of spectra outside a `-subsample` mask would go unnoticed, as with an
-indexed mzML; a run with `-subsample` therefore streams at any thread count, as
-before 1.23.2, and decodes every spectrum. The environment variable
+Windows and more than 192 threads were not measured. The tags and every other
+output are the same on both paths. One exception: on an archive whose MS2
+carry a parameter the MS1 lack, the stream can meet an MS2's parameter names
+first (seen on a 139-spectrum one), so its `-out_spectra` `.mzML` can order a
+spectrum's parameters differently from run to run; by index the metadata of
+the first 64 spectra is read first, in file order, so the names met in them
+are met in file order in every run, as the stream meets them. By index the
+chromatograms are read at the open, as the stream reads them before its first
+spectrum, so an archive whose chromatograms cannot be read exits 3 on both
+paths. By index, a damaged peak array is reported as `error reading mzPeak
+spectrum:` (the stream: `error reading mzPeak spectra:`; exit 3 either way).
+By index only the spectra a run reads are decoded, so damage in the peaks of
+spectra outside a `-subsample` mask would go unnoticed, as with an indexed mzML;
+a run with `-subsample` therefore streams at any thread count, as before
+1.23.2, and decodes every spectrum. The environment variable
 `FASTAG_MZPEAK_PATH=stream` or `random` chooses the path at any thread count
 (`random` with `-subsample` too).
 
@@ -552,10 +555,10 @@ is tagged as read; `-pick_profile off` switches picking off for mzPeak too.
 commit above):
 
 - Reading is slower than reading the same run as mzML above one thread. On one
-  Orbitrap run (PXD064064, 166,697 spectra) at the defaults, FASTag 1.23.1 took
-  1.5x (point) and 1.6x (chunked) the mzML wall time at 128 threads (1.03 and
-  1.08 s against 0.69 s), 1.1x at 8 threads and 0.93x at 1 thread, with the
-  same tags (two AMD EPYC 9654;
+  Orbitrap run (PXD064064, 166,697 spectra) at the defaults, FASTag 1.23.1,
+  streaming (its default), took 1.5x (point) and 1.6x (chunked) the mzML wall
+  time at 128 threads (1.03 and 1.08 s against 0.69 s), 1.1x at 8 threads and
+  0.93x at 1 thread, with the same tags (two AMD EPYC 9654;
   [formats-1.23.1](bench/results/formats-1.23.1/RESULT.md)).
 - `-subsample` streams (unless `FASTAG_MZPEAK_PATH=random`): it reads the
   whole archive and drops the spectra not chosen; it cannot skip ahead.
@@ -2824,7 +2827,8 @@ parameters differently from run to run where the archive is streamed (at up to
 8 threads, with `-subsample` or with `FASTAG_MZPEAK_PATH=stream`; seen on a
 139-spectrum archive, in 1.23.1 as well; the content is the same), because
 OpenMS writes them in the order the process first met their names. Read by
-index, the order is the file order in every run. Row memory on the mzML path
+index, the names met in the first 64 spectra are met in file order in every
+run, as the stream meets them. Row memory on the mzML path
 is bounded by a ring of three
 blocks of 65,536 spectra, so it grows with the file up to ~196,000 MS2 spectra
 and stays flat beyond; it does not depend on the thread count. Some options

@@ -8,9 +8,9 @@
 //   B. read() against readMzPeakSpectra() (a subset with an MS1, the profile MS2 and the MS3; rounds);
 //   C. probe() against probeMzPeakMetadata() under limits that stop it by MS2 count, by spectra count and not at all;
 //   D. screen() against screenMzPeakMetadata(): a sparse draw with an ion-trap predicate, with and without limits;
-//   E. errors: an unreadable archive throws from the constructor; a damaged peak member throws from take(),
-//      read() and copy() of a spectrum not taken (an OpenMS exception), the metadata-only reads still work; an
-//      index past the end throws;
+//   E. errors: an unreadable archive throws from the constructor, and so does one whose chromatogram member cannot
+//      be read (as the stream fails); a damaged peak member throws from take(), read() and copy() of a spectrum not
+//      taken (an OpenMS exception), the metadata-only reads still work; an index past the end throws;
 //   F. take() and copy() from plain std::threads at once (no OpenMP team), one thread alternating between two
 //      instances, against take() on one thread.
 // With the argument "threads" only F runs: the ThreadSanitizer run, free of the OpenMP runtime (which TSan cannot
@@ -44,6 +44,9 @@
 
 #ifdef _OPENMP
 #include <omp.h>
+#endif
+#ifdef FASTAG_HAVE_LIBZIP
+#include <zip.h>
 #endif
 #if defined(_OPENMP) && _OPENMP >= 201511
 #define FASTAG_MONOTONIC monotonic:
@@ -115,6 +118,45 @@ namespace
     }
     return false;
   }
+
+#ifdef FASTAG_HAVE_LIBZIP
+  /// Adds to the archive @p path a stored member chromatograms_data.parquet, listed in its index as the run's
+  /// chromatogram data, that holds 4 KiB of 0xa5 instead of Parquet (OpenMS's writer stores no chromatograms, so the
+  /// fixture has none). "" on success, else why not.
+  std::string addUnreadableChromatograms(const std::string& path)
+  {
+    int err = 0;
+    zip_t* z = zip_open(path.c_str(), 0, &err);
+    if (!z) return "cannot open the archive";
+    const auto fail = [z](const std::string& why) {
+      zip_discard(z);
+      return why;
+    };
+    const zip_int64_t idx = zip_name_locate(z, "mzpeak_index.json", 0);
+    zip_stat_t st;
+    zip_stat_init(&st);
+    if (idx < 0 || zip_stat_index(z, static_cast<zip_uint64_t>(idx), 0, &st) != 0) return fail("no index");
+    std::string index(static_cast<std::size_t>(st.size), '\0');
+    zip_file_t* f = zip_fopen_index(z, static_cast<zip_uint64_t>(idx), 0);
+    const zip_int64_t got = f ? zip_fread(f, index.data(), st.size) : -1;
+    if (f) zip_fclose(f);
+    const std::string open = "{\"files\":[";
+    if (got != static_cast<zip_int64_t>(st.size) || index.compare(0, open.size(), open) != 0)
+      return fail("index not read");
+    index.insert(open.size(), "{\"name\":\"chromatograms_data.parquet\",\"entity_type\":\"chromatogram\","
+                              "\"data_kind\":\"data_arrays\",\"column_mapping\":[],\"parameters\":[]},");
+    static const std::string junk(4096, static_cast<char>(0xa5));
+    zip_source_t* ms = zip_source_buffer(z, junk.data(), junk.size(), 0);
+    const zip_int64_t mi = ms ? zip_file_add(z, "chromatograms_data.parquet", ms, 0) : -1;
+    if (mi < 0 || zip_set_file_compression(z, static_cast<zip_uint64_t>(mi), ZIP_CM_STORE, 0) != 0)
+      return fail("member not added");
+    zip_source_t* is = zip_source_buffer(z, index.data(), index.size(), 0);
+    if (!is || zip_file_replace(z, static_cast<zip_uint64_t>(idx), is, 0) != 0
+        || zip_set_file_compression(z, static_cast<zip_uint64_t>(idx), ZIP_CM_STORE, 0) != 0)
+      return fail("index not replaced");
+    return zip_close(z) == 0 ? "" : fail("archive not written");
+  }
+#endif
 
   /// A profile MS2: Gaussian peaks sampled every 0.002 Th.
   MSSpectrum profileMs2()
@@ -436,6 +478,35 @@ int main(int argc, char** argv)
       threw = true;
     }
     check(threw, "an unreadable archive throws from the constructor");
+
+    // A chromatogram member that cannot be read: the stream reads the chromatograms before any spectrum and fails, so
+    // the constructor reads them too and throws (a run exits 3 either way, before any output is opened).
+#ifdef FASTAG_HAVE_LIBZIP
+    const std::string chrom = (dir / "chromatograms.mzpeak").string();
+    fs::copy_file(archive, chrom);
+    const std::string why = addUnreadableChromatograms(chrom);
+    check(why.empty(), "could not add a chromatogram member: " + why);
+    const auto throwsChromatograms = [](const auto& open) {
+      try
+      {
+        open();
+      }
+      catch (const Exception::BaseException& e)
+      {
+        return std::string(e.what()).find("chromatograms") != std::string::npos;
+      }
+      return false;
+    };
+    if (why.empty())
+    {
+      check(throwsChromatograms([&] { FASTag::MzPeakRandomAccess ra(chrom, threads); }),
+            "an unreadable chromatogram member throws from the constructor");
+      check(throwsChromatograms([&] { static_cast<void>(FASTag::MzPeakStream(chrom, 2, 16).size()); }),
+            "an unreadable chromatogram member fails the stream");
+    }
+#else
+    std::cerr << "note: no libzip; the chromatogram member case is skipped\n";
+#endif
 
     const std::string damaged = (dir / "damaged.mzpeak").string();
     fs::copy_file(archive, damaged);

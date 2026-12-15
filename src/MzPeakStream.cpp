@@ -1027,6 +1027,11 @@ namespace FASTag
     {
       countOpen();
       base_->openFile(path, opt);
+      // The chromatograms, read now as the stream reads them (MzPeakFile::transform(), before any spectrum): FASTag
+      // uses none, but one it cannot read fails the run here, before any output is opened (exit 3, as streamed), and
+      // their parameter names are met before the spectra's, as streamed. OnDiscMzPeakExperiment keeps them in what
+      // its copies share (one read, held once), so the per-thread readers, copies of base_, stay as light as before.
+      static_cast<void>(base_->getNrChromatograms());
     }
     catch (...)
     {

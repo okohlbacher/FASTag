@@ -1360,6 +1360,10 @@ if(FASTAG_BUILD_TESTS)
   endif()
   target_compile_definitions(mzpeak_random_test PRIVATE
                              FASTAG_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures")
+  if(TARGET libzip::zip)  # (to add a chromatogram member to the archive)
+    target_link_libraries(mzpeak_random_test PRIVATE libzip::zip)
+    target_compile_definitions(mzpeak_random_test PRIVATE FASTAG_HAVE_LIBZIP)
+  endif()
   add_test(NAME mzpeak_random_test COMMAND mzpeak_random_test)
   set_tests_properties(mzpeak_random_test PROPERTIES SKIP_RETURN_CODE 77)
 
