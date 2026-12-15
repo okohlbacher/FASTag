@@ -1,0 +1,15 @@
+== variant drop: rc 0, raw.tsv sha256 afc8bc8752c06b83334038c3d910733b6aa4e4733ce9c00d6b26f362c5b330db
+NO GENERAL WORDING: inputs neither in the cohort nor unreadable: T3: failed measurement: directag t1 invalid (n=2:ok,ok)
+ALL	1	11	4.856	0	2.838	O1	9.613	Q2	11	8.048	0
+ALL	128	11	26.846	0	2.333	Q1	65.339	A2	11	11.683	0
+B2 comparisons: 11; sensitivity cohort: 9
+== variant rep1: rc 0, raw.tsv sha256 91e0420d8fd6780bd3030cabe377826465edf335dfafad5509139b25e2c12da3
+On these 12 selected public ProteomeXchange runs (Orbitrap HCD, ion-trap CID, timsTOF ddaPASEF, Q-TOF, Orbitrap Astral), tagged from identical MGF files written before timing (conversion not timed), with DirecTag's settings and both tools on the same 128 cores of one node, the DirecTag 1.4.21142/FASTag (fastag-1.23.1) wall-time ratio was 2.3× (Q1) to 65× (A2) (median 29×), and the DirecTag/FASTag peak-memory ratio 0.84× (Q1) to 16× (T2) (median 12×). On one core the wall-time ratio was 2.8× (O1) to 9.6× (Q2) (median 4.8×). FASTag used more peak memory than DirecTag on O1 (threads 32), Q1 (threads 32, 128).
+ALL	1	12	4.842	0	2.838	O1	9.613	Q2	12	8.110	0
+ALL	128	12	29.477	0	2.333	Q1	65.339	A2	12	11.707	0
+B2 comparisons: 12; sensitivity cohort: 10
+== variant rep2: rc 0, raw.tsv sha256 835ed9d432460c77478b17dd1915a906c796d3ad6d61b21aea021353394b2303
+On these 12 selected public ProteomeXchange runs (Orbitrap HCD, ion-trap CID, timsTOF ddaPASEF, Q-TOF, Orbitrap Astral), tagged from identical MGF files written before timing (conversion not timed), with DirecTag's settings and both tools on the same 128 cores of one node, the DirecTag 1.4.21142/FASTag (fastag-1.23.1) wall-time ratio was 2.3× (Q1) to 65× (A2) (median 29×), and the DirecTag/FASTag peak-memory ratio 0.84× (Q1) to 16× (T2) (median 12×). On one core the wall-time ratio was 2.8× (O1) to 9.6× (Q2) (median 4.8×). FASTag used more peak memory than DirecTag on O1 (threads 32), Q1 (threads 32, 128).
+ALL	1	12	4.830	0	2.838	O1	9.613	Q2	12	8.110	0
+ALL	128	12	29.477	0	2.333	Q1	65.339	A2	12	11.707	0
+B2 comparisons: 12; sensitivity cohort: 10

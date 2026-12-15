@@ -1,0 +1,42 @@
+session amend2-0718, amendment 2, release session (tag prereg/directag-bench-2b = 25080e3e36e14c7d3efaf32261784dcbb3f61c5c; protocol from git archive of the tag, /scratch/kohlbach/directag-bench-2/prereg-b)
+build: FASTag v1.23.0 release asset FASTag-1.23.0-linux-x64.tar.gz, https://github.com/okohlbacher/FASTag/releases/tag/v1.23.0
+asset sha256 (dax) 37ee6c43c9e04bb0176d7aebf2e5a518f4a33a437099d13834c22b9d6e39c953; GitHub digest 37ee6c43c9e04bb0176d7aebf2e5a518f4a33a437099d13834c22b9d6e39c953
+FASTag.bin sha256 d9978266024623299596e6260e18d99ef2259139c7313e0acdb8607bf8ddf01f
+version line: Version: 1.23.0 (OpenMS 3.7.0-pre-HEAD-2026-12-08); RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific, Inc. All rights reserved.
+malloc environment check (env | grep -E '^(MALLOC_|GLIBC_TUNABLES)'), 2026-12-14 07:18:44 CET:
+(empty)
+
+release source check (amendment 2), 2026-12-14 06:59:27 CET, on the Mac from a clone of okohlbacher/FASTag
+v1.23.0 = 6e4d639c7b9b4a85f20c0b040e00c7f9034e9745 (tag object 997a2af97d16852d2a8c140b36cc46c793b46868)
+
+$ git log --left-right --oneline f56f07703f5b38495c866bb51010cbfb26adf07d...v1.23.0
+> 6e4d639c Release 1.23.0: version in all release files, CHANGELOG
+> 86b10831 Merge pull request #354 from okohlbacher/perf/tagger-scratch
+< f56f0770 Merge 0099fb55d46a1520ed2375daebfeb1364628f051 into 87329f89f86acc0eb18538eb287e5d55171143ea
+
+files the version-bump commit 6e4d639c changes:
+CHANGELOG.md
+CITATION.cff
+CMakeLists.txt
+codemeta.json
+gui/package-lock.json
+gui/package.json
+gui/src-tauri/Cargo.lock
+gui/src-tauri/Cargo.toml
+gui/src-tauri/tauri.conf.json
+gui/src/params.generated.json
+
+$ git diff f56f07703f5b38495c866bb51010cbfb26adf07d v1.23.0 -- src include cmake CMakeLists.txt data tools .github/env
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 49283285..ffdad218 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -6,7 +6,7 @@
+ # 3.28: the floor .github/env/openms.yml (and so every CI and release build)
+ # guarantees; README, BUILDING.md and BOM.md state the same.
+ cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
+-project(FASTag VERSION 1.22.0 LANGUAGES CXX)
++project(FASTag VERSION 1.23.0 LANGUAGES CXX)
+ # Policy CMP0155 (NEW from 3.28) would scan every C++23 source for module
+ # imports, which needs clang-scan-deps beside clang; FASTag uses no modules.
+ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)

@@ -1,0 +1,13 @@
+id	accession	class	mgf_blocks	directag_warmup	directag2_warmup	fate
+O1	PXD000001	orbitrap-hcd	6103	readable	readable	in cohort
+O2	PXD045390	orbitrap-hcd	88360	readable	readable	in cohort
+O3	PXD064064	orbitrap-hcd	155126	readable	readable	in cohort
+I1	PXD001945	iontrap-cid	11471	readable	readable	in cohort
+I2	PXD079746	iontrap-cid	41835	readable	readable	in cohort
+I3	PXD082542	iontrap-cid	106734	readable	readable	in cohort
+T1	PXD079138	timstof-ddapasef	83062	readable	readable	in cohort
+T2	PXD054073	timstof-ddapasef	130611	readable	readable	in cohort
+T3	PXD079349	timstof-ddapasef	255223	readable	readable	in cohort
+Q1	PXD069532	qtof	11509	readable	readable	in cohort
+Q2	PXD079630	qtof	40385	readable	readable	in cohort
+A2	PXD061848	astral	116624	readable	readable	in cohort

@@ -1,0 +1,62 @@
+session amend3-1007, amendment 3, release session (tag prereg/directag-bench-2c = a19d97effc60ca374e6e3755a58f7d5e43350ef3; protocol from git archive of the tag, /scratch/kohlbach/directag-bench-2/prereg-c)
+build: FASTag v1.23.1 release asset FASTag-1.23.1-linux-x64.tar.gz, https://github.com/okohlbacher/FASTag/releases/tag/v1.23.1
+asset sha256 (dax) 194bfe9e4b7db6cede0d3d7eb45b5eaa9a42b7e3d4bedc0aec47f3e27f6b24fb; GitHub digest 194bfe9e4b7db6cede0d3d7eb45b5eaa9a42b7e3d4bedc0aec47f3e27f6b24fb
+FASTag.bin sha256 d7f616b5abc82deceffdddd968654ae248e32eb9d0b6e6e28a8fa208ea2706d8
+version line: Version: 1.23.1 (OpenMS 3.7.0-pre-HEAD-2026-12-14); RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific, Inc. All rights reserved.
+malloc environment check (env | grep -E '^(MALLOC_|GLIBC_TUNABLES)'), 2026-12-15 10:07:24 CET:
+(empty)
+the other benchmarks of this update: 2026-12-15 09:53:16 CET run_all exit 0
+
+release source check (amendment 3), 2026-12-15 07:48:09 CET, on the Mac from a clone of okohlbacher/FASTag
+srccheck_1231.py sha256 21bc184b0784465667ad0dac52ea067ad9e62fbf1ce9438517e1b8140fe0e6be
+v1.23.1 = 4b95a906523388596e113f98de08c19d27d9f620 (tag object 8c135af6be74febe606a4ee14a60041977ad4581)
+
+$ git log --left-right --oneline dc0950082b253c0761947d4f65873703283f891a...v1.23.1
+> 4b95a906 Release 1.23.1: version in all release files, CHANGELOG
+> 9f19a711 Merge pull request #360 from okohlbacher/ci/openms-pins-cabcbfec
+> dce6be91 OpenMS pins: the four cabcbfec42 installs (follow-up to #359)
+
+files changed, all paths:
+M	.github/env/openms-prebuilt.sha256
+M	CHANGELOG.md
+M	CITATION.cff
+M	CMakeLists.txt
+M	codemeta.json
+M	doc/CI.md
+M	gui/package-lock.json
+M	gui/package.json
+M	gui/src-tauri/Cargo.lock
+M	gui/src-tauri/Cargo.toml
+M	gui/src-tauri/tauri.conf.json
+M	gui/src/params.generated.json
+
+OPENMS_REF of v1.23.1's ci.yml: ['  OPENMS_REF: cabcbfec42b1d0c00a3f45edaea995f180acfbc9']
+
+$ git diff dc0950082b253c0761947d4f65873703283f891a v1.23.1 -- src include cmake CMakeLists.txt data tools .github/env .github/workflows .github/scripts
+diff --git a/.github/env/openms-prebuilt.sha256 b/.github/env/openms-prebuilt.sha256
+index 566bda8a..6ee96aeb 100644
+--- a/.github/env/openms-prebuilt.sha256
++++ b/.github/env/openms-prebuilt.sha256
+@@ -20,3 +20,7 @@ fcf905b7e2a62c59cf48309d71debaf7013b08eed0ff9eabcfd1704fd23e4045  openms-685e029
+ 2d83c72f059c6cb6bc7c8eac8d00b0b14aed62e368cbed7f639b7fea1d479f32  openms-efc0382897d4f8c3af48f6cf02cc29228392c656-linux-arm64-gcc14-glibc2.28-22352d161e67a4b039a0adf7cf6216f154c13f691100051ef2b06bae3b9f1905-osx13.4-vendor-dotnet8.0.428-recipee0c8a37fc066c0f1-v2
+ 3322881f82509832ca453e1c017aa1b98a9f4214caa314bbcd803dbcfe2aa600  openms-efc0382897d4f8c3af48f6cf02cc29228392c656-macos-arm64-clang19-22352d161e67a4b039a0adf7cf6216f154c13f691100051ef2b06bae3b9f1905-osx13.4-vendor-dotnet8.0.428-recipee0c8a37fc066c0f1-v2
+ d00460520fe4e95538607ee803e6e1861f4938e6ecb0edad3e540d1d0c0a2ac1  windows-x64-openms-efc0382897d4f8c3af48f6cf02cc29228392c656-msvc2022-4033edd546ace4af84e7596311d4e0ae8dd622f3bb56c5e44f82fdfd7ac25627-vendor-dotnet8.0.428-recipe02a76a97d34b1411-v2
++d835874ff405f037d716782bd980ecb7679fbb53b5785e7d086465eca7009d30  openms-cabcbfec42b1d0c00a3f45edaea995f180acfbc9-linux-x64-gcc14-glibc2.28-22352d161e67a4b039a0adf7cf6216f154c13f691100051ef2b06bae3b9f1905-osx13.4-vendor-dotnet8.0.428-recipee0c8a37fc066c0f1-v2
++799cd946fb9c12da6b7e9cb52e84b3674fb2541207d2f1219edc618f813dcb8a  openms-cabcbfec42b1d0c00a3f45edaea995f180acfbc9-linux-arm64-gcc14-glibc2.28-22352d161e67a4b039a0adf7cf6216f154c13f691100051ef2b06bae3b9f1905-osx13.4-vendor-dotnet8.0.428-recipee0c8a37fc066c0f1-v2
++00cf91074d2cbd40fcb319f38d943719ab6720aafd2b002dd8506ae5e07845a6  openms-cabcbfec42b1d0c00a3f45edaea995f180acfbc9-macos-arm64-clang19-22352d161e67a4b039a0adf7cf6216f154c13f691100051ef2b06bae3b9f1905-osx13.4-vendor-dotnet8.0.428-recipee0c8a37fc066c0f1-v2
++502d0bafdce3cf7f87ff49cee35f1dd8b2fad753625ee0d6adac256507d03290  windows-x64-openms-cabcbfec42b1d0c00a3f45edaea995f180acfbc9-msvc2022-4033edd546ace4af84e7596311d4e0ae8dd622f3bb56c5e44f82fdfd7ac25627-vendor-dotnet8.0.428-recipe02a76a97d34b1411-v2
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2140f329..51f03df2 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -6,7 +6,7 @@
+ # 3.28: the floor .github/env/openms.yml (and so every CI and release build)
+ # guarantees; README, BUILDING.md and BOM.md state the same.
+ cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
+-project(FASTag VERSION 1.23.0 LANGUAGES CXX)
++project(FASTag VERSION 1.23.1 LANGUAGES CXX)
+ # Policy CMP0155 (NEW from 3.28) would scan every C++23 source for module
+ # imports, which needs clang-scan-deps beside clang; FASTag uses no modules.
+ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+
+RELEASE SOURCE CHECK: PASS

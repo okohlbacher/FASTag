@@ -1,0 +1,3 @@
+mzml_to_mgf 2026-12-15 08:22:53 CET: /ceph/ibmi/abi/oliver/envs/prepdda/bin/python3 (Python 3.11.15), tool /scratch/kohlbach/bench-1.23.1/others/scripts/formats/mzml_to_mgf.py md5 9a7a7502b3ceaf13665b5d6d6c69288e, in /scratch/kohlbach/mzpeak-fixes/in/large.mzML
+155126 MS2 spectra written to /scratch/kohlbach/bench-1.23.1/others/formats/in/large.mgf
+rc 0 after 104 s; 155126 blocks
