@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (1.23.2)
+## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in
 nearly every case measured, on Linux (node kim): at 64 threads a 166,697-spectrum archive peaks 447 MiB lower, and an
