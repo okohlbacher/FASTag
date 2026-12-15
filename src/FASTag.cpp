@@ -2484,8 +2484,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   //            metadata); else, with no usable index, a full load.
   //   .mzpeak  MzPeakStream: OpenMS's MzPeakFile reads the archive once,
   //            in file order, and the workers take the spectra from it;
-  //            above 8 threads MzPeakRandomAccess, each worker by index
-  //            through its own reader, where the build has it (below).
+  //            above 8 threads (not under -subsample) MzPeakRandomAccess,
+  //            each worker by index through its own reader, where the build
+  //            has it (below).
   //   .mgf     MgfReader: one parallel scan finds every block, then each
   //            worker reads blocks at random, like the mzML index.
   //   .d       Bruker timsTOF (DDA-PASEF) through OpenMS's BrukerTimsFile
@@ -2696,23 +2697,26 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // instead of passes over the whole archive: the loop starts sooner and
   // the run takes 20-50 % less CPU time, but in the loop a read by index
   // costs the tagging thread more than taking a spectrum the stream's
-  // decoding threads read ahead (CHANGELOG 1.23.0).
-  // The default reads by index above 8 tagging threads, where the build
-  // can, and streams otherwise. Above 8 the stream reads ahead (below) and
-  // holds what it read until the loop takes it (72-86k of 166,697 spectra at
-  // 192 threads on a point archive), and on Linux the padded glibc arenas of
-  // its decoding threads keep that memory after the spectra are tagged; by
+  // decoding threads read ahead (CHANGELOG 1.23.1).
+  // The default reads by index above 8 tagging threads, where the build can,
+  // and streams otherwise. Under -subsample it streams at any count:
+  // streamed, every spectrum's peaks are decoded, by index only the sampled
+  // spectra's, so an archive whose peaks are damaged only outside the mask
+  // would exit 0 by index where 1.23.1 exited 3 (the stream holds only the
+  // sampled spectra it reads ahead). Above 8 the stream reads ahead (below)
+  // and holds what it read until the loop takes it (72-86k of 166,697 spectra
+  // at 192 threads on a point archive), and on Linux the padded glibc arenas
+  // of its decoding threads keep that memory after the spectra are tagged; by
   // index nothing is read ahead. Measured on Linux only (kim, 1.23.1), by
   // index minus stream at 16 / 64 / 192 threads, medians of 3 runs (166,697
   // spectra) or 2 (PXD047793, 3.1 M MS2), the same tags: 166,697, point:
   // -321 / -447 / -509 MiB peak RSS, -0.065 / -0.093 / -0.045 s; chunked:
   // +9 / -166 / -204 MiB, -0.09 / -0.05 / -0.01 s; PXD047793, point: -1716 /
   // -2208 / -1396 MiB, +2.4 / +0.4 / -0.1 s; chunked: -1579 / -1748 / -134
-  // MiB, +4.2 / +0.5 / -1.8 s. By index the peak grows with the threads (a
-  // reader each): more than 192 were not measured. At 8 and fewer the stream
-  // does not read ahead, and by index changed the peak by -192 to +42 MiB
-  // and took up to 9.3 % longer. FASTAG_MZPEAK_PATH=stream|random forces a
-  // path.
+  // MiB, +4.2 / +0.5 / -1.8 s. By index the peak grows with the threads (a reader
+  // each): more than 192 were not measured. At 8 and fewer the stream does
+  // not read ahead, and by index changed the peak by -192 to +42 MiB and took
+  // up to 9.3 % longer. FASTAG_MZPEAK_PATH=stream|random forces a path.
   constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index
   std::unique_ptr<FASTag::MzPeakInput> mzs;
   bool mzpeak_random = false;
@@ -2733,7 +2737,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (!path_choice.empty())
         OPENMS_LOG_WARN << "FASTAG_MZPEAK_PATH='" << path_choice << "' is neither 'stream' nor 'random'; ignored."
                         << std::endl;
-      mzpeak_random = read_threads > MZPEAK_READ_AHEAD_ABOVE && FASTag::mzPeakRandomAccessSupported();
+      mzpeak_random = read_threads > MZPEAK_READ_AHEAD_ABOVE && !subsampling && FASTag::mzPeakRandomAccessSupported();
     }
   }
   if (mzpeak_in && mzpeak_random)
@@ -2780,7 +2784,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // before the loop starts. Only above 8 threads: at 1 and 8, tagging,
       // not reading, bounds the loop, and the memory bought nothing (spock,
       // point and chunked archives). Above 8 the default reads by index
-      // (above), so this is FASTAG_MZPEAK_PATH=stream or a build without it.
+      // (above), so this is -subsample, FASTAG_MZPEAK_PATH=stream or a build
+      // without it.
       const std::size_t read_ahead =
           read_threads > MZPEAK_READ_AHEAD_ABOVE ? FASTag::MzPeakStream::readAheadBudget() : 0;
       mzs = std::make_unique<FASTag::MzPeakStream>(
@@ -3285,8 +3290,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
   };
   const auto t_probe_a = std::chrono::steady_clock::now();
-  // mzPeak is read once, in file order, so its probe runs on copies the
-  // reader keeps aside (probe_idx, given at the open), after the loop.
+  // mzPeak input runs its probe after the loop, on copies the reader keeps
+  // aside (probe_idx, given at the open: streamed, copied as the stream
+  // passes them; by index, read on request when the loop did not take them).
   // Without tol_probe_on nothing is read for it.
   if (!mzs && tol_probe_on) tolerance_probe(read_spectrum);
   t_step = step_("tol_probe", t_step);
@@ -3661,8 +3667,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // its own spectra. A run whose probe draw has no ion-trap spectrum keeps
   // every Param as before (byte-identical tags); an ion-trap spectrum found
   // later in such a run still gets the ion-trap tolerance, with the
-  // -complement_tolerance window. Not under -stream. mzPeak input (read in
-  // one pass) draws the same probe in a pass of its own (scan_candidates); an
+  // -complement_tolerance window. Not under -stream. mzPeak input draws the
+  // same probe and reads it before the loop (scan_candidates: streamed, in a
+  // pass of its own; by index, only the candidates); an
   // archive without filter strings or analyzer metadata (OpenMS before
   // OpenMS/OpenMS#10955 drops the filter string) finds no ion-trap MS2 and
   // keeps its tags.

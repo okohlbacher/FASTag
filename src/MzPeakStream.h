@@ -464,13 +464,15 @@ namespace FASTag
     same threads and share their readers. copy() reads through a reader of its own. abort() and finish() have
     nothing to stop or report: an error is thrown by the call that meets it. Only the spectra asked for are
     decoded, so damage in the peaks of spectra no call reads (outside a -subsample mask, say) goes unnoticed, as
-    with an indexed mzML; the stream decodes every spectrum and fails the run on any of them.
+    with an indexed mzML; the stream decodes every spectrum and fails the run on any of them (so FASTag's default
+    streams a -subsample run at any thread count).
   */
   class MzPeakRandomAccess : public MzPeakInput
   {
   public:
     /**
-      @brief Opens @p path (FASTag's default above 8 tagging threads; FASTAG_MZPEAK_PATH=random at any count).
+      @brief Opens @p path (FASTag's default above 8 tagging threads without -subsample; FASTAG_MZPEAK_PATH=random
+      at any count).
       @param[in] path the mzPeak archive
       @param[in] threads the OpenMP threads of screen(), read() and probe() (the tagging loop's team)
       @throw OpenMS::Exception::BaseException when the archive cannot be opened (other errors as ParseError)

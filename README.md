@@ -520,20 +520,26 @@ option).
 
 Above 8 threads, FASTag reads the archive by index instead (since 1.23.2), where
 its OpenMS has `OnDiscMzPeakExperiment` (the OpenMS FASTag builds against since
-1.23.1 has it): each tagging thread reads the spectra it tags through a reader
-of its own, as from an indexed mzML, and the reads before tagging read only the
-spectra they need, so a run opens its archive once and decodes its peaks once.
-There the stream would read ahead, and reading by index needed less memory in
-nearly every case measured, on Linux at 9-192 threads (CHANGELOG 1.23.2 has the
-numbers and the exceptions); macOS, Windows and more than 192 threads were not
-measured. The outputs are the same on both paths, the order of an exported
-spectrum's parameters included (by index the first spectra's metadata is read
-in file order first, as the stream meets it). By index, a damaged peak array is
-reported as `error reading mzPeak spectrum:` (the stream: `error reading mzPeak
-spectra:`; exit 3 either way), and damage in the peaks of spectra outside a
-`-subsample` mask goes unnoticed, as with an indexed mzML: such a run exits 3
-at 8 threads and fewer and 0 above. The environment variable
-`FASTAG_MZPEAK_PATH=stream` or `random` chooses the path at any thread count.
+1.23.1 has it), unless the run uses `-subsample`: each tagging thread reads the
+spectra it tags through a reader of its own, as from an indexed mzML, and the
+reads before tagging read only the spectra they need, so a run opens its
+archive once and decodes its peaks once. There the stream would read ahead, and
+reading by index needed less memory in nearly every case measured, on Linux at
+9-192 threads (CHANGELOG 1.23.2 has the numbers and the exceptions); macOS,
+Windows and more than 192 threads were not measured. The outputs are the same
+on both paths, the order of an exported spectrum's parameters included (by
+index the first spectra's metadata is read in file order first, as the stream
+meets it; on an archive whose MS2 carry a parameter the MS1 lack, the stream
+itself can meet an MS2's names first (seen on a 139-spectrum one), so its
+`-out_spectra` `.mzML` can order them differently from run to run, while by
+index the order is the file order in every run). By index, a damaged peak array is reported as `error
+reading mzPeak spectrum:` (the stream: `error reading mzPeak spectra:`; exit 3
+either way). By index only the spectra a run reads are decoded, so damage in
+the peaks of spectra outside a `-subsample` mask would go unnoticed, as with an
+indexed mzML; a run with `-subsample` therefore streams at any thread count, as
+before 1.23.2, and decodes every spectrum. The environment variable
+`FASTAG_MZPEAK_PATH=stream` or `random` chooses the path at any thread count
+(`random` with `-subsample` too).
 
 **Profile MS2 is centroided on read.** Archives converted from raw files
 routinely store profile MS2 with an empty centroid facet, and tagging profile
@@ -550,8 +556,8 @@ commit above):
   thread). FASTag 1.6 read archives with random access from every thread
   through a shared decode cache (its `-mzpeak_read_memory` was removed in
   1.21).
-- Streamed, `-subsample` reads the whole archive and drops the spectra not
-  chosen; it cannot skip ahead.
+- `-subsample` streams (unless `FASTAG_MZPEAK_PATH=random`): it reads the
+  whole archive and drops the spectra not chosen; it cannot skip ahead.
 - Streamed, `-out_spectra` with an mzPeak input reads the archive once more,
   with its peaks.
 - `-out_spectra` to `.mzpeak` holds the spectra it writes in memory, and the
@@ -2815,10 +2821,14 @@ PXD046192 profile mzML) at 8-128 threads. Any `MALLOC_*` variable or
 `FASTAG_TIMING=1` prints `FASTAG_ALLOC heap_pad=64MiB mmap_threshold=32MiB` when it is on.
 
 Output is identical at every thread count (`threads_test` checks every output
-on the fixture). One exception: an mzPeak archive with damaged peaks only in
-spectra outside a `-subsample` mask exits 3 at 8 threads and fewer (streamed,
-every spectrum is decoded) and 0 above (read by index, only the spectra asked
-for are). Row memory on the mzML path is bounded by a ring of three
+on the fixture). One exception: an `-out_spectra` `.mzML` written from an
+mzPeak archive whose MS2 carry a parameter the MS1 lack can order a spectrum's
+parameters differently from run to run where the archive is streamed (at up to
+8 threads, with `-subsample` or with `FASTAG_MZPEAK_PATH=stream`; seen on a
+139-spectrum archive, in 1.23.1 as well; the content is the same), because
+OpenMS writes them in the order the process first met their names. Read by
+index, the order is the file order in every run. Row memory on the mzML path
+is bounded by a ring of three
 blocks of 65,536 spectra, so it grows with the file up to ~196,000 MS2 spectra
 and stays flat beyond; it does not depend on the thread count. Some options
 keep per-run state that grows with the run: `-out_spectra` (one slot per input
