@@ -32,9 +32,9 @@ for about five minutes, contrary to the protocol; it overlapped the last 18 s of
 three repetitions, so no median changed (see the record).
 
 **One large run (FASTag 1.23.1, native x86-64, 2026-12-15; not part of the panel):** on the same node at 128
-threads and the settings below, FASTag 1.23.1 tags PXD047793 (24.7 GB timsTOF mzML) in 5.54 s with 496 MB peak RSS
-against DirecTag 1.4.21142's 658.80 s and 69.9 GB, and PXD028735 (32.3 GB raw diaPASEF) in 4.60 s, where DirecTag
-reads 0 spectra (medians of 3; DirecTag measured on the same node on 2026-12-13). On PXD047793, one
+threads and the settings below, FASTag 1.23.1 tags PXD047793 (24.7 GB timsTOF mzML) in 5.54 s with 496 MiB peak RSS
+against DirecTag 1.4.21142's 658.80 s and 68.2 GiB (69,887 MiB), and PXD028735 (32.3 GB raw diaPASEF) in 4.60 s,
+where DirecTag reads 0 spectra (medians of 3; DirecTag measured on the same node on 2026-12-13). On PXD047793, one
 3-million-spectrum timsTOF run, DirecTag took 119 times the wall time and 141 times the peak memory of FASTag, both at
 128 threads; the ratio is for that run, not a general figure (the panel above gives the spread; the sections below
 give 2.15x and 6.25x on smaller files at 8 threads under emulation). On PXD000001 FASTag 1.23.1 writes

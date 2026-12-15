@@ -2720,8 +2720,8 @@ input and writing the tags:
 
 | data set | FASTag 1.23.1 | DirecTag 1.4.21142 |
 |---|---|---|
-| [PXD047793](https://www.ebi.ac.uk/pride/archive/projects/PXD047793) timsTOF, diaTracer pseudo-DDA mzML, 24.7 GB | **5.54 s, 496 MB**, 62,347,705 tags | 658.80 s, 69.9 GB |
-| [PXD028735](https://www.ebi.ac.uk/pride/archive/projects/PXD028735) raw diaPASEF mzML, 32.3 GB (`-acquisition_check warn`) | **4.60 s, 1.4 GB**, 864,815 tags | 387.71 s, reads 0 spectra |
+| [PXD047793](https://www.ebi.ac.uk/pride/archive/projects/PXD047793) timsTOF, diaTracer pseudo-DDA mzML, 24.7 GB | **5.54 s, 496 MiB**, 62,347,705 tags | 658.80 s, 68.2 GiB (69,887 MiB) |
+| [PXD028735](https://www.ebi.ac.uk/pride/archive/projects/PXD028735) raw diaPASEF mzML, 32.3 GB (`-acquisition_check warn`) | **4.60 s, 1.4 GiB** (1,398 MiB), 864,815 tags | 387.71 s, reads 0 spectra |
 
 On this one 3-million-spectrum timsTOF run (PXD047793, 24.7 GB), both tools at 128
 threads on the same node, DirecTag took 119 times the wall time and 141 times the
@@ -2769,7 +2769,7 @@ grows with the thread count. Measured at the default settings with a build of co
 7c08642 (released in 1.13.2) on BinAC2 (AMD EPYC 7543): on PXD028735 (diaPASEF frames,
 median 24,000 peaks per MS2) about 13 MB per thread, 2.1 GB at 128 threads; on
 centroided data with at most a few hundred peaks per spectrum (PXD047793) about 1 MB
-per thread. About a third of the growth is glibc allocator overhead. (The 1.4 GB in the
+per thread. About a third of the growth is glibc allocator overhead. (The 1.4 GiB in the
 table above is FASTag 1.23.1 at DirecTag-matched settings, 100 peaks per spectrum, on
 another node.) Where memory is the limit, these glibc settings return freed memory
 sooner and lowered PXD028735 peak memory by 18 / 14 / 9 % at 128 / 64 / 16 threads, at

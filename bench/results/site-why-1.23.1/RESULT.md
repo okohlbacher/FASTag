@@ -41,7 +41,7 @@ Warm-ups: FASTag PXD047793 5.52 s, PXD028735 4.62 s. PXD000001 at the same setti
 
 | data | FASTag 1.23.1 (2026-12-15) | DirecTag 1.4.21142 (2026-12-13) | ratio DirecTag/FASTag |
 |---|---|---|---|
-| PXD047793 (timsTOF diaTracer pseudo-DDA, 24.7 GB) | 5.54 s, 496 MB | 658.80 s, 69,887 MB (69.9 GB) | 119x wall time, 141x peak memory |
+| PXD047793 (timsTOF diaTracer pseudo-DDA, 24.7 GB) | 5.54 s, 496 MB | 658.80 s, 69,887 MB (68.2 GiB) | 119x wall time, 141x peak memory |
 | PXD028735 (raw diaPASEF, 32.3 GB) | 4.60 s, 1,398 MB | 387.71 s, read 0 spectra | DirecTag returns no tags |
 
 DirecTag's own time on this node varies between sessions: 626.56 s on PXD047793 on 2026-12-07
