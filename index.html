@@ -217,7 +217,9 @@ deisotoping) and both tools on the same 128 cores of one node (two AMD EPYC 9654
 wall-time ratio was 2.3&times; to 65&times; (median 29&times;), and the peak-memory ratio 0.84&times; to
 16&times; (median 12&times;). On one core the wall-time ratio was 2.8&times; to 9.6&times; (median
 4.8&times;). FASTag used more peak memory than DirecTag on two small runs, one at 32 threads and one at
-32 and 128 threads (under 100 MB for both tools). Times and memory are medians of 3 repetitions, wall
+32 and 128 threads (under 100 MB for both tools). During the 1.23.1 session another job ran on the node
+for about five minutes, contrary to the protocol; it overlapped the last 18 s of one DirecTag run, the
+fastest of its three repetitions, so no median changed. Times and memory are medians of 3 repetitions, wall
 clock and peak memory for the whole run, including writing the tags. The runs were picked by hand, so the figures
 describe these runs, not every instrument or file; the one Astral run was chosen by a fixed rule after the
 timings of a first session had been read, and without it the medians are 27&times;, 4.8&times; and 12&times;.
