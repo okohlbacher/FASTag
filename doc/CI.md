@@ -988,7 +988,9 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
      ("windows-x64 build"), both at aa664c91; macOS from 47274146965 ("macos-arm64 build") at 72e0cf02, after the
      Studio's OpenMS build was fixed (#231). efc0382897's: main run 48069301309 at 3615a32f (the merge of #342):
      linux-x64 from job "linux-x64", linux-arm64 from "linux-arm64 build", macos-arm64 from "macos-arm64 build"
-     (relocatable: no absolute LC_RPATH); Windows from main run 48069301061, "windows-x64 build". `gh run view
+     (relocatable: no absolute LC_RPATH); Windows from main run 48069301061, "windows-x64 build". cabcbfec42's: main
+     run 49392914633 at dc095008 (the merge of #359), jobs "linux-x64 build", "linux-arm64 build" and "macos-arm64
+     build"; Windows from main run 49392914861, "windows-x64 build". `gh run view
      --log` needs a finished run; for a finished job of a running one, `gh api --allow-escape-sequences
      repos/<owner>/<repo>/actions/jobs/<job>/logs` (a job still running answers BlobNotFound, 2026-12-08).
   A main push fails when its own OpenMS cache save did not land (step "OpenMS cache saved": the key must be in
