@@ -105,7 +105,7 @@ fails the build. CI checks the file in every bundle.
 | Water mass | `EmpiricalFormula("H2O").getMonoWeight()` |
 | Nearest peak within a tolerance | `MSSpectrum::findNearest(mz, tol)` |
 | mzML read and write | `FileHandler::loadExperiment` / `storeExperiment` |
-| mzPeak read and write | `MzPeakFile::transform` (streamed, file order) / `MzPeakFile::store` |
+| mzPeak read and write | `MzPeakFile::transform` (streamed, file order: up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) / `OnDiscMzPeakExperiment` (by index, one reader per reading thread: the default above 8 threads without `-subsample`, `FASTAG_MZPEAK_PATH=random`) / `MzPeakFile::store` |
 | Profile MS2 centroiding on mzPeak input | `PeakPickerHiRes` |
 | FASTA parsing | `FASTAFile::load` |
 | Spectra, peaks, precursors | `MSExperiment`, `MSSpectrum`, `Peak1D`, `Precursor` |
@@ -131,6 +131,7 @@ fails the build. CI checks the file in every bundle.
 | mzML reader (`IndexedMzMLReader`) | `OnDiscMSExperiment`'s per-spectrum decoder drops MS level, retention time and precursors, so getting them means a serial parse of the whole file before tagging. FASTag's reader reads them from each spectrum's own XML, rebuilds a missing or stale index with a parallel scan, and decodes the peaks itself (`MzMLDirectDecoder`). |
 | mzML peak decoder (`MzMLDirectDecoder`) | `domParseSpectrum` builds a libxml2 document per spectrum and a new inflate state per array; that was most of the read cost. FASTag's decoder scans the `<binaryDataArrayList>` directly, with per-thread buffers, for one m/z and one intensity array (32/64-bit float, uncompressed or zlib) and hands everything else (numpress, zstd, extra arrays, unknown terms, malformed input) to `domParseSpectrum`. Spectrum by spectrum identical to it on the fixture, its re-encodings and the public gate inputs (`test/indexed_mzml_test.cpp`); `FASTAG_OPENMS_DECODER=1` turns it off. |
 | mzPeak streaming (`MzPeakStream`) | Streams an mzPeak archive in file order through `MzPeakFile::transform`, so spectra are tagged in parallel without loading the run. |
+| mzPeak by index (`MzPeakRandomAccess`) | Gives each reading thread its own `OnDiscMzPeakExperiment`, copied from the one opened at the start, hands out each spectrum as the stream does (MS1 without peaks, profile MS2 centroided) and reads only the spectra a run needs before the loop. OpenMS has the per-spectrum reader, not the per-thread readers, the stream's spectrum shape or the file-order lead read FASTag needs for the parameter order of `-out_spectra`. |
 | MGF reader (`MgfReader`) | `MascotGenericFile` only loads a whole file into memory, serially; its per-block parser is protected and bound to `std::ifstream`, and it refuses the CHARGE forms msconvert (`2+ and 3+`) and its own writer (`-3-`) emit. FASTag indexes the blocks in parallel and parses each with OpenMS's number parsers, bit-identical to `MascotGenericFile` on every field both read (`test/mgf_reader_test.cpp`). |
 | k-mer index for the FASTA filter | Application-specific; nothing equivalent in OpenMS. |
 | Taxonomy k-mer index and species calls (`TaxIndex`, `TaxStats`, `buildtaxdb`) | Application-specific; scans tags against per-taxon k-mer sets and scores enrichment with the same Boost tails already listed. |

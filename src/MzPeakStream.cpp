@@ -1027,6 +1027,11 @@ namespace FASTag
     {
       countOpen();
       base_->openFile(path, opt);
+      // The chromatograms, read now as the stream reads them (MzPeakFile::transform(), before any spectrum): FASTag
+      // uses none, but one it cannot read fails the run here, before any output is opened (exit 3, as streamed), and
+      // their parameter names are met before the spectra's, as streamed. OnDiscMzPeakExperiment keeps them in what
+      // its copies share (one read, held once), so the per-thread readers, copies of base_, stay as light as before.
+      static_cast<void>(base_->getNrChromatograms());
     }
     catch (...)
     {
@@ -1034,6 +1039,26 @@ namespace FASTag
     }
     settings_ = base_->getExperimentalSettings();
     if (!settings_) settings_ = std::make_shared<const ExperimentalSettings>();
+    // OpenMS writes a spectrum's parameters (-out_spectra .mzML) in the order in which the process first met their
+    // names (CHANGELOG 1.23.0). The stream meets them in file order from the first spectrum on, where its decoding
+    // threads and the metadata pass start; the first reads here would be probe()'s, which read MS2 only, on several
+    // threads, and so met an MS2's own parameters first (1.22.0's order). An archive whose MS2 carry a parameter the
+    // MS1 lack ahead of one they share (mzpeak-convert, Thermo trailer extras) then wrote its spectra's parameters in
+    // another order by index than streamed. So the metadata of the first spectra is read here first, on this thread,
+    // in file order: 64, the first decode chunk of a stream with up to 8 decoding threads. A read that fails is left
+    // to the call that needs the spectrum, which reports it as before.
+    const std::size_t lead = std::min<std::size_t>(size(), 64);
+    for (std::size_t i = 0; i < lead; ++i)
+    {
+      try
+      {
+        static_cast<void>(reader_().getSpectrumMetadata(i));
+      }
+      catch (...)
+      {
+        break;
+      }
+    }
   }
 
   MzPeakRandomAccess::~MzPeakRandomAccess() = default;

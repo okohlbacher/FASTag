@@ -103,8 +103,9 @@ mode at that window: the tags, the `-unknown_charge infer` and
 
 ## Limits
 
-- Not with `-stream` (refused) and not with mzPeak input (refused: mzPeak is
-  read in one pass); mzML and MGF only.
+- Not with `-stream` (refused) and not with mzPeak input (refused: FASTag
+  does not measure the window there; streamed, mzPeak is read in one pass);
+  mzML and MGF only.
 - The probe's errors come from the ends of confident tags, whose own m/z fit
   is good, so the measured window is somewhat narrower than the 95% bound of
   all fragment pairs (on the in-silico fixtures 0.0105 for a 0.0111 Da bound

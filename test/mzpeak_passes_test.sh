@@ -37,13 +37,31 @@
 # is opened; on the Orbitrap archive the tagging stream, after the outputs were staged (the screen keeps no
 # candidate, so no peak pass runs before; 1.22.0 found it in the probe's pass). Either way the run exits 3
 # (INPUT_FILE_CORRUPT), names the archive, and leaves no output and no temporary file. With FASTAG_BASELINE_BIN
-# (a release before the screen, e.g. 1.22.0) the baseline must exit the same.
+# (a release before the screen, e.g. 1.22.0) the baseline must exit the same. So must a copy of the Orbitrap archive
+# with a chromatogram member that cannot be read (python3): the stream reads the chromatograms before any spectrum,
+# and by index the open reads them (1.23.2), so it exits 3 on every path, the default at -threads 16 included.
 #
-# The counts above are the stream's (FASTAG_MZPEAK_PATH=stream, the default). Read by index (FASTAG_MZPEAK_PATH=random, with an
-# OpenMS that has OnDiscMzPeakExperiment), every run opens its archive once and every read before the loop reads only
-# the spectra it needs: 1 open and 1 peak pass on every path above, -out_spectra included (its export reads by index
-# too); the tags, the QC and digest reports, the acquisition call and the probe lines equal the stream's on every
-# path, and the corrupt archives fail as they do there. A build without it says so and the random checks are skipped.
+# The counts above are the stream's (FASTAG_MZPEAK_PATH=stream, the default at up to 8 threads). Read by index
+# (FASTAG_MZPEAK_PATH=random, and the default above 8 threads, with an OpenMS that has OnDiscMzPeakExperiment), every
+# run opens its archive once and every read before the loop reads only the spectra it needs: 1 open and 1 peak pass
+# on every path above, -out_spectra included (its export reads by index too); the tags, the QC and digest reports,
+# the acquisition call and the probe lines equal the stream's on every path, and the corrupt archives fail as they
+# do there. A build without it says so and the random checks are skipped. Without FASTAG_MZPEAK_PATH a run reads by
+# index when it runs more than 8 threads (its FASTAG_THREADS line: a build without OpenMP runs one) and streams
+# otherwise: -threads 8, 9 and 16, each with the stream's tags. -subsample streams at any thread count: streamed,
+# every spectrum's peaks are decoded, by index only the sampled ones, so an archive whose peaks are damaged only
+# outside the mask exits 3 streamed and 0 by index. Checked on a copy of the Orbitrap archive with one Parquet row
+# group per spectrum and its last spectrum's m/z damaged (with pyarrow): -subsample 10 at -threads 16 exits 3 with
+# the stream's wording without FASTAG_MZPEAK_PATH, 0 by index. FASTAG_MZPEAK_PATH=stream at -threads 16 (the
+# stream's read-ahead, no longer the default there) gives the tags of -threads 4.
+#
+# The parameter order by index: with python3 and pyarrow, a copy of the Orbitrap archive whose first 40 spectra are
+# MS1 carrying "[Thermo Trailer Extra]Ion Injection Time (ms):" and whose MS2 carry "...Charge State:" and
+# "...Monoisotopic M/Z:" ahead of it (the CHANGELOG 1.23.0 example). Read by index, -out_spectra .mzML must write an
+# MS2's parameters in file order, Ion Injection Time first, as the stream does when its first spectrum comes first:
+# the reader reads the first 64 spectra's metadata in file order before anything else (MzPeakRandomAccess). Not
+# compared with the stream itself, which can meet an MS2's names first on so small an archive (1.23.1 as well).
+# Skipped without python3 or pyarrow; any other failure to make the copy fails the test.
 #
 # Exits 77 (ctest SKIP) when the build has no mzPeak support or OpenMS's shared data is unreachable.
 set -u
@@ -135,14 +153,31 @@ identical "Orbitrap: tags from the archive == tags from the mzML" "$OUT/om.tsv" 
 ck "Orbitrap run: no ion-trap MS2" "$(grep -c '^Tolerance by analyzer: 0 ion-trap MS2 tagged at' "$OUT/o.log")" "1"
 unset FASTAG_MZPEAK_PATH
 run d_probe -in "$OUT/orbi.mzpeak" -out "$OUT/d_probe.tsv" -threads 4 -uniform_tolerance -acquisition_check off
-ck "without FASTAG_MZPEAK_PATH: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d_probe.log")" "FASTAG_MZPEAK_PATH stream"
+ck "without FASTAG_MZPEAK_PATH, -threads 4: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d_probe.log")" \
+   "FASTAG_MZPEAK_PATH stream"
+# The stream above 8 threads (its read-ahead on), which the default no longer takes there: the same tags.
+FASTAG_MZPEAK_PATH=stream run s16 -in "$OUT/orbi.mzpeak" -out "$OUT/s16.tsv" -threads 16
+ck "FASTAG_MZPEAK_PATH=stream, -threads 16: exits 0" "$?" "0"
+ck "FASTAG_MZPEAK_PATH=stream, -threads 16: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/s16.log")" \
+   "FASTAG_MZPEAK_PATH stream"
+identical "FASTAG_MZPEAK_PATH=stream, -threads 16: tags == -threads 4" "$OUT/o.tsv" "$OUT/s16.tsv"
+# -subsample streams at any thread count (1.23.2): the default at -threads 16 reads as the stream does.
+FASTAG_MZPEAK_PATH=stream run sub4 -in "$OUT/orbi.mzpeak" -out "$OUT/sub4.tsv" -threads 4 -subsample 50%
+ck "-subsample 50%, stream, -threads 4: exits 0" "$?" "0"
+run dsub16 -in "$OUT/orbi.mzpeak" -out "$OUT/dsub16.tsv" -threads 16 -subsample 50%
+ck "without FASTAG_MZPEAK_PATH, -subsample 50%, -threads 16: exits 0" "$?" "0"
+ck "without FASTAG_MZPEAK_PATH, -subsample 50%, -threads 16: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/dsub16.log")" \
+   "FASTAG_MZPEAK_PATH stream"
+identical "without FASTAG_MZPEAK_PATH, -subsample 50%, -threads 16: tags == the stream's" "$OUT/sub4.tsv" "$OUT/dsub16.tsv"
 
 # Read by index: the same runs, one open and one peak pass each, the same outputs and lines.
 FASTAG_MZPEAK_PATH=random run r_probe -in "$OUT/orbi.mzpeak" -out "$OUT/r_probe.tsv" -threads 4 -uniform_tolerance \
     -acquisition_check off
+RANDOM_OK=0
 if [ "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/r_probe.log")" != "FASTAG_MZPEAK_PATH random" ]; then
   echo "  note: this build cannot read mzPeak by index (no OnDiscMzPeakExperiment); the random-access checks are skipped"
 else
+  RANDOM_OK=1
   export FASTAG_MZPEAK_PATH=random
   run r_o -in "$OUT/orbi.mzpeak" -out "$OUT/r_o.tsv" -qc_out "$OUT/r_o.qc.tsv" -digest_out "$OUT/r_o.dg.tsv" -threads 4
   ck "random: Orbitrap run exits 0" "$?" "0"
@@ -183,6 +218,88 @@ print("same" if na == nb and all(a.read(n) == b.read(n) for n in na) else "diffe
 PYEOF
 )" "same"
   unset FASTAG_MZPEAK_PATH
+  # Without FASTAG_MZPEAK_PATH: by index above 8 threads, streamed at 8 and fewer, the stream's tags either way. The
+  # threads the run itself counted decide (FASTAG_THREADS threads=<n>; one in a build without OpenMP).
+  for t in 8 9 16; do
+    run d$t -in "$OUT/orbi.mzpeak" -out "$OUT/d$t.tsv" -threads $t
+    ck "without FASTAG_MZPEAK_PATH, -threads $t: exits 0" "$?" "0"
+    n=$(sed -n 's/^FASTAG_THREADS threads=\([0-9]*\) .*/\1/p' "$OUT/d$t.log")
+    want=stream; [ "${n:-0}" -gt 8 ] && want=random
+    ck "without FASTAG_MZPEAK_PATH, -threads $t ($n threads): $want" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d$t.log")" \
+       "FASTAG_MZPEAK_PATH $want"
+    identical "without FASTAG_MZPEAK_PATH, -threads $t: tags == the stream's" "$OUT/o.tsv" "$OUT/d$t.tsv"
+  done
+  # (a build without OpenMP runs one thread at any -threads: then only the path above is checked)
+  if [ "$(sed -n 's/^FASTAG_THREADS threads=\([0-9]*\) .*/\1/p' "$OUT/d16.log")" -gt 1 ] 2>/dev/null; then
+    ck "without FASTAG_MZPEAK_PATH, -threads 9: 9 threads counted" \
+       "$(sed -n 's/^FASTAG_THREADS threads=\([0-9]*\) .*/\1/p' "$OUT/d9.log")" "9"
+  else
+    echo "  note: this build runs one thread (no OpenMP); the -threads 9 count is not checked"
+  fi
+
+  # The parameter order of -out_spectra .mzML by index (see the header).
+  PYO=${FASTAG_PYTHON:-python3}
+  made=$("$PYO" -I - "$OUT/orbi.mzpeak" "$OUT/params.mzpeak" <<'PYEOF' 2>&1
+import hashlib, io, json, sys, zipfile
+try:
+    import pyarrow as pa, pyarrow.parquet as pq
+except ImportError:
+    print("no pyarrow"); sys.exit(0)
+src, dst = sys.argv[1:3]
+zi = zipfile.ZipFile(src)
+index = json.loads(zi.read("mzpeak_index.json"))
+t = pq.read_table(io.BytesIO(zi.read("spectra_metadata.parquet")))
+v = pa.struct([("integer", pa.int64()), ("float", pa.float64()), ("string", pa.large_string()), ("boolean", pa.bool_())])
+ptype = pa.large_list(pa.struct([("value", v), ("accession", pa.string()), ("name", pa.large_string()), ("unit", pa.string())]))
+def up(name, s):
+    return {"value": {"string": s}, "name": "[Thermo Trailer Extra]" + name}
+lvl = [1 if i < 40 else l for i, l in zip(t.column("index").to_pylist(), t.column("ms_level").to_pylist())]
+par = [[up("Ion Injection Time (ms):", "12.5")] if l == 1
+       else [up("Charge State:", "2"), up("Monoisotopic M/Z:", "500.25"), up("Ion Injection Time (ms):", "50")]
+       for l in lvl]
+t = t.set_column(t.schema.get_field_index("ms_level"), t.schema.field("ms_level"),
+                 pa.array(lvl, type=t.schema.field("ms_level").type))
+if "parameters" in t.schema.names:
+    t = t.remove_column(t.schema.get_field_index("parameters"))
+t = t.append_column(pa.field("parameters", ptype), pa.array(par, type=ptype))
+buf = io.BytesIO()
+pq.write_table(t, buf)
+data = buf.getvalue()
+for f in index["files"]:  # (the checksum of the member in the index: SHA-512)
+    if f["name"] == "spectra_metadata.parquet" and f.get("checksum"):
+        f["checksum"] = hashlib.sha512(data).hexdigest()
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
+    for i in zi.infolist():
+        body = data if i.filename == "spectra_metadata.parquet" else (
+            json.dumps(index).encode() if i.filename == "mzpeak_index.json" else zi.read(i.filename))
+        zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), body)
+print("written")
+PYEOF
+)
+  # Skipped only without python3 or pyarrow; any other failure to make the archive fails the test, so a renamed
+  # column or a pyarrow change cannot drop these checks unnoticed.
+  if ! command -v "$PYO" >/dev/null 2>&1; then
+    echo "  note: no $PYO; the parameter-order checks are skipped"
+  elif [ "$made" = "no pyarrow" ]; then
+    echo "  note: $PYO has no pyarrow; the parameter-order checks are skipped"
+  elif [ "$made" != written ]; then
+    echo "  FAIL parameter-order archive not made ($PYO):"; printf '%s\n' "$made" | tail -5 | sed 's/^/    /'; fail=1
+  else
+    # The first exported spectrum's trailer parameters, in the order written.
+    trailer() { tr -d '\r' < "$1" | awk '/<spectrum /{n++} n==1' | grep -o 'userParam name="\[Thermo Trailer Extra\][^"]*"' \
+                  | sed 's/.*\]//; s/"$//' | tr '\n' '|'; }
+    for a in "" "-acquisition_check off" "-acquisition_check off -uniform_tolerance"; do
+      for rep in 1 2; do
+        mkdir -p "$OUT/po$rep"
+        # shellcheck disable=SC2086
+        ( cd "$OUT/po$rep" && FASTAG_MZPEAK_PATH=random "$BIN" -in "$OUT/params.mzpeak" -out t.tsv -out_spectra s.mzML \
+            -threads 16 $a > log 2>&1 )
+        ck "parameter order by index [${a:-defaults}] run $rep: exits 0" "$?" "0"
+        ck "parameter order by index [${a:-defaults}] run $rep: file order" "$(trailer "$OUT/po$rep/s.mzML")" \
+           "Ion Injection Time (ms):|Charge State:|Monoisotopic M/Z:|"
+      done
+    done
+  fi
 fi
 
 # The export against the baseline (a release before the screen): the archive's members and the mzML. The mzML
@@ -234,10 +351,11 @@ PYEOF
 fi
 
 # Corrupt archives: exit 3, the archive named, nothing left behind.
-corrupt() {  # corrupt <name> <archive> [stream|random]: exit 3, no output, no temporary
+corrupt() {  # corrupt <name> <archive> [stream|random|""] [threads, 4]: exit 3, no output, no temporary
   local name="$1" arc="$2" rc d="$OUT/$1"
   mkdir -p "$d"
-  ( cd "$d" && FASTAG_MZPEAK_PATH="${3:-}" "$BIN" -in "$arc" -out t.tsv -qc_out q.tsv -out_spectra s.mzML -threads 4 > log 2>&1 ); rc=$?
+  ( cd "$d" && FASTAG_MZPEAK_PATH="${3:-}" "$BIN" -in "$arc" -out t.tsv -qc_out q.tsv -out_spectra s.mzML \
+      -threads "${4:-4}" > log 2>&1 ); rc=$?
   ck "$name: exit 3 (INPUT_FILE_CORRUPT)" "$rc" "3"
   ck "$name: the archive named" "$(grep -c "$(basename "$arc")" "$d/log" | sed 's/^[1-9][0-9]*$/yes/')" "yes"
   ck "$name: nothing left behind" "$(cd "$d" && ls -A | grep -v '^log$' | tr '\n' ' ')" ""
@@ -287,6 +405,99 @@ if command -v "$PY" >/dev/null 2>&1; then
     ck "${pre}itms_damaged: found by the probe's peak pass" \
        "$(grep -c '^Tolerance by analyzer: .*The probe draw found' "$OUT/${pre}itms_damaged/log")" "0"
   done
+  # A chromatogram member that cannot be read (4 KiB that are not Parquet, listed in the index; OpenMS's writer stores
+  # no chromatograms): the stream reads the chromatograms before any spectrum, and by index the open reads them
+  # (1.23.2), so every path exits 3, the default at -threads 16 (by index) too.
+  "$PY" -I - "$OUT/orbi.mzpeak" "$OUT/chrom_bad.mzpeak" <<'PYEOF'
+import json, sys, zipfile
+src, dst = sys.argv[1:3]
+zi = zipfile.ZipFile(src)
+index = json.loads(zi.read("mzpeak_index.json"))
+index["files"].append({"name": "chromatograms_data.parquet", "entity_type": "chromatogram",
+                       "data_kind": "data_arrays", "column_mapping": [], "parameters": []})
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
+    for i in zi.infolist():
+        if i.filename != "mzpeak_index.json":
+            zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), zi.read(i.filename))
+    zo.writestr(zipfile.ZipInfo("chromatograms_data.parquet"), b"\xa5" * 4096)
+    zo.writestr(zipfile.ZipInfo("mzpeak_index.json"), json.dumps(index).encode())
+PYEOF
+  if [ $? != 0 ]; then
+    echo "  FAIL could not add a chromatogram member to the Orbitrap archive"; fail=1
+  else
+    corrupt chrom_bad "$OUT/chrom_bad.mzpeak" stream
+    corrupt d16_chrom_bad "$OUT/chrom_bad.mzpeak" "" 16
+    [ "$RANDOM_OK" = 1 ] && corrupt r_chrom_bad "$OUT/chrom_bad.mzpeak" random
+    cs="chrom_bad d16_chrom_bad"; [ "$RANDOM_OK" = 1 ] && cs="$cs r_chrom_bad"
+    for c in $cs; do
+      ck "$c: error reading mzPeak chromatograms" "$(grep -c 'error reading mzPeak chromatograms:' "$OUT/$c/log")" "1"
+    done
+  fi
+  # Damage outside a -subsample mask. A copy of the Orbitrap archive with one Parquet row group per spectrum, the m/z
+  # of its last spectrum damaged (with pyarrow; skipped without it). Streamed, every spectrum's peaks are decoded, so
+  # the run exits 3 under -subsample too; by index only the sampled spectra's are, and the damage goes unnoticed. So
+  # without FASTAG_MZPEAK_PATH a -subsample run streams at -threads 16 (1.23.2): exit 3, the stream's wording.
+  rg=$("$PY" -I - "$OUT/orbi.mzpeak" "$OUT/rg_damaged.mzpeak" <<'PYEOF' 2>&1
+import hashlib, io, json, sys, zipfile
+try:
+    import pyarrow.compute as pc, pyarrow.parquet as pq
+except ImportError:
+    print("no pyarrow"); sys.exit(0)
+src, dst = sys.argv[1:3]
+zi = zipfile.ZipFile(src)
+index = json.loads(zi.read("mzpeak_index.json"))
+pf = pq.ParquetFile(io.BytesIO(zi.read("spectra_peaks.parquet")))
+kv = {k: v for k, v in (pf.metadata.metadata or {}).items() if k != b"ARROW:schema"}  # (OpenMS's array index)
+t = pf.read().replace_schema_metadata(kv)
+si = pc.struct_field(t.column("point"), [0])
+ids = sorted(set(si.to_pylist()))
+buf = io.BytesIO()
+w = pq.ParquetWriter(buf, t.schema, compression="zstd")
+for s in ids:
+    w.write_table(t.filter(pc.equal(si, s)))
+w.close()
+data = bytearray(buf.getvalue())
+col = pq.ParquetFile(io.BytesIO(bytes(data))).metadata.row_group(len(ids) - 1).column(1)  # the last spectrum's m/z
+off, n = col.data_page_offset, col.total_compressed_size
+data[off + min(40, n // 2):off + n] = b"\xa5" * (n - min(40, n // 2))
+data = bytes(data)
+for f in index["files"]:
+    if f["name"] == "spectra_peaks.parquet" and f.get("checksum"):
+        f["checksum"] = hashlib.sha512(data).hexdigest()
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
+    for i in zi.infolist():
+        body = data if i.filename == "spectra_peaks.parquet" else (
+            json.dumps(index).encode() if i.filename == "mzpeak_index.json" else zi.read(i.filename))
+        zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), body)
+print("written")
+PYEOF
+)
+  if [ "$rg" = "no pyarrow" ]; then
+    echo "  note: $PY has no pyarrow; the -subsample damage checks are skipped"
+  elif [ "$rg" != written ]; then
+    echo "  FAIL damaged row-group archive not made ($PY):"; printf '%s\n' "$rg" | tail -5 | sed 's/^/    /'; fail=1
+  else
+    sub_damaged() {  # sub_damaged <name> [stream|random]: -subsample 10 at -threads 16; prints the exit code
+      local d="$OUT/$1"; mkdir -p "$d"
+      ( cd "$d" && FASTAG_MZPEAK_PATH="${2:-}" "$BIN" -in "$OUT/rg_damaged.mzpeak" -out t.tsv -threads 16 \
+          -subsample 10 > log 2>&1 ); echo $?
+    }
+    ck "-subsample, damage outside the mask, stream: exit 3" "$(sub_damaged sub_dmg_s stream)" "3"
+    ck "-subsample, damage outside the mask, default at -threads 16: exit 3" "$(sub_damaged sub_dmg_d)" "3"
+    ck "-subsample, damage outside the mask, default at -threads 16: the stream's wording" \
+       "$(grep -c 'error reading mzPeak spectra:' "$OUT/sub_dmg_d/log")" "1"
+    ck "-subsample, damage outside the mask, default at -threads 16: nothing left behind" \
+       "$(cd "$OUT/sub_dmg_d" && ls -A | grep -v '^log$' | tr '\n' ' ')" ""
+    if [ "$RANDOM_OK" = 1 ]; then
+      # By index the damaged spectrum need not be read (what the default would do without the -subsample rule): exit 0
+      # on macOS, 3 on Linux CI (2026-12-15). Either is accepted; only the stream's exit 3 is promised.
+      rc_r=$(sub_damaged sub_dmg_r random)
+      case "$rc_r" in
+        0|3) echo "  ok   -subsample, damage outside the mask, by index: exit $rc_r (0: not read, 3: read)" ;;
+        *) echo "  FAIL -subsample, damage outside the mask, by index: exit $rc_r, want 0 or 3"; fail=1 ;;
+      esac
+    fi
+  fi
 else
   echo "  note: no $PY; the damaged peak member cases are skipped"
 fi

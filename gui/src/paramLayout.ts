@@ -777,12 +777,12 @@ const isMzPeak = (input: string | undefined): boolean => /\.mzpeak[\\/]?$/i.test
 function mzPeakInputs(ctx: PreflightContext): string[] {
   return [...new Set([ctx.input, ...(ctx.inputs ?? [])].filter((p): p is string => isMzPeak(p)))]
 }
-/// "an mzPeak file is read in one pass", naming a batch's files.
-function onePass(ctx: PreflightContext, files: string[]): string {
-  if (!ctx.inputs?.length) return 'an mzPeak file is read in one pass'
+/// "FASTag does not measure it on mzPeak input", naming a batch's files.
+function notOnMzPeak(ctx: PreflightContext, files: string[]): string {
+  if (!ctx.inputs?.length) return 'FASTag does not measure it on mzPeak input'
   const names = files.map((p) => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? p)
   const shown = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')
-  return `mzPeak files are read in one pass (${shown} in this batch)`
+  return `FASTag does not measure it on mzPeak input (${shown} in this batch)`
 }
 
 export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext) => Conflict | null)[] = [
@@ -847,15 +847,15 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
       fix: { label: 'Set Isotope error to 0', values: { precursor_isotope_errors: ['0'] } }
     }
   },
-  // "-complement_window auto needs mzML or MGF input; mzPeak input is read
-  // in one pass." An empty window (auto at a Da fragment tolerance) keeps
-  // the Da window on mzPeak.
+  // "-complement_window auto needs mzML or MGF input; FASTag does not
+  // measure the window on mzPeak input." An empty window (auto at a Da
+  // fragment tolerance) keeps the Da window on mzPeak.
   (values, ctx) => {
     const mz = mzPeakInputs(ctx)
     return mz.length && /^auto(:|$)/.test(textOf(values, 'complement_window'))
       ? {
           params: ['complement_window'],
-          note: `Complement window auto needs mzML or MGF input: ${onePass(ctx, mz)}. Give a window in Da or by fragment tolerance.`,
+          note: `Complement window auto needs mzML or MGF input: ${notOnMzPeak(ctx, mz)}. Give a window in Da or by fragment tolerance.`,
           fix: { label: 'Use 0.02 Da', values: { complement_window: '' } }
         }
       : null

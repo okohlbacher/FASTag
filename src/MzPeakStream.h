@@ -451,7 +451,8 @@ namespace FASTag
     @brief mzPeak input read by index: each thread reads the spectra it takes through a reader of its own.
 
     OpenMS's OnDiscMzPeakExperiment opens the archive once (its spectrum metadata map; the rest of the metadata is
-    read beside it, on a thread of its own) and decodes a spectrum on request. take() reads its spectrum on the
+    read beside it, on a thread of its own; the constructor then reads the chromatograms, as the stream does before
+    its first spectrum) and decodes a spectrum on request. take() reads its spectrum on the
     calling thread, as the mzML index is read: no producer thread and no hand-off, so the reading scales with the
     tagging threads, and a spectrum is allocated and freed on the thread that tags it. The reads before the loop read
     only the spectra they need: probe() the metadata of the run's first MS2 (up to its limits), screen() also the
@@ -464,16 +465,19 @@ namespace FASTag
     same threads and share their readers. copy() reads through a reader of its own. abort() and finish() have
     nothing to stop or report: an error is thrown by the call that meets it. Only the spectra asked for are
     decoded, so damage in the peaks of spectra no call reads (outside a -subsample mask, say) goes unnoticed, as
-    with an indexed mzML; the stream decodes every spectrum and fails the run on any of them.
+    with an indexed mzML; the stream decodes every spectrum and fails the run on any of them (so FASTag's default
+    streams a -subsample run at any thread count).
   */
   class MzPeakRandomAccess : public MzPeakInput
   {
   public:
     /**
-      @brief Opens @p path (FASTAG_MZPEAK_PATH=random; the stream is FASTag's default).
+      @brief Opens @p path (FASTag's default above 8 tagging threads without -subsample; FASTAG_MZPEAK_PATH=random
+      at any count).
       @param[in] path the mzPeak archive
       @param[in] threads the OpenMP threads of screen(), read() and probe() (the tagging loop's team)
-      @throw OpenMS::Exception::BaseException when the archive cannot be opened (other errors as ParseError)
+      @throw OpenMS::Exception::BaseException when the archive cannot be opened or its chromatograms read (other
+      errors as ParseError)
     */
     MzPeakRandomAccess(const std::string& path, int threads);
     ~MzPeakRandomAccess() override;
