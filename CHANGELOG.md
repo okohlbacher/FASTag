@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased (1.23.2)
+
+mzPeak input above 8 threads is read by index by default, which needs less memory there: on node kim, a
+166,697-spectrum archive at 64 threads peaks 424 MiB lower and is tagged 0.09 s faster. The tags and every other
+output are byte-identical to 1.23.1.
+
+### Changed
+
+- **mzPeak input: read by index above 8 threads.** With more than 8 tagging threads (`-threads`; `-threads 0` takes
+  half the logical cores), FASTag now reads an mzPeak archive by index, as `FASTAG_MZPEAK_PATH=random` has done since
+  1.23.0, where its OpenMS has `OnDiscMzPeakExperiment` (the OpenMS FASTag builds against since 1.23.1 has it). At up
+  to 8 threads, and in a build without it, the archive is streamed as before. `FASTAG_MZPEAK_PATH=stream` keeps the
+  stream at any thread count, and `random` reads by index at any thread count. Above 8 threads the stream reads ahead
+  (1.23.1), and its decoding threads keep the memory of the spectra they read ahead (59,000-88,000 at 64 threads)
+  after those spectra are tagged; by index nothing is read ahead. Measured on node kim (PXD064064
+  `1st_DDA_phospho_0_4`, point archive, 166,697 spectra, 1.23.1 defaults; 2 runs by index against 6 streamed,
+  medians): at 64 threads, peak memory 2286 instead of 2710 MiB and wall time 0.88 instead of 0.97 s, the tags
+  identical; at 1 thread reading by index needed 33 MiB more, so the stream stays there. The tags and every other
+  output are byte-identical. What now applies by default above 8 threads (CHANGELOG 1.23.0): a damaged peak array is
+  reported on stderr as `error reading mzPeak spectrum:` instead of `error reading mzPeak spectra:` (exit 3 either
+  way); damage in the peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML; and under
+  `FASTAG_TIMING` the run reports `FASTAG_MZPEAK opens=1 peak_passes=1` and `FASTAG_MZPEAK_PATH random`, and no
+  `FASTAG_MZPEAK_STREAM` line. Test: `mzpeak_passes_test` checks that a run without `FASTAG_MZPEAK_PATH` reads by
+  index at `-threads 16` with the stream's tags, and streams at `-threads 4`.
+
 ## 1.23.1 (2026-12-15)
 
 mzPeak input is faster, most of all at many threads: on node dax, a 166,697-spectrum archive is tagged in 1.05 s

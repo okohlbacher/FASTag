@@ -39,11 +39,12 @@
 # (INPUT_FILE_CORRUPT), names the archive, and leaves no output and no temporary file. With FASTAG_BASELINE_BIN
 # (a release before the screen, e.g. 1.22.0) the baseline must exit the same.
 #
-# The counts above are the stream's (FASTAG_MZPEAK_PATH=stream, the default). Read by index (FASTAG_MZPEAK_PATH=random, with an
-# OpenMS that has OnDiscMzPeakExperiment), every run opens its archive once and every read before the loop reads only
-# the spectra it needs: 1 open and 1 peak pass on every path above, -out_spectra included (its export reads by index
-# too); the tags, the QC and digest reports, the acquisition call and the probe lines equal the stream's on every
-# path, and the corrupt archives fail as they do there. A build without it says so and the random checks are skipped.
+# The counts above are the stream's (FASTAG_MZPEAK_PATH=stream, the default at up to 8 threads). Read by index
+# (FASTAG_MZPEAK_PATH=random, and the default above 8 threads, with an OpenMS that has OnDiscMzPeakExperiment), every
+# run opens its archive once and every read before the loop reads only the spectra it needs: 1 open and 1 peak pass
+# on every path above, -out_spectra included (its export reads by index too); the tags, the QC and digest reports,
+# the acquisition call and the probe lines equal the stream's on every path, and the corrupt archives fail as they
+# do there. A build without it says so and the random checks are skipped.
 #
 # Exits 77 (ctest SKIP) when the build has no mzPeak support or OpenMS's shared data is unreachable.
 set -u
@@ -135,7 +136,8 @@ identical "Orbitrap: tags from the archive == tags from the mzML" "$OUT/om.tsv" 
 ck "Orbitrap run: no ion-trap MS2" "$(grep -c '^Tolerance by analyzer: 0 ion-trap MS2 tagged at' "$OUT/o.log")" "1"
 unset FASTAG_MZPEAK_PATH
 run d_probe -in "$OUT/orbi.mzpeak" -out "$OUT/d_probe.tsv" -threads 4 -uniform_tolerance -acquisition_check off
-ck "without FASTAG_MZPEAK_PATH: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d_probe.log")" "FASTAG_MZPEAK_PATH stream"
+ck "without FASTAG_MZPEAK_PATH, -threads 4: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d_probe.log")" \
+   "FASTAG_MZPEAK_PATH stream"
 
 # Read by index: the same runs, one open and one peak pass each, the same outputs and lines.
 FASTAG_MZPEAK_PATH=random run r_probe -in "$OUT/orbi.mzpeak" -out "$OUT/r_probe.tsv" -threads 4 -uniform_tolerance \
@@ -183,6 +185,11 @@ print("same" if na == nb and all(a.read(n) == b.read(n) for n in na) else "diffe
 PYEOF
 )" "same"
   unset FASTAG_MZPEAK_PATH
+  # Without FASTAG_MZPEAK_PATH, above 8 threads: by index, the stream's tags.
+  run d16 -in "$OUT/orbi.mzpeak" -out "$OUT/d16.tsv" -threads 16
+  ck "without FASTAG_MZPEAK_PATH, -threads 16: by index" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d16.log")" \
+     "FASTAG_MZPEAK_PATH random"
+  identical "without FASTAG_MZPEAK_PATH, -threads 16: tags == the stream's" "$OUT/o.tsv" "$OUT/d16.tsv"
 fi
 
 # The export against the baseline (a release before the screen): the archive's members and the mzML. The mzML

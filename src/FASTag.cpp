@@ -2483,7 +2483,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   //            else OnDiscMSExperiment (-out_spectra needs its run-level
   //            metadata); else, with no usable index, a full load.
   //   .mzpeak  MzPeakStream: OpenMS's MzPeakFile reads the archive once,
-  //            in file order, and the workers take the spectra from it.
+  //            in file order, and the workers take the spectra from it;
+  //            above 8 threads MzPeakRandomAccess, each worker by index
+  //            through its own reader, where the build has it (below).
   //   .mgf     MgfReader: one parallel scan finds every block, then each
   //            worker reads blocks at random, like the mzML index.
   //   .d       Bruker timsTOF (DDA-PASEF) through OpenMS's BrukerTimsFile
@@ -2562,7 +2564,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
   // #9: what the mzPeak reader does with profile MS2 (src/Centroid.h;
-  // MzPeakStream centroids). mzML and MGF are tagged as read.
+  // MzPeakStream and MzPeakRandomAccess centroid). mzML and MGF are tagged
+  // as read.
   namespace FC = FASTag::Centroid;
   const FC::Policy pick_mzpeak = FC::policyFor(pick_mode, FC::Input::MZPEAK);
   const bool mzpeak_out = !out_spectra.empty()
@@ -2685,16 +2688,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   t_step = step_("setup", t_step);
   // mzPeak input is read by index (MzPeakRandomAccess, with an OpenMS that
   // has OnDiscMzPeakExperiment) or streamed (MzPeakStream): the same spectra
-  // either way. FASTAG_MZPEAK_PATH=stream|random chooses; the default is
-  // the stream. By index, every tagging thread reads the spectra it tags
+  // either way. By index, every tagging thread reads the spectra it tags
   // through a reader of its own, as with the mzML index, and the reads
   // before the loop (the acquisition probe, the probe's candidates, the
   // copies the tolerance probe reads) read only the spectra they need
   // instead of passes over the whole archive: the loop starts sooner and
   // the run takes 20-50 % less CPU time, but in the loop a read by index
   // costs the tagging thread more than taking a spectrum the stream's
-  // decoding threads read ahead, and the run as a whole is not faster
-  // (CHANGELOG 1.23.0 has the measurements).
+  // decoding threads read ahead (CHANGELOG 1.23.0).
+  // The default reads by index above 8 tagging threads, where the build
+  // can, and streams otherwise. Above 8 the stream reads ahead (below), and
+  // the padded glibc arenas of its decoding threads keep the memory of the
+  // spectra it read ahead (59-88k at 64 threads) after they are tagged:
+  // kim, 166,697 spectra, 64 threads, by index 424 MiB less peak memory and
+  // 0.09 s faster, the same tags. At 8 and fewer the stream does not read
+  // ahead, and reading by index saves nothing (1 thread: +33 MiB).
+  // FASTAG_MZPEAK_PATH=stream|random forces a path.
+  constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index
   std::unique_ptr<FASTag::MzPeakInput> mzs;
   bool mzpeak_random = false;
   if (mzpeak_in)
@@ -2709,9 +2719,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                            "OnDiscMzPeakExperiment); streaming the archive." << std::endl;
       mzpeak_random = FASTag::mzPeakRandomAccessSupported();
     }
-    else if (!path_choice.empty())
-      OPENMS_LOG_WARN << "FASTAG_MZPEAK_PATH='" << path_choice << "' is neither 'stream' nor 'random'; ignored."
-                      << std::endl;
+    else
+    {
+      if (!path_choice.empty())
+        OPENMS_LOG_WARN << "FASTAG_MZPEAK_PATH='" << path_choice << "' is neither 'stream' nor 'random'; ignored."
+                        << std::endl;
+      mzpeak_random = read_threads > MZPEAK_READ_AHEAD_ABOVE && FASTag::mzPeakRandomAccessSupported();
+    }
   }
   if (mzpeak_in && mzpeak_random)
   {
@@ -2756,8 +2770,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // the loop's first take(), and so reads most or all of such a run
       // before the loop starts. Only above 8 threads: at 1 and 8, tagging,
       // not reading, bounds the loop, and the memory bought nothing (spock,
-      // point and chunked archives).
-      const std::size_t read_ahead = read_threads > 8 ? FASTag::MzPeakStream::readAheadBudget() : 0;
+      // point and chunked archives). Above 8 the default reads by index
+      // (above), so this is FASTAG_MZPEAK_PATH=stream or a build without it.
+      const std::size_t read_ahead =
+          read_threads > MZPEAK_READ_AHEAD_ABOVE ? FASTag::MzPeakStream::readAheadBudget() : 0;
       mzs = std::make_unique<FASTag::MzPeakStream>(
           in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096, read_ahead);
       draw_run_samples(mzs->size());
@@ -2991,7 +3007,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const bool streaming = !mzpeak_in && !mgf_in && !bruker_in && !vra && !fastmz && ondisc->openFile(in);
   // Spectrum i of an mzML input: the per-spectrum reader or the fully
   // loaded map. For the SERIAL callers only; the tagging loop gives each
-  // thread its own reader. (mzPeak is read in one pass, by MzPeakStream.)
+  // thread its own reader. (mzPeak is read through mzs, MzPeakInput.)
   auto read_spectrum = [&](Size i) -> MSSpectrum {
     if (mgf) return mgf->getSpectrum(i);
     if (vra) return vra->getSpectrum(i);
@@ -3434,10 +3450,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // ion-trap window those of them that are ion trap: both draw the same
   // candidates (same size, same seed), so one pass reads them for both, in
   // parallel; the first failure in index order is rethrown, as the serial
-  // read would. mzPeak input (read in one pass by MzPeakStream) reads the
-  // candidates in a pass of its own before the tagging pass
-  // (readMzPeakSpectra, centroided as the tagging pass centroids) and keeps
-  // the accepted ones, so the probe is the one the same run read as mzML
+  // read would. mzPeak input reads the candidates before the loop
+  // (mzs->read(): streamed, in a pass of its own, readMzPeakSpectra; by
+  // index, only them; centroided as the loop centroids) and keeps the
+  // accepted ones, so the probe is the one the same run read as mzML
   // draws. Its wall time, with the screen's, goes to mzpeak_pass_s.
   struct ProbeCandidates
   {

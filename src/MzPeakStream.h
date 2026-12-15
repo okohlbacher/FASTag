@@ -470,7 +470,7 @@ namespace FASTag
   {
   public:
     /**
-      @brief Opens @p path (FASTAG_MZPEAK_PATH=random; the stream is FASTag's default).
+      @brief Opens @p path (FASTag's default above 8 tagging threads; FASTAG_MZPEAK_PATH=random at any count).
       @param[in] path the mzPeak archive
       @param[in] threads the OpenMP threads of screen(), read() and probe() (the tagging loop's team)
       @throw OpenMS::Exception::BaseException when the archive cannot be opened (other errors as ParseError)

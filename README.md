@@ -507,15 +507,29 @@ unusable and is counted in its own warning.
 ### mzPeak
 
 mzPeak is a Parquet-backed format (Parquet tables in a ZIP container). FASTag
-reads and writes it through OpenMS's `MzPeakFile`. The tagging stream reads the
-archive front to back with OpenMS's decoding threads, starting at the open,
-while FASTag's tagging threads take the spectra from it as they arrive; MS1
-peaks are dropped on read, since nothing uses them. Every other read is a pass
-of its own over the whole archive: one metadata-only pass for the acquisition
-check and the ion-trap probe's candidate screen, a peak pass for the screened
-candidates only when the screen keeps one (an ion-trap MS2), and one more for
-`-out_spectra`. An Orbitrap run thus opens its archive twice, an ion-trap run
-three times (CHANGELOG 1.23.0 has the counts per option).
+reads and writes it through OpenMS's `MzPeakFile`. At up to 8 threads, the
+tagging stream reads the archive front to back with OpenMS's decoding threads,
+starting at the open, while FASTag's tagging threads take the spectra from it
+as they arrive; MS1 peaks are dropped on read, since nothing uses them. Every
+other read is a pass of its own over the whole archive: one metadata-only pass
+for the acquisition check and the ion-trap probe's candidate screen, a peak
+pass for the screened candidates only when the screen keeps one (an ion-trap
+MS2), and one more for `-out_spectra`. An Orbitrap run thus opens its archive
+twice, an ion-trap run three times (CHANGELOG 1.23.0 has the counts per
+option).
+
+Above 8 threads, FASTag reads the archive by index instead (since 1.23.2), where
+its OpenMS has `OnDiscMzPeakExperiment` (the OpenMS FASTag builds against since
+1.23.1 has it): each tagging thread reads the spectra it tags through a reader
+of its own, as from an indexed mzML, and the reads before tagging read only the
+spectra they need, so a run opens its archive once and decodes its peaks once.
+There the stream would read ahead, and reading by index needs less memory. The
+outputs are the same on both paths. By index, a damaged peak array is reported
+as `error reading mzPeak spectrum:` (the stream: `error reading mzPeak
+spectra:`; exit 3 either way), and damage in the peaks of spectra outside a
+`-subsample` mask goes unnoticed, as with an indexed mzML. The environment
+variable `FASTAG_MZPEAK_PATH=stream` or `random` chooses the path at any
+thread count.
 
 **Profile MS2 is centroided on read.** Archives converted from raw files
 routinely store profile MS2 with an empty centroid facet, and tagging profile
@@ -532,10 +546,10 @@ commit above):
   thread). FASTag 1.6 read archives with random access from every thread
   through a shared decode cache (its `-mzpeak_read_memory` was removed in
   1.21).
-- `-subsample` reads the whole archive and
-  drop the spectra not chosen; they cannot skip ahead.
-- `-out_spectra` with an mzPeak input reads the archive once more, with its
-  peaks.
+- Streamed, `-subsample` reads the whole archive and drops the spectra not
+  chosen; it cannot skip ahead.
+- Streamed, `-out_spectra` with an mzPeak input reads the archive once more,
+  with its peaks.
 - `-out_spectra` to `.mzpeak` holds the spectra it writes in memory, and the
   archive carries peaks, MS level, retention time, polarity, native IDs,
   precursors and source files, but no activation, chromatograms, instrument

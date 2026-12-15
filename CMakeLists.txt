@@ -60,10 +60,11 @@ check_cxx_source_compiles("#include <OpenMS/FORMAT/OPTIONS/PeakFileOptions.h>
 int main() { OpenMS::PeakFileOptions o; o.setSkipPeaksMSLevels({1}); return o.containsSkipPeaksMSLevel(1) ? 0 : 1; }"
   FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
 # OnDiscMzPeakExperiment (an OpenMS with random access to mzPeak spectra): mzPeak input can then be read by index,
-# each tagging thread through its own reader (MzPeakRandomAccess, FASTAG_MZPEAK_PATH=random; the default is the
-# stream). Without it, the stream only. CI's OpenMS (ci.yml OPENMS_REF, the head of OpenMS/OpenMS#11233 since
-# 1.23.1) has it, so CI compiles MzPeakRandomAccess and runs mzpeak_random_test and mzpeak_passes_test (which runs
-# every scenario by index too); the pin of 1.22.0-1.23.0, efc0382897, had none.
+# each tagging thread through its own reader (MzPeakRandomAccess: the default above 8 tagging threads, and
+# FASTAG_MZPEAK_PATH=random; FASTAG_MZPEAK_PATH=stream keeps the stream). Without it, the stream only. CI's OpenMS
+# (ci.yml OPENMS_REF, the head of OpenMS/OpenMS#11233 since 1.23.1) has it, so CI compiles MzPeakRandomAccess and
+# runs mzpeak_random_test and mzpeak_passes_test (which runs every scenario by index too); the pin of 1.22.0-1.23.0,
+# efc0382897, had none.
 unset(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS CACHE)
 check_cxx_source_compiles("#include <OpenMS/FORMAT/OnDiscMzPeakExperiment.h>
 int main() { OpenMS::OnDiscMzPeakExperiment e; return e.isOpen() ? 1 : 0; }"
