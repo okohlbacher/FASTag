@@ -2699,10 +2699,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // The default reads by index above 8 tagging threads, where the build
   // can, and streams otherwise. Above 8 the stream reads ahead (below), and
   // the padded glibc arenas of its decoding threads keep the memory of the
-  // spectra it read ahead (59-88k at 64 threads) after they are tagged:
-  // kim, 166,697 spectra, 64 threads, by index 424 MiB less peak memory and
-  // 0.09 s faster, the same tags. At 8 and fewer the stream does not read
-  // ahead, and reading by index saves nothing (1 thread: +33 MiB).
+  // spectra it read ahead (72-86k of 166,697 at 192 threads) after they are
+  // tagged. kim, 1.23.1, by index minus stream at 16 / 64 / 192 threads,
+  // medians of 3 runs (166,697 spectra) or 2 (PXD047793, 3.1 M MS2), the
+  // same tags: 166,697, point: -321 / -447 / -509 MiB peak RSS, -0.065 /
+  // -0.093 / -0.045 s; PXD047793, point: -1716 / -2208 / -1396 MiB, +2.4 /
+  // +0.4 / -0.1 s; chunked: -1579 / -1748 / -134 MiB, +4.2 / +0.5 / -1.8 s.
+  // At 8 and fewer the stream does not read ahead, and by index changed the
+  // peak by -192 to +42 MiB and took up to 9.3 % longer.
   // FASTAG_MZPEAK_PATH=stream|random forces a path.
   constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index
   std::unique_ptr<FASTag::MzPeakInput> mzs;

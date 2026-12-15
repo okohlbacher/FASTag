@@ -2,9 +2,10 @@
 
 ## Unreleased (1.23.2)
 
-mzPeak input above 8 threads is read by index by default, which needs less memory there: on node kim, a
-166,697-spectrum archive at 64 threads peaks 424 MiB lower and is tagged 0.09 s faster. The tags and every other
-output are byte-identical to 1.23.1.
+mzPeak input above 8 threads is read by index by default, which needs less memory there: on node kim at 64 threads,
+a 166,697-spectrum archive peaks 447 MiB lower and is tagged 0.093 s faster, and an archive of PXD047793 (about 3.1
+million MS2 spectra) peaks 2,208 MiB lower but is tagged 0.399 s slower (point archives; see Changed). The tags and
+every other output are byte-identical to 1.23.1.
 
 ### Changed
 
@@ -13,12 +14,34 @@ output are byte-identical to 1.23.1.
   1.23.0, where its OpenMS has `OnDiscMzPeakExperiment` (the OpenMS FASTag builds against since 1.23.1 has it). At up
   to 8 threads, and in a build without it, the archive is streamed as before. `FASTAG_MZPEAK_PATH=stream` keeps the
   stream at any thread count, and `random` reads by index at any thread count. Above 8 threads the stream reads ahead
-  (1.23.1), and its decoding threads keep the memory of the spectra they read ahead (59,000-88,000 at 64 threads)
-  after those spectra are tagged; by index nothing is read ahead. Measured on node kim (PXD064064
-  `1st_DDA_phospho_0_4`, point archive, 166,697 spectra, 1.23.1 defaults; 2 runs by index against 6 streamed,
-  medians): at 64 threads, peak memory 2286 instead of 2710 MiB and wall time 0.88 instead of 0.97 s, the tags
-  identical; at 1 thread reading by index needed 33 MiB more, so the stream stays there. The tags and every other
-  output are byte-identical. What now applies by default above 8 threads (CHANGELOG 1.23.0): a damaged peak array is
+  (1.23.1), and its decoding threads keep the memory of the spectra they read ahead after those spectra are tagged
+  (of the 166,697 spectra below, 72,193-86,232 at 192 threads); by index nothing is read ahead. Measured on node kim
+  (384 logical CPUs: `-threads 0` is 192) with the 1.23.1 release binary, FASTag defaults, each path set with
+  `FASTAG_MZPEAK_PATH`, the two paths alternating, one run at a time; medians of 3 runs per path (PXD064064
+  `1st_DDA_phospho_0_4`, 166,697 spectra) or of 2 runs per path (PXD047793, about 3.1 million MS2 spectra); peak RSS
+  sampled every 20 ms; stream / by index (by index minus stream):
+
+  | input | threads | peak RSS MiB | wall s |
+  |---|---|---|---|
+  | 166,697 spectra, point | 16 | 2376 / 2055 (-321) | 2.279 / 2.214 (-0.065) |
+  | 166,697 spectra, point | 64 | 2740 / 2293 (-447) | 0.977 / 0.884 (-0.093) |
+  | 166,697 spectra, point | 192 | 2902 / 2392 (-509) | 0.819 / 0.774 (-0.045) |
+  | PXD047793, point | 16 | 7309 / 5593 (-1716) | 51.175 / 53.539 (+2.364) |
+  | PXD047793, point | 64 | 8124 / 5916 (-2208) | 15.122 / 15.521 (+0.399) |
+  | PXD047793, point | 192 | 8364 / 6968 (-1396) | 8.557 / 8.441 (-0.116) |
+  | PXD047793, chunked | 16 | 9290 / 7710 (-1579) | 51.227 / 55.434 (+4.206) |
+  | PXD047793, chunked | 64 | 10414 / 8666 (-1748) | 15.681 / 16.151 (+0.470) |
+  | PXD047793, chunked | 192 | 10594 / 10460 (-134) | 10.596 / 8.823 (-1.773) |
+
+  The tags were identical: each data set gave one md5 over all its runs, both paths and every thread count, its
+  point and chunked archives and its mzML alike. Reading by index is not better in every case: on the chunked
+  PXD047793 archive at 16 threads the run took 4.206 s (8.2 %) longer, though its peak was 1,579 MiB lower. By index
+  each tagging thread reads through a reader of its own, so the peak grows with the threads: on that archive the
+  saving fell from 1,748 MiB at 64 threads to 134 MiB (1.3 %) at 192; more than 192 threads were not measured.
+  `FASTAG_MZPEAK_PATH=stream` keeps the stream. At 8 threads and fewer, where the stream does not read ahead, reading
+  by index changed the peak by -192 to +42 MiB and took up to 9.3 % longer (the chunked PXD047793 archive at 8
+  threads: 107.719 instead of 98.541 s), so the stream stays there. The tags and every other output are
+  byte-identical. What now applies by default above 8 threads (CHANGELOG 1.23.0): a damaged peak array is
   reported on stderr as `error reading mzPeak spectrum:` instead of `error reading mzPeak spectra:` (exit 3 either
   way); damage in the peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML; and under
   `FASTAG_TIMING` the run reports `FASTAG_MZPEAK opens=1 peak_passes=1` and `FASTAG_MZPEAK_PATH random`, and no
