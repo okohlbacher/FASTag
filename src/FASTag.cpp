@@ -2703,7 +2703,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // and streams otherwise. Under -subsample it streams at any count:
   // streamed, every spectrum's peaks are decoded, by index only the sampled
   // spectra's, so an archive whose peaks are damaged only outside the mask
-  // would exit 0 by index where 1.23.1 exited 3 (the stream holds only the
+  // can exit 0 by index where 1.23.1 exited 3 (the stream holds only the
   // sampled spectra it reads ahead). Above 8 the stream reads ahead (below)
   // and holds what it read until the loop takes it (72-86k of 166,697 spectra
   // at 192 threads on a point archive), and on Linux the padded glibc arenas

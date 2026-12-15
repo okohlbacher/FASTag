@@ -20,7 +20,7 @@ an archive whose chromatograms cannot be read now exits 3, as streamed (see Fixe
   `FASTAG_MZPEAK_PATH=random` has done since 1.23.1, where its OpenMS has `OnDiscMzPeakExperiment` (the OpenMS FASTag
   builds against since 1.23.1 has it). At up to 8 threads, with `-subsample`, and in a build without it, the archive
   is streamed as before: streamed, every spectrum's peaks are decoded, by index only those of the spectra a run reads,
-  so an archive whose peaks are damaged only in spectra outside a `-subsample` mask would exit 0 by index where 1.23.1
+  so an archive whose peaks are damaged only in spectra outside a `-subsample` mask can exit 0 by index where 1.23.1
   exits 3. `FASTAG_MZPEAK_PATH=stream` keeps the stream at any thread count, and `random` reads by index at any thread
   count, `-subsample` included. Above 8 threads the stream reads ahead (1.23.1) and holds what it read until the
   tagging loop takes it (of the 166,697 spectra of the point archive below, 72,193-86,232 at 192 threads; of its
@@ -87,7 +87,7 @@ an archive whose chromatograms cannot be read now exits 3, as streamed (see Fixe
   `FASTAG_MZPEAK_PATH` reads by index at `-threads 9` and 16 and streams at 4 and 8 (the path expected from the
   threads the run counted) and with `-subsample` at 16, each with the stream's tags; that the stream at `-threads 16`
   (`FASTAG_MZPEAK_PATH=stream`, so with its read-ahead) gives the same tags; that an archive with damaged peaks exits
-  3 under `-subsample` at `-threads 16`, streamed, also where by index it exits 0 (the damage outside the mask); that a
+  3 under `-subsample` at `-threads 16`, streamed, also where by index it can exit 0 (the damage outside the mask; 0 on macOS, 3 on Linux); that a
   copy with a chromatogram member that cannot be read exits 3 on every path, the default at `-threads 16` included
   (`mzpeak_random_test`: the reader's constructor throws); and,
   with python3 and pyarrow, the parameter order of `-out_spectra .mzML` by index on a copy of its archive with such

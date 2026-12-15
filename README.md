@@ -538,7 +538,7 @@ spectrum, so an archive whose chromatograms cannot be read exits 3 on both
 paths. By index, a damaged peak array is reported as `error reading mzPeak
 spectrum:` (the stream: `error reading mzPeak spectra:`; exit 3 either way).
 By index only the spectra a run reads are decoded, so damage in the peaks of
-spectra outside a `-subsample` mask would go unnoticed, as with an indexed mzML;
+spectra outside a `-subsample` mask can go unnoticed, as with an indexed mzML;
 a run with `-subsample` therefore streams at any thread count, as before
 1.23.2, and decodes every spectrum. The environment variable
 `FASTAG_MZPEAK_PATH=stream` or `random` chooses the path at any thread count

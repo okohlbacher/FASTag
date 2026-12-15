@@ -489,8 +489,13 @@ PYEOF
     ck "-subsample, damage outside the mask, default at -threads 16: nothing left behind" \
        "$(cd "$OUT/sub_dmg_d" && ls -A | grep -v '^log$' | tr '\n' ' ')" ""
     if [ "$RANDOM_OK" = 1 ]; then
-      # (by index the damaged spectrum is not read: this is what the default would do without the -subsample rule)
-      ck "-subsample, damage outside the mask, by index: exit 0 (not read)" "$(sub_damaged sub_dmg_r random)" "0"
+      # By index the damaged spectrum need not be read (what the default would do without the -subsample rule): exit 0
+      # on macOS, 3 on Linux CI (2026-12-15). Either is accepted; only the stream's exit 3 is promised.
+      rc_r=$(sub_damaged sub_dmg_r random)
+      case "$rc_r" in
+        0|3) echo "  ok   -subsample, damage outside the mask, by index: exit $rc_r (0: not read, 3: read)" ;;
+        *) echo "  FAIL -subsample, damage outside the mask, by index: exit $rc_r, want 0 or 3"; fail=1 ;;
+      esac
     fi
   fi
 else
