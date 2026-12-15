@@ -428,7 +428,8 @@ PYEOF
     corrupt chrom_bad "$OUT/chrom_bad.mzpeak" stream
     corrupt d16_chrom_bad "$OUT/chrom_bad.mzpeak" "" 16
     [ "$RANDOM_OK" = 1 ] && corrupt r_chrom_bad "$OUT/chrom_bad.mzpeak" random
-    for c in chrom_bad d16_chrom_bad; do
+    cs="chrom_bad d16_chrom_bad"; [ "$RANDOM_OK" = 1 ] && cs="$cs r_chrom_bad"
+    for c in $cs; do
       ck "$c: error reading mzPeak chromatograms" "$(grep -c 'error reading mzPeak chromatograms:' "$OUT/$c/log")" "1"
     done
   fi

@@ -3,10 +3,10 @@
 ## Unreleased (1.23.2)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in
-nearly every case measured, on Linux (node kim): at 64 threads a 166,697-spectrum archive peaks 447 MiB lower and is
-tagged 0.093 s faster, and an archive of PXD047793 (about 3.1 million MS2 spectra) peaks 2,208 MiB lower but is tagged
-0.399 s slower (point archives). At 16 threads, the PXD047793 archives took 4.6-8.2 % longer by index (2.4-4.2 s)
-while peaking 1,579-1,716 MiB lower (see Changed, which also has the other cases where it is not better). macOS and
+nearly every case measured, on Linux (node kim): at 64 threads a 166,697-spectrum archive peaks 447 MiB lower, and an
+archive of PXD047793 (about 3.1 million MS2 spectra) peaks 2,208 MiB lower but is tagged 0.399 s slower (point
+archives). At 16 threads, the PXD047793 archives took 4.6-8.2 % longer by index (2.4-4.2 s) while peaking
+1,579-1,716 MiB lower (see Changed, which also has the other cases where it is not better). macOS and
 Windows were not measured. The tags and every other output are byte-identical to 1.23.1; where 1.23.1 itself could
 order an exported spectrum's parameters differently from run to run (`-out_spectra .mzML` from an archive whose MS2
 carry a parameter the MS1 lack), reading by index meets the names in the first 64 spectra in file order in every run,
