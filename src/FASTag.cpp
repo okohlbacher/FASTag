@@ -1062,7 +1062,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // 1.15.5 (PREREG-lowres-defaults, change A): with the fragment tolerance in
   // Da and no complement option given, the complement window is measured on
   // the run (auto) instead of the 0.02 Da default; not under -stream (the
-  // probe needs random access) nor for mzPeak input (read in one pass; see
+  // probe needs random access) nor for mzPeak input (not measured there; see
   // the mzPeak check below).
   // 1.15.5 change B: each MS2 spectrum's tolerance from its analyzer.
   const bool by_analyzer = !getFlag_("uniform_tolerance");
@@ -2549,7 +2549,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const bool mzpeak_in = !bruker_in && !thermo_in && is_mzpeak(in);
   const bool mgf_in = !bruker_in && !thermo_in && !mzpeak_in && is_mgf(in);
   // 1.13 item 15: the auto probe reads spectra by index before the tagging
-  // pass; mzPeak input is read once, in file order.
+  // pass; FASTag does not measure the window on mzPeak input (streamed, it is
+  // read once, in file order).
   bool compl_auto = compl_window_.kind == FASTag::Cli::ComplementWindow::Kind::AUTO || compl_auto_by_unit_;
   if (compl_auto && mzpeak_in && compl_auto_by_unit_)
   {
@@ -2559,8 +2560,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   if (compl_auto && mzpeak_in)
   {
-    OPENMS_LOG_ERROR << "-complement_window auto needs mzML or MGF input; mzPeak input is "
-                        "read in one pass. Give -complement_window <x>Da or <k>fragment." << std::endl;
+    OPENMS_LOG_ERROR << "-complement_window auto needs mzML or MGF input; FASTag does not measure the window "
+                        "on mzPeak input. Give -complement_window <x>Da or <k>fragment." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   // #9: what the mzPeak reader does with profile MS2 (src/Centroid.h;
@@ -2697,17 +2698,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // costs the tagging thread more than taking a spectrum the stream's
   // decoding threads read ahead (CHANGELOG 1.23.0).
   // The default reads by index above 8 tagging threads, where the build
-  // can, and streams otherwise. Above 8 the stream reads ahead (below), and
-  // the padded glibc arenas of its decoding threads keep the memory of the
-  // spectra it read ahead (72-86k of 166,697 at 192 threads) after they are
-  // tagged. kim, 1.23.1, by index minus stream at 16 / 64 / 192 threads,
-  // medians of 3 runs (166,697 spectra) or 2 (PXD047793, 3.1 M MS2), the
-  // same tags: 166,697, point: -321 / -447 / -509 MiB peak RSS, -0.065 /
-  // -0.093 / -0.045 s; PXD047793, point: -1716 / -2208 / -1396 MiB, +2.4 /
-  // +0.4 / -0.1 s; chunked: -1579 / -1748 / -134 MiB, +4.2 / +0.5 / -1.8 s.
-  // At 8 and fewer the stream does not read ahead, and by index changed the
-  // peak by -192 to +42 MiB and took up to 9.3 % longer.
-  // FASTAG_MZPEAK_PATH=stream|random forces a path.
+  // can, and streams otherwise. Above 8 the stream reads ahead (below) and
+  // holds what it read until the loop takes it (72-86k of 166,697 spectra at
+  // 192 threads on a point archive), and on Linux the padded glibc arenas of
+  // its decoding threads keep that memory after the spectra are tagged; by
+  // index nothing is read ahead. Measured on Linux only (kim, 1.23.1), by
+  // index minus stream at 16 / 64 / 192 threads, medians of 3 runs (166,697
+  // spectra) or 2 (PXD047793, 3.1 M MS2), the same tags: 166,697, point:
+  // -321 / -447 / -509 MiB peak RSS, -0.065 / -0.093 / -0.045 s; chunked:
+  // +9 / -166 / -204 MiB, -0.09 / -0.05 / -0.01 s; PXD047793, point: -1716 /
+  // -2208 / -1396 MiB, +2.4 / +0.4 / -0.1 s; chunked: -1579 / -1748 / -134
+  // MiB, +4.2 / +0.5 / -1.8 s. By index the peak grows with the threads (a
+  // reader each): more than 192 were not measured. At 8 and fewer the stream
+  // does not read ahead, and by index changed the peak by -192 to +42 MiB
+  // and took up to 9.3 % longer. FASTAG_MZPEAK_PATH=stream|random forces a
+  // path.
   constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index
   std::unique_ptr<FASTag::MzPeakInput> mzs;
   bool mzpeak_random = false;

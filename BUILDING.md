@@ -237,9 +237,10 @@ No test downloads anything. Tests whose tools or data are absent skip themselves
 | `mzml_to_mgf_test` | the Python in `FASTAG_PYTHON` (default `python3`) has pyteomics |
 | Python tests (`readme_options_test`, `census_triage_eval_*`) | `python3` (or `FASTAG_PYTHON`) exists |
 | mzPeak tests (`mzpeak_roundtrip`, `mzpeak_stream_test`) | OpenMS was built with mzPeak |
+| `mzpeak_random_test` | OpenMS has `OnDiscMzPeakExperiment` (mzPeak read by index, FASTag's default above 8 threads) |
 | CLI tests | the binary starts (`OPENMS_DATA_PATH` set) |
 
-CI requires `mzpeak_roundtrip`, `mzpeak_validate` and `mzpeak_stream_test` to pass, not skip.
+CI requires `mzpeak_roundtrip`, `mzpeak_validate`, `mzpeak_stream_test` and `mzpeak_random_test` to pass, not skip.
 `readme_options_test` checks that every option `src/FASTagOptions.cpp` registers has a row in
 README's command-line table: a new option needs one.
 

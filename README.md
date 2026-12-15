@@ -523,13 +523,17 @@ its OpenMS has `OnDiscMzPeakExperiment` (the OpenMS FASTag builds against since
 1.23.1 has it): each tagging thread reads the spectra it tags through a reader
 of its own, as from an indexed mzML, and the reads before tagging read only the
 spectra they need, so a run opens its archive once and decodes its peaks once.
-There the stream would read ahead, and reading by index needs less memory. The
-outputs are the same on both paths. By index, a damaged peak array is reported
-as `error reading mzPeak spectrum:` (the stream: `error reading mzPeak
+There the stream would read ahead, and reading by index needed less memory in
+nearly every case measured, on Linux at 9-192 threads (CHANGELOG 1.23.2 has the
+numbers and the exceptions); macOS, Windows and more than 192 threads were not
+measured. The outputs are the same on both paths, the order of an exported
+spectrum's parameters included (by index the first spectra's metadata is read
+in file order first, as the stream meets it). By index, a damaged peak array is
+reported as `error reading mzPeak spectrum:` (the stream: `error reading mzPeak
 spectra:`; exit 3 either way), and damage in the peaks of spectra outside a
-`-subsample` mask goes unnoticed, as with an indexed mzML. The environment
-variable `FASTAG_MZPEAK_PATH=stream` or `random` chooses the path at any
-thread count.
+`-subsample` mask goes unnoticed, as with an indexed mzML: such a run exits 3
+at 8 threads and fewer and 0 above. The environment variable
+`FASTAG_MZPEAK_PATH=stream` or `random` chooses the path at any thread count.
 
 **Profile MS2 is centroided on read.** Archives converted from raw files
 routinely store profile MS2 with an empty centroid facet, and tagging profile
@@ -825,7 +829,7 @@ vendored.
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |
 | `-fragment_tolerance <value>` | 20 | Fragment mass tolerance |
 | `-fragment_tolerance_unit <ppm\|Da>` | ppm | Tolerance unit |
-| `-uniform_tolerance` | off | Advanced. Tag every MS2 spectrum with `-fragment_tolerance`, as before 1.15.5 (`-uniform_tolerance` until 1.20). Without it (since 1.15.5) each MS2 spectrum is tagged with the tolerance of its analyser (filter string, as a cvParam or the spectrum userParam OpenMS writes, else the scan's or the run's instrument configuration). Ion-trap (ITMS) spectra use `-fragment_tolerance_itms` and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR, TOF and spectra without analyser information use `-fragment_tolerance`. Only the tags change: placement, mass-shift and other reports use `-fragment_tolerance`. Not under `-stream`. mzPeak input reads the ion-trap probe in a pass of its own before tagging (the same probe as the run read as mzML, so the same tags); it screens the probe's candidates by their metadata first and skips that pass when none is ion trap; an archive needs its filter strings for that, which OpenMS keeps in mzPeak only with OpenMS/OpenMS#10955 (in the OpenMS FASTag builds against from 1.18; archives FASTag 1.17 and earlier wrote lack them): an archive without them (or any other analyser information) has no ion-trap spectra and keeps `-fragment_tolerance`. `off` is the 1.15.4 behaviour |
+| `-uniform_tolerance` | off | Advanced. Tag every MS2 spectrum with `-fragment_tolerance`, as before 1.15.5 (`-uniform_tolerance` until 1.20). Without it (since 1.15.5) each MS2 spectrum is tagged with the tolerance of its analyser (filter string, as a cvParam or the spectrum userParam OpenMS writes, else the scan's or the run's instrument configuration). Ion-trap (ITMS) spectra use `-fragment_tolerance_itms` and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR, TOF and spectra without analyser information use `-fragment_tolerance`. Only the tags change: placement, mass-shift and other reports use `-fragment_tolerance`. Not under `-stream`. mzPeak input reads the ion-trap probe before tagging (streamed, in a pass of its own; by index, above 8 threads, only the candidates; the same probe as the run read as mzML, so the same tags); it screens the probe's candidates by their metadata first and skips that read when none is ion trap; an archive needs its filter strings for that, which OpenMS keeps in mzPeak only with OpenMS/OpenMS#10955 (in the OpenMS FASTag builds against from 1.18; archives FASTag 1.17 and earlier wrote lack them): an archive without them (or any other analyser information) has no ion-trap spectra and keeps `-fragment_tolerance`. `off` is the 1.15.4 behaviour |
 | `-fragment_tolerance_itms <Da>` | 0.5 | Fragment tolerance of ion-trap MS2 spectra under the per-analyser tolerance (the default) |
 | `-max_peaks <n>` | 400 | Peaks kept per spectrum, at most 1024; 0 means 1024, not unlimited. Higher values use more memory. Also caps `-peaks_per_window` |
 | `-peaks_per_window <n>` | 10 | Keep this many peaks per 100 Da window instead of the strongest `-max_peaks` overall; 0 disables |
@@ -2811,7 +2815,10 @@ PXD046192 profile mzML) at 8-128 threads. Any `MALLOC_*` variable or
 `FASTAG_TIMING=1` prints `FASTAG_ALLOC heap_pad=64MiB mmap_threshold=32MiB` when it is on.
 
 Output is identical at every thread count (`threads_test` checks every output
-on the fixture). Row memory on the mzML path is bounded by a ring of three
+on the fixture). One exception: an mzPeak archive with damaged peaks only in
+spectra outside a `-subsample` mask exits 3 at 8 threads and fewer (streamed,
+every spectrum is decoded) and 0 above (read by index, only the spectra asked
+for are). Row memory on the mzML path is bounded by a ring of three
 blocks of 65,536 spectra, so it grows with the file up to ~196,000 MS2 spectra
 and stays flat beyond; it does not depend on the thread count. Some options
 keep per-run state that grows with the run: `-out_spectra` (one slot per input

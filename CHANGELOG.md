@@ -2,30 +2,40 @@
 
 ## Unreleased (1.23.2)
 
-mzPeak input above 8 threads is read by index by default, which needs less memory there: on node kim at 64 threads,
-a 166,697-spectrum archive peaks 447 MiB lower and is tagged 0.093 s faster, and an archive of PXD047793 (about 3.1
-million MS2 spectra) peaks 2,208 MiB lower but is tagged 0.399 s slower (point archives; see Changed). The tags and
-every other output are byte-identical to 1.23.1.
+mzPeak input above 8 threads is read by index by default, which needed less memory there in nearly every case
+measured, on Linux (node kim): at 64 threads a 166,697-spectrum archive peaks 447 MiB lower and is tagged 0.093 s
+faster, and an archive of PXD047793 (about 3.1 million MS2 spectra) peaks 2,208 MiB lower but is tagged 0.399 s slower
+(point archives; see Changed, which also has the cases where it is not better). macOS and Windows were not measured.
+The tags and every other output are byte-identical to 1.23.1.
 
 ### Changed
 
-- **mzPeak input: read by index above 8 threads.** With more than 8 tagging threads (`-threads`; `-threads 0` takes
-  half the logical cores), FASTag now reads an mzPeak archive by index, as `FASTAG_MZPEAK_PATH=random` has done since
-  1.23.0, where its OpenMS has `OnDiscMzPeakExperiment` (the OpenMS FASTag builds against since 1.23.1 has it). At up
-  to 8 threads, and in a build without it, the archive is streamed as before. `FASTAG_MZPEAK_PATH=stream` keeps the
-  stream at any thread count, and `random` reads by index at any thread count. Above 8 threads the stream reads ahead
-  (1.23.1), and its decoding threads keep the memory of the spectra they read ahead after those spectra are tagged
-  (of the 166,697 spectra below, 72,193-86,232 at 192 threads); by index nothing is read ahead. Measured on node kim
-  (384 logical CPUs: `-threads 0` is 192) with the 1.23.1 release binary, FASTag defaults, each path set with
+- **mzPeak input: read by index above 8 threads.** With more than 8 tagging threads (`-threads`; `-threads 0`, which
+  the desktop app passes, takes half the logical cores), FASTag now reads an mzPeak archive by index, as
+  `FASTAG_MZPEAK_PATH=random` has done since 1.23.0, where its OpenMS has `OnDiscMzPeakExperiment` (the OpenMS FASTag
+  builds against since 1.23.1 has it). At up to 8 threads, and in a build without it, the archive is streamed as
+  before. `FASTAG_MZPEAK_PATH=stream` keeps the stream at any thread count, and `random` reads by index at any thread
+  count. Above 8 threads the stream reads ahead (1.23.1) and holds what it read until the tagging loop takes it (of
+  the 166,697 spectra of the point archive below, 72,193-86,232 at 192 threads; of its chunked archive, at most 2,048
+  at 64-192 threads, which still peaked 166-241 MiB higher), and on Linux the padded glibc arenas of its decoding
+  threads keep that memory after the spectra are tagged; by index nothing is read ahead. Measured on Linux, node kim
+  (384 logical CPUs: `-threads 0` is 192), with the 1.23.1 release binary, FASTag defaults, each path set with
   `FASTAG_MZPEAK_PATH`, the two paths alternating, one run at a time; medians of 3 runs per path (PXD064064
-  `1st_DDA_phospho_0_4`, 166,697 spectra) or of 2 runs per path (PXD047793, about 3.1 million MS2 spectra); peak RSS
-  sampled every 20 ms; stream / by index (by index minus stream):
+  `1st_DDA_phospho_0_4`, 166,697 spectra) or of 2 runs per path (the gate run, 32,513 spectra; PXD047793, about 3.1
+  million MS2 spectra); peak RSS sampled every 20 ms; stream / by index (by index minus stream, taken from the
+  unrounded medians):
 
   | input | threads | peak RSS MiB | wall s |
   |---|---|---|---|
   | 166,697 spectra, point | 16 | 2376 / 2055 (-321) | 2.279 / 2.214 (-0.065) |
   | 166,697 spectra, point | 64 | 2740 / 2293 (-447) | 0.977 / 0.884 (-0.093) |
   | 166,697 spectra, point | 192 | 2902 / 2392 (-509) | 0.819 / 0.774 (-0.045) |
+  | 166,697 spectra, chunked | 16 | 2528 / 2537 (+9) | 2.310 / 2.217 (-0.093) |
+  | 166,697 spectra, chunked | 64 | 2753 / 2586 (-166) | 1.022 / 0.974 (-0.048) |
+  | 166,697 spectra, chunked | 192 | 2891 / 2688 (-204) | 0.860 / 0.848 (-0.012) |
+  | gate run, point | 16 | 780 / 763 (-17) | 0.887 / 0.901 (+0.014) |
+  | gate run, point | 64 | 915 / 840 (-74) | 0.450 / 0.440 (-0.010) |
+  | gate run, point | 192 | 1036 / 944 (-92) | 0.391 / 0.428 (+0.037) |
   | PXD047793, point | 16 | 7309 / 5593 (-1716) | 51.175 / 53.539 (+2.364) |
   | PXD047793, point | 64 | 8124 / 5916 (-2208) | 15.122 / 15.521 (+0.399) |
   | PXD047793, point | 192 | 8364 / 6968 (-1396) | 8.557 / 8.441 (-0.116) |
@@ -34,19 +44,42 @@ every other output are byte-identical to 1.23.1.
   | PXD047793, chunked | 192 | 10594 / 10460 (-134) | 10.596 / 8.823 (-1.773) |
 
   The tags were identical: each data set gave one md5 over all its runs, both paths and every thread count, its
-  point and chunked archives and its mzML alike. Reading by index is not better in every case: on the chunked
-  PXD047793 archive at 16 threads the run took 4.206 s (8.2 %) longer, though its peak was 1,579 MiB lower. By index
-  each tagging thread reads through a reader of its own, so the peak grows with the threads: on that archive the
-  saving fell from 1,748 MiB at 64 threads to 134 MiB (1.3 %) at 192; more than 192 threads were not measured.
-  `FASTAG_MZPEAK_PATH=stream` keeps the stream. At 8 threads and fewer, where the stream does not read ahead, reading
-  by index changed the peak by -192 to +42 MiB and took up to 9.3 % longer (the chunked PXD047793 archive at 8
-  threads: 107.719 instead of 98.541 s), so the stream stays there. The tags and every other output are
-  byte-identical. What now applies by default above 8 threads (CHANGELOG 1.23.0): a damaged peak array is
-  reported on stderr as `error reading mzPeak spectrum:` instead of `error reading mzPeak spectra:` (exit 3 either
-  way); damage in the peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML; and under
-  `FASTAG_TIMING` the run reports `FASTAG_MZPEAK opens=1 peak_passes=1` and `FASTAG_MZPEAK_PATH random`, and no
-  `FASTAG_MZPEAK_STREAM` line. Test: `mzpeak_passes_test` checks that a run without `FASTAG_MZPEAK_PATH` reads by
-  index at `-threads 16` with the stream's tags, and streams at `-threads 4`.
+  point and chunked archives and its mzML alike. Reading by index is not better in every case: over every input and
+  thread count above 8 measured (9-192), it changed the peak by -2,208 to +9 MiB (the chunked 166,697-spectrum
+  archive at 16 threads: +9) and the wall time by -1.773 to +4.206 s; on the chunked PXD047793 archive at 16 threads
+  the run took 4.206 s (8.2 %) longer, though its peak was 1,579 MiB lower. By index each tagging thread reads
+  through a reader of its own, so the peak grows with the threads: on that archive the saving fell from 1,748 MiB at
+  64 threads to 134 MiB (1.3 %) at 192, the peak by index growing about 12.5 MiB per thread from 128 to 192 threads
+  and the stream's about 0.6; more than 192 threads were not measured. `FASTAG_MZPEAK_PATH=stream` keeps the
+  stream. At 8 threads and fewer, where the stream does not read ahead, reading by index changed the peak by -192
+  to +42 MiB and took up to 9.3 % longer (the chunked PXD047793 archive at 8 threads: 107.719 instead of 98.541 s),
+  so the stream stays there.
+
+  The tags and every other output are byte-identical, `-out_spectra .mzML` included: OpenMS writes a spectrum's
+  parameters in the order in which the process first met their names (CHANGELOG 1.23.0), and by index the first
+  reads were the acquisition probe's, MS2 only, so an archive whose MS2 carry a parameter the MS1 lack ahead of one
+  they share (`mzpeak-convert`, Thermo trailer extras) wrote them in 1.22.0's order by index and in the stream's
+  order streamed. The reader now first reads the metadata of the run's first 64 spectra in file order, on one
+  thread, as the stream meets them. Checked on a copy of the gate run with such parameters at 16 and 64 threads,
+  defaults, `-acquisition_check off` and with `-uniform_tolerance` too: stream, by index and the default gave the same
+  bytes in every run (3 each). On such an archive the stream itself can meet an MS2's names first (seen on a
+  139-spectrum archive at 4 and 16 threads, 1.23.1 as well); by index the order is the file order in every run.
+
+  What now applies by default above 8 threads (CHANGELOG 1.23.0): a damaged peak array is reported on stderr as
+  `error reading mzPeak spectrum:` instead of `error reading mzPeak spectra:` (exit 3 either way); damage in the
+  peaks of spectra outside a `-subsample` mask goes unnoticed, as with an indexed mzML, so such an archive exits 3
+  at 8 threads and fewer and 0 above; warnings OpenMS prints on every read of an archive (CHANGELOG 1.23.0) come at
+  most once, as the archive is opened once and its chromatograms are not read (from the code; no archive that prints
+  them was run), so OpenMS's `<...> occurred N times` counts differ too; and under `FASTAG_TIMING` the run reports
+  `FASTAG_MZPEAK opens=1 peak_passes=1` and `FASTAG_MZPEAK_PATH random`, no `FASTAG_MZPEAK_STREAM` line, and
+  `FASTAG_THREADS read=` the time the tagging threads spent reading by index rather than waiting for the stream.
+  The refusal of `-complement_window auto` on mzPeak input now gives as its reason that FASTag does not measure the
+  window on mzPeak input (it said the archive is read in one pass, no longer so by index); the desktop app's
+  preflight note says the same. Tests: `mzpeak_passes_test` checks that a run without `FASTAG_MZPEAK_PATH` reads by
+  index at `-threads 9` and 16 and streams at 4 and 8 (the path expected from the threads the run counted), each
+  with the stream's tags, and, with python3 and pyarrow, the parameter order of `-out_spectra .mzML` by index on a
+  copy of its archive with such parameters; CI requires `mzpeak_random_test` to pass, so a build that cannot read by
+  index fails there instead of quietly streaming.
 
 ## 1.23.1 (2026-12-15)
 

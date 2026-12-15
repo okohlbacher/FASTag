@@ -6,7 +6,7 @@
 # - raw DIA exits 11 before any output is opened: a sentinel file at every
 #   output path survives byte for byte and nothing else is written; stderr
 #   names DIAspeXtract and carries one FASTAG_REFUSED line. On the fast mzML
-#   reader, on OnDisc (-out_spectra), on MGF and on mzPeak, at 1/3/8 threads.
+#   reader, on OnDisc (-out_spectra), on MGF and on mzPeak, at 1/3/8 threads (mzPeak also at 16: by index).
 # - -acquisition_check warn tags raw DIA as FASTag 1.11.0 did (stored digest),
 #   -acquisition_check off skips the probe.
 # - pseudo-DDA (DIAspeXtract- and diaTracer-shaped), ddaPASEF, PRM (charged
@@ -112,19 +112,26 @@ if [ $rc = 0 ]; then
   refused dia_mzpeak_uniform "$TMP/dia.mzpeak" -threads 2 -uniform_tolerance
   refused dia_mzpeak_sub "$TMP/dia.mzpeak" -threads 2 -subsample 10
   FASTAG_TEST_HOOKS=1 FASTAG_TEST_FAIL_MZPEAK_SCREEN=1 refused dia_mzpeak_fb "$TMP/dia.mzpeak" -threads 2
+  # Above 8 threads the archive is read by index by default (1.23.2; streamed in a build without
+  # OnDiscMzPeakExperiment): the same call and refusal, with the screen and with the acquisition probe alone.
+  refused dia_mzpeak_t16 "$TMP/dia.mzpeak" -threads 16
+  refused dia_mzpeak_uniform_t16 "$TMP/dia.mzpeak" -threads 16 -uniform_tolerance
   acq_lines() { grep -E '^(Acquisition check: |FASTAG_REFUSED )' "$TMP/$1/err.log"; }
   [ "$(acq_lines dia_mzpeak | grep -c '^Acquisition check: ')" = 1 ] || fail "dia_mzpeak: not one 'Acquisition check:' line"
-  for v in dia_mzpeak_uniform dia_mzpeak_sub dia_mzpeak_fb; do
+  for v in dia_mzpeak_uniform dia_mzpeak_sub dia_mzpeak_fb dia_mzpeak_t16 dia_mzpeak_uniform_t16; do
     [ "$(acq_lines "$v")" = "$(acq_lines dia_mzpeak)" ] || fail "$v: another call or refusal than the default's"
   done
   # The probe's limits reach the metadata pass: five MS2 are too few to judge, as on mzML (few, below), and the
   # call equals that of the acquisition probe reading alone (-uniform_tolerance).
   run few_mzpeak 0 -in "$TMP/dia.mzpeak" -out t.tsv -acquisition_probe_spectra 5 -threads 2
   run few_mzpeak_uniform 0 -in "$TMP/dia.mzpeak" -out t.tsv -acquisition_probe_spectra 5 -threads 2 -uniform_tolerance
+  run few_mzpeak_t16 0 -in "$TMP/dia.mzpeak" -out t.tsv -acquisition_probe_spectra 5 -threads 16
   few_line=$(grep '^Acquisition check: ' "$TMP/few_mzpeak/err.log")
   case "$few_line" in "Acquisition check: undetermined "*) ;; *) fail "mzPeak -acquisition_probe_spectra 5: not undetermined ($few_line)";; esac
   [ "$few_line" = "$(grep '^Acquisition check: ' "$TMP/few_mzpeak_uniform/err.log")" ] \
     || fail "mzPeak -acquisition_probe_spectra 5: another call than -uniform_tolerance's"
+  [ "$few_line" = "$(grep '^Acquisition check: ' "$TMP/few_mzpeak_t16/err.log")" ] \
+    || fail "mzPeak -acquisition_probe_spectra 5: another call at -threads 16 (by index)"
 elif [ $rc = 77 ]; then
   echo "acquisition_cli_test: no mzPeak support, mzPeak case skipped"
 else

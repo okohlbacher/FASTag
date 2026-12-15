@@ -44,7 +44,16 @@
 # run opens its archive once and every read before the loop reads only the spectra it needs: 1 open and 1 peak pass
 # on every path above, -out_spectra included (its export reads by index too); the tags, the QC and digest reports,
 # the acquisition call and the probe lines equal the stream's on every path, and the corrupt archives fail as they
-# do there. A build without it says so and the random checks are skipped.
+# do there. A build without it says so and the random checks are skipped. Without FASTAG_MZPEAK_PATH a run reads by
+# index when it runs more than 8 threads (its FASTAG_THREADS line: a build without OpenMP runs one) and streams
+# otherwise: -threads 8, 9 and 16, each with the stream's tags.
+#
+# The parameter order by index: with python3 and pyarrow, a copy of the Orbitrap archive whose first 40 spectra are
+# MS1 carrying "[Thermo Trailer Extra]Ion Injection Time (ms):" and whose MS2 carry "...Charge State:" and
+# "...Monoisotopic M/Z:" ahead of it (the CHANGELOG 1.23.0 example). Read by index, -out_spectra .mzML must write an
+# MS2's parameters in file order, Ion Injection Time first, as the stream does when its first spectrum comes first:
+# the reader reads the first 64 spectra's metadata in file order before anything else (MzPeakRandomAccess). Not
+# compared with the stream itself, which can meet an MS2's names first on so small an archive (1.23.1 as well).
 #
 # Exits 77 (ctest SKIP) when the build has no mzPeak support or OpenMS's shared data is unreachable.
 set -u
@@ -185,11 +194,77 @@ print("same" if na == nb and all(a.read(n) == b.read(n) for n in na) else "diffe
 PYEOF
 )" "same"
   unset FASTAG_MZPEAK_PATH
-  # Without FASTAG_MZPEAK_PATH, above 8 threads: by index, the stream's tags.
-  run d16 -in "$OUT/orbi.mzpeak" -out "$OUT/d16.tsv" -threads 16
-  ck "without FASTAG_MZPEAK_PATH, -threads 16: by index" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d16.log")" \
-     "FASTAG_MZPEAK_PATH random"
-  identical "without FASTAG_MZPEAK_PATH, -threads 16: tags == the stream's" "$OUT/o.tsv" "$OUT/d16.tsv"
+  # Without FASTAG_MZPEAK_PATH: by index above 8 threads, streamed at 8 and fewer, the stream's tags either way. The
+  # threads the run itself counted decide (FASTAG_THREADS threads=<n>; one in a build without OpenMP).
+  for t in 8 9 16; do
+    run d$t -in "$OUT/orbi.mzpeak" -out "$OUT/d$t.tsv" -threads $t
+    ck "without FASTAG_MZPEAK_PATH, -threads $t: exits 0" "$?" "0"
+    n=$(sed -n 's/^FASTAG_THREADS threads=\([0-9]*\) .*/\1/p' "$OUT/d$t.log")
+    want=stream; [ "${n:-0}" -gt 8 ] && want=random
+    ck "without FASTAG_MZPEAK_PATH, -threads $t ($n threads): $want" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d$t.log")" \
+       "FASTAG_MZPEAK_PATH $want"
+    identical "without FASTAG_MZPEAK_PATH, -threads $t: tags == the stream's" "$OUT/o.tsv" "$OUT/d$t.tsv"
+  done
+  ck "without FASTAG_MZPEAK_PATH, -threads 9: 9 threads counted" \
+     "$(sed -n 's/^FASTAG_THREADS threads=\([0-9]*\) .*/\1/p' "$OUT/d9.log")" "9"
+
+  # The parameter order of -out_spectra .mzML by index (see the header).
+  PYO=${FASTAG_PYTHON:-python3}
+  made=$("$PYO" -I - "$OUT/orbi.mzpeak" "$OUT/params.mzpeak" <<'PYEOF' 2>&1
+import hashlib, io, json, sys, zipfile
+try:
+    import pyarrow as pa, pyarrow.parquet as pq
+except ImportError:
+    print("no pyarrow"); sys.exit(0)
+src, dst = sys.argv[1:3]
+zi = zipfile.ZipFile(src)
+index = json.loads(zi.read("mzpeak_index.json"))
+t = pq.read_table(io.BytesIO(zi.read("spectra_metadata.parquet")))
+v = pa.struct([("integer", pa.int64()), ("float", pa.float64()), ("string", pa.large_string()), ("boolean", pa.bool_())])
+ptype = pa.large_list(pa.struct([("value", v), ("accession", pa.string()), ("name", pa.large_string()), ("unit", pa.string())]))
+def up(name, s):
+    return {"value": {"string": s}, "name": "[Thermo Trailer Extra]" + name}
+lvl = [1 if i < 40 else l for i, l in zip(t.column("index").to_pylist(), t.column("ms_level").to_pylist())]
+par = [[up("Ion Injection Time (ms):", "12.5")] if l == 1
+       else [up("Charge State:", "2"), up("Monoisotopic M/Z:", "500.25"), up("Ion Injection Time (ms):", "50")]
+       for l in lvl]
+t = t.set_column(t.schema.get_field_index("ms_level"), t.schema.field("ms_level"),
+                 pa.array(lvl, type=t.schema.field("ms_level").type))
+if "parameters" in t.schema.names:
+    t = t.remove_column(t.schema.get_field_index("parameters"))
+t = t.append_column(pa.field("parameters", ptype), pa.array(par, type=ptype))
+buf = io.BytesIO()
+pq.write_table(t, buf)
+data = buf.getvalue()
+for f in index["files"]:  # (the checksum of the member in the index: SHA-512)
+    if f["name"] == "spectra_metadata.parquet" and f.get("checksum"):
+        f["checksum"] = hashlib.sha512(data).hexdigest()
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
+    for i in zi.infolist():
+        body = data if i.filename == "spectra_metadata.parquet" else (
+            json.dumps(index).encode() if i.filename == "mzpeak_index.json" else zi.read(i.filename))
+        zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), body)
+print("written")
+PYEOF
+)
+  if [ "$made" != written ]; then
+    echo "  note: no parameter-order archive ($PYO with pyarrow: $made); the parameter-order checks are skipped"
+  else
+    # The first exported spectrum's trailer parameters, in the order written.
+    trailer() { tr -d '\r' < "$1" | awk '/<spectrum /{n++} n==1' | grep -o 'userParam name="\[Thermo Trailer Extra\][^"]*"' \
+                  | sed 's/.*\]//; s/"$//' | tr '\n' '|'; }
+    for a in "" "-acquisition_check off" "-acquisition_check off -uniform_tolerance"; do
+      for rep in 1 2; do
+        mkdir -p "$OUT/po$rep"
+        # shellcheck disable=SC2086
+        ( cd "$OUT/po$rep" && FASTAG_MZPEAK_PATH=random "$BIN" -in "$OUT/params.mzpeak" -out t.tsv -out_spectra s.mzML \
+            -threads 16 $a > log 2>&1 )
+        ck "parameter order by index [${a:-defaults}] run $rep: exits 0" "$?" "0"
+        ck "parameter order by index [${a:-defaults}] run $rep: file order" "$(trailer "$OUT/po$rep/s.mzML")" \
+           "Ion Injection Time (ms):|Charge State:|Monoisotopic M/Z:|"
+      done
+    done
+  fi
 fi
 
 # The export against the baseline (a release before the screen): the archive's members and the mzML. The mzML
