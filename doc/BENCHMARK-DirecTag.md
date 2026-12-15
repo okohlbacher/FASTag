@@ -6,7 +6,7 @@ not timed), with DirecTag's settings and both tools on the same 128 cores of one
 DirecTag 1.4.21142/FASTag 1.23.1 wall-time ratio was 2.3× to 65× (median 29×), and the DirecTag/FASTag peak-memory
 ratio 0.84× to 16× (median 12×). On one core the wall-time ratio was 2.8× to 9.6× (median 4.8×). FASTag used more
 peak memory than DirecTag on two small runs: O1 (PXD000001) at 32 threads and Q1 (PXD069532) at 32 and 128 threads
-(86.5 MiB against 84.0 MiB; 69 and 75 MiB against 63 MiB).
+(86.5 MiB against 84.0 MiB; 69.0 and 75.0 MiB against 63.0 MiB).
 
 | class (runs) | wall time, 128 threads | wall time, 1 thread | peak memory, 128 threads |
 |---|---|---|---|

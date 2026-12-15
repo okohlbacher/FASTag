@@ -93,7 +93,7 @@ threads each, CPUs 0–191, 1-minute load up to about 110) while the session hel
 paused at 14:22–14:23 and later ended by their owner. §3 claims dax for the whole measurement, so this is a deviation
 from §3.
 
-- **Runs it met** (`raw.tsv`, `start_utc` plus `wall_s`): one counted run, DirecTag 1.4.21142 on T3 at 1 thread,
+- **Runs it overlapped** (`raw.tsv`, `start_utc` plus `wall_s`): one counted run, DirecTag 1.4.21142 on T3 at 1 thread,
   rep 3 (CPU 8), 14:16:08–14:18:31 CET, during its last 18 s (13 % of its 143.14 s). Its gate had passed (CPUs idle,
   load 0.009 per logical CPU before and 0.051 after the run; not contended). The cell's reps took 144.08, 143.36 and
   143.14 s, so the overlapping rep is the fastest, and the cell value is rep 2's 143.36 s (amend2-0718: 143.33,
@@ -103,9 +103,9 @@ from §3.
   run; a run that has waited 30 min starts anyway and is marked `contended`; load before and after each run is
   recorded. The only analysis rule for such load is the sensitivity check (§7.9: reps that are contended or have a
   load above 0.5 per logical CPU after the run are dropped, and a note is added if the 128-thread median moves by more
-  than 25 %); it removes nothing from the headline. No rule excludes or repeats a run that other load met while it
-  ran, the number of reps is fixed (§6), and a new attempt is allowed only after an abort (amendments 2 and 3); this
-  session did not abort. The overlapping rep meets neither §7.9 criterion and stays in both cohorts. **The frozen
+  than 25 %); it removes nothing from the headline. No rule excludes or repeats a run that overlapped other load, the
+  number of reps is fixed (§6), and a new attempt is allowed only after an abort (amendments 2 and 3); this session
+  did not abort. The overlapping rep meets neither §7.9 criterion and stays in both cohorts. **The frozen
   headline stands as computed**; this deviation is reported beside it.
 - **Could it change the wording?** (a check that is not preregistered) Other load can only lengthen a run, and the
   overlapping rep was already the fastest of its cell, so without the disturbance the cell value and every ratio would
@@ -113,8 +113,8 @@ from §3.
   replaced by those of rep 1 or of rep 2, writes the same paragraph word for word. With the rep left out, T3's cell has
   two reps and is invalid (§7.1), so T3 leaves the cohort and §7.5 gives no general wording; the other 11 runs give 27×
   (2.3–65) at 128 threads, 4.9× (2.8–9.6) on one core and 12× (0.84–16) peak memory. That change comes from removing a
-  run, not from the measurement. Record: [incident-1007](incident-1007/). `incident.py` finds the runs that met the
-  other job (`incident.out`) and writes the three variant folders from results/amend3-1007 (`python3
+  run, not from the measurement. Record: [incident-1007](incident-1007/). `incident.py` finds the runs that overlapped
+  the other job (`incident.out`) and writes the three variant folders from results/amend3-1007 (`python3
   incident-1007/incident.py results/amend3-1007/raw.tsv results/amend2-0718/raw.tsv results/amend1-1218/raw.tsv <dir>`;
   their sha256 in `variants.sha256`); `run_incident_sens.sh` ran the frozen `summarize.py` of tag
   `prereg/directag-bench-2c` on each (`run_incident_sens.out`), and `out-drop/`, `out-rep1/` and `out-rep2/` hold its
@@ -123,8 +123,8 @@ from §3.
 **Other load.** Between 10:39 and 13:11 CET the CPUs of the next run or their SMT siblings were often 5 % busy or
 more, and the gate held 24 runs for more than 10 s (two more waited longer than 10 s outside that period: 20 s at
 10:11, and the warm-up after the Sage lanes). In all the session spent 2.8 h at the gate, against 0.6 h in
-amend2-0718, where no run waited longer than 10 s. The 1-minute load stayed under the gate's limit (at most 0.19 per
-logical CPU); the source of this load is not recorded. Two DirecTag reps reached the 30-minute limit and ran
+amend2-0718, where no run waited longer than 10 s. The 1-minute load recorded before and after each run stayed under
+the gate's limit (at most 0.19 per logical CPU); the source of this load is not recorded. Two DirecTag reps reached the 30-minute limit and ran
 `contended`, both at 32 threads: I1 rep 3 (11:09 CET; the reps took 4.76, 6.52 and 5.54 s, cell value 5.54 s) and I3
 rep 1 (12:43 CET; 36.82, 36.68 and 34.61 s, cell value 36.68 s). §7.9 drops both (above). Against amend2-0718, 47 of
 the 48 arm-A cells of DirecTag 1.4.21142 (the same binary) are within ±5 % (median 0.999); the exception is I1 at 32

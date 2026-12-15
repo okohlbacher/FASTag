@@ -16,7 +16,7 @@ was not run again (`DIRECTAG=0`); its rows are those of 2026-12-13 (21:49 to 22:
 - Harness: `site_why.sh` (with `lib.sh`; `summary.py` writes the medians); one row per run in `raw.tsv`.
 - Protocol: 128 threads (of 384); each run waits until the 1-minute load per core is below 0.25; the input is hashed
   first, which warms the page cache; one uncounted FASTag warm-up; 3 reps; `/usr/bin/time -v` (wall time, ru_maxrss
-  in kB, MB = kB/1024). Tag files are compared with those of site-why-1.21.3, then deleted. No run was disturbed.
+  in kB, MiB = kB/1024). Tag files are compared with those of site-why-1.21.3, then deleted. No run was disturbed.
 
 ```
 FASTag -in X -out tags.tsv -tag_length 3 -max_tags 50 -max_peaks 100 -peaks_per_window 0 -gaps 0 -no_deisotope \
@@ -41,8 +41,8 @@ Warm-ups: FASTag PXD047793 5.52 s, PXD028735 4.62 s. PXD000001 at the same setti
 
 | data | FASTag 1.23.1 (2026-12-15) | DirecTag 1.4.21142 (2026-12-13) | ratio DirecTag/FASTag |
 |---|---|---|---|
-| PXD047793 (timsTOF diaTracer pseudo-DDA, 24.7 GB) | 5.54 s, 496 MB | 658.80 s, 69,887 MB (68.2 GiB) | 119x wall time, 141x peak memory |
-| PXD028735 (raw diaPASEF, 32.3 GB) | 4.60 s, 1,398 MB | 387.71 s, read 0 spectra | DirecTag returns no tags |
+| PXD047793 (timsTOF diaTracer pseudo-DDA, 24.7 GB) | 5.54 s, 496 MiB | 658.80 s, 69,887 MiB (68.2 GiB) | 119x wall time, 141x peak memory |
+| PXD028735 (raw diaPASEF, 32.3 GB) | 4.60 s, 1,398 MiB | 387.71 s, read 0 spectra | DirecTag returns no tags |
 
 DirecTag's own time on this node varies between sessions: 626.56 s on PXD047793 on 2026-12-07
 (site-why-1.21.3) and 658.80 s on 2026-12-13, 5 % apart, so the ratio is given with the date of each tool's run. With

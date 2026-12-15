@@ -2672,7 +2672,7 @@ settings and both tools on the same 128 cores of one node, the DirecTag
 DirecTag/FASTag peak-memory ratio 0.84× to 16× (median 12×). On one core the
 wall-time ratio was 2.8× to 9.6× (median 4.8×). FASTag used more peak memory than
 DirecTag on two small runs: O1 (PXD000001) at 32 threads and Q1 (PXD069532) at 32
-and 128 threads (86.5 MiB against 84.0 MiB; 69 and 75 MiB against 63 MiB).
+and 128 threads (86.5 MiB against 84.0 MiB; 69.0 and 75.0 MiB against 63.0 MiB).
 
 DirecTag/FASTag ratios per instrument class, median (range over the class's runs):
 
@@ -2786,10 +2786,9 @@ Measured on these two data sets only; macOS and Windows use other allocators.
 
 Since 1.23.0, a run on mzML or mzPeak input with more than one thread sets glibc's top
 pad to 64 MiB and its mmap threshold to 32 MiB, so each thread's heap is made writable
-in one step instead of page by page (on PXD064064 at 128 threads, mzML: system time
-10.1 → 2.1 s). A thread's heap then keeps the memory it freed, up to 64 MiB; peak memory
-did not rise measurably on four data sets (PXD064064 as mzML and mzPeak, PXD028735,
-PXD046192 profile mzML) at 8-128 threads. Any `MALLOC_*` variable or
+in one step instead of page by page. A thread's heap then keeps the memory it freed, up
+to 64 MiB; peak memory did not rise measurably on four data sets (PXD064064 as mzML and
+mzPeak, PXD028735, PXD046192 profile mzML) at 8-128 threads. Any `MALLOC_*` variable or
 `glibc.malloc` tunable in the environment, such as the line above, switches this off;
 `FASTAG_TIMING=1` prints `FASTAG_ALLOC heap_pad=64MiB mmap_threshold=32MiB` when it is on.
 
