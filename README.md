@@ -1956,10 +1956,10 @@ spectrum no longer fails a `-qc_out` run: its intensities still count), the inje
 counts for the run-level rows (5), and at most 32 profile spectra per
 analyser class and MS level for the measured resolution. The MS1 peaks are
 what costs: the tagging pass itself skips them, so a run with `-qc_out` reads
-them again. Measured on dax (idle, threads pinned, 1.18 against 1.17.0): an
+them again. Measured on dax (idle, threads pinned, 1.18): an
 Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001) took 1.65 s
-without `-qc_out` and 3.24 s with it at one thread (1.17.0: 4.25 s), 0.42 and
-0.83 s at six (1.17.0: 1.00 s); a Q Exactive mzML of centroided MS1
+without `-qc_out` and 3.24 s with it at one thread, 0.42 and
+0.83 s at six; a Q Exactive mzML of centroided MS1
 (PXD003531) 12.9 and 15.5 s at one thread, 2.46 and 2.94 s at six; the
 PXD000001 Thermo `.raw` (vendor centroids, whole spectra) 2.46 and 3.43 s at
 one thread. A run without `-qc_out` reads
