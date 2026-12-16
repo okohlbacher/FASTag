@@ -4,9 +4,35 @@
 
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { installMockBridge } from '../testing/mockBridge'
+import { installMockBridge, type MockBridge } from '../testing/mockBridge'
 import { clearRing, recent } from '../feedback/consoleRing'
 import { click, pickSingle, renderApp, runButton, runHeld, showStep } from '../testing/render'
+
+/// The path checks answered so far (each list of paths asked), with the
+/// files @p gone reports as not there.
+function countPathAnswers(mock: MockBridge, gone: () => string | null = () => null): string[][] {
+  const answered: string[][] = []
+  const status = mock.pathStatus
+  mock.pathStatus = (paths) =>
+    status(paths).then((st) => {
+      answered.push([...paths])
+      return st.map((x) => (x.path === gone() ? { ...x, exists: false, kind: null } : x))
+    })
+  return answered
+}
+
+/// As in the app (D. Tabb, 2026-12-16): the file chosen and its check on
+/// disk answered, then the window gets the focus (React renders), then the
+/// click, before the refresh on focus has answered (200 ms later). On
+/// 1.23.2 that render held Run, and the click did nothing.
+async function focusThenClickRun(answered: string[][]): Promise<void> {
+  await waitFor(() => expect(answered.some((p) => p.includes('/d/run01.mzML'))).toBe(true))
+  await waitFor(() => expect(runHeld()).toBe(false))
+  const before = answered.length
+  await act(async () => void window.dispatchEvent(new Event('focus')))
+  expect(answered).toHaveLength(before)
+  await act(async () => void fireEvent.click(runButton()))
+}
 
 describe('the spectra file is checked before Run', () => {
   it('a spectra file that is not found blocks Run and says so in Inputs and the run bar', async () => {
@@ -40,32 +66,26 @@ describe('the spectra file is checked before Run', () => {
   // D. Tabb, 2026-12-16 (Windows): a click on Run right after the window got
   // the focus did nothing, because Run waited for the refresh of the files
   // on disk. Run no longer waits for it: the run looks for its files itself.
+  // The test fails on 1.23.2 (df4d7b47): the click was dropped.
   it('a click on Run right after the window gets the focus starts the run', async () => {
     const mock = installMockBridge()
+    const answered = countPathAnswers(mock)
     await renderApp(mock)
     await pickSingle(mock, '/d/run01.mzML')
-    await waitFor(() => expect(runHeld()).toBe(false))
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'))
-      fireEvent.click(runButton())
-    })
+    await focusThenClickRun(answered)
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     expect(mock.runCalls[0].in).toBe('/d/run01.mzML')
   })
 
   it('a file gone when Run is clicked right after the focus is refused as the run starts, never run', async () => {
     const mock = installMockBridge()
-    let gone = false
-    const status = mock.pathStatus
-    mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => (gone && x.path === '/d/run01.mzML' ? { ...x, exists: false, kind: null } : x)))
+    let gone: string | null = null
+    const answered = countPathAnswers(mock, () => gone)
     await renderApp(mock)
     await pickSingle(mock, '/d/run01.mzML')
-    await waitFor(() => expect(runHeld()).toBe(false))
-    gone = true
-    await act(async () => {
-      window.dispatchEvent(new Event('focus'))
-      fireEvent.click(runButton())
-    })
+    await waitFor(() => expect(answered.some((p) => p.includes('/d/run01.mzML'))).toBe(true))
+    gone = '/d/run01.mzML'
+    await focusThenClickRun(answered)
     await waitFor(() => expect(screen.getByText(/\/d\/run01\.mzML is not there \(moved or deleted\?\)/)).toBeDefined())
     expect(mock.runCalls).toHaveLength(0)
   })
