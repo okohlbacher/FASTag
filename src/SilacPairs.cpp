@@ -907,10 +907,23 @@ namespace FASTag::SilacPairs
           : L.ends_check == "fail" ? "Fewer than " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) +
                                          " (reported only; not part of the call)."
                                    : "Not checked.");
-      add("ms1pair", L.name + ".shift_median", L.shift_median > 0 ? num(L.shift_median) : "-", u(L.pairs),
-          L.shift_median > 0 ? "The pairs' measured mass difference has a median of " + g(L.shift_median, 7) + " Da (" + L.name + ": " +
-                                   g(lab.delta, 7) + ")."
-                             : "There is no pair.");
+      if (c.format >= 5 && L.name == "Arg6" && s.split_pro)
+      {
+        // format 5: Arg6's shift_median is the whole window's median, heavy-proline pairs included (the pro_conversion
+        // guard reads it); pairs_shift_median below leaves them out (the shift check reads it). n and text say which.
+        const std::string W = u(L.pairs + L.pro6);
+        add("ms1pair", "Arg6.shift_median", L.shift_median > 0 ? num(L.shift_median) : "-", W,
+            L.shift_median > 0 ? "The measured mass difference of the " + W + " pairs in the Arg6 window (the " + u(L.pairs) +
+                                     " Arg6 pairs and the " + u(L.pro6) + " heavy-proline pairs) has a median of " +
+                                     g(L.shift_median, 7) + " Da (Arg6: " + g(lab.delta, 7) +
+                                     ", heavy proline: 6.0138); the pro_conversion guard reads it."
+                               : "No pair in the Arg6 window has a measured shift.");
+      }
+      else
+        add("ms1pair", L.name + ".shift_median", L.shift_median > 0 ? num(L.shift_median) : "-", u(L.pairs),
+            L.shift_median > 0 ? "The pairs' measured mass difference has a median of " + g(L.shift_median, 7) + " Da (" + L.name + ": " +
+                                     g(lab.delta, 7) + ")."
+                               : "There is no pair.");
       add("ms1pair", L.name + ".y1_confirm", u(L.y1_confirm), u(L.y1_confirm + L.y1_contradict),
           u(L.y1_confirm) + " MS2 of the heavy form of a pair show the heavy y1 and not the light one; " + u(L.y1_contradict) +
               " show the light y1 and not the heavy one.");
@@ -934,7 +947,8 @@ namespace FASTag::SilacPairs
         add("ms1pair", L.name + ".y1_low_res", u(L.y1_lowres), "-",
             u(L.y1_lowres) + " MS2 of the heavy form were read in an ion trap" +
                 (s.y1_hires_only ? std::string(" and do not vote (a 20 ppm y1 there is chance).") : std::string(".")));
-        const std::string pro = L.name == "Arg6" && s.split_pro ? " (heavy-proline pairs left out)" : "";
+        // Arg6: the heavy-proline pairs are left out here (Arg6.shift_median above counts them in)
+        const std::string pro = L.name == "Arg6" && s.split_pro ? " (the " + u(L.pro6) + " heavy-proline pairs left out)" : "";
         add("ms1pair", L.name + ".pairs_shift_median", L.pairs_shift_median > 0 ? num(L.pairs_shift_median) : "-", u(L.pairs),
             L.pairs_shift_median > 0 ? "The measured mass difference of the " + u(L.pairs) + " pairs" + pro + " has a median of " +
                                            g(L.pairs_shift_median, 7) + " Da; the shift check reads it."

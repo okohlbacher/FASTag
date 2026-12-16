@@ -341,6 +341,36 @@ int main()
       const SP::Call c3p = SP::summarise(ev3, s5, nullptr);
       check(c3p.labels[1].shift_check == "pass" && std::fabs(c3p.labels[1].pairs_shift_median - 6.0201) < 1e-9,
             "format 5: triple SILAC, the Arg6 pairs' median passes");
+      // the rows say which median is which: format 5's Arg6.shift_median counts the 100 window pairs (heavy proline
+      // included), Arg6.pairs_shift_median the 40 Arg6 pairs; format 4's shift_median row is unchanged
+      {
+        auto row = [](const std::vector<D::Row>& rs, const std::string& key) {
+          for (const D::Row& r : rs)
+            if (r.section == "ms1pair" && r.key == key) return r;
+          return D::Row{};
+        };
+        SP::Call r5 = c5;
+        r5.format = 5;
+        const auto rows5 = SP::rows(r5, s5);
+        const D::Row w = row(rows5, "Arg6.shift_median"), p = row(rows5, "Arg6.pairs_shift_median");
+        check(w.value == "6.014" && w.n == "100" &&
+                  w.description == "The measured mass difference of the 100 pairs in the Arg6 window (the 40 Arg6 pairs and the 60 "
+                                   "heavy-proline pairs) has a median of 6.014 Da (Arg6: 6.020129, heavy proline: 6.0138); the "
+                                   "pro_conversion guard reads it.",
+              "format-5 Arg6.shift_median row: n 100, heavy proline included (" + w.n + ": " + w.description + ")");
+        check(p.value == "6.02" && p.n == "40" &&
+                  p.description == "The measured mass difference of the 40 pairs (the 60 heavy-proline pairs left out) has a "
+                                   "median of 6.02 Da; the shift check reads it.",
+              "format-5 Arg6.pairs_shift_median row: n 40, heavy proline left out (" + p.n + ": " + p.description + ")");
+        check(row(rows5, "Lys8.shift_median").n == row(rows5, "Lys8.pairs_shift_median").n,
+              "format 5: the other labels' two medians count the same pairs");
+        SP::Call r4 = c;
+        r4.format = 4;
+        const D::Row w4 = row(SP::rows(r4, s4), "Arg6.shift_median");
+        check(w4.value == "6.014" && w4.n == "40" &&
+                  w4.description == "The pairs' measured mass difference has a median of 6.014 Da (Arg6: 6.020129).",
+              "format-4 Arg6.shift_median row unchanged (" + w4.n + ": " + w4.description + ")");
+      }
     }
   }
 
