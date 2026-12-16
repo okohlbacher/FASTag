@@ -1,0 +1,134 @@
+name: window-fit-smoke
+
+# Scratch verification for PR #380 (fix/window-fit-work-area), not for main:
+# windows-installer-smoke.yml's desktop phases (install, inspect, launch from
+# the Start menu, screenshots, close, uninstall) run against the Windows
+# installer that windows.yml built with gui_dry_run on the PR branch (artifact
+# FASTag-gui-windows-x64-installer of run INSTALLER_RUN), on the same three
+# legs as the release run 49769245667, so the window's frame and the Setup
+# footer can be compared with v1.23.2's. The CLI and share-lock phases are
+# left out (the PR does not touch the CLI).
+
+on:
+  workflow_dispatch:
+    inputs:
+      installer_run:
+        description: 'windows.yml run whose FASTag-gui-windows-x64-installer artifact to test'
+        type: string
+        default: ''
+  push:
+    branches: [ci/window-fit-smoke]
+    paths:
+      - .github/workflows/window-fit-smoke.yml
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # windows.yml gui_dry_run on fix/window-fit-work-area at 7c87e226
+  INSTALLER_RUN_DEFAULT: '49802409283'
+
+jobs:
+  smoke:
+    name: window-fit smoke (${{ matrix.os }}, ${{ matrix.screen || 'runner screen' }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            screen: ''
+          - os: windows-11-arm
+            screen: ''
+          - os: windows-2025
+            screen: 1920x1080
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      OUT: ${{ github.workspace }}\smoke-out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+          sparse-checkout-cone-mode: false
+      - name: Download the PR build's installer
+        id: rel
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_IN: ${{ inputs.installer_run }}
+        run: |
+          set -euo pipefail
+          run="${RUN_IN:-$INSTALLER_RUN_DEFAULT}"
+          [[ "$run" =~ ^[0-9]+$ ]] || { echo "::error::not a run id: $run"; exit 1; }
+          gh run view "$run" -R "$GITHUB_REPOSITORY" --json headBranch,headSha,event,conclusion,displayTitle -q '"run \(.headBranch) \(.headSha) \(.event) \(.conclusion)"'
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n FASTag-gui-windows-x64-installer -D "$RUNNER_TEMP/rel"
+          ls -l "$RUNNER_TEMP/rel"
+          f=$(ls "$RUNNER_TEMP"/rel/FASTag-*-gui-windows-x64-setup.exe | head -1)
+          name=$(basename "$f")
+          ver=$(echo "$name" | sed -E 's/^FASTag-(.*)-gui-windows-x64-setup\.exe$/\1/')
+          got="sha256:$(sha256sum < "$f" | cut -d' ' -f1)"
+          echo "installer $name, $(stat -c %s "$f") bytes, $got, version $ver"
+          {
+            echo "### Window-fit smoke: run $run on ${{ matrix.os }}"
+            echo
+            echo "- installer: \`$name\`, $got (artifact of windows.yml run $run)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          { echo "version=$ver"; echo "installer=$f"; } >> "$GITHUB_OUTPUT"
+      - name: Screen ${{ matrix.screen }}
+        if: ${{ matrix.screen != '' }}
+        shell: pwsh
+        env:
+          SCREEN: ${{ matrix.screen }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase screen -Out $env:OUT -Screen $env:SCREEN
+      - name: Install (silent, per user)
+        id: install
+        shell: pwsh
+        env:
+          INSTALLER: ${{ steps.rel.outputs.installer }}
+          VERSION: ${{ steps.rel.outputs.version }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase install -Out $env:OUT -Installer $env:INSTALLER -Version $env:VERSION
+      - name: Inspect the install
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.rel.outputs.version }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase inspect -Out $env:OUT -Version $env:VERSION
+      - name: Close the runner's first-sign-in screen
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $w = @(Get-Process WWAHost -ErrorAction SilentlyContinue)
+          Write-Host "WWAHost processes: $($w.Count) $(($w | ForEach-Object { "$($_.Id) '$($_.MainWindowTitle)'" }) -join ', ')"
+          $w | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')
+          Start-Sleep -Seconds 1
+      - name: Launch from the Start menu, wait for the window, screenshots
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: ./tools/windows_desktop_smoke.ps1 -Phase launch -Out $env:OUT
+      - name: Close the window
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: ./tools/windows_desktop_smoke.ps1 -Phase close -Out $env:OUT
+      - name: Uninstall (silent) and list what stays
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        run: ./tools/windows_desktop_smoke.ps1 -Phase uninstall -Out $env:OUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: window-fit-smoke-${{ matrix.os }}${{ matrix.screen && format('-{0}', matrix.screen) || '' }}
+          path: |
+            smoke-out/*.json
+            smoke-out/screens
+          if-no-files-found: warn
+          retention-days: 30
