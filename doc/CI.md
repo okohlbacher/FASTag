@@ -507,7 +507,8 @@ GitHub assigned no runner to it in attempts 1 and 2 (each cancelled after
 `macos_legs_test`), else on `macos-15` (`MACOS_RUNNER=github`,
 `macos_runner=github`, a run that is not the owner's). A self-hosted job
 waits for its runner instead of being cancelled; the job's 45 minutes count
-from its start (the download may take 22 of them: 4 tries of 300 s).
+from its start (the download may take up to 22 of them: fetch-artifact.sh's
+budget of 4 x (300 + 30) s).
 
 The hosted runner was a clean machine; the Studio has the Command Line
 Tools, the account's signing identities, older FASTag installs and a second
@@ -571,9 +572,13 @@ the release stayed a draft, and the image was left attached without a mount
 point, which step 4 (detaching by mount point) did not remove; a rerun of the
 failed jobs passed. Now an attach gets two tries of 180 s, between them the
 image's devices are detached by force; a detach that fails or exceeds 120 s
-is followed by a forced one; `ditto` gets 600 s and each `--help` 120 s
-(`dmg.sh run`: TERM, then KILL 10 s later); step 4 also detaches by device
-every image whose file is under the clean room.
+is followed by a forced one, each logged with the devices it found; `ditto`
+and each `--help` get 600 s (a quarantined CLI's first launch is assessed by
+Gatekeeper: ~20 s for the CLI image's on the Studio); `dmg.sh run` sends TERM,
+then KILL up to 10 s later, gives up 5 s after that (a process stuck in the
+kernel cannot hold the step), and names a timeout or a kill by a signal.
+Step 4 also detaches by device every image whose file is under the clean
+room, and its own hdiutil calls are bounded (60 s).
 
 **What remains outside the clean room.** WebKit keeps an app's website data
 under the account's home whatever `HOME` says (its networking process is

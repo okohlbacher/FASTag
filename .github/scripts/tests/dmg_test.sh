@@ -2,8 +2,9 @@
 # shellcheck disable=SC2015  # ok/bad never fail: A && ok || bad is the intent
 # .github/scripts/dmg.sh against a stand-in hdiutil: an attach that hangs once
 # (1.23.2's tag run) or always, a detach that hangs, an unreadable hdiutil info,
-# the device lookup by image path, and the bound itself. On macOS also against
-# the real hdiutil with a 2 MB image. Under a minute; no Mac needed.
+# the device lookup by image path, and the bound itself, all through the perl
+# bound the Studio takes (it has no timeout; DMG_PERL=1). On macOS also against
+# the real hdiutil with a 2 MB image. About a minute; no Mac needed.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 D="$HERE/../dmg.sh"
@@ -45,7 +46,7 @@ chmod +x "$W/bin/hdiutil"
 run() {  # expect-rc case dmg.sh-args...: with the stand-in, bounds of 2 s
   local want=$1 name=$2; shift 2
   local t0; t0=$(date +%s)
-  PATH="$W/bin:$PATH" DMG_ATTACH_S=2 DMG_DETACH_S=2 bash "$D" "$@" > "$W/log" 2>&1
+  PATH="$W/bin:$PATH" DMG_PERL=1 DMG_ATTACH_S=2 DMG_DETACH_S=2 bash "$D" "$@" > "$W/log" 2>&1
   local rc=$?; el=$(( $(date +%s) - t0 ))
   [ "$rc" = "$want" ] && ok "dmg: $name (${el} s)" || bad "dmg: $name (rc $rc, want $want)" "$W/log"
 }
@@ -56,7 +57,8 @@ grep -c '^attach /i/cli.dmg -readonly -nobrowse -noautoopen -mountpoint /m/cli P
   && ok "dmg: one attach, read-only, no browse, PAGER=cat" || bad "dmg: attach argv" "$W/argv"
 reset hang-once; run 0 "an attach that hangs once is stopped and tried again" attach /i/cli.dmg /m/cli
 [ "$el" -lt 40 ] && grep -q '^detach /dev/disk7 -force' "$W/argv" && [ "$(grep -c '^attach ' "$W/argv")" = 2 ] \
-  && grep -q 'try 1 failed or exceeded 2 s' "$W/log" && ok "dmg: its device detached by force between the tries" || bad "dmg: retry" "$W/argv"
+  && grep -q 'try 1 failed or exceeded 2 s' "$W/log" && grep -q '^forced detach of /dev/disk7 (/i/cli.dmg): exit 0$' "$W/log" \
+  && ok "dmg: its device detached by force between the tries, logged" || bad "dmg: retry" "$W/log"
 reset hang; run 1 "an attach that always hangs fails after two tries" attach /i/cli.dmg /m/cli
 grep -q '::error::could not attach /i/cli.dmg in two tries' "$W/log" && [ "$(grep -c '^attach ' "$W/argv")" = 2 ] \
   && [ ! -s "$W/state" ] && ok "dmg: named, nothing left attached" || bad "dmg: two hung tries" "$W/log"
@@ -67,16 +69,27 @@ reset ok hang; echo "/i/cli.dmg /dev/disk7 /m/cli" > "$W/state"; run 0 "a detach
 grep -q '^detach /dev/disk7 -force' "$W/argv" && [ ! -s "$W/state" ] && ok "dmg: the image's device detached by force" || bad "dmg: forced detach" "$W/argv"
 reset ok hang; echo "/i/cli.dmg /dev/disk7 /m/cli" > "$W/state"; touch "$W/info-fails"
 run 1 "an unreadable hdiutil info is a failure, never 'detached'" detach /m/cli /i/cli.dmg
+grep -q '::error::cannot list the attached images' "$W/log" && grep -q 'hdiutil info could not be read' "$W/log" \
+  && ok "dmg: named as unreadable" || bad "dmg: unreadable info message" "$W/log"
 
 reset; printf '%s\n' "/r/cleanroom/dl/a.dmg /dev/disk5 /r/cleanroom/mnt/a" "/elsewhere/b.dmg /dev/disk6 /Volumes/b" \
-  "/r/cleanroom/dl/c.dmg /dev/disk8 /r/cleanroom/mnt/c" > "$W/state"
-out=$(PATH="$W/bin:$PATH" bash "$D" devices /r/cleanroom/ 2>&1)
-[ "$out" = "$(printf '/dev/disk5\n/dev/disk8')" ] && ok "dmg: devices under a prefix, whole disks only" || bad "dmg: devices gave '$out'"
+  "/r/cleanroom/dl/c.dmg /dev/disk8 /r/cleanroom/mnt/c" "/r/cleanroom2/dl/a.dmg /dev/disk9 /r/cleanroom2/mnt/a" \
+  "/r/cleanroom/dl/a.dmg2.dmg /dev/disk10 /r/cleanroom/mnt/a2" > "$W/state"
+out=$(PATH="$W/bin:$PATH" DMG_PERL=1 bash "$D" devices /r/cleanroom/ 2>&1)
+[ "$out" = "$(printf '/dev/disk5\n/dev/disk8\n/dev/disk10')" ] && ok "dmg: devices under a folder, whole disks only, not cleanroom2" || bad "dmg: devices gave '$out'"
+out=$(PATH="$W/bin:$PATH" DMG_PERL=1 bash "$D" devices /r/cleanroom/dl/a.dmg 2>&1)
+[ "$out" = /dev/disk5 ] && ok "dmg: devices of one image, exact (not a.dmg2.dmg)" || bad "dmg: exact devices gave '$out'"
 
-t0=$(date +%s); bash "$D" run 2 sleep 30 > "$W/log" 2>&1; rc=$?; el=$(( $(date +%s) - t0 ))
-[ "$rc" = 124 ] && [ "$el" -lt 20 ] && grep -q '::error::stopped after 2 s: sleep 30' "$W/log" \
-  && ok "dmg: run stops a hung command, named ($el s)" || bad "dmg: run bound (rc $rc, $el s)" "$W/log"
-bash "$D" run 5 sh -c 'exit 3' > /dev/null 2>&1; [ $? = 3 ] && ok "dmg: run keeps the command's exit status" || bad "dmg: run status"
+for perl in 1 ""; do  # the perl bound, then coreutils' timeout where there is one
+  t0=$(date +%s); DMG_PERL=$perl bash "$D" run 2 sleep 30 > "$W/log" 2>&1; rc=$?; el=$(( $(date +%s) - t0 ))
+  [ "$rc" = 124 ] && [ "$el" -lt 8 ] && grep -q '::error::stopped after 2 s: sleep 30' "$W/log" \
+    && ok "dmg: run stops a hung command, named (DMG_PERL=$perl, $el s)" || bad "dmg: run bound (DMG_PERL=$perl, rc $rc, $el s)" "$W/log"
+done
+t0=$(date +%s); DMG_PERL=1 bash "$D" run 1 bash -c 'trap "" TERM; exec sleep 60' > "$W/log" 2>&1; rc=$?; el=$(( $(date +%s) - t0 ))
+[ "$rc" = 124 ] && [ "$el" -lt 20 ] && ok "dmg: a command that ignores TERM is killed ($el s)" || bad "dmg: TERM ignored (rc $rc, $el s)" "$W/log"
+DMG_PERL=1 bash "$D" run 5 sh -c 'exit 3' > /dev/null 2>&1; [ $? = 3 ] && ok "dmg: run keeps the command's exit status" || bad "dmg: run status"
+DMG_PERL=1 bash "$D" run 5 sh -c 'kill -9 $$' > "$W/log" 2>&1; rc=$?
+[ "$rc" = 137 ] && grep -q '::error::killed by signal 9: sh -c' "$W/log" && ok "dmg: a kill by a signal is named" || bad "dmg: signal (rc $rc)" "$W/log"
 bash "$D" > /dev/null 2>&1; [ $? = 2 ] && ok "dmg: no subcommand is refused" || bad "dmg: usage"
 
 # The real hdiutil (macOS): attach, find, detach.

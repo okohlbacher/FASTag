@@ -304,11 +304,12 @@ psteps = ps["steps"]
 check([st.get("name") for st in psteps if "GH_TOKEN" in json.dumps(st)] == ["Fetch the promoted images"],
       "ci.yml: promoted-smoke-macos has the token only in its download step")
 runs = "\n".join(st.get("run") or "" for st in psteps)
-check(all(re.match(r"codesign --verify ", l.strip()) for l in runs.splitlines() if l.strip().startswith("codesign")),
-      "ci.yml: promoted-smoke-macos's codesign only verifies")
+check(all(o == "--verify" for o in re.findall(r"\bcodesign\s+(-\S*)", runs))
+      and runs.count("codesign --verify ") == 2,
+      "ci.yml: promoted-smoke-macos's codesign only verifies (wherever it is called, also through a wrapper)")
 names = [st.get("name") for st in psteps]
 # Disk images only through dmg.sh (bounded: 1.23.2's tag run hung in hdiutil attach), leftovers detached by device.
-check("hdiutil attach" not in runs and runs.count('bash "$DMG" attach ') == 2 and runs.count('bash "$DMG" detach ') == 2
+check(not re.search(r"hdiutil\s+(attach|mount)\b", runs) and runs.count('bash "$DMG" attach ') == 2 and runs.count('bash "$DMG" detach ') == 2
       and "dmg.sh devices" in psteps[-1]["run"] and ps["timeout-minutes"] >= 45,
       "ci.yml: promoted-smoke-macos attaches and detaches its images through dmg.sh, the last step detaches by device")
 check("The clean room" in names and names.index("The clean room") < names.index("Fetch the promoted images"),

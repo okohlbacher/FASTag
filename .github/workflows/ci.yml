@@ -4872,7 +4872,8 @@ jobs:
   # on 1.23.2's tag run `hdiutil attach` of the CLI image never returned
   # (49640078303 attempt 1). An attach gets two tries of 3 minutes, a stuck
   # image is detached by force, and the always() step detaches leftover
-  # images by device. 45 minutes: the download may take up to 22 (4 x 300 s).
+  # images by device. 45 minutes: the download may take up to 22
+  # (fetch-artifact.sh's budget, 4 x (300 + 30) s).
   promoted-smoke-macos:
     name: promoted macOS images
     if: needs.version.outputs.promote == 'true'
@@ -4959,7 +4960,8 @@ jobs:
           bash tools/check_bundle_notices.sh "$(dirname "$(dirname "$CLI")")"
           python3 tools/check_taxonomy_manifest.py --pinned "$PIN" "$(dirname "$(dirname "$CLI")")/share/FASTag/taxonomy"
           # Into a file: grep -q on a pipe ends it early, and under pipefail the CLI's SIGPIPE fails the check.
-          bash "$DMG" run 120 env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin "$CLI" --help > "$CR/app-cli-help.txt" 2>&1 || true
+          # 600 s: a first launch of a quarantined CLI is assessed by Gatekeeper (the CLI image's took ~20 s on the Studio).
+          bash "$DMG" run 600 env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin "$CLI" --help > "$CR/app-cli-help.txt" 2>&1 || true
           grep -q "^Version: $want" "$CR/app-cli-help.txt" || { cat "$CR/app-cli-help.txt"; echo "::error::the app's CLI does not report $want"; exit 1; }
           # Started from the copy as a user starts it, with nothing of the runner's environment: its
           # self-test must have run the CLI inside this copy (not FASTAG_BIN, not one on PATH).
@@ -4984,7 +4986,7 @@ jobs:
           quarantined "$CR/cli/FASTag/FASTag.bin" || { echo "::error::the CLI copied from the quarantined image is not quarantined"; ok=no; }
           codesign --verify --strict --verbose=2 "$CR/cli/FASTag/FASTag.bin" || ok=no
           python3 tools/check_taxonomy_manifest.py --pinned "$PIN" "$CR/cli/FASTag/share-FASTag-taxonomy" || ok=no
-          bash "$DMG" run 120 env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin "$CR/cli/FASTag/FASTag" --help > "$CR/cli-help.txt" 2>&1 || true
+          bash "$DMG" run 600 env -i HOME="$HOME" TMPDIR="$TMPDIR" PATH=/usr/bin:/bin "$CR/cli/FASTag/FASTag" --help > "$CR/cli-help.txt" 2>&1 || true
           grep -q "^Version: $want" "$CR/cli-help.txt" || { cat "$CR/cli-help.txt"; ok=no; }
           [ "$ok" = yes ] || { echo "::error::the promoted CLI image does not carry the index or does not run"; exit 1; }
           echo "### promoted macOS images, as downloaded (quarantined): stapled, assessed (open, install, execute), the app starts from its copy and runs its own CLI, the CLI image runs" >> "$GITHUB_STEP_SUMMARY"
@@ -5011,7 +5013,7 @@ jobs:
           }
           pkill -9 -f -- "$re" 2>/dev/null
           m=$(mounts); [ $? != 2 ] || left="$left; mounts could not be listed"
-          while IFS= read -r x; do [ -z "$x" ] || hdiutil detach "$x" -force > /dev/null 2>&1; done <<< "$m"
+          while IFS= read -r x; do [ -z "$x" ] || bash .github/scripts/dmg.sh run 60 hdiutil detach "$x" -force > /dev/null 2>&1; done <<< "$m"
           # An image attached without a mount point (a stopped attach: 1.23.2's tag run) by its device.
           for x in $(bash .github/scripts/dmg.sh devices "$C/"); do bash .github/scripts/dmg.sh run 60 hdiutil detach "$x" -force > /dev/null 2>&1; done
           LSR=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -5019,7 +5021,7 @@ jobs:
           rm -rf "$C" "$RUNNER_TEMP/d"
           [ ! -e "$C" ] || left="$left; the clean room $C"
           m=$(mounts); case $? in 0) left="$left; mounted: $(printf '%s\n' "$m" | oneline)" ;; 1) ;; *) left="$left; mounts could not be listed" ;; esac
-          if i=$(hdiutil info); then
+          if i=$(bash .github/scripts/dmg.sh run 60 hdiutil info); then
             i=$(printf '%s\n' "$i" | grep -F -- "$C/" | oneline); [ -z "$i" ] || left="$left; attached: $i"
           else left="$left; attached images could not be listed"; fi
           p=$(pgrep -fl -- "$re"); case $? in 0) left="$left; running: $(printf '%s\n' "$p" | oneline)" ;; 1) ;; *) left="$left; processes could not be listed" ;; esac
