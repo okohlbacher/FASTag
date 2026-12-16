@@ -110,12 +110,17 @@ test('the mass-gap chart: thin sticks, Unimod marks, legend, hover and keyboard 
   await expect(chart.getByRole('list', { name: 'Legend' })).toContainText('Spectra per gap peak')
   await expect(chart.getByRole('list', { name: 'Legend' })).toContainText(/Known mass \(bundled list\) within ±0\.02 Da of a row with ≥ 2 spectra \(\d+\)/)
   await expect(chart.locator('.mg-label')).toContainText(['+10.009 Label:13C(6)15N(4)'])
-  // Hover a stick: a tooltip with its count.
+  // Hover a stick: a tooltip with its count. The cut zero bin carries its
+  // count as a label; within 3 px of it the pointer shows the tallest shift
+  // and says how many spectra there are unshifted (review of PR 383: at
+  // ±650 Da the zero bin hid deamidation on D. Tabb's run).
+  await expect(chart.locator('.mg-cut')).toContainText(['⫽ 139'])
   const box = (await chart.locator('svg').boundingBox())!
   const stick = chart.locator('.mg-stick.cut').first()
   const x = Number(await stick.getAttribute('x1'))
   await page.mouse.move(box.x + (x / 800) * box.width, box.y + box.height * 0.6)
-  await expect(chart.getByRole('tooltip')).toContainText('139 spectra')
+  await expect(chart.getByRole('tooltip')).toContainText(/^[\d,]+ spectraat [+−][\d.]+ Da/)
+  await expect(chart.getByRole('tooltip')).toContainText(/the tallest shifted row of \d+ rows here \([\d,]+ spectra, 141 of them unshifted\)/)
   await page.mouse.move(box.x + 2, box.y + 2)
   await expect(chart.getByRole('tooltip')).toHaveCount(0)
   // Keyboard: focus the plot, Home, then step right.
