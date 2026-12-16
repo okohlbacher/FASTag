@@ -5,6 +5,7 @@
   WITHOUT FASTag installed: it installs and uninstalls). One phase per call,
   so a workflow shows each in its own step; the phases share -Out.
 
+    windows_desktop_smoke.ps1 -Phase screen    -Out <dir> -Screen 1920x1080   (CI only: sets the display mode)
     windows_desktop_smoke.ps1 -Phase install   -Out <dir> -Installer <setup.exe> [-Version X.Y.Z]
     windows_desktop_smoke.ps1 -Phase inspect   -Out <dir> [-Version X.Y.Z]
     windows_desktop_smoke.ps1 -Phase launch    -Out <dir>
@@ -12,6 +13,8 @@
     windows_desktop_smoke.ps1 -Phase cli       -Out <dir>
     windows_desktop_smoke.ps1 -Phase uninstall -Out <dir>
 
+  screen     sets the primary display to -Screen (a mode its adapter lists;
+             the runners start at 1024x768), for a desktop of a usual size.
   install    /S /CurrentUser (what a standard user gets); one Apps entry, per user.
   inspect    the files, the Start-menu shortcut (target, folder), the Apps
              entry (version, publisher, uninstall strings), the bundled CLI's
@@ -38,10 +41,11 @@
   Runs in Windows PowerShell 5.1 and PowerShell 7.
 #>
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('install', 'inspect', 'launch', 'close', 'cli', 'uninstall')][string]$Phase,
+  [Parameter(Mandatory = $true)][ValidateSet('screen', 'install', 'inspect', 'launch', 'close', 'cli', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Out,
   [string]$Installer = '',
   [string]$Version = '',
+  [string]$Screen = '',
   [int]$WindowSeconds = 120,
   [int]$ReadySeconds = 120
 )
@@ -181,6 +185,53 @@ function Save-Window([IntPtr]$h, [string]$path) {
 }
 
 switch ($Phase) {
+  'screen' {
+    if ($Screen -notmatch '^(\d+)x(\d+)$') { Fail "-Screen $Screen is not WIDTHxHEIGHT" }
+    $w = [int]$Matches[1]; $hgt = [int]$Matches[2]
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+public static class FastagDisplay {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct DEVMODE {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+    public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+    public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+    public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+    public short dmLogPixels;
+    public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+    public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+  }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+  static DEVMODE New() { var d = new DEVMODE(); d.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE)); return d; }
+  public static string Current() { var d = New(); EnumDisplaySettings(null, -1, ref d); return d.dmPelsWidth + "x" + d.dmPelsHeight; }
+  public static List<string> Modes() {
+    var r = new List<string>(); var d = New();
+    for (int i = 0; EnumDisplaySettings(null, i, ref d); i++) { var m = d.dmPelsWidth + "x" + d.dmPelsHeight; if (!r.Contains(m)) r.Add(m); }
+    return r;
+  }
+  // DISP_CHANGE_SUCCESSFUL is 0; CDS_UPDATEREGISTRY (1) keeps it for the session.
+  public static int Set(int w, int h) {
+    var d = New(); EnumDisplaySettings(null, -1, ref d);
+    d.dmPelsWidth = w; d.dmPelsHeight = h; d.dmFields = 0x80000 | 0x100000;
+    return ChangeDisplaySettings(ref d, 1);
+  }
+}
+'@
+    $before = [FastagDisplay]::Current()
+    $modes = [FastagDisplay]::Modes()
+    Write-Host "display: $before; modes: $($modes -join ', ')"
+    $rc = [FastagDisplay]::Set($w, $hgt)
+    Start-Sleep -Seconds 2
+    $after = [FastagDisplay]::Current()
+    Save-Record 'screen' ([ordered]@{ before = $before; wanted = $Screen; result = $rc; after = $after; modes = $modes })
+    Summary "- display: $before -> $after (ChangeDisplaySettings $rc; wanted $Screen)"
+    if ($after -ne "${w}x${hgt}") { Fail "the display is $after, not $Screen (ChangeDisplaySettings returned $rc; modes: $($modes -join ', '))" }
+  }
+
   'install' {
     if (-not $Installer -or -not (Test-Path $Installer)) { Fail "-Installer $Installer is not a file" }
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)

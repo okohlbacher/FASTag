@@ -58,11 +58,19 @@ concurrency:
 
 jobs:
   smoke:
-    name: installer smoke (${{ matrix.os }})
+    name: installer smoke (${{ matrix.os }}, ${{ matrix.screen || 'runner screen' }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, windows-11-arm]
+        # The runners' screen is 1024x768 (smaller than the window FASTag
+        # opens); one leg at 1920x1080, the usual desktop at 100 %.
+        include:
+          - os: windows-2025
+            screen: ''
+          - os: windows-11-arm
+            screen: ''
+          - os: windows-2025
+            screen: 1920x1080
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -106,6 +114,12 @@ jobs:
             echo "- installer: \`$name\`, $got (as the release records)"
           } >> "$GITHUB_STEP_SUMMARY"
           { echo "tag=$tag"; echo "version=$ver"; echo "installer=$RUNNER_TEMP/rel/$name"; } >> "$GITHUB_OUTPUT"
+      - name: Screen ${{ matrix.screen }}
+        if: ${{ matrix.screen != '' }}
+        shell: pwsh
+        env:
+          SCREEN: ${{ matrix.screen }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase screen -Out $env:OUT -Screen $env:SCREEN
       - name: Install (silent, per user)
         id: install
         shell: pwsh
@@ -159,7 +173,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
-          name: windows-installer-smoke-${{ matrix.os }}
+          name: windows-installer-smoke-${{ matrix.os }}${{ matrix.screen && format('-{0}', matrix.screen) || '' }}
           path: |
             smoke-out/*.json
             smoke-out/screens
