@@ -15,12 +15,12 @@ const labels = (c: HTMLElement): string[] => Array.from(c.querySelectorAll('text
 
 describe('round 10 major 3: mass-shift bin labels', () => {
   it('an assumed window does not name a +15.600 bin Oxidation', () => {
-    const { container } = render(<MassGapChart bins={bins()} window={0.5} windowAssumed source="run.recon.tsv" />)
+    const { container } = render(<MassGapChart bins={bins()} window={0.5} windowFrom="assumed" source="run.recon.tsv" />)
     expect(labels(container).some((t) => /15\.6 Oxidation/.test(t))).toBe(false)
     expect(labels(container).some((t) => /^\+15\.6$/.test(t.trim()))).toBe(true)
   })
   it("the CLI's own interpretation names the bin", () => {
-    const { container } = render(<MassGapChart bins={bins([{ name: 'Gln->pyro-Glu', n: 3 }, { name: 'Oxidation', n: 30 }])} window={0.5} windowAssumed source="run.recon.tsv" />)
+    const { container } = render(<MassGapChart bins={bins([{ name: 'Gln->pyro-Glu', n: 3 }, { name: 'Oxidation', n: 30 }])} window={0.5} windowFrom="assumed" source="run.recon.tsv" />)
     expect(labels(container).some((t) => /15\.6 Oxidation/.test(t))).toBe(true)
   })
 })
