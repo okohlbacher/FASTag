@@ -9,8 +9,9 @@ usage: freeze.py write <option dir> <runs.tsv> <FASTag bundle dir> --out <option
 Run on the node, from the checkout run.sh will be started from. Relative arguments (the option dir, runs.tsv, the
 bundle, --out, every --extra path) are made absolute against the current directory; the paths inside runs.tsv must
 be absolute already, as the run will see them. `write` hashes:
-  - every regular file of the FASTag bundle (launcher, binary, libraries, the species index and taxonomy, the digest
-    models): the binary and the species index are one frozen object;
+  - every file of the FASTag bundle (launcher, binary, libraries, the species index and taxonomy, the digest models),
+    symbolic links followed (a link is hashed by the content it points to, under its own path; a linked directory
+    is walked, each real directory once): the binary and the species index are one frozen object;
   - the option's *.sh and *.py and runs.tsv, and optins-common/*.py and *.sh;
   - every file named in runs.tsv's truth (an MGF after '|' too) and proteome columns;
   - --extra files (the exclusion, eligibility and draw records).
@@ -95,10 +96,19 @@ def main(argv):
         paths = [need(runs)]
         for d, exts in ((opt, (".sh", ".py")), (common, (".sh", ".py"))):
             paths += [os.path.join(d, f) for f in os.listdir(d) if f.endswith(exts)]
-        for root, dirs, files in os.walk(bundle):
+        seen = set()
+        for root, dirs, files in os.walk(bundle, followlinks=True):
+            real = os.path.realpath(root)
+            if real in seen:  # a link back to a directory already walked
+                dirs[:] = []
+                continue
+            seen.add(real)
             dirs.sort()
-            paths += [os.path.join(root, f) for f in files if os.path.isfile(os.path.join(root, f))
-                      and not os.path.islink(os.path.join(root, f))]
+            for f in files:
+                p = os.path.join(root, f)
+                if not os.path.isfile(p):
+                    fail(f"in the bundle, not a file (a dangling link?): {p}")
+                paths.append(p)
         for row in manifest(runs):
             for p in row.get("truth", "").split("|") + [row.get("proteome", "")]:
                 if p:
