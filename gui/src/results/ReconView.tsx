@@ -489,43 +489,64 @@ function PlacementTable({ t }: { t: ReconTable }): JSX.Element {
   )
 }
 
+/// Where a column of the mass-shift table comes from (D. Tabb, 1.23.2: four
+/// sources of names, and no header said which column used which). Help
+/// "Reading the mass-shift chart and tables" says the same.
+export const SHIFT_SOURCE = {
+  /// The table's own counts.
+  table: 'Source: the mass-shift table’s counts.',
+  /// The survey, on the sites of the row's localized spectra.
+  survey: 'Source: the survey, on the sites of the row’s localized spectra; a row without localized spectra has none.',
+  /// The survey, from the mass and the side of the gap, no site.
+  surveyMass: 'Source: the survey, from the mass and the side of the gap; no site is read.',
+  /// The placements' interpretation (the run's variable modifications and substitutions).
+  recon: 'Source: the placements’ interpretations: the run’s variable modifications (none by default in the Mass-shift survey) and the amino-acid substitutions that fit the gap, on a residue that could carry them, not a localized site.',
+  /// The app's bundled list of common masses.
+  list: 'Source: the app’s bundled list of common masses, matched on mass alone; the site is the usual one for that modification, not one seen in this run.',
+  /// The mass-gap report's list of modifications.
+  massgap: 'Source: the mass-gap report’s list of 38 modifications (with the run’s label), matched on mass alone; sites are not checked.'
+} as const
+
 /// The survey columns of a mass-shift table, in words (README, -delta_out).
 const DELTA_EXTRA: { id: string; label: string; title: string; num?: true }[] = [
   {
     id: 'localized',
     label: 'Localized',
-    title: 'Spectra whose shift is placed on one site class: fragment-localized plus sequence-constrained',
+    title: `Spectra whose shift is placed on one site class: fragment-localized plus sequence-constrained. ${SHIFT_SOURCE.survey}`,
     num: true
   },
   {
     id: 'fragment_localized',
     label: 'Fragment-localized',
-    title: 'Localized spectra whose site the fragments chose, with enough site-determining evidence',
+    title: `Localized spectra whose site the fragments chose, with enough site-determining evidence. ${SHIFT_SOURCE.survey}`,
     num: true
   },
   {
     id: 'sequence_constrained',
     label: 'Sequence-constrained',
-    title: 'Localized spectra whose shift region is one residue: the placement, not a fragment, fixes the site',
+    title: `Localized spectra whose shift region is one residue: the placement, not a fragment, fixes the site. ${SHIFT_SOURCE.survey}`,
     num: true
   },
-  { id: 'residues', label: 'Sites', title: 'Site:count pairs of the localized spectra, most frequent first' },
-  { id: 'unlocalized', label: 'Unlocalized', title: 'Spectra with a shift and no site-determining evidence', num: true },
-  { id: 'ambiguous', label: 'Ambiguous', title: 'Unlocalized spectra with some site evidence, below the localization margin', num: true },
-  { id: 'unimod', label: 'Unimod match', title: 'Unimod entries within the naming tolerance on a site of the row' },
-  { id: 'isotope_error', label: 'Isotope error', title: 'A precursor isotope error, when the shift is one' },
-  { id: 'isobars', label: 'Isobars', title: 'Exact isobars of the best name: mass cannot choose among them' },
-  { id: 'class', label: 'Observation class', title: 'The observation classes of the row, most frequent first' },
+  { id: 'residues', label: 'Sites', title: `Site:count pairs of the localized spectra, most frequent first: the residues the Best name and By residue read. ${SHIFT_SOURCE.survey}` },
+  { id: 'unlocalized', label: 'Unlocalized', title: `Spectra with a shift and no site-determining evidence (the ambiguous ones included). ${SHIFT_SOURCE.survey}`, num: true },
+  { id: 'ambiguous', label: 'Ambiguous', title: `Unlocalized spectra with some site evidence, below the localization margin. ${SHIFT_SOURCE.survey}`, num: true },
+  { id: 'unimod', label: 'Unimod match', title: `Unimod entries within the naming tolerance on a site of the row. ${SHIFT_SOURCE.survey}` },
+  { id: 'isotope_error', label: 'Isotope error', title: `A precursor isotope error, when the shift is one. ${SHIFT_SOURCE.surveyMass}` },
+  { id: 'isobars', label: 'Isobars', title: `Exact isobars of the best name: mass cannot choose among them. ${SHIFT_SOURCE.survey}` },
+  { id: 'class', label: 'Observation class', title: `The observation classes of the row, most frequent first: what kind of mass it is, tried before any name. ${SHIFT_SOURCE.surveyMass}` },
   // CLI 1.21.6 (#314-#316)
   {
     id: 'composition',
     label: 'Composition',
-    title: 'The modifications (with the run’s label) whose summed mass fits the shift, mass only; readings separated by ; are ambiguous'
+    title: `The modifications (with the run’s label) whose summed mass fits the shift; readings separated by ; are ambiguous. ${SHIFT_SOURCE.massgap}`
   },
-  { id: 'family', label: 'Family', title: 'The family total the row’s spectra count in: n × one modification, with label units' },
-  { id: 'isotope_of', label: 'Isotope of', title: 'A 13C isotope variant: its parent shift and the number of 13C' },
-  { id: 'isotope_spectra', label: 'Isotope variants', title: 'Spectra of this shift’s 13C isotope variants (counted with it)', num: true }
+  { id: 'family', label: 'Family', title: `The family total the row’s spectra count in: n × one modification, with label units. ${SHIFT_SOURCE.massgap}` },
+  { id: 'isotope_of', label: 'Isotope of', title: `A 13C isotope variant: its parent shift and the number of 13C. ${SHIFT_SOURCE.surveyMass}` },
+  { id: 'isotope_spectra', label: 'Isotope variants', title: `Spectra of this shift’s 13C isotope variants (counted with it). ${SHIFT_SOURCE.surveyMass}`, num: true }
 ]
+
+/// The survey columns shown beside Best name: the evidence behind the name.
+const BESIDE_NAME = ['residues', 'localized']
 
 /// An interpretation as the tables show it: the CLI's "?" (none) in words.
 export const interpText = (s: string): string => (s.trim() === '?' ? 'unexplained' : s)
@@ -563,52 +584,57 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
       }))
     )
   }, [t])
+  // The survey columns (1.15.2 on): localization, residues, UniMod names
+  // and ambiguity, shown when the file has them.
+  const extra = (c: (typeof DELTA_EXTRA)[number]): Column => {
+    const v = t.extra[c.id]!
+    const numeric = c.num === true
+    return {
+      id: c.id,
+      label: c.label,
+      title: c.title,
+      num: numeric,
+      mono: !numeric,
+      text: (i) => (v[i] === '-' ? '' : v[i]),
+      key: numeric ? (i) => Number(v[i]) : undefined
+    }
+  }
+  const present = DELTA_EXTRA.filter((c) => t.extra[c.id])
   const cols: Column[] = [
-    { id: 'delta', label: 'Gap (Da)', num: true, text: (i) => t.keys[i], key: (i) => t.delta[i] },
+    { id: 'delta', label: 'Gap (Da)', num: true, title: `The row’s mass shift: its most populated 0.0005 Da bin. ${SHIFT_SOURCE.table}`, text: (i) => t.keys[i], key: (i) => t.delta[i] },
     ...(names
       ? [
           {
             id: 'best_name',
             label: 'Best name',
-            title: 'An isotope error, else the first common modification of the Unimod match, else its first entry, else the first PSI-MOD name; without the mass error',
+            title: `An isotope error, else the first common modification of the Unimod match, else the composition, else the first Unimod entry, else the first PSI-MOD name; without the mass error. A name with sites (Oxidation@W/M) comes from the localized spectra in Sites, beside it; one without (an isotope error, a composition) from the mass alone. ${SHIFT_SOURCE.survey}`,
             mono: true,
             text: (i: number) => names[i]
           }
         ]
       : []),
-    { id: 'spectra', label: 'Spectra', num: true, text: (i) => fmt(t.spectra[i]), key: (i) => t.spectra[i] },
+    // The evidence behind the name next to it (D. Tabb, 1.23.2: a Trp
+    // attribution resting on 3 spectra was only visible far to the right).
+    ...present.filter((c) => BESIDE_NAME.includes(c.id)).sort((a, b) => BESIDE_NAME.indexOf(a.id) - BESIDE_NAME.indexOf(b.id)).map(extra),
+    { id: 'spectra', label: 'Spectra', num: true, title: `Spectra in the row, each counted once. ${SHIFT_SOURCE.table}`, text: (i) => fmt(t.spectra[i]), key: (i) => t.spectra[i] },
     {
       id: 'interps',
       label: 'Top interpretations',
-      title: 'What the placements of this shift could be, with how many spectra each: sub: a substitution, mod: a modification; unexplained: no interpretation',
+      title: `What the placements of this shift could be, with how many spectra each: sub: a substitution, mod: a modification; unexplained: no interpretation. ${SHIFT_SOURCE.recon}`,
       mono: true,
       text: (i) => t.interps[i].map((x) => (x.name.trim() === '?' ? `unexplained (${x.n})` : `${x.name} ${x.n}`)).join(', ')
     },
     {
       id: 'nearest',
-      label: 'Nearest Unimod mass',
-      title: `The nearest of the common Unimod deltas the chart marks, within the gap window (±${fmt(window, 3)} Da): a hypothesis, not an assignment`,
+      label: 'Nearest known mass (usual site, not observed)',
+      title: `The nearest of the common masses the chart marks, within the gap window (±${fmt(window, 3)} Da): a hypothesis, not an assignment. ${SHIFT_SOURCE.list}`,
       mono: true,
       text: (i) => {
         const m = Number.isNaN(t.delta[i]) ? null : nearestMark(t.delta[i], window)
         return m ? `${m.name} (${m.mass > 0 ? '+' : '−'}${Math.abs(m.mass).toFixed(3)})` : ''
       }
     },
-    // The survey columns (1.15.2 on): localization, residues, UniMod names
-    // and ambiguity, shown when the file has them.
-    ...DELTA_EXTRA.filter((c) => t.extra[c.id]).map((c): Column => {
-      const v = t.extra[c.id]!
-      const numeric = c.num === true
-      return {
-        id: c.id,
-        label: c.label,
-        title: c.title,
-        num: numeric,
-        mono: !numeric,
-        text: (i) => (v[i] === '-' ? '' : v[i]),
-        key: numeric ? (i) => Number(v[i]) : undefined
-      }
-    })
+    ...present.filter((c) => !BESIDE_NAME.includes(c.id)).map(extra)
   ]
   return (
     <>

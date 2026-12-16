@@ -24,7 +24,7 @@ export interface FaqEntry {
   fixes: ReactNode[]
 }
 
-export const FAQ_GROUPS = ['Running', 'Few or no tags', 'Species tab', 'Digest tab', 'Files', 'Batch runs', 'Installing']
+export const FAQ_GROUPS = ['Running', 'Few or no tags', 'Species tab', 'Digest tab', 'Mass shifts', 'Files', 'Batch runs', 'Installing']
 
 const C = ({ children }: { children: string }): JSX.Element => <code className="cli">{children}</code>
 
@@ -393,6 +393,43 @@ export const FAQ: FaqEntry[] = [
     ]
   },
   ...DIGEST_REASONS.map((k) => ({ id: `faq-digest-${k}`, group: 'Digest tab', ...DIGEST[k] })),
+
+  // Mass shifts
+  {
+    // D. Tabb (1.23.2) on an aged-lens run: no beta-elimination in the survey.
+    id: 'faq-shift-dha',
+    group: 'Mass shifts',
+    question: 'Looking for beta-elimination: no dehydroalanine or dehydrobutyrine in the Mass-shift survey',
+    symptoms: (
+      <>
+        A sample expected to carry dehydroalanine (DHA, from serine or cysteine) or dehydrobutyrine (DHB, from threonine) shows no row named Dehydrated on S or T. The rows at −18.011 Da are unlocalized, of Observation class loss, or read as Glu-&gt;pyro-Glu.
+      </>
+    ),
+    causes: [
+      <>
+        Under the default <L to="param-delta_loc_model">{humanName('delta_loc_model')}</L>, <em>strict</em>, a peak of a shifted fragment that could be the water or ammonia loss of an observed unshifted fragment does not count as site evidence. In HCD spectra such loss peaks are common, and a −18.011 Da gap moves every fragment that carries it onto exactly such a peak. Strict keeps water losses from being localized as modifications, and so it leaves a dehydrated residue unlocalized too.
+      </>,
+      <>
+        The survey classes a gap before it names one, and a −18.011 Da gap is a loss (H2O) before it is a residue: in the Mass-shift table such rows are of Observation class loss, even when their gaps are localized on S or T.
+      </>,
+      <>
+        −18.011 Da is an exact isobar of Glu-&gt;pyro-Glu (N-term E) and of a water loss. The mass-gap report&apos;s list has Glu-&gt;pyro-Glu but not Dehydrated, so the Composition column reads such a row as Glu-&gt;pyro-Glu; mass alone cannot choose.
+      </>,
+      <>
+        Other forms have other masses: DHA from cysteine is −91.009 Da against carbamidomethylated cysteine (named <code>Cys-&gt;Dha@C[-Carbamidomethyl]</code>), and DHA or DHB together with an oxidation or a deamidation on the same peptide gives the sum (−2.016 or −17.027 Da), which the survey does not read as DHA or DHB (−17.027 Da is also Gln-&gt;pyro-Glu).
+      </>,
+      <>A gap is seen only where a placed tag leaves the modified residue in the gap: most modified peptides of a run are placed exactly elsewhere, or not at all.</>
+    ],
+    fixes: [
+      <>
+        Set {humanName('delta_loc_model')} (Advanced › {groupOf('delta_loc_model')}) to <em>unique</em> (on the command line <C>-delta_loc_model unique</C>) and run again: loss peaks then count as site evidence, so −18.011 Da gaps can be localized on S or T. Expect some water losses to be localized as well.
+      </>,
+      <>
+        In the Mass-shift table, read the rows at −18.011 Da whose Observation class is loss: <strong>Sites</strong> and <strong>Unimod match</strong> say where their localized spectra sit. S or T (Dehydrated@S/T) is a beta-elimination candidate, an N-terminal E is pyro-Glu, and a row without localized spectra leaves every reading open. See <L to="workflow-shift-reading">Reading the mass-shift chart and tables</L>.
+      </>,
+      <>Every such row is a candidate, not an identification: confirm it with a database search that has Dehydrated (S, T) as a variable modification (and Cys-&gt;Dha (C) for cysteine).</>
+    ]
+  },
 
   // Files
   {

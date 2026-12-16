@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+GUI only: the CLI and every file it writes are unchanged.
+
+### Changed
+
+- **GUI: Overview › Suggested search settings.** The variable-modification row reads "Variable modifications:
+  Oxidation (M) only" with "default, not measured; FASTag does not suggest modifications from data", in the panel and
+  in Copy as text. Without a mass-shift survey, the row offers the Mass shifts tab's own action (Choose a FASTA and run
+  again, or Write these reports and run again).
+- **GUI: Mass shifts › Mass-shift table.** Sites and Localized stand next to Best name; the bundled-list column is now
+  "Nearest known mass (usual site, not observed)"; the table's "Export shown rows…" follows both (column order and header).
+  Every header's tooltip names its source (the survey, the placements' interpretations, the bundled list or the
+  mass-gap report).
+- **GUI: Mass shifts › By residue.** The summary gives the localized share of all shifted spectra (for example 419 of
+  3,042, 14 %) and the localized spectra with a gap under 0.5 Da that the matrix leaves out. When the run's
+  `-delta_counts_out` lies beside its `-delta_out` and agrees with it, a funnel shows the survey's count from placed
+  spectra to localized, ambiguous and unlocalized ones. "Pool rows by family" pools the rows of one `family`.
+- **GUI Help and FAQ.** A section "Reading the mass-shift chart and tables" (marks, cut sticks, labels, the four name
+  sources and why the tables differ, residues from localized spectra only); the Help said the Bins table lists the
+  plotted bins, it lists every bin with a shift; a FAQ entry on dehydroalanine and dehydrobutyrine (beta-elimination)
+  in the Mass-shift survey.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in

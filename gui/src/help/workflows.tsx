@@ -32,7 +32,11 @@ export const WORKFLOWS: HelpPage = {
             <strong>Suggested search settings</strong> labels the source of every value: <em>call</em>,{' '}
             <em>ranking</em>, <em>default</em>, <em>preset</em> or <em>as run</em>. For example, a suggested fixed
             Carbamidomethyl modification can be a default even when alkylation was not assessed. A ranking does
-            not establish presence, and no database is suggested from a ranking. <strong>Copy</strong> copies these suggestions and their caveats; it does not
+            not establish presence, and no database is suggested from a ranking. <strong>Variable modifications</strong> is always
+            Oxidation (M) only, a default, not measured: FASTag does not suggest modifications from data (a run&apos;s mass
+            shifts as search settings failed two held-out tests). Run the <strong>Mass-shift survey</strong> to see the shifts the sample carries; the row
+            offers <strong>Choose a FASTA and run again</strong> (or <strong>Write these reports and run again</strong>), the
+            action of the Mass shifts tab, for the run on screen. <strong>Copy</strong> copies these suggestions and their caveats; it does not
             configure a search engine or change Setup. Check them before using them elsewhere.
           </p>
           <p>
@@ -327,8 +331,8 @@ export const WORKFLOWS: HelpPage = {
             12, suggests a longer seed instead. It may help, but does not guarantee a match.
           </p>
           <ul>
-            <li>Switch the gap plot between <strong>Chart</strong> and <strong>Bins</strong> (a table of the plotted bins with a shift; the Mass-shift table below has sites and Unimod names). The chart still draws the zero bin, truncated, as a reference. It opens on <strong>±650 Da</strong> (−650 to +650 Da, where common modifications and labels lie, two labels on one peptide too, such as 2 × TMTpro at +608.4 Da; <strong>Central 98 %</strong> when no gap lies there). The caption counts the gap peaks and spectra outside the range shown and says where the zero bin is cut; <strong>All gaps</strong> shows every gap. Arrow keys step through peaks when the chart is focused.</li>
-            <li>Unimod marks show known mass changes near a peak; the checkbox beside the chart shows all of them. A nearby mark, or an explanation FASTag gives for a peak, is a hypothesis, not an identified modification. Opening a delta table without its mass-gap report uses an explicitly labelled, assumed 0.5 Da matching window.</li>
+            <li>Switch the gap plot between <strong>Chart</strong> and <strong>Bins</strong> (a table of every bin with a shift, whatever range the chart shows; the Mass-shift table below has sites and Unimod names). The chart still draws the zero bin, truncated, as a reference. It opens on <strong>±650 Da</strong> (−650 to +650 Da, where common modifications and labels lie, two labels on one peptide too, such as 2 × TMTpro at +608.4 Da; <strong>Central 98 %</strong> when no gap lies there). The caption counts the gap peaks and spectra outside the range shown and says where the zero bin is cut; <strong>All gaps</strong> shows every gap. Arrow keys step through peaks when the chart is focused.</li>
+            <li>Unimod marks show known mass changes near a peak; the checkbox beside the chart shows all of them. A nearby mark, or an explanation FASTag gives for a peak, is a hypothesis, not an identified modification. Opening a delta table without its mass-gap report uses an explicitly labelled, assumed 0.5 Da matching window. What the lines, sticks and names mean, and why the tables name a shift differently: <L to="workflow-shift-reading">Reading the mass-shift chart and tables</L>.</li>
             <li>In the placement table, <strong>Contains</strong> searches spectrum, tag, protein or peptide. <strong>|Δ| at least (Da)</strong> filters by the size of the gap in either direction. <strong>Interpretation</strong> selects modification, substitution or unexplained rows; <strong>One flank off</strong> keeps placements with a gap localized to one side of the tag.</li>
             <li>Every table of this tab (Bins, the Mass-shift table, By residue, the placements and Spectra per mass shift) lists only gaps of 0.5 Da or more in size (−0.98 Da is listed): a gap nearer 0 Da counts as unshifted (it shows no shift of 0.5 Da or more; it does not rule out a smaller modification or prove the placement right), and a line under each table gives the spectra, or placements, it leaves out. The files keep them, and the Placed spectra, Shifted (≥ 0.5 Da) and Placements counts above and the Overview count them as before.</li>
             <li>The tab fills the window&apos;s width, and its tables grow with the window&apos;s height (never below 420 px); on a small window they scroll in their own box.</li>
@@ -343,6 +347,40 @@ export const WORKFLOWS: HelpPage = {
             separate from the large-file Tags browser. Placements are not FDR-controlled identifications;
             read <L to="digest-gaps">how mass gaps are interpreted</L> before drawing a conclusion.
           </p>
+        </>
+      )
+    },
+    {
+      id: 'workflow-shift-reading',
+      title: 'Reading the mass-shift chart and tables',
+      body: (
+        <>
+          <p>
+            The chart and the three tables of the Mass shifts tab (<strong>Bins</strong>, the <strong>Mass-shift
+            table</strong> and <strong>By residue</strong>) read the same rows and count the same spectra. They differ in
+            where their names come from, and so they can name one shift differently.
+          </p>
+          <ul>
+            <li><strong>Gray sticks</strong>: one per row of the mass-shift table (or bin of the mass-gap report) in the range shown, as high as its spectra. The height scale leaves out the rows within twice the gap window of 0 Da: a stick taller than the scale (the zero bin always, often a deamidation row beside it) is cut at the top and marked ⫽ with its count.</li>
+            <li><strong>Bronze lines</strong> mark masses of the app&apos;s bundled list of 68 common masses (the mass-gap report&apos;s 38 modifications and 30 more), drawn where a row with at least 2 spectra lies within the gap window. A <strong>full</strong> line is a modification. A <strong>dotted</strong> line is not one: a precursor isotope error (+1.003 or +2.007 Da) or the residue of a missed cleavage (K +128.095, R +156.101 Da). <strong>All Unimod marks</strong> adds every other mass of the list in range, <strong>faint</strong>. A line is matched on mass alone: the site in its name (Oxidation (M)) is the usual one for that modification, not one seen in the run.</li>
+            <li>A tall stick without a line has no mass of the list near it: for example a fixed modification replaced by another (−43.006 Da: Methyl instead of Carbamidomethyl on C), an extension or truncation other than by K or R, or an unknown mass. Its Best name in the Mass-shift table may still name it.</li>
+            <li><strong>Labels</strong> name up to four peaks: the mass-gap report&apos;s explanation when it has one, else the gap with the placements&apos; most frequent interpretation (or, when the window is the mass-gap report&apos;s, the name of its line). That interpretation tries only the run&apos;s variable modifications and amino-acid substitutions, so a substitution can stand for a modification of the same mass: sub:A-&gt;S for Oxidation, sub:P-&gt;E for Dioxidation.</li>
+            <li><strong>Ranges</strong>: <strong>±650 Da</strong>, <strong>Central 98 %</strong> (from the 1st to the 99th percentile of all placed spectra, the unshifted ones included; with long tails of truncated or extended peptides it can be wider than ±650 Da) and <strong>All gaps</strong>. At ±650 Da the shifts of a few Da share a pixel: <strong>Bins</strong> lists them one per row.</li>
+          </ul>
+          <p>
+            <strong>Four sources of names.</strong> Every column heading of the Mass-shift table names its source when you hover it.
+          </p>
+          <ol>
+            <li><strong>The bundled list</strong> (mass only, a usual site): the chart&apos;s lines, Bins&apos; Unimod delta within window, and the Mass-shift table&apos;s <strong>Nearest known mass (usual site, not observed)</strong>.</li>
+            <li><strong>The placements&apos; interpretations</strong> (the run&apos;s variable modifications, none by default in the Mass-shift survey, and substitutions): the chart&apos;s labels, Bins&apos; Placement interpretations and the Mass-shift table&apos;s <strong>Top interpretations</strong>.</li>
+            <li><strong>The survey, on the sites of localized spectra</strong> (Unimod and PSI-MOD entries that fit a residue the row&apos;s localized spectra sit on): the Mass-shift table&apos;s <strong>Best name</strong>, <strong>Sites</strong>, <strong>Localized</strong> and <strong>Unimod match</strong>, and By residue.</li>
+            <li><strong>The mass-gap report&apos;s list</strong> (combinations of up to 3 of its 38 modifications, mass only): Bins&apos; Mass-gap report peak when the report was written, and the Mass-shift table&apos;s <strong>Composition</strong> and <strong>Family</strong>.</li>
+          </ol>
+          <ul>
+            <li>So the chart and Bins never weigh a site: their Oxidation (M) is a label of the list, and they cannot name W or P. The Mass-shift table names a residue only where localized spectra sit on it, and Sites, beside Best name, says how many: Oxidation@W/M with W:3,M:2 rests on 5 spectra.</li>
+            <li>Residues come from localized spectra only: a spectrum counts on a residue when the fragments chose the site with at least the localization margin, or when its gap region is one residue. Most shifted spectra are not localized; the line above the By residue matrix gives the share against all shifted spectra, and the survey&apos;s accounting, when written beside the table, where the others went.</li>
+            <li>Mass alone never tells exact isobars apart: −18.011 Da is Dehydrated (S, T), Glu-&gt;pyro-Glu (N-term E) and a water loss alike; only a localized site can choose. The Isobars column lists the isobars of a row&apos;s best name. For dehydroalanine and dehydrobutyrine see <L to="faq-shift-dha">Looking for beta-elimination</L>.</li>
+          </ul>
         </>
       )
     },
@@ -364,6 +402,9 @@ export const WORKFLOWS: HelpPage = {
             <li>The best name, as the Mass-shift table and the Overview&apos;s Top mass shift give it: an isotope error when the gap is 1, 2 or 3 × 1.00336 Da (the <code>isotope_error</code> column, or within 0.02 Da of it when the row lists no common modification), also added to a common modification (Deamidated + isotope error +1, within 0.005 Da); else the first common modification among the Unimod entries that fit a site of the row (Oxidation, Deamidated, Carbamidomethyl, Acetyl, Methyl, Phospho, Carbamyl, Formyl, Amidated, Dehydrated, Cation:Na, Cation:K, Ammonia-loss, Gln-&gt;pyro-Glu, Glu-&gt;pyro-Glu); else the first Unimod entry, else the first PSI-MOD name. The <code>unimod</code> column lists every entry; the first is often an exotic reading of a common shift (Label:15N(1) for an isotope error).</li>
             <li>The columns are the 20 residues, and <strong>N-term</strong> and <strong>C-term</strong> when the table has terminal-ambiguous sites (N-term|K: the N-terminus or the K side chain; Protein N-term|M). <strong>Terminal sites under their residue</strong> counts those under K or M instead. Hover a cell for the sites behind it. The shading follows the log of the count, so a rare modification still shows beside a frequent one such as oxidation.</li>
             <li><strong>Localized at least</strong> keeps the rows with that many localized spectra (1 at first); <strong>Hide empty residue columns</strong> leaves out residues that no shown row has. Click a heading to sort, by spectra (the initial order) or by gap; in the table the arrow keys, Page Up/Down, Home and End move the active row.</li>
+            <li>The line above the matrix gives the run&apos;s share first: the localized spectra among all shifted spectra (on an aged-lens run 419 of 3,042, 14 %). Then the rows shown: Localized at least leaves out the rows without localized spectra, so their share is higher (31 % on that run). Localized spectra with a gap under 0.5 Da are left out of the matrix (below), so the survey&apos;s own count is higher (426).</li>
+            <li>With the <L to="param-delta_counts_out">Mass-shift accounting</L> (<code>&lt;run&gt;.delta_counts.tsv</code>, which the Mass-shift survey writes) beside the table, figures above the matrix follow the run from placed spectra to sites: <strong>Placed</strong>; <strong>Sampled</strong> (each spectrum once, at its best placement; a clamped flank left out); <strong>Gap inside the peptide</strong> (only these can be localized: an exact placement or a gap at the peptide end has no site to choose); <strong>Localized</strong> (by the fragments or by a one-residue region, gaps under 0.5 Da included); <strong>Ambiguous</strong> (some site evidence, below the localization margin); and <strong>Unlocalized (tie)</strong>. The Unlocalized column counts the last two together. The figures are not shown for pooled tables, nor when the accounting is not the table&apos;s (its rows and spectra differ).</li>
+            <li><strong>Pool rows by family</strong> (a table with a Family column, FASTag 1.21.6 or later) makes the rows of one family one row, named <em>Oxidation (family)</em>: the modification once, twice or more, with its isotope variants. A shift spread over several rows (oxidation over 15.98 to 16.03 Da) then counts as one, whatever the gaps; hover the gap for the rows pooled. Rows without a family stay as they are.</li>
             <li><strong>Rows under 0.5 Da are left out</strong> (by size: a gap of −0.98 Da is shown). A row with a gap under 0.5 Da in size (the threshold of the Shifted count) counts as unshifted: its localized sites are sequence-constrained by construction (the gap region is the residue the placement ends on, so C-term|K and C-term|R), not modification sites. The line under the matrix gives the spectra left out.</li>
             <li><strong>Export matrix…</strong> writes the rows and columns shown, in the order shown, as TSV, or as CSV when the file is named .csv: <code>delta</code>, <code>name</code>, <code>spectra</code>, <code>localized</code>, <code>unlocalized</code>, <code>localized_pct</code>, then one column per site (0 where the matrix is blank).</li>
           </ul>

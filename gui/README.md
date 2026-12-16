@@ -346,8 +346,10 @@ from the species report, label from the `label_call` rows of `-label_out`,
 cysteine mass-gap counts from a mass-gap report, which needs a FASTA; otherwise
 "not assessed (needs a FASTA)"), the checks (the 1.12 acquisition check
 line, a Da tolerance, electron activation) and suggested search settings,
-each line naming its evidence (a call, a default, a preset or the run).
-Every tile names its cutoff or caveat; the species ranking reads "too little
+each line naming its evidence (a call, a default, a preset or the run); the
+variable modifications are Oxidation (M) only, a default, not measured (FASTag
+does not suggest modifications from data, and the line points to the Mass-shift
+survey). Every tile names its cutoff or caveat; the species ranking reads "too little
 evidence" below the minimum the species call needs (200 spectra with taxon
 evidence by default), and the other calls give FASTag's own no call with its reason. The Overview does not turn report counts into a call: `calls.ts`
 only parses what the CLI wrote, and what an older CLI does not write reads

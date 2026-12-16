@@ -84,6 +84,10 @@ export interface Suggestion {
   value: string
   evidence: 'call' | 'ranking' | 'default' | 'preset' | 'run'
   note: string
+  /// The note sends the reader to the Mass-shift survey: the panel offers
+  /// the Mass shifts tab's own action beside it (ReconView reconRerun:
+  /// "Choose a FASTA and run again"), never one of its own.
+  survey?: true
 }
 
 export interface Overview {
@@ -314,6 +318,9 @@ export function reportRank(sp: SpeciesReport | null | undefined, asked?: unknown
   if (!sp || sp.taxa.length === 0 || sp.taxa.some((t) => t.rank === want)) return want
   return sp.taxa[0].rank
 }
+
+/// The note of the variable modifications row, before where to look.
+const NOT_SUGGESTED = 'default, not measured; FASTag does not suggest modifications from data'
 
 /// An action that turns a report on and runs again, named after it
 /// ("Add Digest report and run again").
@@ -683,16 +690,13 @@ export function buildOverview(i: OverviewInputs): Overview {
                 ? `default; label-free from ${fmt(lab.ends)} C-terminal tag ends only (no label rule fired)`
                 : `default; no label call (${lab.state === 'no_call' ? lab.reason : 'not called'})`
         },
-    {
-      setting: 'variable M+15.995',
-      value: 'Oxidation (M)',
-      evidence: 'default',
-      note: massgap
-        ? 'default; see the mass-gap peaks in the Digest tab'
-        : fasta
-          ? 'default; mass gaps not assessed (mass-gap report not written)'
-          : 'default; mass gaps not assessed (no FASTA)'
-    }
+    // D. Tabb (1.23.2): a constant, never measured, that read like a
+    // finding. FASTag suggests no modification from data (-search_shifts
+    // failed two held-out tests, README "Mass shifts as search
+    // configuration"); the survey shows what the sample carries.
+    given(i.params['delta_out']) || i.delta != null
+      ? { setting: 'variable M+15.995', value: 'Oxidation (M) only', evidence: 'default', note: `${NOT_SUGGESTED}; the Mass shifts tab shows the shifts this sample carries` }
+      : { setting: 'variable M+15.995', value: 'Oxidation (M) only', evidence: 'default', note: `${NOT_SUGGESTED}; run the Mass-shift survey to see the shifts this sample carries`, survey: true }
   ]
   if (tol)
     suggestions.push(
@@ -1104,7 +1108,7 @@ const SETTING_WORDS: Record<string, string> = {
   'missed cleavages': 'Missed cleavages (search)',
   'fixed C': 'Fixed cysteine modification',
   label: 'Label',
-  'variable M+15.995': 'Variable modification (M +15.995)',
+  'variable M+15.995': 'Variable modifications',
   'fragment tol.': 'Fragment tolerance',
   database: 'Database'
 }
