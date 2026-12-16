@@ -371,24 +371,43 @@ fn file_menu<R: Runtime>(app: &AppHandle<R>, quit: Option<Entry<R>>) -> tauri::R
     submenu(app, "File", e)
 }
 
-fn edit_menu<R: Runtime>(app: &AppHandle<R>, items: &[Edit]) -> tauri::Result<Submenu<R>> {
-    let e = items
+/// The entries of an Edit menu of @p items (@p ours as in edit_entry): an
+/// item of ours through @p make_ours (id, label, accelerator), a predefined
+/// item through @p make_predefined. edit_menu passes MenuItem::with_id and
+/// the PredefinedMenuItem constructors; the tests pass recorders, so they see
+/// the accelerator each item of ours is built with.
+fn edit_entries<T, E>(
+    items: &[Edit],
+    ours: bool,
+    mut make_ours: impl FnMut(&'static str, &'static str, Option<&'static str>) -> Result<T, E>,
+    mut make_predefined: impl FnMut(Edit) -> Result<T, E>,
+) -> Result<Vec<T>, E> {
+    items
         .iter()
-        .map(|i| {
-            Ok(match edit_entry(*i, LINUX_EDIT_IS_OURS) {
-                o @ EditEntry::Ours(id, label) => Box::new(MenuItem::with_id(app, id, label, true, o.accel())?) as Entry<R>,
-                EditEntry::Predefined(e) => Box::new(match e {
-                    Edit::Undo => PredefinedMenuItem::undo(app, None)?,
-                    Edit::Redo => PredefinedMenuItem::redo(app, None)?,
-                    Edit::Separator => PredefinedMenuItem::separator(app)?,
-                    Edit::Cut => PredefinedMenuItem::cut(app, None)?,
-                    Edit::Copy => PredefinedMenuItem::copy(app, None)?,
-                    Edit::Paste => PredefinedMenuItem::paste(app, None)?,
-                    Edit::SelectAll => PredefinedMenuItem::select_all(app, None)?,
-                }) as Entry<R>,
-            })
+        .map(|i| match edit_entry(*i, ours) {
+            o @ EditEntry::Ours(id, label) => make_ours(id, label, o.accel()),
+            EditEntry::Predefined(e) => make_predefined(e),
         })
-        .collect::<tauri::Result<Vec<_>>>()?;
+        .collect()
+}
+
+fn edit_menu<R: Runtime>(app: &AppHandle<R>, items: &[Edit]) -> tauri::Result<Submenu<R>> {
+    let e = edit_entries::<Entry<R>, tauri::Error>(
+        items,
+        LINUX_EDIT_IS_OURS,
+        |id, label, accel| Ok(Box::new(MenuItem::with_id(app, id, label, true, accel)?) as Entry<R>),
+        |e| {
+            Ok(Box::new(match e {
+                Edit::Undo => PredefinedMenuItem::undo(app, None)?,
+                Edit::Redo => PredefinedMenuItem::redo(app, None)?,
+                Edit::Separator => PredefinedMenuItem::separator(app)?,
+                Edit::Cut => PredefinedMenuItem::cut(app, None)?,
+                Edit::Copy => PredefinedMenuItem::copy(app, None)?,
+                Edit::Paste => PredefinedMenuItem::paste(app, None)?,
+                Edit::SelectAll => PredefinedMenuItem::select_all(app, None)?,
+            }) as Entry<R>)
+        },
+    )?;
     submenu(app, "Edit", e)
 }
 
@@ -696,12 +715,26 @@ mod tests {
             let p: Accelerator = a.parse().unwrap();
             assert!(webview.iter().any(|(w, _)| *w == p), "{a} is not listed");
         }
-        // The Linux Edit items are all ours (edit_menu builds them with
-        // EditEntry::accel).
+        // The Linux Edit items are all ours: the accelerators edit_menu
+        // builds them with (edit_entries, as on Linux), not only
+        // EditEntry::accel.
+        let mut built = Vec::new();
+        let n = edit_entries(
+            EDIT_LINUX,
+            true,
+            |id, _, a| {
+                built.push((id, a));
+                Ok::<_, ()>(())
+            },
+            |_| Ok(()),
+        )
+        .unwrap()
+        .len();
+        assert_eq!((n, built.len()), (EDIT_LINUX.len(), 6), "{built:?}");
         let mut ours: Vec<&str> = all()
             .filter_map(|i| i.accel)
             .chain(["CmdOrCtrl+W", "CmdOrCtrl+Q"])
-            .chain(EDIT_LINUX.iter().filter_map(|e| edit_entry(*e, true).accel()))
+            .chain(built.iter().filter_map(|&(_, a)| a))
             .collect();
         ours.sort();
         for a in ours {
