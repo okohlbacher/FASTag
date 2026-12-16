@@ -1,7 +1,8 @@
 # PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
 
-Status: **DRAFT r1c, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
-exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7). Not reviewed yet. No
+Status: **DRAFT r1d, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
+exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7; r1d: the shared tool's r3d
+changes and a date error in §3). Not reviewed yet. No
 held-out file of any kind has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the
 tag `prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
 `runs.tsv`, `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
@@ -100,10 +101,17 @@ now counts draw orders, pools, PRIDE project records and other harnesses' exclus
 of 16:18 CET excludes 3,638 PXDs (18 fixed, 3,577 in run records, 600 with RAWs in the mirror); the six still pass. But
 the pool above was built with r1b's list: of the 25 first-search candidates it counted as used, 19 are not excluded now
 (they were only in the alkylation draw's order, pool and PRIDE records or in the PSM-v2 exclusion list), and the widened
-search skipped every PXD r1b's list excluded without recording it. On the recorded lists the §3 rule still gives S1-S4,
-but two of the 19 are newer than R1: PXD074919 (2026-10-15, Q Exactive HF) and PXD074288 (2026-09-21, Q Exactive HF-X),
-so the reserves by the rule would be PXD074919, then PXD074273. The table above is unchanged pending §11 Q7. Record:
-`work/scratch/wave-1216/prereg-trio/exclusions-r3c-b-first26-report.tsv`.
+search skipped every PXD r1b's list excluded without recording it. On the recorded lists the §3 rule still gives S1-S4
+(three of the 19 are newer than S4, but PXD074149 is an Exploris 480 like S2, PXD080235 and PXD076462 Q Exactive HFs
+like S1). Between S4 (2026-10-21) and R2 PXD064460 (2026-09-06) by date lie two of the 19: PXD074919 (2026-10-15, Q
+Exactive HF), newer than R1 PXD074273 (2026-10-07), and PXD074288 (2026-09-21, Q Exactive HF-X), older than R1 (r1c
+said both were newer than R1; corrected in r1d). So the reserves by the rule would be PXD074919, then PXD074273;
+PXD074288 would come next. The table above is unchanged pending §11 Q7. Records:
+`work/scratch/wave-1216/prereg-trio/exclusions-r3c-b-first26-report.tsv`; dates and instruments:
+`output/w1216-prereg-extension/selection/pride-candidates-4pages.tsv` and `-15pages.tsv`. The r3d tool (scan
+of 16:48 CET, PREREG-extension-da-stop §3) excludes the same 3,638 PXDs; PXD064520 (2026-03-17), the one first-search
+candidate excluded only through PSM-v2 records, is now held only by the three A5-L `stage1.tsv` screens (its PRIDE file
+listing no longer counts), and is older than both reserves either way.
 
 **Eligibility, on the author files only, at the freeze** (`optins-common/eligibility.py --analyzer FTMS
 --fragmentation any`, output `eligibility.tsv`, hashed; MaxQuant labels HCD on some Orbitraps as "CID", so the
@@ -299,7 +307,9 @@ PREREG-extension-da-stop §9. **r1b (2026-12-16), after an adversarial verificat
 (B01-B04; r1 named B01, B09, B17, B25, the da-stop dry run's 0247 runs); test 25 (d) covers the ambiguity rule at
 ppm; `-params_out` listed among the outputs that differ by the new option. **r1c (2026-12-16):** the shared
 `exclusions.py` and `common.sd_stem` changes of PREREG-extension-da-stop §9 r3c (the pool consequence: §3, §11 Q7);
-§8 says that `P` must match `controls.tsv`.
+§8 says that `P` must match `controls.tsv`. **r1d (2026-12-16):** the shared tool's r3d changes (PRIDE file records
+as selection records, the full `sd_stem` extension list with `selftest_sd_stem.py`, `--allow`; PREREG-extension-da-stop
+§9 r3d; no exclusion changes); §3's dates of PXD074288 corrected (older than R1, newer only than R2).
 
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
@@ -322,7 +332,7 @@ added `extension_ppm_stop` item). Full ctest (152
 tests, -j6): all passed; again after r1b (test 25 (d) added; with the ambiguity branch switched off at ppm it fails).
 
 **Rerun after r1b** (`OPTINS_DRY_RUN=1`, 14:09): `result.json` byte-identical to the dry run above; again after r1c
-(the shared `common.py` changed; 15:39-15:42): byte-identical.
+(the shared `common.py` changed; 15:39-15:42): byte-identical; again after r1d (`SPECTRA_EXT`; 16:59-17:02): byte-identical.
 
 **Freeze-checklist test (r1b, same day):** every command block of §8, extracted from this file and run unchanged on a
 scratch clone, with the stand-ins of PREREG-extension-da-stop §10 and the branch build as `I` (no release ships the flag

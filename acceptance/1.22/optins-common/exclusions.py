@@ -2,7 +2,7 @@
 """Exclusion list of the 1.21 opt-in preregistrations (acceptance/1.22), shared. Standard library only.
 
 usage: exclusions.py --roots DIR [DIR ...] --fixed FILE --mirror TSV --out exclusions.tsv
-                     [--candidates PXD,PXD,... --report report.tsv]
+                     [--allow FILE] [--candidates PXD,PXD,... --report report.tsv]
        exclusions.py --dump-mirror catalog.sqlite > mirror.tsv     (on a node: accession, RAW files present)
 
 A PXD is excluded (never eligible) when any of these holds at the time the list is written (a freeze step; the list
@@ -16,16 +16,24 @@ and this script are hashed into FROZEN.sha256):
      unlisted note is excluded too;
   3. mirror: the group mirror holds at least one RAW file of it (pxd catalogue, category RAW, not deleted): someone
      fetched its spectra. Author tables fetched for eligibility (no RAW) do not count.
+Owner exceptions (--allow, r4 2026-12-16): a file of 'PXD  # reason' lines (the owner's grant: who, when, why; a line
+without a reason is an error). An allowed PXD is not excluded by rule 2 or 3; it is not written to --out, and the
+report and the summary line give its reason and what would have excluded it. A malformed line, or a PXD both fixed
+and allowed, is an error (exit 2, nothing written). The file is hashed at the freeze with the other exclusion records.
 Selection records name a PXD that was screened, proposed or ranked, not used (SELECTION_GLOBS, matched against the
 path, '*' crosses '/'; and PRIDE metadata, by content):
-  - preregistration drafts, run lists of the 1.21 opt-in preregistrations, their eligibility and draw records
-    (planned.tsv, studies.tsv, eligibility.tsv, drawn.tsv: the freeze checklist's files, found by its first scan
-    test), reserve lists and draw logs, review logs of the drafts;
+  - preregistration drafts, run lists of the 1.21 opt-in preregistrations, their fixed and allow lists, their
+    eligibility and draw records (planned.tsv, studies.tsv, eligibility.tsv, drawn.tsv: the freeze checklist's files,
+    found by its first scan test), reserve lists and draw logs, review logs of the drafts;
   - draw orders (`*draw_order*`: a ranked candidate list; a PXD at a rank the draw never reached was not used),
     candidate lists and pools (`*candidates*`, `*/pool.tsv`, `*/pool_v*.tsv`), prescreens, PRIDE listings;
-  - PRIDE metadata (r3c, 2026-12-16): a .json file that is a PRIDE project record or a list of them (an object
-    with a PXD `accession`, a `title` and `projectDescription` or `submissionDate`), wherever it lies: a download of
-    a project's description, e.g. the alkylation draw's inputs/records/PXD*.json or a keyword search listing;
+  - PRIDE metadata (r3c, 2026-12-16; file records r4): a .json file that is a PRIDE project record, a PRIDE file
+    record, or a non-empty list of them, wherever it lies. Project record: an object with a PXD `accession`, a
+    `title` and `projectDescription` or `submissionDate` (a project's description, e.g. the alkylation draw's
+    inputs/records/PXD*.json or a keyword search listing). File record: an object with `projectAccessions` (a
+    non-empty list of PXDs), a `fileName` and a `fileCategory` (a project's file listing, e.g. PSM-v2's
+    a5l-search/fcache/<PXD>.files.json: names, sizes and FTP links, no spectra). Fetching spectra leaves its own
+    records (the mirror, run logs, manifests);
   - exclusion lists, ours and other harnesses' (`*exclude_pxd*`, `*exclude-pxd*`, `*excl_pxd*`, `*excluded_pxd*`,
     `*/exclude-*.tsv`, `*/exclude.txt`: they list earlier screens and uses; a use has its own record), mirror
     listings, BACKLOG.md and HANDOFF.md and their dated copies (`*.before-*`);
@@ -51,6 +59,7 @@ SKIP_DIRS = {".git", "node_modules", "target", "__pycache__"}
 SELECTION_GLOBS = [
     "*/acceptance/1.22/PREREG-*.md", "*/acceptance/1.22/*/runs.tsv", "*/acceptance/1.22/*/sel/*",
     "*/acceptance/1.22/*/exclusions*.tsv", "*/acceptance/1.22/*/fixed-exclusions.txt",
+    "*/acceptance/1.22/*/allow-exclusions.txt",
     "*/acceptance/1.22/*/planned.tsv", "*/acceptance/1.22/*/studies.tsv", "*/acceptance/1.22/*/eligibility.tsv",
     "*/acceptance/1.22/*/drawn.tsv",
     "*/output/backlog-2026-12-08/prereg-optins/*",
@@ -74,15 +83,23 @@ def pride_record(x):
             and "title" in x and ("projectDescription" in x or "submissionDate" in x))
 
 
+def pride_file(x):
+    pa = x.get("projectAccessions") if isinstance(x, dict) else None
+    return (isinstance(pa, list) and len(pa) > 0 and all(isinstance(a, str) and PXD_ID.fullmatch(a) for a in pa)
+            and isinstance(x.get("fileName"), str) and "fileCategory" in x)
+
+
 def pride_metadata(path, data):
-    """A PRIDE project record, or a non-empty list of them (a search listing): a project's description, not a use."""
+    """A PRIDE project or file record, or a non-empty list of them (a search listing, a project's file listing):
+    metadata, not a use."""
     if not path.lower().endswith(".json"):
         return False
     try:
         o = json.loads(data)
     except (ValueError, RecursionError):
         return False
-    return pride_record(o) or (isinstance(o, list) and len(o) > 0 and all(pride_record(x) for x in o))
+    rec = lambda x: pride_record(x) or pride_file(x)
+    return rec(o) or (isinstance(o, list) and len(o) > 0 and all(rec(x) for x in o))
 
 
 def selection(path, data=b""):
@@ -125,6 +142,11 @@ def dump_mirror(db):
         print(f"{acc}\t{n or 0}")
 
 
+def fail(msg):
+    print(f"exclusions.py: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
 def main():
     if sys.argv[1:2] == ["--dump-mirror"]:
         return dump_mirror(sys.argv[2])
@@ -133,10 +155,22 @@ def main():
     ap.add_argument("--fixed", required=True)
     ap.add_argument("--mirror", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--allow")
     ap.add_argument("--candidates", default="")
     ap.add_argument("--report")
     a = ap.parse_args()
     fixed = {l.split("#")[0].strip() for l in open(a.fixed)} - {""}
+    allow = {}
+    for l in open(a.allow) if a.allow else []:
+        x, _, why = l.partition("#")
+        x, why = x.strip(), why.strip()
+        if not x:
+            continue
+        if not PXD_ID.fullmatch(x) or not why:
+            fail(f"{a.allow}: '{l.strip()}' is not 'PXD  # reason'")
+        if x in fixed:
+            fail(f"{x} is both fixed and allowed")
+        allow[x] = why
     mirror = {}
     for l in list(open(a.mirror))[1:]:
         acc, n = l.rstrip("\n").split("\t")
@@ -150,17 +184,22 @@ def main():
     for x, n in mirror.items():
         if n > 0:
             excl.setdefault(x, f"mirror: {n} RAW files")
+    allowed = {x: excl.pop(x, "") for x in allow}  # x -> what would have excluded it ('' if nothing)
     with open(a.out, "w") as f:
         f.write("pxd\treason\n")
         for x in sorted(excl):
             f.write(f"{x}\t{excl[x]}\n")
     print(f"{len(excl)} excluded ({len(fixed)} fixed, {len(run_hits)} in run records, "
           f"{sum(1 for n in mirror.values() if n)} with RAWs in the mirror); {skipped} files skipped")
+    for x in sorted(allowed):
+        print(f"allowed (owner exception): {x}: {allow[x]}; would be: {allowed[x] or 'not excluded'} "
+              f"({len(run_hits.get(x, []))} run records, {mirror.get(x, 0)} RAWs in the mirror)")
     if a.report:
         with open(a.report, "w") as f:
             f.write("pxd\texcluded\treason\trun_record_files\tselection_files\tmirror_raw\tfirst_run_records\n")
             for x in [c for c in a.candidates.split(",") if c]:
-                f.write(f"{x}\t{int(x in excl)}\t{excl.get(x, '')}\t{len(run_hits.get(x, []))}\t{sel_hits.get(x, 0)}\t"
+                why = f"allowed: {allow[x]}; would be: {allowed[x] or 'not excluded'}" if x in allow else excl.get(x, "")
+                f.write(f"{x}\t{int(x in excl)}\t{why}\t{len(run_hits.get(x, []))}\t{sel_hits.get(x, 0)}\t"
                         f"{mirror.get(x, 0)}\t{' | '.join(run_hits.get(x, [])[:3])}\n")
 
 

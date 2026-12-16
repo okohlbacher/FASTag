@@ -1,7 +1,8 @@
 # PREREG: `-extension_da_stop` on fresh ion-trap data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3c, freeze-ready once §11 is answered, not frozen** (2026-12-16; r2 2026-12-08, review §9; dev dry run
-and freeze-checklist test §10; r3c the same day: selection records, mzid binding, `P`, §9). No held-out file of any kind
+Status: **DRAFT r3d, freeze-ready once §11 is answered, not frozen** (2026-12-16; r2 2026-12-08, review §9; dev dry run
+and freeze-checklist test §10; r3c the same day: selection records, mzid binding, `P`; r3d: PRIDE file listings, the
+full extension list of `sd_stem`, owner exceptions; §9). No held-out file of any kind
 has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the tag
 `prereg/extension-da-stop-1` names a commit that holds this file, `extension-da-stop/` (run.sh, score.py, `runs.tsv`,
 `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
@@ -76,24 +77,35 @@ least one RAW file of it.
 Run records are what a use leaves: run manifests and run lists, run and staging logs, FASTag outputs and result
 tables, dry-run outputs, RESULT and LOG files. Selection records name a PXD that was screened, proposed or ranked
 (the globs in `exclusions.py`, plus PRIDE metadata by content): preregistration drafts, the opt-ins' run lists,
-eligibility and draw records, reserve lists, the drafts' review logs, draw orders, candidate lists and pools,
-prescreens, PRIDE project records and listings (`.json` downloads of PRIDE metadata, wherever they lie), exclusion
-lists (ours and other harnesses'), mirror listings, BACKLOG.md, HANDOFF.md and their dated copies, and the
-localization preregistration's author-table sizing; in the preregistration agents' trees of a work wave only their
-report, selection, sizing, review, PRIDE-listing, exclusion and mirror files, so a PXD of a development dry run there
-counts as used. A file that is neither still counts as a run record (conservative). Author tables fetched for
-eligibility (no RAW) do not count.
+fixed and allow lists, eligibility and draw records, reserve lists, the drafts' review logs, draw orders, candidate
+lists and pools, files named `*prescreen*`, `*candidates*` or under a `listing/` directory, PRIDE metadata in `.json`
+files wherever they lie (recognised by content: a PRIDE project record, a PRIDE file record, or a list of either, i.e.
+project descriptions, keyword search listings and a project's file listing such as PSM-v2's `fcache/<PXD>.files.json`;
+r3d added the file records), exclusion lists (ours and other harnesses'), mirror listings, BACKLOG.md, HANDOFF.md and
+their dated copies, and the localization preregistration's author-table sizing; in the preregistration agents' trees
+of a work wave only their report, selection, sizing, review, PRIDE-listing, exclusion and mirror files, so a PXD of a
+development dry run there counts as used. A file that is neither still counts as a run record (conservative): a
+screen's output under another name, such as PSM-v2's A5-L `stage1.tsv` (a metadata-only screen), is a run record for
+the tool. Author tables fetched for eligibility (no RAW) do not count. The only way past rules (2) and (3) is an owner exception, a `PXD  # reason`
+line in a file given to `--allow` (r3d; hashed at the freeze); this draft has none.
 **Scan of 2026-12-16, 16:18 CET (r3c, the §8 step 2 command):** 3,638 PXDs excluded (19 fixed, 3,577 in run records, 600
 with RAWs in the mirror). S1-S4, R1 and R2 are in no run record and have no RAW in the mirror. **What r3c changed:**
 r3b's globs missed most selection records of other work, so its scan (14:08) counted 18,498 PXDs as run records (18,504
 excluded). Draw orders (`*draw_order*`), pools (`pool.tsv`), PRIDE project records (e.g. the alkylation draw's
 `inputs/records/PXD*.json`), other harnesses' exclusion lists (`exclude-psmv2.tsv`, `exclude-qcval.tsv`),
 `HANDOFF.before-1216.md` and the localization's own sizing files are selection records now; 14,866 PXDs leave the list,
-10,955 of them named only in another harness's exclusion list. No PXD enters it, and none of the leaving PXDs has a
-manifest, run list, log or output in the scanned trees (each was held only by the reclassified files). For this draft:
+10,955 of them held (as run records in r3b) only by other harnesses' exclusion lists. No PXD enters it, and none of the
+leaving PXDs has a manifest, run list, log or output in the scanned trees (each was held only by the reclassified
+files). For this draft:
 **R1 PXD059520 is no longer excluded** (its only other record was the PSM-v2 work's PRIDE keyword listing
 `work/scratch/wave-1216/psm-v2/a5l-search/kw/longitudinal.json`, metadata only; §11 Q6); S1-S4 and R2 pass as before.
 The 14:08 scan excluded R1; the first scan (10:31) predated that listing.
+**Scan of 2026-12-16, 16:48 CET (r3d tool, same trees and a fresh mirror dump with the same 600 PXDs):** the same 3,638
+PXDs as the r3c tool on the same trees and as the 16:18 scan. r3d reclassifies 198 PRIDE file listings (83 in PSM-v2's
+`a5l-search/fcache/`, 51 in `fcache-sens-performance/`, 63 in `psm-v2/fl/`, 1 in a DirecTag provenance folder) naming
+197 PXDs, but every one of them is still in another run record: 69 (among them the ppm draft's first-search candidate
+PXD064520) only in the three A5-L `stage1.tsv` screens, the other 128 also in PSM-v2's manifests, plans or score tables
+or other run records. S1-S4, R1 and R2 pass.
 
 **Studies** (PRIDE v3, ion-trap CID MS2 stated in the protocol, author PSM tables mapping to RAW scans; found
 2026-12-08, none in a run record):
@@ -395,6 +407,23 @@ uniform re-search (independent of FASTag; the gates are paired on/off).
   still Invalid. The dev dry run on the new `common.py` (§10) is byte-identical.
 - **`P` must match `controls.tsv`** (§8): stated, with a check line.
 
+**r3d (2026-12-16): fixes after the round-3 verification** (no threshold, gate or study changed):
+- **PRIDE file listings counted as use.** r3c recognised PRIDE project records only, while §3 said "PRIDE project
+  records and listings": a project's file listing (`fcache/<PXD>.files.json`, objects with `projectAccessions`,
+  `fileName`, `fileCategory`) stayed a run record. `exclusions.py` now recognises PRIDE file records too, and §3 says
+  what the tool does. Effect on the list: none (§3, scan of 16:48): every PXD of the 198 reclassified listings is in
+  another run record.
+- **`sd_stem` missed extensions the old first-dot cut handled** (`.dta`, `.pkl`, `.mz5`, `.mzMLb`, `.mzdb`,
+  `.wiff.scan`): `a.wiff.scan` gave `a.wiff.scan`, so such an mzid would not bind. `SPECTRA_EXT` now lists them, with
+  `.ms1`, `.apl` and the archive suffixes `.zst`, `.7z`, `.rar`, `.tar`, `.tgz`. New `optins-common/selftest_sd_stem.py`
+  (562 checks: every extension in three cases and three path styles, stacked extensions, dotted run names, edge cases,
+  and run binding through `truth_mzid` on a synthetic two-SpectraData mzid) passes; on r3c's `common.py` 245 checks
+  fail, on r3b's (first-dot cut) 13. `common.py`'s hash changes with the list; the check is a separate file.
+- **Owner exceptions** (for the localization draft's L3): `exclusions.py --allow FILE` (`PXD  # reason` lines). Not
+  used here.
+- §3's line on the 10,955 PXDs said "named only in" another harness's exclusion list; they are also named in selection
+  records, so "held only by" (as the PR said).
+
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
 Purpose: prove the frozen harness end to end with the production truth readers; its numbers do not move
@@ -409,7 +438,8 @@ end to end by the ppm dry run (PXD066863 MaxQuant `msms.txt`, PREREG-extension-p
 INVALID (missing FASTA): the INVALID path works as specified. Rerun after the r3b fixes (`OPTINS_DRY_RUN=1`, 14:05):
 `result.json` byte-identical; without `OPTINS_DRY_RUN` the runner stops at once with `INVALID: no FROZEN.sha256`.
 Rerun after r3c (`common.py`'s `sd_stem` and `exclusions.py` changed; 15:34-15:39): `PREREG_DONE`, `result.json`
-byte-identical to the r3b rerun.
+byte-identical to the r3b rerun. Rerun after r3d (`SPECTRA_EXT`, `exclusions.py`, `selftest_sd_stem.py`; 16:55-16:59):
+`PREREG_DONE`, `result.json` byte-identical to the r3c rerun; `selftest_sd_stem.py` passes on dax (562 checks).
 
 **Frozen-path rehearsal (same day, same runs):** `freeze.py write` on a copy of the harness (489 hashes: 460
 bundle files, the scripts, `runs.tsv`, 15 truth files and MGFs, 2 proteomes) and `freeze.py raws`
@@ -456,9 +486,11 @@ byte-identical to the dry run's (14:19-14:23). **Limits of this test (r3c):** th
 - **Q6. Does PRIDE metadata spend a PXD?** R1 PXD059520 occurs, besides selection records, only in a PRIDE keyword
   listing written by the PSM-v2 work at 10:35 (`work/scratch/wave-1216/psm-v2/a5l-search/kw/longitudinal.json`:
   titles, instruments, file names; no file of the project was fetched or read). r3b's scan counted it as a run record
-  and excluded R1. r3c's `exclusions.py` treats every PRIDE project record or listing as a selection record (by
-  content, as §3 always named "PRIDE listings"), so R1 passes again. The same rule decides the localization draft's
-  pool: PXD068908 (its L1) is named only in a PRIDE record of a sibling data set, and PXD068672 and PXD068397 (L2, NU)
+  and excluded R1. r3c's `exclusions.py` treats every PRIDE project record or list of them as a selection record (by
+  content, as §3 always named "PRIDE listings"), so R1 passes again; r3d adds PRIDE file records (a project's file
+  listing), which changes no exclusion today (§3). Outputs of metadata screens under other names (PSM-v2's A5-L
+  `stage1.tsv`) still count as run records (69 PXDs are held only by them, none of this draft's). The same rule
+  decides the localization draft's pool: PXD068908 (its L1) is named only in a PRIDE record of a sibling data set, and PXD068672 and PXD068397 (L2, NU)
   also in PRIDE records of the alkylation draw. The PSM-v2 item asks the same question (its A5-L Q2). One answer
   should cover all three drafts and PSM-v2. **Recommended: no, PRIDE metadata does not spend a PXD (r3c's default).**
   If yes, the PRIDE-metadata rule is removed from `exclusions.py` before any freeze; then R1 is out (R2 PXD060631 is

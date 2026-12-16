@@ -145,15 +145,18 @@ def _mgf_scans(path):
     return out
 
 
-# Extensions a SpectraData location can carry after the run name (case-insensitive); compression last.
-SPECTRA_EXT = (".mzml", ".mzxml", ".mzdata", ".mgf", ".raw", ".d", ".wiff", ".wiff2", ".ms2", ".mzpeak", ".gz",
-               ".bz2", ".xz", ".zip")
+# Extensions a SpectraData location can carry after the run name (case-insensitive): open and vendor spectrum
+# formats, peak lists, then compression and archive suffixes. Checked by selftest_sd_stem.py (r4).
+SPECTRA_EXT = (".mzml", ".mzmlb", ".mzxml", ".mzdata", ".mz5", ".mzdb", ".mzpeak", ".mgf", ".ms1", ".ms2", ".dta",
+               ".pkl", ".apl", ".raw", ".d", ".wiff", ".wiff2", ".wiff.scan", ".gz", ".bz2", ".xz", ".zst", ".zip",
+               ".7z", ".rar", ".tar", ".tgz")
 
 
 def sd_stem(loc):
     """File stem of an mzid SpectraData location or name: the last path component ('/' or '\\') with known spectrum
     and compression extensions (SPECTRA_EXT) stripped from the end, repeatedly; any other '.' is part of the run name
-    ('C:\\data\\C-H1_Eide.MGF', 'run.raw.mzML' and 'x_1.5ug.raw' give 'C-H1_Eide', 'run' and 'x_1.5ug')."""
+    ('C:\\data\\C-H1_Eide.MGF', 'run.raw.mzML', 'a.wiff.scan' and 'x_1.5ug.raw' give 'C-H1_Eide', 'run', 'a' and
+    'x_1.5ug')."""
     stem = re.split(r"[\\/]", loc)[-1]
     while True:
         low = stem.lower()
