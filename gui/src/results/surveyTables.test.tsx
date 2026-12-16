@@ -108,12 +108,41 @@ describe('Mass-shift table: the evidence beside the name, and the source of each
     expect(within(ox).getAllByRole('gridcell').slice(0, 5).map((c) => c.textContent)).toEqual(['16.0005', 'Oxidation@W/M', 'W:3,M:2,N-term|M:1,N-term|W:1', '7', '38'])
   })
 
+  it('a row without localized spectra can have a Best name: from the mass, or its parent’s', async () => {
+    // Four rows of the table, as written: the 13C variant 1.9805 of 0.9850,
+    // and -18.0020, named from its composition.
+    const lines = s493Delta.split('\n')
+    const keep = lines.filter((l, k) => k === 0 || /^(0\.9850|1\.9805|-18\.0020|16\.0005)\t/.test(l))
+    expect(keep).toHaveLength(5)
+    const mock = installMockBridge()
+    mock.reportFiles = { '/lens/four.delta.tsv': `${keep.join('\n')}\n` }
+    render(<ReconView massgap={null} tables={{ delta: '/lens/four.delta.tsv' }} onOpen={vi.fn()} />)
+    await flush()
+    const grid = screen.getByRole('grid', { name: 'Mass-shift table' })
+    const row = (gap: string): string[] => {
+      const r = within(grid).getAllByRole('row').find((x) => within(x).queryAllByRole('gridcell')[0]?.textContent === gap)!
+      return within(r).getAllByRole('gridcell').slice(0, 4).map((c) => c.textContent ?? '')
+    }
+    expect(row('-18.0020')).toEqual(['-18.0020', 'Glu->pyro-Glu', '', '0'])
+    expect(row('0.9850')[1]).toMatch(/^Deamidated@/)
+    expect(row('1.9805')).toEqual(['1.9805', `${row('0.9850')[1]} + isotope error +1`, '', '0'])
+  })
+
   it('every header names its source: table counts, survey, placements, bundled list or mass-gap list', async () => {
     await openLens()
     const t = titles(screen.getByRole('grid', { name: 'Mass-shift table' }))
     expect(t['Gap (Da)']).toContain(SHIFT_SOURCE.table)
     expect(t['Spectra']).toContain(SHIFT_SOURCE.table)
-    for (const c of ['Best name', 'Sites', 'Localized', 'Unlocalized', 'Ambiguous', 'Unimod match', 'Isobars']) expect(t[c], c).toContain(SHIFT_SOURCE.survey)
+    // Only the columns that are empty without localized spectra say so (awk:
+    // of 1,166 shifted rows with none, 1,107 have unlocalized and 362
+    // ambiguous spectra; Best name: -18.0020 Glu->pyro-Glu from the mass).
+    for (const c of ['Sites', 'Unimod match', 'Isobars']) expect(t[c], c).toContain(SHIFT_SOURCE.survey)
+    for (const c of ['Localized', 'Fragment-localized', 'Sequence-constrained', 'Unlocalized', 'Ambiguous']) {
+      expect(t[c], c).toContain(SHIFT_SOURCE.localization)
+      expect(t[c], c).not.toMatch(/has none/)
+    }
+    expect(t['Best name']).toContain(SHIFT_SOURCE.bestName)
+    expect(t['Best name']).not.toMatch(/has none/)
     for (const c of ['Isotope error', 'Observation class', 'Isotope of']) expect(t[c], c).toContain(SHIFT_SOURCE.surveyMass)
     expect(t['Top interpretations']).toContain(SHIFT_SOURCE.recon)
     expect(t['Nearest known mass (usual site, not observed)']).toContain(SHIFT_SOURCE.list)

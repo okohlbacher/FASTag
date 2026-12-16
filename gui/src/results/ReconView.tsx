@@ -495,8 +495,16 @@ function PlacementTable({ t }: { t: ReconTable }): JSX.Element {
 export const SHIFT_SOURCE = {
   /// The table's own counts.
   table: 'Source: the mass-shift table’s counts.',
-  /// The survey, on the sites of the row's localized spectra.
+  /// The survey's localization of each spectrum: every row has these counts.
+  localization: 'Source: the survey’s site localization of each of the row’s spectra.',
+  /// The survey, on the sites of the row's localized spectra (Sites, Unimod
+  /// match, Isobars: '-' on every row without localized spectra).
   survey: 'Source: the survey, on the sites of the row’s localized spectra; a row without localized spectra has none.',
+  /// The best name: the sites when it has some, else the mass alone. A row
+  /// without localized spectra can have one (S4_93: -18.0020 Glu->pyro-Glu,
+  /// a composition; 1.9805 Deamidated@Q/N + isotope error +1, its parent's).
+  bestName:
+    'Source: the survey. A name with sites (Oxidation@W/M) rests on localized spectra: the row’s own, in Sites beside it, or for a 13C isotope variant (+ isotope error) its parent row’s. A name without sites comes from the mass alone: an isotope error, or a composition of the mass-gap report’s list. So a row without localized spectra can have a name.',
   /// The survey, from the mass and the side of the gap, no site.
   surveyMass: 'Source: the survey, from the mass and the side of the gap; no site is read.',
   /// The placements' interpretation (the run's variable modifications and substitutions).
@@ -512,24 +520,24 @@ const DELTA_EXTRA: { id: string; label: string; title: string; num?: true }[] = 
   {
     id: 'localized',
     label: 'Localized',
-    title: `Spectra whose shift is placed on one site class: fragment-localized plus sequence-constrained. ${SHIFT_SOURCE.survey}`,
+    title: `Spectra whose shift is placed on one site class: fragment-localized plus sequence-constrained. ${SHIFT_SOURCE.localization}`,
     num: true
   },
   {
     id: 'fragment_localized',
     label: 'Fragment-localized',
-    title: `Localized spectra whose site the fragments chose, with enough site-determining evidence. ${SHIFT_SOURCE.survey}`,
+    title: `Localized spectra whose site the fragments chose, with enough site-determining evidence. ${SHIFT_SOURCE.localization}`,
     num: true
   },
   {
     id: 'sequence_constrained',
     label: 'Sequence-constrained',
-    title: `Localized spectra whose shift region is one residue: the placement, not a fragment, fixes the site. ${SHIFT_SOURCE.survey}`,
+    title: `Localized spectra whose shift region is one residue: the placement, not a fragment, fixes the site. ${SHIFT_SOURCE.localization}`,
     num: true
   },
   { id: 'residues', label: 'Sites', title: `Site:count pairs of the localized spectra, most frequent first: the residues the Best name and By residue read. ${SHIFT_SOURCE.survey}` },
-  { id: 'unlocalized', label: 'Unlocalized', title: `Spectra with a shift and no site-determining evidence (the ambiguous ones included). ${SHIFT_SOURCE.survey}`, num: true },
-  { id: 'ambiguous', label: 'Ambiguous', title: `Unlocalized spectra with some site evidence, below the localization margin. ${SHIFT_SOURCE.survey}`, num: true },
+  { id: 'unlocalized', label: 'Unlocalized', title: `Spectra with a shift and no site-determining evidence (the ambiguous ones included). ${SHIFT_SOURCE.localization}`, num: true },
+  { id: 'ambiguous', label: 'Ambiguous', title: `Unlocalized spectra with some site evidence, below the localization margin. ${SHIFT_SOURCE.localization}`, num: true },
   { id: 'unimod', label: 'Unimod match', title: `Unimod entries within the naming tolerance on a site of the row. ${SHIFT_SOURCE.survey}` },
   { id: 'isotope_error', label: 'Isotope error', title: `A precursor isotope error, when the shift is one. ${SHIFT_SOURCE.surveyMass}` },
   { id: 'isobars', label: 'Isobars', title: `Exact isobars of the best name: mass cannot choose among them. ${SHIFT_SOURCE.survey}` },
@@ -607,7 +615,7 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
           {
             id: 'best_name',
             label: 'Best name',
-            title: `An isotope error, else the first common modification of the Unimod match, else the composition, else the first Unimod entry, else the first PSI-MOD name; without the mass error. A name with sites (Oxidation@W/M) comes from the localized spectra in Sites, beside it; one without (an isotope error, a composition) from the mass alone. ${SHIFT_SOURCE.survey}`,
+            title: `An isotope error, else the first common modification of the Unimod match, else the composition, else the first Unimod entry, else the first PSI-MOD name; without the mass error. ${SHIFT_SOURCE.bestName}`,
             mono: true,
             text: (i: number) => names[i]
           }

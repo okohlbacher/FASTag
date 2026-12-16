@@ -24,7 +24,7 @@ export interface FaqEntry {
   fixes: ReactNode[]
 }
 
-export const FAQ_GROUPS = ['Running', 'Few or no tags', 'Species tab', 'Digest tab', 'Mass shifts', 'Files', 'Batch runs', 'Installing']
+export const FAQ_GROUPS = ['Running', 'Few or no tags', 'Species tab', 'Digest tab', 'Mass shifts tab', 'Files', 'Batch runs', 'Installing']
 
 const C = ({ children }: { children: string }): JSX.Element => <code className="cli">{children}</code>
 
@@ -394,11 +394,11 @@ export const FAQ: FaqEntry[] = [
   },
   ...DIGEST_REASONS.map((k) => ({ id: `faq-digest-${k}`, group: 'Digest tab', ...DIGEST[k] })),
 
-  // Mass shifts
+  // Mass shifts tab (D. Tabb's report on 1.23.2)
   {
-    // D. Tabb (1.23.2) on an aged-lens run: no beta-elimination in the survey.
+    // On an aged-lens run: no beta-elimination in the survey.
     id: 'faq-shift-dha',
-    group: 'Mass shifts',
+    group: 'Mass shifts tab',
     question: 'Looking for beta-elimination: no dehydroalanine or dehydrobutyrine in the Mass-shift survey',
     symptoms: (
       <>
@@ -425,7 +425,7 @@ export const FAQ: FaqEntry[] = [
         Set {humanName('delta_loc_model')} (Advanced › {groupOf('delta_loc_model')}) to <em>unique</em> (on the command line <C>-delta_loc_model unique</C>) and run again: loss peaks then count as site evidence, so −18.011 Da gaps can be localized on S or T. Expect some water losses to be localized as well.
       </>,
       <>
-        In the Mass-shift table, read the rows at −18.011 Da whose Observation class is loss: <strong>Sites</strong> and <strong>Unimod match</strong> say where their localized spectra sit. S or T (Dehydrated@S/T) is a beta-elimination candidate, an N-terminal E is pyro-Glu, and a row without localized spectra leaves every reading open. See <L to="workflow-shift-reading">Reading the mass-shift chart and tables</L>.
+        In the Mass-shift table, read the rows at −18.011 Da whose Observation class is loss: <strong>Sites</strong> and <strong>Unimod match</strong> say where their localized spectra sit. S or T (Dehydrated@S/T) is a beta-elimination candidate, an N-terminal E is pyro-Glu, and a row without localized spectra leaves every reading open: its Best name, without sites (Glu-&gt;pyro-Glu), comes from the mass alone. See <L to="workflow-shift-reading">Reading the mass-shift chart and tables</L>.
       </>,
       <>Every such row is a candidate, not an identification: confirm it with a database search that has Dehydrated (S, T) as a variable modification (and Cys-&gt;Dha (C) for cysteine).</>
     ]
