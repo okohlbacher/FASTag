@@ -210,7 +210,7 @@ without a freeze, and a copied scorer run with the original's freeze list.
 ## 7. Cost and staging
 
 - **Staging:** T and C RAWs are in the mirror (PXD000865, 28 RAWs, 16.8 GB); F: 16 DT_M2105 RAWs (1.3–2.0 GB each,
-  25.6 GB) fetched into the mirror, then all 44 staged to dax `/scratch` (42 GB). The PXD037803 truth CSVs, SDRF
+  25.6 GB) are not in the mirror yet: fetched at freeze step 3, then all 44 staged to dax `/scratch` (42 GB). The PXD037803 truth CSVs, SDRF
   and info.csv are in the mirror since 2026-12-16 (read for the draw).
 - **Node time:** 100 jobs at ≈ 10 s each (16 threads, 8 lanes) plus hashing 42 GB: **≈ 5–10 minutes on dax.**
 
