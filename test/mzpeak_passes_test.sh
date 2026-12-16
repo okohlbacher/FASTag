@@ -63,6 +63,10 @@
 # compared with the stream itself, which can meet an MS2's names first on so small an archive (1.23.1 as well).
 # Skipped without python3 or pyarrow; any other failure to make the copy fails the test.
 #
+# Both pyarrow helpers end with os._exit(0) once the archive is closed and "written" is out: the interpreter's
+# teardown after pyarrow once aborted ("terminate called without an active exception", linux-arm64, 2026-12-16), and
+# its message beside "written" failed a finished copy.
+#
 # Exits 77 (ctest SKIP) when the build has no mzPeak support or OpenMS's shared data is unreachable.
 set -u
 export LC_ALL=C
@@ -240,7 +244,7 @@ PYEOF
   # The parameter order of -out_spectra .mzML by index (see the header).
   PYO=${FASTAG_PYTHON:-python3}
   made=$("$PYO" -I - "$OUT/orbi.mzpeak" "$OUT/params.mzpeak" <<'PYEOF' 2>&1
-import hashlib, io, json, sys, zipfile
+import hashlib, io, json, os, sys, zipfile
 try:
     import pyarrow as pa, pyarrow.parquet as pq
 except ImportError:
@@ -273,7 +277,8 @@ with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
         body = data if i.filename == "spectra_metadata.parquet" else (
             json.dumps(index).encode() if i.filename == "mzpeak_index.json" else zi.read(i.filename))
         zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), body)
-print("written")
+print("written", flush=True)
+os._exit(0)  # no interpreter teardown (see the header)
 PYEOF
 )
   # Skipped only without python3 or pyarrow; any other failure to make the archive fails the test, so a renamed
@@ -438,7 +443,7 @@ PYEOF
   # the run exits 3 under -subsample too; by index only the sampled spectra's are, and the damage goes unnoticed. So
   # without FASTAG_MZPEAK_PATH a -subsample run streams at -threads 16 (1.23.2): exit 3, the stream's wording.
   rg=$("$PY" -I - "$OUT/orbi.mzpeak" "$OUT/rg_damaged.mzpeak" <<'PYEOF' 2>&1
-import hashlib, io, json, sys, zipfile
+import hashlib, io, json, os, sys, zipfile
 try:
     import pyarrow.compute as pc, pyarrow.parquet as pq
 except ImportError:
@@ -469,7 +474,8 @@ with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
         body = data if i.filename == "spectra_peaks.parquet" else (
             json.dumps(index).encode() if i.filename == "mzpeak_index.json" else zi.read(i.filename))
         zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), body)
-print("written")
+print("written", flush=True)
+os._exit(0)  # no interpreter teardown (see the header)
 PYEOF
 )
   if [ "$rg" = "no pyarrow" ]; then
