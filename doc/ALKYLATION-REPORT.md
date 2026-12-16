@@ -684,20 +684,34 @@ correction note (acceptance/archive/acc113r/alknodb/1.13/CORRECTIONS-2026-12-02.
 *Rescored (2026-12-16).* PXD003531, annotated CAM and counted above as a CAM
 run, is TiO2 phospho-enriched and C-poor, with mixed C forms (a CAM share of
 0.62 in an open search): not a clean CAM case, so it leaves the evaluable runs,
-as PXD020401 (NEM, then CAM) stays out. Rescored from the stored per-run
-table with these two changes alone: 122 runs (fitting half 58), 61 called, 51
-as annotated, 10 not, 61 no call. With every correction above: 122 runs (99
-CAM, 17 none, 5 NEM, 1 Methylthio), 61 called, 58 as labelled, 3 not (the
-PXD006939 HLA runs called none, PXD041573 called Propionamide); 57 and 4 if
-the disputed PXD062749 keeps its annotation. The first rule: 3 called, 3 as
-labelled (2 with PXD062749 as annotated). The new labels of PXD000900
-(Nethylmaleimide) and PXD062749 (Carbamidomethyl) rest partly on FASTag's own
-readings (the placement call and the tag readings), so scoring FASTag's call
-against them is partly circular; with both kept as annotated and the other
-corrections applied: 122 runs, 61 called, 52 as labelled, 9 not (first rule:
-2 and 1). The two changes the open searches settle alone (PXD003531,
-PXD020401) leave the called runs as scored. The held-out result below is
-unaffected: none of these PXDs is in its manifest.
+as PXD020401 (NEM, then CAM) stays out.
+
+The corrections do not rest on the same kind of evidence (column
+`evidence_source` of the label table). Only PXD003531 and PXD020401 are
+settled without FASTag, by open Sage searches. PXD040230 (none) and PXD022290
+(CAM) rest partly on FASTag: PXD040230's record names a DTT step and no
+alkylating step, PXD022290's record names iodoacetic acid but its own search
+fixed carbamidomethyl, and FASTag's readings decide. PXD000900
+(Nethylmaleimide), PXD024031 and PXD062749 (both CAM) rest on FASTag's
+readings only (the placement call, tag readings and their immonium ions):
+their records name no alkylating step or another reagent, and PXD000900's
+PRIDE PTM list names an iodoacetamide-derivatized residue. Scoring FASTag's
+call against a partly-FASTag label is partly circular; against a FASTag-only
+label it is circular. Rescored from the stored per-run table (122 runs,
+fitting half 58, 61 called and 61 no call in every variant; PXD022290 and
+PXD024031 are not in this set):
+
+| labels | as labelled | not | first rule: called / as labelled |
+|---|---|---|---|
+| independent corrections only (PXD003531, PXD020401) | 51 | 10 | 3 / 2 |
+| plus partly FASTag (PXD040230) | 52 | 9 | 3 / 2 |
+| plus FASTag only (PXD000900, PXD062749): all | 58 | 3 | 3 / 3 |
+
+With all corrections (99 CAM, 17 none, 5 NEM, 1 Methylthio) the 3 calls that
+differ are the PXD006939 HLA runs called none and PXD041573 called
+Propionamide. The independent corrections alone leave the called runs as
+scored. The held-out result below is unaffected: none of these PXDs is in its
+manifest.
 
 Limits: of the 17 runs annotated none, 1 is called none and 15 get no call
 (an unalkylated run reads about 0.5 unmodified and 0.2 CAM, the G + C twin).
