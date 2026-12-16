@@ -367,12 +367,12 @@ export const WORKFLOWS: HelpPage = {
             <li>How the chart picks its <strong>labels</strong>, its <strong>ranges</strong> and its matching window: <L to="workflow-reconciliation">Working with mass gaps and reconciliation</L>. At ±650 Da the shifts of a few Da share a pixel: <strong>Bins</strong> lists them one per row.</li>
           </ul>
           <p>
-            <strong>Four sources of names.</strong> Every column heading of the Mass-shift table names its source when you hover it (a screen reader reads it with the heading); the list below gives the same.
+            <strong>Four sources of names.</strong> Every column heading of the Mass-shift table names its source in its tooltip (a screen reader reads it as the heading&apos;s description); the list below gives the same.
           </p>
           <ol>
-            <li><strong>The bundled list</strong> (mass only, a usual site): the chart&apos;s lines and the nearest-mass columns of Bins and of the Mass-shift table (<strong>Nearest known mass (usual site, not observed)</strong>).</li>
+            <li><strong>The bundled list</strong> (mass only, a usual site): the chart&apos;s lines, the nearest-mass column of Bins and the Mass-shift table&apos;s <strong>Nearest known mass (usual site, not observed)</strong>.</li>
             <li><strong>The placements&apos; interpretations</strong> (the run&apos;s variable modifications, none by default in the Mass-shift survey, and amino-acid substitutions): Bins&apos; Placement interpretations and the Mass-shift table&apos;s <strong>Top interpretations</strong>. They try only those, so a substitution can stand for a modification of the same mass: sub:A-&gt;S for Oxidation, sub:P-&gt;E for Dioxidation.</li>
-            <li><strong>The survey, on the sites of localized spectra</strong> (Unimod and PSI-MOD entries that fit a residue the row&apos;s localized spectra sit on): the Mass-shift table&apos;s <strong>Sites</strong>, <strong>Unimod match</strong> and <strong>Isobars</strong>, empty on a row without localized spectra, By residue, and a <strong>Best name</strong> with sites (Oxidation@W/M).</li>
+            <li><strong>The survey, on the sites of localized spectra</strong> (Unimod and PSI-MOD entries that fit a residue the row&apos;s localized spectra sit on): the Mass-shift table&apos;s <strong>Sites</strong>, <strong>Unimod match</strong> and <strong>Isobars</strong> (all three empty on a row without localized spectra), a <strong>Best name</strong> with sites (Oxidation@W/M), and By residue.</li>
             <li><strong>The mass-gap report&apos;s list</strong> (combinations of up to 3 of its 38 modifications, mass only): Bins&apos; Mass-gap report peak when the report was written, and the Mass-shift table&apos;s <strong>Composition</strong> and <strong>Family</strong>.</li>
           </ol>
           <ul>
