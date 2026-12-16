@@ -11,7 +11,9 @@
   2016 (6.79 billion characters) and KEGG's prokaryote genes of 2021 (7.68 billion). Such a database is now split into
   parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit positions, and the
   prefix masses continue one running sum across the parts, so every output is the one a single index over the whole
-  database would give, however it is split. A database below the limit is one part, built and queried as before: its
+  database would give, however it is split, as long as that single index would stay within its per-tag search budget
+  (`LOCATE_BUDGET`, 10,000 refinement steps; only a pathological set of collapse rules exhausts it, and then the parts
+  can find more occurrences). A database below the limit is one part, built and queried as before: its
   outputs are byte-identical to 1.23.2. Memory grows with the database, 8.4 to 9.0 bytes per character at the peak in
   the runs measured, the database as read included: on Linux (32 threads) the 6.79-billion-character database took 3
   min 41 s and peaked at 60.8 GB (56.6 GiB), in two parts. Flank masses come from that running sum, which at 6.8
