@@ -510,7 +510,8 @@ Not rerun after r3e (no new dax runs: its `/scratch` is 98 % full), although `co
 cannot change: `exclusions.py` takes no part in a run, and `SPECTRA_EXT` only matters for mzid truth. The 7 dev mzids
 each hold one SpectraData (read on dax, 2026-12-16): `<run>.mzML` (PXD001945, 4 files; not `.raw`) and
 `Z:\...\<run>.MGF` (PXD060978, 3 files); r3d and r3e give these the same stem, and no run name ends in an added
-extension. The held-out mzid studies (S4 PXD054592, R1 PXD059520) are unread until the freeze; there r3e differs from
+extension. The held-out mzid studies (S4 PXD054592, R1 PXD059520) are unread until the freeze (r3f: wrong for S4, one
+of whose mzids was read on 2026-12-08, §3 r3f; both are spent now); there r3e differs from
 r3d only for a SpectraData whose location ends in an added extension, which r3d left unbound (an mzid with no other
 SpectraData of the run was Invalid). `selftest_sd_stem.py` (r3e) passes on the Mac (762 checks).
 
