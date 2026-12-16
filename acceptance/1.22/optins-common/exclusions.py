@@ -16,7 +16,8 @@ and this script are hashed into FROZEN.sha256):
   3. mirror: the group mirror holds at least one RAW file of it (pxd catalogue, category RAW, not deleted): someone
      fetched its spectra. Author tables fetched for eligibility (no RAW) do not count.
 Selection records (SELECTION_GLOBS, matched against the path; '*' crosses '/'): preregistration drafts, run lists of
-the 1.21 opt-in preregistrations, their eligibility and draw records, review logs of the drafts, candidate pools and
+the 1.21 opt-in preregistrations, their eligibility and draw records (planned.tsv, studies.tsv, eligibility.tsv,
+drawn.tsv: the freeze checklist's files, found by its first scan test), review logs of the drafts, candidate pools and
 PRIDE listings of earlier selections, exclusion lists, mirror listings, BACKLOG.md and HANDOFF.md. A PXD named only
 there was screened or proposed, not used. In the preregistration agents' trees of a work wave (output/w1216-prereg-*,
 work/scratch/wave-1216/prereg-*) only the report, selection, sizing, review, PRIDE-listing, exclusion and mirror
@@ -37,6 +38,8 @@ SKIP_DIRS = {".git", "node_modules", "target", "__pycache__"}
 SELECTION_GLOBS = [
     "*/acceptance/1.22/PREREG-*.md", "*/acceptance/1.22/*/runs.tsv", "*/acceptance/1.22/*/sel/*",
     "*/acceptance/1.22/*/exclusions*.tsv", "*/acceptance/1.22/*/fixed-exclusions.txt",
+    "*/acceptance/1.22/*/planned.tsv", "*/acceptance/1.22/*/studies.tsv", "*/acceptance/1.22/*/eligibility.tsv",
+    "*/acceptance/1.22/*/drawn.tsv",
     "*/output/backlog-2026-12-08/prereg-optins/*",
     "*/output/w1216-prereg-*/REPORT.md", "*/output/w1216-prereg-*/selection/*", "*/output/w1216-prereg-*/sizing/*",
     "*/output/w1216-prereg-*/review*", "*/work/scratch/wave-1216/prereg-*/review*",
