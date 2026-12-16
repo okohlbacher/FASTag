@@ -68,9 +68,9 @@ files are described in `test/fixtures/README.md`.
 | ecoli-mzml, ecoli-mgf | `test/fixtures/Ecoli_MS2_small.{mzML,mgf}`, 139 MS2 spectra (OpenMS example data; LTQ Orbitrap XL, ITMS MS2) | every workflow; the format equivalence check |
 | ecoli-fasta, shortlist-fasta | `test/fixtures/Ecoli_MS2_small.fasta`, `Ecoli_shortlist.fasta` | filter, placement, shortlist, background |
 | shortlist-fasta-rev | derived: every sequence reversed | entrapment database |
-| ecoli-mzml-gz, ecoli-mgf-gz, shortlist-fasta-gz | derived: gzip with mtime 0 | the compressed-input refusals |
+| ecoli-mzml-gz, ecoli-mgf-gz, shortlist-fasta-gz | derived: gzip with mtime 0 | gzip-compressed spectra read; the FASTA.gz refusal |
 | ecoli-mzml-odd-name | derived: a copy named `E coli run (copy) é.mzML` | paths with spaces and non-ASCII characters |
-| ecoli-mzml-truncated, empty-mzml | derived | corrupt and empty inputs |
+| ecoli-mzml-truncated, ecoli-mzml-gz-truncated, ecoli-mzml-bz2, empty-mzml | derived | corrupt, compressed and empty inputs |
 | census-edge, dia-like, profile-ms2, prm-like, ddapasef-empty, sciex-mzml, sciex-mzid | `test/fixtures` | census statuses, the DIA refusal, profile MS2, PRM, a run with no MS2, SCIEX metadata and its deposited Mascot mzid |
 | bruker-d, bruker-dzip | `test/fixtures/bruker/PXD040281_SA_02_trim.d`, and a zip of it | timsTOF input |
 | mzpeak-small | OpenMS `MzPeakFile_small.mzpeak` at the commit ci.yml pins, sha256 `5af157f1…` | mzPeak input (34 MS2 spectra) |
@@ -132,8 +132,8 @@ uncompressed input only.
 | CLI-IN-04 | Thermo .raw (pinned OpenMS third-party file) |
 | CLI-IN-05 | Bruker timsTOF .d |
 | CLI-IN-06 | Bruker .d.zip |
-| CLI-IN-07 | mzML.gz is refused with its reason |
-| CLI-IN-08 | MGF.gz is refused with its reason |
+| CLI-IN-07 | mzML.gz is read, with the tags of the mzML |
+| CLI-IN-08 | MGF.gz is read, with the tags of the MGF |
 | CLI-IN-09 | FASTA (filter, entrapment, placement, shortlist background) |
 | CLI-IN-10 | FASTA.gz is refused with its reason |
 | CLI-IN-11 | Shipped proteomes (human, mouse, yeast, E. coli) |
@@ -251,7 +251,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-02 | Invalid value or choice: exit 6 and the option named |
 | CLI-E-03 | Unknown option: exit 6 |
 | CLI-E-04 | Raw DIA refused: exit 11, FASTAG_REFUSED line; -acquisition_check warn tags it |
-| CLI-E-05 | Compressed spectra refused: exit 6 with the reason |
+| CLI-E-05 | Compressed spectra other than gzip refused (exit 6), a truncated .gz fails (exit 3), each with the reason |
 | CLI-E-06 | Compressed FASTA refused with the reason |
 | CLI-E-07 | Unwritable output: exit 5 |
 | CLI-E-08 | Bruker input without OpenTIMS: the documented refusal |

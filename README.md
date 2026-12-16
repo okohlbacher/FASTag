@@ -393,7 +393,8 @@ disagrees with the tolerance, but the setting is yours.
 
 ## File formats
 
-`-in` accepts mzML, [mzPeak](https://github.com/OpenMS/mzpeak) or MGF, and,
+`-in` accepts mzML, [mzPeak](https://github.com/OpenMS/mzpeak) or MGF (mzML
+and MGF also gzip-compressed, see [Compressed input](#compressed-input-mzmlgz-mgfgz)), and,
 in a build with timsTOF support, a Bruker timsTOF run as a `.d` directory or a
 zipped `.d.zip` (see [Bruker timsTOF](#bruker-timstof-d-dzip)), and, in a build
 with Thermo support, a Thermo `.raw` (see [Thermo .raw](#thermo-raw)); `-out` is TSV; `-out_spectra` writes mzML or mzPeak, chosen by extension. All
@@ -632,8 +633,8 @@ gets there. That can be after the reports are open; the partial `-out`,
 only after the loop). With several such blocks, which one is named can depend
 on the thread timing. Blocks that `-subsample` skips are not parsed.
 
-**Compressed MGF is refused** (`.gz`, `.bz2`, `.zip`, by name): random access
-cannot seek in a compressed stream. Decompress it first.
+**A gzip-compressed MGF** (`.mgf.gz`) is read from 1.24 (see Compressed
+input, below); `.bz2` and `.zip` are refused: decompress them first.
 
 **An MGF carries less than an mzML.** No MS1, no instrument, no scan window, no
 activation, no ion mobility (no MGF key for it is common; AlphaTims writes
@@ -678,6 +679,40 @@ stderr. **OpenMS FileConverter's
 mzML→MGF is lossy** (m/z to 15 and intensities to 6 significant digits, so peak
 ranks can tie or swap), and tags from its MGFs can differ slightly. Its
 MGF→mzML direction is exact.
+
+### Compressed input (.mzML.gz, .mgf.gz)
+
+From 1.24, `-in` reads gzip-compressed mzML and MGF directly (`.mzML.gz`,
+`.mgf.gz`, as `gzip` or `pigz` writes them; a file of several gzip members is
+one stream). A compressed file cannot be read by index, so it is decompressed
+once, front to back, into memory (no temporary file is written), and that text
+is then read as the plain file is: the same reader and the file's own index.
+Every output is the same as for the decompressed file, byte for byte, at any
+`-threads`, except where the file's own name or path is recorded (Names,
+below); the log says once, on stderr, that the file was read this way.
+Memory grows by the uncompressed size of the file (a plain mzML is read with
+a fixed buffer): decompress a very large file first when memory is short.
+
+- **Detection.** By the gzip bytes at the start of the file and the name: a
+  `.gz` name whose content is not gzip is refused (exit 6), and a gzip file
+  named `.mzML` or `.mgf` is read as well.
+- **Names.** The run is named without `.gz`: the `-usi_collection` run, the
+  mzQC run label, the run metadata and the shortlist header. Where a path must
+  find the file it stays the `.gz` file: the mzQC `inputFiles` entry,
+  `-recon_id_out`'s spectra data, the recorded parameters and, for MGF input,
+  the source file (name and SHA-1) that `-out_spectra` records.
+- **Errors.** A truncated or damaged file fails before any output is opened,
+  with exit code 3 (INPUT_FILE_CORRUPT): "Cannot read '<file>': the gzip
+  stream ends early: the file is truncated (an incomplete download or copy?).
+  No output was written." or "... the gzip data are damaged (zlib: ...)".
+- **`-out_spectra`** with a `.mzML.gz`: OpenMS loads the file whole (it
+  decompresses as it parses), as `-out_spectra` reads a plain mzML through
+  OpenMS too.
+- **Not read:** `.bz2` and `.zip` of mzML or MGF, and a compressed mzPeak
+  (`.mzpeak.gz`; an mzPeak is already a compressed archive), each refused
+  with exit 6 and "Decompress it first". `-probe_input` and `-dump_spectrum`
+  read `.mzML.gz` and `.mgf.gz` as `-in` does. The desktop app does not offer
+  compressed files yet: decompress them, or run the CLI.
 
 ### Bruker timsTOF (.d, .d.zip)
 
@@ -733,9 +768,10 @@ FASTag -in run.d.zip -out tags.tsv -fragment_tolerance 20 -fragment_tolerance_un
   without `.d` / `.d.zip`, and the index is `index:<i>`, the spectrum's
   position among the run's MS2 spectra as FASTag reads them, since a spectrum
   merged from several windows has no PSI native ID of its own.
-- **Not yet:** the desktop app's input probe and `-dump_spectrum` do not read
-  `.d` (they say so); timsTOF data without ion mobility (`analysis.tsf`) and
-  QTOF `.baf` data are refused.
+- **Not yet:** `-dump_spectrum` does not read `.d` (it says so), and
+  `-probe_input` answers a `.d` with `"status":"not_probed"` (see Probe and
+  spectrum dump); timsTOF data without ion mobility (`analysis.tsf`) and QTOF
+  `.baf` data are refused.
 
 ### Thermo .raw
 
@@ -800,8 +836,9 @@ message; convert it with
   monoisotopic m/z of the scan trailer where the instrument found one, as in
   ThermoRawFileParser); a precursor without a charge stays charge 0, tagged per
   `-unknown_charge` and counted with its charge source like any other input.
-- **Not yet:** `-probe_input` and `-dump_spectrum` (the desktop app's modes)
-  refuse `.raw`; a zipped `.raw.zip` is refused as compressed.
+- **Not yet:** `-dump_spectrum` refuses `.raw`, and `-probe_input` answers a
+  `.raw` with `"status":"not_probed"` (see Probe and spectrum dump); a zipped
+  `.raw.zip` is refused as compressed.
 - **Licence.** RawFileReader is Thermo Fisher Scientific's, under its own
   licence (`share/OpenMS/LICENSES/ThermoRawFileReader-License.doc` of the
   OpenMS install), not FASTag's MIT licence. A build that reads `.raw` prints
@@ -827,7 +864,7 @@ vendored.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (uncompressed), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
+| `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (mzML and MGF also gzip-compressed, `.mzML.gz`, `.mgf.gz`), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
 | `-out <file>` | — | Tag list, tab-separated |
 | `-preset <name>` | none | The settings of an app workflow, for each option the run does not give: `export_tags` (`-extension 3 -columns res_conf`), `species` (`-extension 2`), `mass_shift` (`-extension 3`), `characterize` (`-extension 2`), `db_reduction` (the shortlist recipe: `-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2`; doc/SHORTLIST.md). An option on the command line wins, and one in an `-ini` file when its value is not the default. The outputs stay to be named. `data/cli/presets.tsv` holds them; the app's workflows read the same file |
 | `-fasta <file>` | none | Report only tags occurring in these sequences |
@@ -855,9 +892,9 @@ vendored.
 | `-keep_subsumed_tags` | off | Advanced. Write every tag to `-out` (`-keep_subsumed_tags` until 1.20). Without it a tag is left out of `-out`: a tag whose peaks are a run of another tag's that reads the same residues on them, in the same spectrum (same fragment charge, ion series and precursor hypothesis), when that tag is at least as significant, E-value <= its own (a longer tag with a worse E-value keeps the shorter one; of two identical tags the lower E-value stays). At `-tag_length 3 4 5` on PXD003531 it drops 41% of the rows and 1.3% of the PSM spectra lose their only correct tag; held out on PXD020401, 45% and 0.85%. Only the `-out` rows change; the digest, label, alkylation, census tag statistics, species evidence, placements and `-qc_out` count every tag; with `-entrapment_fasta` a target tag is never left out for an entrapment-only one. At one seed length without `-extension` no tag lies in another; `off` writes every tag (see Subsumed tags) |
 | `-columns <names>` | none | Extra tag TSV columns, written in this order whatever the order given (the flags `-terminus`, `-proforma`, `-res_conf` until 1.20): `terminus` appends `series` and `terminus`: which series (b or y) a tag was read off, from a terminal anchor of one of its two readings of a kind that was measured to hold, and every anchor token found (see Terminal anchors); `series` is `-` above 25 ppm or 0.02 Da and on c/z rows (not measured; `terminus` still lists their tokens); not with `-stream`. `proforma` appends a ProForma 2.0 column for each tag (see Output). `res_conf` appends per-residue confidences 0..100, N→C, space-separated (see Assembly export) |
 | `-recon_out <file>` | none | Reconcile reported tags against a protein database: one row per placement with protein, peptide, position, flank agreement, localized mass gap and its interpretation (see Reconciliation). Requires `-recon_fasta` (a file or a shipped proteome's name) or `-fasta` |
-| `-recon_fasta <file\|name>` | `-fasta` | Database for `-recon_out`; independent of the membership filter, so a proteome-scale reconciliation never forces the filter's per-length index build. Or a shipped proteome by its name (`-recon_proteome` until 1.20): `human`, `mouse`, `yeast` or `ecoli`, the UniProt reference proteomes of `-alkylation_proteome` (`share/FASTag/alkylation`, checked against their sha256), a file of that name in the working directory is refused as ambiguous (exit 6; give `./human` for the file); the database of `-recon_out` (and `-delta_out`, `-massgap_out`, `-recon_id_out`). Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli): at `-tag_length 3`, give `-extension 3` or 2. A name is ignored, with a warning, without `-recon_out` and with `-shortlist_out`, `-fasta_out` or `-search_config_out` (they need a FASTA file) |
+| `-recon_fasta <file\|name>` | `-fasta` | Database for `-recon_out`; independent of the membership filter, so a proteome-scale reconciliation never forces the filter's per-length index build. Or a shipped proteome by its name (`-recon_proteome` until 1.20): `human`, `mouse`, `yeast` or `ecoli`, the UniProt reference proteomes of `-alkylation_proteome` (`share/FASTag/alkylation`, checked against their sha256), a file of that name in the working directory is refused as ambiguous (exit 6; give `./human` for the file); the database of `-recon_out` (and `-delta_out`, `-massgap_out`, `-recon_id_out`). Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli): at `-tag_length 3`, give `-extension 3` or 2. A name is ignored, with a warning, without `-recon_out` and with `-shortlist_out`, `-fasta_out` or `-search_config_out` (they need a FASTA file). Decoy entries are placed like targets; without a hand-off a warning counts them (1.24; see Mass-shift survey) |
 | `-recon_missed_cleavages <n>` | 1 | Missed tryptic cleavages in reconciliation windows; 2 under `-preset db_reduction` |
-| `-recon_min_length <n>` | 0 | Shortest tag worth reconciling; 0 derives the chance-match floor from database size; 6 under `-preset db_reduction` |
+| `-recon_min_length <n>` | 0 | Shortest tag worth reconciling; 0 derives the chance-match floor from database size, decoys included (9 above 54.5 M residues, with a warning); 6 under `-preset db_reduction` |
 | `-recon_localize` | off | Localize each reconciliation's mass gap to one residue of its region by the b/y fragments it shifts; appends `loc_site` (residue + 1-based protein position, the first on a tie), `loc_score` (b/y ion/charge matches) and `loc_ties` (sites sharing that score; 1 = unique) to `-recon_out`. Requires `-recon_out` |
 | `-recon_loc_detail` | off | Advanced: with `-recon_localize`, also append `loc_evidence` (`loc_score` less the best score of any other site of the region; 0 on a tie or a one-residue region), `loc_sites` (every site sharing `loc_score`, `;`-separated, the first = `loc_site`) and `pep_start` (the peptide's first residue, 1-based in the protein, so `loc_site` less `pep_start` is the site's 0-based index in `peptide`, without the FASTA) to `-recon_out`. The other columns are unchanged. Requires `-recon_localize` |
 | `-recon_loc_neutral_loss` | off | Advanced: with `-recon_localize`, a phosphorylation gap (+79.966 Da within `-fragment_tolerance` of the flank it is on, as the flank match: the peptide's mass for the precursor-derived flank) also counts, for a site on S or T, each b/y ion it shifts at that ion's mass less H3PO4 (97.977 Da), the loss that dominates pS/pT spectra in HCD and CID. `loc_score` and `loc_evidence` then count these ions too, so their scale differs from a run without it. The gap is judged by mass alone: sulfation (+79.957 Da) passes at a tolerance above 9.5 mDa, and a loss ion of a shifted ion sits where the water loss of the unshifted one does, which then counts for S/T sites only (a pY can lose to an S/T rival). Only the `loc_*` columns of gaps of that mass change; `-delta_out` is not affected. Development data only (see CHANGELOG); off by default. Requires `-recon_localize` |
@@ -941,7 +978,7 @@ vendored.
 | `-precursor_isotope_errors <k> ...` | 0 | Precursor isotope offsets (-1..3) to consider, for every precursor: the neutral mass is lowered by k x 1.00336 Da, and each charge is tagged at the offset its complement pairs support best. Needs a fragment tolerance below 0.05 Da (or the ppm equivalent at m/z 1000); refused otherwise (advanced) |
 | `-check_header_charge <off\|warn\|both>` | off | 1.13, experimental (held-out test passed, about one flag in three wrong; see Validation). Check every precursor charge the file gives. The evidence is the isotope spacing of the precursor in the preceding MS1 scan (mzML only) and, where that gives no charge, the complement pairs (the charge-inference call over `-charge_min`..`-charge_max` plus the header charge, with 1+/(z-1)+ pairs for z >= 3). `warn` counts and reports agreements and disagreements and tags as before (every other output unchanged); `both` tags a disagreeing spectrum under its header charge and under the charge the check found (TSV `charge_src` `check_call`, with the four hypothesis columns; the header charge stays the selected one, and the E-values of such a spectrum are doubled). A disagreement needs evidence against the header: the MS1 spacing gives another charge and the header's own isotope peak is missing, the call's complement-pair excess beats the header's by 6 (fixed since 1.21), or the 1+ test. One summary line per run; the census summary gains `check_header_charge` and `header_charge_*` run rows. Not with `-stream` (see doc/HEADER-CHARGE-CHECK.md) |
 | `-check_header_out <file>` | (none) | With `-check_header_charge`: one row per header-charged MS2 spectrum (header charge, call, evidence, verdict, the charge tagged) |
-| `-probe_input <file>` | (none) | Print the metadata of a spectra file (or a FASTA alone) as JSON lines and exit; writes no file, needs no `-in`/`-out` (advanced; see Probe and spectrum dump) |
+| `-probe_input <file>` | (none) | Print the metadata of a spectra file (or a FASTA alone) as JSON lines and exit; writes no file, needs no `-in`/`-out`; a `.raw` or `.d` is answered `"status":"not_probed"` (advanced; see Probe and spectrum dump) |
 | `-dump_spectrum <nativeId>` | (none) | Print the peaks FASTag tags of one spectrum of `-in` as JSON lines and exit; writes no file (advanced; see Probe and spectrum dump) |
 | `-data_paths` | off | Print the folders this FASTag reads its shipped data from, the shipped proteomes present and what `-alkylation_proteome auto` reads without a database, as one JSON line, and exit; needs no `-in`/`-out` (advanced; the desktop app's capability check; see Probe and spectrum dump) |
 
@@ -991,7 +1028,7 @@ CHANGELOG's "Removed" sections list the same names.
 | 3 | INPUT_FILE_CORRUPT | The input cannot be decoded (a `.raw` also when no .NET 8 runtime is found), the `-digest_models` table or a shipped digest table is invalid, or the species index or taxonomy cannot be loaded |
 | 4 | INPUT_FILE_EMPTY | The `-fasta` or `-entrapment_fasta` file has no usable sequence, or an MGF input has no `BEGIN IONS` block |
 | 5 | CANNOT_WRITE_OUTPUT_FILE | An output cannot be written, for example because the disk is full |
-| 6 | ILLEGAL_PARAMETERS | A removed option or value is given (see Removed options), options conflict, a value is out of range, or the input is not mzML, mzPeak or MGF (or is a compressed mzML or MGF), or is a `.raw` and the build has no Thermo support |
+| 6 | ILLEGAL_PARAMETERS | A removed option or value is given (see Removed options), options conflict, a value is out of range, or the input is not mzML, mzPeak or MGF (or is compressed other than as `.mzML.gz` or `.mgf.gz`), or is a `.raw` and the build has no Thermo support; `-probe_input` on a `.raw` or `.d` the build cannot read |
 | 11 | INCOMPATIBLE_INPUT_DATA | The input is raw DIA (see Raw DIA input is refused; stderr carries a `FASTAG_REFUSED` line); `-out_spectra` is `.mzpeak` but the MS2 spectra carry ion mobility per peak (write `.mzML` instead); or the `-census_ids` file cannot be joined to the run (see below) |
 | 13 | UNEXPECTED_RESULT | See below |
 
@@ -1407,6 +1444,17 @@ precursor's less one) it explains carrying the gap.
   precursor-derived flank. `charge_assumed` counts them per row. On the
   PXD045734 development runs they were 7.6% of the samples, and 10% of their
   gaps agreed with an open search (73% of the others').
+- **The database (1.24).** Tags place on every entry of `-recon_fasta` (or
+  `-fasta`), decoys included: in a target-decoy FASTA, decoys are placed like
+  targets in `-recon_out`, `-delta_out` and the reports built on them. Without
+  a search hand-off (`-shortlist_out`, `-search_config_out`), a warning gives
+  the number of decoys (by `-shortlist_decoy_affix`) and the shortest placed
+  tag derived from the database size with and without them; give a
+  target-only FASTA to place on targets alone. The derived length grows with
+  the database (`-recon_min_length 0`): 7 residues on the E. coli proteome,
+  8 on the human one and up to 54.5 M residues, 9 above. Above 8, fewer tags
+  are long enough to place, and a warning says so; `-recon_min_length` sets
+  the floor.
 
 - **Combined shifts, isotope variants and families (1.21.6).** A shift is often
   several modifications at once: on a TMT-labelled phosphopeptide sample
@@ -1738,8 +1786,10 @@ format record (`"format":1`), the last is `{"record":"end"}`, so a cut stream
 is detectable. Readers ignore records and fields they do not know. Both are
 listed in `--helphelp`, which is how the GUI detects them.
 
-- `-probe_input <file>` reads metadata only (mzML, mzPeak or MGF) and prints the
-  records `probe` (format, version, input, file_format), `instrument` (name,
+- `-probe_input <file>` reads metadata only (mzML, mzPeak or MGF, also
+  gzip-compressed `.mzML.gz` and `.mgf.gz`) and prints the
+  records `probe` (format, version, input, file_format, and `"compression":"gzip"`
+  for a compressed file), `instrument` (name,
   model, ms2_analyzer, ms2_analyzer_from, ion_mobility, and (1.16.4) ms2_filter_itms and ms2_filter_ftms, the probed MS2 whose filter string names ITMS or FTMS), `spectra` (MS1 and MS2 counts, the
   centroid/profile verdict of the probed MS2 and `will_pick`, whether
   `-pick_profile` as given would centroid them), `activation` (collisional,
@@ -1749,6 +1799,16 @@ listed in `--helphelp`, which is how the GUI detects them.
   decoys by `-shortlist_decoy_affix`). A FASTA file (`.fasta`, `.fa`, `.faa`,
   `.fas`) given alone prints only `probe`, `fasta` and `end`. The exit code is 0
   whenever the file could be read, also for raw DIA.
+
+  **Vendor input** (1.24). The probe does not read a Thermo `.raw` or a Bruker
+  `.d` / `.d.zip`. When this build can read the format (`-in` tags it), the
+  probe exits 0 and prints `probe` with `file_format` `Thermo RAW` or
+  `Bruker TDF`, `"status":"not_probed"` and a `reason`, then `fasta` (with
+  `-fasta`) and `end`: the file is not opened, and the run's own reports give
+  the instrument, the spectra and the acquisition check. A build that cannot
+  read the format exits 6 (ILLEGAL_PARAMETERS) with a message on stderr that
+  starts "this build cannot read", and nothing on stdout. Before 1.24 both
+  exited 6.
 - `-dump_spectrum <nativeId>` prints one `spectrum` record for the spectrum of
   `-in` with that native ID (MGF: `index=<i>`): `mz` and `int`, the peaks
   after the reader's centroiding (`-pick_profile`), the precursor cut, the m/z
@@ -2972,7 +3032,8 @@ tags fill the slots (hence the small change in total recall):
 - **Terminal modifications are not annotated.** A modification at either
   terminus shifts the whole precursor and is absorbed into the reported flanking
   masses; only residue-specific modifications appear in the tag.
-- **MGF limits.** Compressed MGF is refused. No ion mobility, instrument,
+- **MGF limits.** Of compressed MGF only gzip (`.mgf.gz`) is read, into
+  memory. No ion mobility, instrument,
   scan-window or activation metadata is read, because MGF has none (or no
   common key for it); `-digest_out` withholds its call on ion-count
   intensities instead (`ion_counts`). Every run starts with one read of the whole file to find

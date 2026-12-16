@@ -7,6 +7,8 @@
 #include "InputProbe.h"
 
 #include "AcquisitionProbe.h"
+#include "GzipInput.h"
+#include "MemoryStream.h"
 #include "IndexedMzMLReader.h"
 #include "IonSeries.h"
 #include "MgfReader.h"
@@ -207,9 +209,11 @@ namespace FASTag::Probe
 
   MzmlHeader readMzmlHeader(const std::string& path)
   {
+    constexpr std::size_t MAX_BYTES = 8u << 20, STEP = 1u << 16;
+    // A gzip-compressed mzML (1.24): its decompressed head.
+    if (Gzip::isGzip(path)) return parseMzmlHeader(Gzip::readUntil(path, "<spectrumList", MAX_BYTES));
     std::ifstream f(path, std::ios::binary);
     if (!f) return {};
-    constexpr std::size_t MAX_BYTES = 8u << 20, STEP = 1u << 16;
     std::string buf;
     while (buf.size() < MAX_BYTES)
     {
@@ -286,15 +290,20 @@ namespace FASTag::Probe
       return FileHandler::getTypeByFileName(p) == FileTypes::MZPEAK || MzPeakFile::isMzPeak(p);
     }
 
-    /// The input's kind as FASTag's run decides it, or Status::UNSUPPORTED.
-    Status kindOf(const std::string& in, Kind& kind, std::string& error)
+    /// The input's kind as FASTag's run decides it, or Status::UNSUPPORTED;
+    /// @p gzip: a gzip-compressed mzML or MGF (src/GzipInput.h).
+    Status kindOf(const std::string& in, Kind& kind, std::string& error, bool& gzip)
     {
-      const bool mzpeak = isMzPeakPath(in);
-      if (!mzpeak && FileNameUtils::hasCompressionSuffix(in))
+      bool mzpeak = isMzPeakPath(in);
+      const Gzip::Verdict v = Gzip::classify(in, mzpeak);
+      if (!v.refusal.empty())
       {
-        error = "Input '" + in + "' is compressed; FASTag reads uncompressed input only. Decompress it first.";
+        error = v.refusal;
         return Status::UNSUPPORTED;
       }
+      gzip = v.gzip;
+      // getTypeByFileName sees through ".gz": x.mzpeak.gz is refused above, x.mzML.gz is no mzPeak.
+      if (gzip) mzpeak = false;
       if (mzpeak)
       {
         if (!MzPeakFile::isSupported())
@@ -311,7 +320,7 @@ namespace FASTag::Probe
         kind = Kind::MGF;
         return Status::OK;
       }
-      std::string lower = in;
+      std::string lower = Gzip::plainName(in);
       std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
       if (lower.size() >= 5 && lower.compare(lower.size() - 5, 5, ".mzml") == 0)
       {
@@ -327,6 +336,13 @@ namespace FASTag::Probe
       return k == Kind::MZML ? "mzML" : k == Kind::MZPEAK ? "mzPeak" : "MGF";
     }
 
+    /// The MGF reader a run opens: over the file, or over its decompressed text (gzip).
+    std::unique_ptr<FASTag::MgfReader> openMgf(const std::string& in, bool gzip)
+    {
+      if (!gzip) return std::make_unique<FASTag::MgfReader>(in);
+      return std::make_unique<FASTag::MgfReader>(in, std::make_shared<const std::string>(Gzip::readAll(in)));
+    }
+
     /// The mzML readers, chosen as a run without -out_spectra chooses them.
     struct MzmlReaders
     {
@@ -335,14 +351,25 @@ namespace FASTag::Probe
       bool ondisc_ok = false;
       PeakMap exp;
       std::size_t n = 0;
+      /// gzip (1.24): the decompressed file, which fast reads as a plain file.
+      std::shared_ptr<const std::string> text;
 
-      void open(const std::string& in)
+      void open(const std::string& in, bool gzip = false)
       {
-        auto candidate = std::make_unique<FASTag::IndexedMzMLReader>(in);
+        if (gzip) text = std::make_shared<const std::string>(Gzip::readAll(in));
+        auto candidate = std::make_unique<FASTag::IndexedMzMLReader>(in, text);
         if (candidate->ok() && candidate->reportsSpectrumMetadata())
         {
           fast = std::move(candidate);
           n = fast->getNrSpectra();
+          return;
+        }
+        // gzip: OpenMS's XML layer decompresses the file as it loads it, as the run falls back.
+        if (gzip)
+        {
+          text.reset();
+          FileHandler().loadExperiment(in, exp, {FileTypes::MZML});
+          n = exp.size();
           return;
         }
         ondisc = std::make_unique<OnDiscMSExperiment>();
@@ -375,7 +402,7 @@ namespace FASTag::Probe
     }
 
     /// Reads [first, first + min(len, 16 KB)) of @p f.
-    std::string readHead(std::ifstream& f, std::pair<std::uint64_t, std::uint64_t> range)
+    std::string readHead(std::istream& f, std::pair<std::uint64_t, std::uint64_t> range)
     {
       if (range.second <= range.first) return {};
       const std::uint64_t len = std::min<std::uint64_t>(range.second - range.first, 16384);
@@ -454,7 +481,8 @@ namespace FASTag::Probe
       return out;
     }
     Kind kind = Kind::MZML;
-    if ((out.status = kindOf(in, kind, out.error)) != Status::OK) return out;
+    bool gzip = false;
+    if ((out.status = kindOf(in, kind, out.error, gzip)) != Status::OK) return out;
     const Acq::ProbeLimits lim = Acq::probeLimits(opt.probe_spectra);
 
     // What the passes below collect.
@@ -488,7 +516,7 @@ namespace FASTag::Probe
       {
         try
         {
-          mgf = std::make_unique<FASTag::MgfReader>(in);
+          mgf = openMgf(in, gzip);
         }
         catch (const Exception::FileEmpty&)
         {
@@ -526,7 +554,7 @@ namespace FASTag::Probe
       }
       else
       {
-        mz.open(in);
+        mz.open(in, gzip);
         // Run-level instrument, as -digest_out reads it (the header alone).
         try
         {
@@ -541,8 +569,9 @@ namespace FASTag::Probe
         {
         }
         const MzmlHeader header = readMzmlHeader(in);
-        std::ifstream raw;
-        if (mz.fast) raw.open(in, std::ios::binary);
+        std::unique_ptr<std::istream> raw;
+        if (mz.text) raw = std::make_unique<MemoryStream>(mz.text->data(), mz.text->size());
+        else if (mz.fast) raw = std::make_unique<std::ifstream>(in, std::ios::binary);
         std::shared_ptr<PeakMap> od_meta = mz.ondisc_ok ? mz.ondisc->getMetaData() : nullptr;
         for (std::size_t i = 0; i < mz.n; ++i)
         {
@@ -556,7 +585,7 @@ namespace FASTag::Probe
           if (i >= lim.max_spectra || heads.size() >= lim.max_ms2) continue;
           s.clear(false);
           heads.push_back(std::move(s));
-          head_configs.push_back(mz.fast ? scanConfigRef(readHead(raw, mz.fast->spectrumByteRange(i))) : std::string());
+          head_configs.push_back(mz.fast ? scanConfigRef(readHead(*raw, mz.fast->spectrumByteRange(i))) : std::string());
         }
         // The analyser most probed MS2 are read out in; the run's default
         // configuration for MS2 that name none.
@@ -578,8 +607,12 @@ namespace FASTag::Probe
         for (const auto& [name, n] : votes)
           if (n > best) { best = n; analyzer = name; }
         if (!analyzer.empty()) analyzer_from = from_scans ? "spectra" : "run_default";
-        // The index.
-        const bool has_index = hasIndexListOffset(in);
+        // The index; of a gzip-compressed file, that of the decompressed text,
+        // which the run reads by it as it reads a plain file.
+        const bool has_index =
+            mz.text ? mz.text->find("<indexListOffset>", mz.text->size() - std::min<std::size_t>(mz.text->size(), 4096)) !=
+                          std::string::npos
+                    : !gzip && hasIndexListOffset(in);
         if (!has_index) index_state = "absent";
         else if (mz.fast) index_state = indexStateName(true, mz.fast->indexRebuilt());
         else index_state = mz.ondisc_ok ? "ok" : "stale";
@@ -623,12 +656,13 @@ namespace FASTag::Probe
 
     // ---- the records
     std::string& j = out.jsonl;
-    j += JsonObject("probe")
-             .integer("format", FORMAT)
-             .str("version", opt.version)
-             .str("input", in)
-             .str("file_format", kindName(kind))
-             .line();
+    {
+      JsonObject probe("probe");
+      probe.integer("format", FORMAT).str("version", opt.version).str("input", in).str("file_format", kindName(kind));
+      // 1.24: a gzip-compressed mzML or MGF, which the run reads front to back into memory.
+      if (gzip) probe.str("compression", "gzip");
+      j += probe.line();
+    }
 
     // Ion mobility of the probed MS2, by unit; the commonest names it.
     std::size_t im_vssc = 0, im_drift = 0, im_faims = 0;
@@ -760,7 +794,8 @@ namespace FASTag::Probe
     namespace FC = FASTag::Centroid;
     DumpOutput out;
     Kind kind = Kind::MZML;
-    if ((out.status = kindOf(in, kind, out.error)) != Status::OK) return out;
+    bool gzip = false;
+    if ((out.status = kindOf(in, kind, out.error, gzip)) != Status::OK) return out;
     MSSpectrum spec;
     std::size_t index = 0;
     int pick_result = 0;
@@ -788,7 +823,7 @@ namespace FASTag::Probe
         {
           try
           {
-            mgf = std::make_unique<FASTag::MgfReader>(in);
+            mgf = openMgf(in, gzip);
           }
           catch (const Exception::FileEmpty&)
           {
@@ -802,7 +837,7 @@ namespace FASTag::Probe
         }
         else
         {
-          mz.open(in);
+          mz.open(in, gzip);
           n = mz.n;
           std::shared_ptr<PeakMap> od_meta = mz.ondisc_ok ? mz.ondisc->getMetaData() : nullptr;
           // The scan's instrumentConfigurationRef too, as the run reads it

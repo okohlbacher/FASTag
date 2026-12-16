@@ -403,12 +403,12 @@ export const FAQ: FaqEntry[] = [
     causes: [
       <>The file was moved, renamed or deleted after it was chosen (&quot;File not found&quot;, exit code 1).</>,
       <>The file is not mzML, mzPeak, MGF, Thermo .raw or a Bruker timsTOF .d folder or .d.zip archive. A .raw needs a FASTag build with Thermo support (every download but the Linux AppImage); other vendor formats need conversion to mzML first.</>,
-      <>The mzML or MGF file is compressed (.gz, .bz2, .zip); FASTag reads both only when uncompressed.</>,
+      <>The mzML or MGF file is compressed. The app reads both uncompressed; the command line also reads gzip (.mzML.gz, .mgf.gz), but not .bz2 or .zip. A .gz file that is cut short (an incomplete download) fails with exit code 3.</>,
       <>The MGF file is cut short, or holds no BEGIN IONS block.</>,
       <>The mzPeak file uses an encoding OpenMS cannot decode.</>
     ],
     fixes: [
-      <>Convert vendor files first, for example with msconvert or ThermoRawFileParser (to mzML). Decompress mzML and MGF files. See <L to="files-inputs">Input files</L>.</>
+      <>Convert vendor files first, for example with msconvert or ThermoRawFileParser (to mzML). Decompress mzML and MGF files for the app, and download a cut-short .gz again. See <L to="files-inputs">Input files</L>.</>
     ]
   },
   {

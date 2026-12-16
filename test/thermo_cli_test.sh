@@ -8,7 +8,9 @@
 #     (and the test passes);
 #   - a build with it prints RawFileReader's required notice, verbatim, in
 #     --version and --help; refuses a missing and a corrupt .raw with a
-#     message; -probe_input and -dump_spectrum refuse .raw.
+#     message; -dump_spectrum refuses .raw; -probe_input answers a .raw
+#     with status "not_probed" and exit 0 (1.24; a build without the reader
+#     exits 6, "this build cannot read").
 # With FASTAG_THERMO_RAW=<run.raw> (a DDA run with MS2):
 #   - tags it; Thermo native IDs "controllerType=0 controllerNumber=1 scan=N";
 #     1 and 3 threads give byte-identical tags, -qc_out reports and probe
@@ -46,6 +48,11 @@ rc=$?
 if grep -q "built without WITH_THERMO_RAW" "$W/fake.err"; then
   ck "no Thermo support: refused with ILLEGAL_PARAMETERS (6)" "$rc" "6"
   hasnt "no Thermo support: no RawFileReader notice in --version" "RawFileReader" "$W/version.txt"
+  "$BIN" -probe_input "$W/fake.raw" > "$W/p.out" 2> "$W/p.err"
+  ck "no Thermo support: -probe_input exits 6" "$?" "6"
+  ck "no Thermo support: -probe_input message starts 'this build cannot read'" \
+     "$(grep -c '^this build cannot read Thermo .raw files' "$W/p.err")" "1"
+  ck "no Thermo support: -probe_input writes no record" "$(wc -c < "$W/p.out" | tr -d ' ')" "0"
   [ $fail -eq 0 ] && echo "PASS (build without Thermo support)"
   exit $fail
 fi
@@ -61,9 +68,11 @@ has "corrupt .raw: names the file" "fake.raw'" "$W/fake.err"
 ck "corrupt .raw: no tag file left" "$([ -e "$W/fake.tsv" ] && echo exists)" ""
 "$BIN" -in "$W/missing.raw" -out "$W/m.tsv" -threads 1 > /dev/null 2> "$W/m.err"
 ck "missing .raw: non-zero exit" "$([ $? -ne 0 ] && echo nonzero)" "nonzero"
-"$BIN" -probe_input "$W/fake.raw" > /dev/null 2> "$W/p.err"
-ck "-probe_input refused (6)" "$?" "6"
-has "-probe_input message" "does not read Thermo .raw files" "$W/p.err"
+# The probe contract for vendor input (1.24): not probed, exit 0, a reason.
+"$BIN" -probe_input "$W/fake.raw" > "$W/p.out" 2> "$W/p.err"
+ck "-probe_input exit 0" "$?" "0"
+has "-probe_input status not_probed" '"file_format":"Thermo RAW","status":"not_probed","reason":"' "$W/p.out"
+has "-probe_input end record" '{"record":"end"}' "$W/p.out"
 
 RAW="${FASTAG_THERMO_RAW:-}"
 if [ -z "$RAW" ] || [ ! -f "$RAW" ]; then

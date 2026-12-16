@@ -53,19 +53,50 @@ TOPPFASTag::ExitCodes TOPPFASTag::probeInputMode_()
     if (!a.empty()) opt.decoy_affixes.push_back(a);
   opt.version = FASTAG_VERSION;
   const std::string file = getStringOption_("probe_input");
-  // The GUI modes read mzML, mzPeak and MGF; a Bruker run is tagged directly.
-  if (FASTag::Bruker::isBrukerPath(file))
+  // Vendor input (1.24, the contract the desktop app reads): the probe reads
+  // mzML, mzPeak and MGF only. A Thermo .raw or a Bruker .d / .d.zip that
+  // this build can read is not probed: exit 0 with a probe record whose
+  // "status" is "not_probed", with the "reason", and the end record. The run
+  // reads the file, and its reports give what the probe would have. A build
+  // that cannot read the format exits 6 (ILLEGAL_PARAMETERS) with a message
+  // that starts "this build cannot read". Whether the .NET runtime of the
+  // Thermo reader is there is found out by the run, not here.
+  const bool bruker = FASTag::Bruker::isBrukerPath(file), thermo = !bruker && FASTag::Thermo::isThermoPath(file);
+  if (bruker || thermo)
   {
-    OPENMS_LOG_ERROR << "-probe_input does not read Bruker timsTOF runs (.d, .d.zip) yet; tag the run "
-                        "directly with -in, or convert it to mzML first." << std::endl;
-    return ILLEGAL_PARAMETERS;
-  }
-  // The GUI modes read mzML, mzPeak and MGF; a Thermo .raw is tagged directly.
-  if (FASTag::Thermo::isThermoPath(file))
-  {
-    OPENMS_LOG_ERROR << "-probe_input does not read Thermo .raw files yet; tag the run directly with "
-                        "-in, or convert it to mzML first." << std::endl;
-    return ILLEGAL_PARAMETERS;
+    if (bruker && !FASTag::Bruker::supported())
+    {
+      OPENMS_LOG_ERROR << "this build cannot read Bruker timsTOF runs (.d, .d.zip): the OpenMS it uses was built "
+                          "without WITH_OPENTIMS. Convert the run to mzML or mzPeak first." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    if (thermo && !FASTag::Thermo::supported())
+    {
+      OPENMS_LOG_ERROR << "this build cannot read Thermo .raw files: the OpenMS it uses was built without "
+                          "WITH_THERMO_RAW. Convert the file to mzML first (ThermoRawFileParser)." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    // Not opened: as the run, the file is checked when the run reads it.
+    const std::string reason =
+        std::string("-probe_input does not read ") + (thermo ? "Thermo .raw files" : "Bruker timsTOF runs") +
+        "; this build reads them when it tags them (-in), and the run's reports give the instrument, the "
+        "spectra and the acquisition check.";
+    std::string jsonl = P::JsonObject("probe")
+                            .integer("format", P::FORMAT)
+                            .str("version", opt.version)
+                            .str("input", file)
+                            .str("file_format", thermo ? "Thermo RAW" : "Bruker TDF")
+                            .str("status", "not_probed")
+                            .str("reason", reason)
+                            .line();
+    if (!opt.fasta.empty()) jsonl += P::fastaRecord(opt.fasta, opt.decoy_affixes);  // as for any input
+    jsonl += P::JsonObject("end").line();
+    if (!writeGuiStream_(jsonl))
+    {
+      OPENMS_LOG_ERROR << "-probe_input: cannot write to stdout." << std::endl;
+      return CANNOT_WRITE_OUTPUT_FILE;
+    }
+    return EXECUTION_OK;
   }
   const P::ProbeOutput r = P::probeInput(file, opt);
   if (r.status != P::Status::OK)

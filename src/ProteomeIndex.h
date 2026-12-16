@@ -244,6 +244,12 @@ namespace FASTag
     /// @brief Number of residues indexed.
     /// @return The count.
     size_t residueCount() const { return residues_; }
+    /**
+      @brief The residues of protein @p i that residueCount() counts (ambiguity residues not).
+      @param[in] i Protein ordinal (database order).
+      @return The count; 0 for an ordinal out of range.
+    */
+    size_t residueCountOf(uint32_t i) const;
     /// @brief Number of proteins indexed.
     /// @return The count.
     size_t proteinCount() const { return starts_.size(); }

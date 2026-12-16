@@ -96,6 +96,17 @@
    "from": "ecoli-mgf",
    "name": "Ecoli_MS2_small.mgf.gz"
   },
+  "ecoli-mzml-gz-truncated": {
+   "derive": "truncate",
+   "from": "ecoli-mzml-gz",
+   "bytes": 150000,
+   "name": "Ecoli_truncated.mzML.gz"
+  },
+  "ecoli-mzml-bz2": {
+   "derive": "copy",
+   "from": "ecoli-mzml",
+   "name": "Ecoli_MS2_small.mzML.bz2"
+  },
   "shortlist-fasta-gz": {
    "derive": "gzip",
    "from": "shortlist-fasta",
@@ -1674,16 +1685,54 @@
   {
    "id": "cli.in.mzml-gz",
    "covers": [
-    "CLI-IN-07",
+    "CLI-IN-07"
+   ],
+   "tier": "fast",
+   "in": "ecoli-mzml-gz",
+   "args": [
+    "-columns",
+    "res_conf",
+    "-extension",
+    "3"
+   ],
+   "expect": {
+    "exit": 0,
+    "stderr": [
+     "^gzip input: .* is decompressed once"
+    ]
+   },
+   "same_as": {
+    "case": "cli.w1.tags",
+    "files": {
+     "run.tags.tsv": "run.tags.tsv"
+    }
+   }
+  },
+  {
+   "id": "cli.in.mgf-gz",
+   "covers": [
+    "CLI-IN-08"
+   ],
+   "in": "ecoli-mgf-gz",
+   "same_as": {
+    "case": "cli.in.mgf",
+    "files": {
+     "run.tags.tsv": "run.tags.tsv"
+    }
+   }
+  },
+  {
+   "id": "cli.in.mzml-gz-truncated",
+   "covers": [
     "CLI-E-05",
     "CLI-X-09"
    ],
    "tier": "fast",
-   "in": "ecoli-mzml-gz",
+   "in": "ecoli-mzml-gz-truncated",
    "expect": {
-    "exit": 6,
+    "exit": 3,
     "stderr": [
-     "gzip-compressed; FASTag reads uncompressed input only"
+     "the gzip stream ends early: the file is truncated"
     ]
    },
    "invariants": [
@@ -1693,16 +1742,16 @@
    ]
   },
   {
-   "id": "cli.in.mgf-gz",
+   "id": "cli.in.mzml-bz2",
    "covers": [
-    "CLI-IN-08",
-    "CLI-E-05"
+    "CLI-E-05",
+    "CLI-X-09"
    ],
-   "in": "ecoli-mgf-gz",
+   "in": "ecoli-mzml-bz2",
    "expect": {
     "exit": 6,
     "stderr": [
-     "gzip-compressed"
+     "is bzip2-compressed; FASTag reads compressed spectra only as gzip-compressed mzML or MGF"
     ]
    },
    "invariants": [
@@ -3845,16 +3894,18 @@
   },
   {
    "id": "CLI-IN-07",
-   "title": "mzML.gz is refused with its reason",
+   "title": "mzML.gz is read, with the tags of the mzML",
    "tests": [
-    "case:^cli\\.in\\.mzml-gz"
+    "case:^cli\\.in\\.mzml-gz$",
+    "ctest:gz_input_cli_test"
    ]
   },
   {
    "id": "CLI-IN-08",
-   "title": "MGF.gz is refused with its reason",
+   "title": "MGF.gz is read, with the tags of the MGF",
    "tests": [
-    "case:^cli\\.in\\.mgf-gz"
+    "case:^cli\\.in\\.mgf-gz$",
+    "ctest:gz_input_cli_test"
    ]
   },
   {
@@ -4559,9 +4610,11 @@
   },
   {
    "id": "CLI-E-05",
-   "title": "Compressed spectra refused: exit 6 with the reason",
+   "title": "Compressed spectra other than gzip refused (exit 6), a truncated .gz fails (exit 3), each with the reason",
    "tests": [
-    "case:^cli\\.in\\.(mzml|mgf)-gz"
+    "case:^cli\\.in\\.mzml-(gz-truncated|bz2)$",
+    "ctest:gz_input_cli_test",
+    "ctest:mgf_cli_test"
    ]
   },
   {
@@ -4700,7 +4753,7 @@
    "title": "A refused or failed run leaves no output",
    "tests": [
     "case:^cli\\.e\\.",
-    "case:^cli\\.in\\..*-gz"
+    "case:^cli\\.in\\.mzml-(gz-truncated|bz2)$"
    ]
   },
   {

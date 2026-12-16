@@ -124,6 +124,18 @@ namespace FASTag
     */
     explicit IndexedMzMLReader(const std::string& path);
     /**
+      @brief Reads an mzML held in memory instead of the file (1.24).
+
+      For a gzip-compressed mzML: @p text is the decompressed file, and the
+      reader treats it exactly as it treats the bytes of a plain file (the
+      file's own index points into it). Every per-thread copy shares @p text.
+      When @p text is null this is the constructor above.
+
+      @param[in] path The file's path: used only in messages.
+      @param[in] text The file's content.
+    */
+    IndexedMzMLReader(const std::string& path, std::shared_ptr<const std::string> text);
+    /**
       @brief A per-thread reader over the same file.
 
       Shares the parsed index, opens its own handle and owns its own decoder.
@@ -335,6 +347,10 @@ namespace FASTag
 
   private:
     OpenMS::MSSpectrum read_(OpenMS::Size i, bool want_peaks, unsigned fields, bool any_level = false);
+    /// scanSpectrumOffsets over @p text when it is given, else over the file.
+    static std::vector<std::uint64_t> scanOffsets_(const std::string& path,
+                                                   const std::shared_ptr<const std::string>& text,
+                                                   std::size_t chunk_bytes);
 
     struct Impl;
     std::unique_ptr<Impl> impl_;

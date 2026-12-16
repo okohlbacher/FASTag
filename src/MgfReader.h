@@ -47,8 +47,13 @@
 //
 // SCOPE: peaks, precursor m/z, intensity and charge, retention time, MS level,
 // TITLE and SCANS. MGF carries no instrument, scan window, native-ID format
-// or ion mobility, and this reader invents none. Compressed MGF is not read
-// (a compressed stream cannot be seeked); the caller refuses it.
+// or ion mobility, and this reader invents none.
+//
+// A gzip-compressed MGF (.mgf.gz, 1.24) cannot be read by offset in the file.
+// The caller decompresses it into memory (src/GzipInput.h) and gives this
+// reader the text: the scan and the parse are the same, over that buffer
+// instead of the file, and the copies share it. Other compressions are
+// refused by the caller.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -128,6 +133,18 @@ namespace FASTag
     */
     static Blocks scanBlocks(const std::string& path, std::size_t chunk_bytes = std::size_t{4} << 20,
                              std::uint64_t max_block = MAX_BLOCK_BYTES);
+    /**
+      @brief As scanBlocks(path), over @p text, the content of the file @p path held in memory.
+      @param[in] path the file the text came from (named in messages)
+      @param[in] text the MGF text
+      @param[in] chunk_bytes size of the pieces searched in parallel
+      @param[in] max_block the largest block allowed (bytes)
+      @return as scanBlocks(path)
+      @throw OpenMS::Exception::ParseError as scanBlocks(path)
+      @throw OpenMS::Exception::FileEmpty when @p text has no block
+    */
+    static Blocks scanBlocks(const std::string& path, const std::shared_ptr<const std::string>& text,
+                             std::size_t chunk_bytes = std::size_t{4} << 20, std::uint64_t max_block = MAX_BLOCK_BYTES);
 
     /**
       @brief What parsing came across, per reader copy (summed by the caller).
@@ -173,6 +190,24 @@ namespace FASTag
     */
     explicit MgfReader(const std::string& path, std::size_t chunk_bytes = std::size_t{4} << 20,
                        std::uint64_t max_block = MAX_BLOCK_BYTES);
+    /**
+      @brief Scans @p text, the content of the MGF file @p path held in memory, as the file constructor scans a file.
+
+      For a gzip-compressed MGF (src/GzipInput.h): @p path is the
+      compressed file, named in messages and as the source file
+      (settings()); the copies share @p text. Offsets in messages count in
+      @p text.
+
+      @param[in] path the file the text came from
+      @param[in] text the MGF text; nullptr reads the file @p path
+      @param[in] chunk_bytes size of the pieces searched in parallel
+      @param[in] max_block the largest block allowed (bytes)
+      @throw OpenMS::Exception::ParseError as scanBlocks
+      @throw OpenMS::Exception::FileEmpty as scanBlocks
+      @throw OpenMS::Exception::FileNotReadable as scanBlocks
+    */
+    MgfReader(const std::string& path, std::shared_ptr<const std::string> text,
+              std::size_t chunk_bytes = std::size_t{4} << 20, std::uint64_t max_block = MAX_BLOCK_BYTES);
     /**
       @brief A per-thread reader over the same file.
 
@@ -235,7 +270,12 @@ namespace FASTag
     /// @return the capacity in bytes
     std::size_t bufferCapacity() const;
 
+    /// Where the bytes are: the file, or its content in memory (internal).
+    struct Source;
+
   private:
+    static Blocks scan_(const Source& src, std::size_t chunk_bytes, std::uint64_t max_block);
+
     struct Impl;
     std::unique_ptr<Impl> impl_;
   };

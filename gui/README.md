@@ -572,17 +572,25 @@ fixtures are `src/fixtures/probe/`):
 
     FASTag -probe_input <file> [-acquisition_probe_spectra <n>] [-fasta <file>]
 
-- Reads metadata only, through FASTag's own mzML, mzPeak and MGF readers;
-  writes no file and needs no `-in` or `-out`.
+- Reads metadata only, through FASTag's own mzML, mzPeak and MGF readers
+  (also gzip-compressed: `.mzML.gz`, `.mgf.gz`, from 1.24); writes no file
+  and needs no `-in` or `-out`.
 - Exit 0 whenever the file could be read, whatever it holds (raw DIA too:
   the probe never refuses); an unreadable file exits as a run would (3, 4 or
   5) with the reason on stderr.
+- Vendor input (1.24): a Thermo `.raw` or a Bruker `.d` / `.d.zip` that this
+  build can read is not probed. The probe exits 0 with the `probe` record
+  (`file_format` `Thermo RAW` or `Bruker TDF`, `status` `not_probed`, and a
+  `reason`), the `fasta` record with `-fasta`, and `end`; the other records
+  are absent, so their checks say "not checked". A build that cannot read the
+  format exits 6 with a message on stderr that starts "this build cannot
+  read", and prints nothing on stdout. Before 1.24 both exited 6.
 - stdout is JSON lines only, one object per line with a `record` key, first
   `{"record":"probe","format":1,...}`, last `{"record":"end"}`:
 
 | record | fields |
 |---|---|
-| `probe` | `format`, `version`, `input`, `file_format` (`mzML`, `mzPeak`, `MGF`) |
+| `probe` | `format`, `version`, `input`, `file_format` (`mzML`, `mzPeak`, `MGF`; `Thermo RAW`, `Bruker TDF` when not probed), `compression` (`gzip`, for a `.mzML.gz` or `.mgf.gz`; absent otherwise), `status` and `reason` (vendor input only: `not_probed`) |
 | `instrument` | `name`, `model` (CV names or null), `ms2_analyzer` (CV name of the analyser of the instrument configuration most MS2 reference, or null), `ms2_analyzer_from` (`spectra`, `run_default` or null), `ion_mobility` (`1/K0`, `drift`, `FAIMS` or null), `ms2_filter_itms`, `ms2_filter_ftms` (1.16.4: probed MS2 whose filter string names ITMS / FTMS) |
 | `spectra` | `ms1`, `ms2` (whole file), `ms2_probed`, `ms2_centroid`, `ms2_profile`, `ms2_type_unknown` (of the probed MS2) |
 | `activation` | `of`, `collisional`, `electron`, `hybrid`, `unknown` (the RunMeta activation classes, of the probed MS2) |

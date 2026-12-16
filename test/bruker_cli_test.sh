@@ -28,6 +28,10 @@ has() { if grep -q -- "$2" "$3"; then echo "  ok   $1"; else echo "  FAIL $1: '$
 rc=$?
 if grep -q "built without WITH_OPENTIMS" "$W/d.err"; then
   ck "no timsTOF support: refused with ILLEGAL_PARAMETERS (6)" "$rc" "6"
+  "$BIN" -probe_input "$FIX" > "$W/p.out" 2> "$W/p.err"
+  ck "no timsTOF support: -probe_input exits 6" "$?" "6"
+  ck "no timsTOF support: -probe_input message starts 'this build cannot read'" \
+     "$(grep -c '^this build cannot read Bruker timsTOF runs' "$W/p.err")" "1"
   [ $fail -eq 0 ] && echo "PASS (build without timsTOF support)"
   exit $fail
 fi
@@ -67,10 +71,11 @@ ck "trailing / same tags" "$(cmp -s "$W/d.tsv" "$W/s.tsv" && echo same)" "same"
 "$BIN" -in "$FIX" -out "$W/t1.tsv" -fragment_tolerance 20 -fragment_tolerance_unit ppm -threads 1 > /dev/null 2>&1
 ck "1 thread same tags" "$(cmp -s "$W/d.tsv" "$W/t1.tsv" && echo same)" "same"
 
-# The GUI modes do not read .d yet: a clear refusal.
-"$BIN" -probe_input "$FIX" > /dev/null 2> "$W/p.err"
-ck "-probe_input refused (6)" "$?" "6"
-has "-probe_input message" "does not read Bruker timsTOF runs" "$W/p.err"
+# The probe contract for vendor input (1.24): not probed, exit 0, a reason.
+"$BIN" -probe_input "$FIX" > "$W/p.out" 2> "$W/p.err"
+ck "-probe_input exit 0" "$?" "0"
+has "-probe_input status not_probed" '"file_format":"Bruker TDF","status":"not_probed","reason":"' "$W/p.out"
+has "-probe_input end record" '{"record":"end"}' "$W/p.out"
 
 # A plain compressed file is still refused as compressed.
 printf 'x' > "$W/run.mzML.zip"

@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **gzip-compressed mzML and MGF input** (`.mzML.gz`, `.mgf.gz`; D. Tabb's usability report, 2026-12-16). `-in`,
+  `-probe_input` and `-dump_spectrum` read them directly: the file is decompressed once, front to back, into memory
+  (zlib, no temporary file; several gzip members are one stream) and that text is read as the plain file is, by the
+  same reader and the file's own index, so every output is byte-identical to the plain file's at any `-threads`
+  (checked on every mzML and MGF fixture), except where the file's own name or path is recorded. The log says once,
+  on stderr, that the file was read this way. Names drop `.gz` (the `-usi_collection` run, the mzQC label, the run
+  metadata, the shortlist header); paths that must find the file keep it (the mzQC `inputFiles` entry,
+  `-recon_id_out`'s spectra data, the recorded parameters, the source file `-out_spectra` records for MGF input).
+  With `-out_spectra`, a `.mzML.gz` is loaded whole by OpenMS, as a plain mzML is read through OpenMS then. A
+  truncated or damaged file exits 3 before any output is opened ("the gzip stream ends early: the file is
+  truncated", "the gzip data are damaged"). Memory grows by the uncompressed size: on an Apple M4 Max, 8 threads,
+  tags only, medians of 5 runs, PXD000001_01.mzML (118 MB, 7,534 spectra; 36 MB as gzip) took 0.26 s and peaked at
+  115 MiB plain, 0.50 s and 226 MiB as `.mzML.gz`; an MGF of 100 copies of the Ecoli_MS2_small fixture (132 MB,
+  13,900 spectra; 53 MB as gzip) took 1.19 s and 124 MiB plain, 1.43 s and 250 MiB as `.mgf.gz`. The probe record
+  of a compressed file adds `"compression":"gzip"`. The desktop app does not offer compressed files yet.
+- **Mass-shift survey: decoys and the derived floor are said.** With a `-recon_fasta` (or `-fasta`) that holds
+  decoys (by `-shortlist_decoy_affix`) and no search hand-off, one warning gives their number, says they are placed
+  like targets, and gives the shortest placed tag derived from the database size with and without them. A database
+  large enough (above 54.5 M residues) to derive a floor above 8 under `-recon_min_length 0` gets a warning too.
+  Log text only: every output is unchanged.
+
+### Changed
+
+- **`-probe_input` on vendor input.** A Thermo `.raw` or Bruker `.d` / `.d.zip` that this build can read now exits 0
+  with the probe record (`"status":"not_probed"`, a `reason`), the `fasta` record with `-fasta`, and `end`; the file
+  is not opened. A build that cannot read the format exits 6 with a message that starts "this build cannot read".
+  Before, both exited 6.
+- **Compressed input refusals.** `.bz2` and `.zip` of mzML and MGF are still refused (exit 6), now with "FASTag reads
+  compressed spectra only as gzip-compressed mzML or MGF (.mzML.gz, .mgf.gz). Decompress it first."; a `.mzpeak.gz`
+  gets the same message instead of the mzPeak reader's "Not a zip archive", and a `.gz` name whose content is not
+  gzip is refused as such. The message for an unsupported input keeps its wording and adds the gzip forms.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in
