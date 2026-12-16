@@ -13,50 +13,77 @@ MODE:
             every label 'invalid' (not scored), design 'invalid'; counted on stderr.
   c_strict  v5, then every label a T1 run's search could not see is 'unseen'
   sentences no truth change: OUT_TSV lists, for every PXD of IN_TSV, each metadata sentence that holds a label form,
-            one row per form with the rule's verdict (named, or why not); a PXD without one gets one row. It holds
-            no FASTag result, for the optional blinded check of PREREG-silac-v6 section 3.3.
+            one row per form with the rule's verdict (named, or why not), each label PTM accession, and each
+            sentence that holds SILAC words (SILAC, isotope, 13C/15N, lysine/arginine) but no label form (verdict
+            'no label form'); a PXD without any of these gets one row. It holds no FASTag result, for the optional
+            blinded check of PREREG-silac-v6 section 3.3.
 The design column is recomputed: light-only (every label absent), labelled designs as before, else unresolved.
 
 Writes OUT_TSV, OUT_TSV.log (every change) and, in c_meta, OUT_TSV.v6c.tsv: one row per v6-c exclusion (run, label,
 what the search saw, the matched text, its kind and context, a snippet) and per INVALID run. A preregistration freezes
 that table with the truth record, before any held-out FASTag run.
 
-Label names in the metadata (design_matches(); review round 3, 2026-12-16: a sentence rule, no character windows)
- 1. Sentences. Each text field and each identified PTM name is split into sentences (sentence_spans()): at line
-    breaks, at ';' and at '.', '!' or '?' before white space, never inside matched brackets (a parenthesis stays with
-    its sentence) and not after an abbreviation or a single letter ('e.g.', 'cat. no.', 'E. coli'). Every check
-    below looks only inside one sentence.
- 2. Strong forms name a label by themselves: isotope names (13C6 15N2 [lysine], 13C6 15N4 [arginine], arginine 13C6,
-    13C6-arginine, Lys-d4, 4,4,5,5-D4, 2H(4), U-13C-15N-lysine, ...), the exact masses 8.0142 and 10.0083, and a mass
-    shift on a lysine/arginine word or K/R ("heavy lysine (+8)", "lysine (+8.0141)", "K+8", "+10 Da Arg",
-    "+10.008 Da on arginine"; the integer or a value within 0.01 of 4.0251/8.0142 on K, 6.0201/10.0083 on R).
- 3. Weak forms need (a) SILAC context in the same sentence and (b) a partner. Weak forms are K/R tokens (K4, K8,
-    R6, R10; glued K8R10 is two tokens), lysine/arginine with a number (Lys8, lysine 8, Arg10, arginine 10) and the
-    mass 10.008.
-    (a) SILAC context: "SILAC" (or the name spelled out); a label state tied to a lysine/arginine word or K/R token
-        ("heavy lysine", "heavy (K8, R10)", "light K0R0", '"heavy" = lysine 8') or "(heavy)"/"(medium)"/"(light)";
-        13C/15N within 40 characters of a lysine/arginine word or K/R token; "labelled/labeled with|using|by|as" + a
-        lysine/arginine word or K/R token; a mass shift on K/R (2.). For a token in a K/R pair (below) also: the
-        words label(s), channel(s), multiplicity (not "of infection") or N-plex in the sentence ("the arginine R10
-        and lysine K8 labels", "channel 2 (Arg6, Lys4)"), or K0/R0 (Lys0/Arg0) in the pair, which only SILAC
-        writes (residue numbers start at 1).
-    (b) Partner: tokens joined by ',', '/', 'and', 'or', brackets, label states or amino-acid words form a list; a K/R
-        token needs a SILAC token of the other residue in its list ("K8 and R10", "R10/K8", "K0R0 / K8R10",
-        "lysine (K8) and arginine (R10)"), or a lysine/arginine word right next to it ("heavy arginine (R10)"), or a
-        concentration right next to it ("100 mg/l R10"). Lys8/Arg10/lysine 8/10.008 carry their own amino acid or
-        mass and need (a) only. They are not strong: Lys4/Lys8 are also residue numbers ("H3 Lys4", "Lys8 of the
-        protein").
-    A pair needs (a) as well: "Samples K8 and R10 were pooled" names nothing. A bare R10 or K8 without a partner is
-    not named, even in SILAC text: R10 is also RPMI + 10 % FCS ("in R10", "R10 (10% FCS)", "R10 medium"), K8 keratin 8
-    and many antibody, clone and sample names. Known limit, as are bare one-residue lists ("K4 and K8").
- 4. Negatives veto a form inside the sentence: a list with a K/R number no SILAC label has (a residue list: histone
-    marks "K5, K8, K12 and K16", keratins K8/K18); a histone or modification right before ("H3 K4", "H3 lysine 4",
-    "acetylation at K8") or after ("lysine 4 of histone H3", "Lys8 acetylation"); antibody and protein names
-    ("anti-K8", "keratin K8", "Fab R6", "R10 heavy chain", "antibodies R10 and K8"); sample, patient, clone, donor,
-    replicate (and similar) names, singular or plural, directly before ("replicate R10", "Samples K8 and R10"; not
-    "samples (K8, R10)"); a time or unit after ("arginine 6 h", "R10 min", "10.008 mm"); the R6/2 mouse line;
-    mTRAQ/dimethyl reagent names before an isotope form ("mTRAQ:13C(6)15N(2)", "Dimethyl:2H(4)"). Strong forms are
-    vetoed only by the reagent and unit negatives.
+Label names in the metadata (design_matches(); review round 4, 2026-12-16: one sentence at a time, and every weak form
+needs a tie). Every check looks inside one sentence; no character window crosses a sentence end.
+ 1. Sentences (sentence_spans()). Each text field and each identified PTM name is split at line breaks, at ';' before
+    white space ('Arg10;Lys8' stays one sentence), and at '.', '!' or '?' before white space; never inside matched
+    brackets. After a '.' that ends an abbreviation which runs on ('e.g.', 'cat. no.', 'approx.') it does not split.
+    After a single letter, 'al.', 'wt.' or 'Inc.' it splits only when the next word starts upper-case as written
+    ('solvent B. Histone' and 'Ong et al. The' split, 'E. coli' does not); text given in lower case only never
+    splits there.
+ 2. Strong forms name a label by themselves:
+    - isotope names: 13C6 15N2 (Lys8) and 13C6 15N4 (Arg10) anywhere, also with purities between ('13C6, 99%; 15N2,
+      99%'), 'U-' prefixes and Unicode digits; 4,4,5,5-D4 and 2H(4) (Lys4); 13C6 with 14N4 (Arg6);
+    - an isotope unit tied to an amino acid (_iso_forms()): right after a lysine/arginine word (salts and brackets
+      between: 'L-Arginine-HCl, 13C6', 'L-Lysine:2HCl (13C6, 99%; 15N2, 99%)', 'L-lysine-2H4'), right before one
+      ('13C6-labelled arginine', 'deuterated (D4) L-lysine', '15N4,13C6-arginine') or before '(K)'/'(R)'
+      ('Label:13C(6) (R)'). The label follows from residue and isotopes: lysine + D4 = Lys4, + 13C6 15N2 = Lys8 (+ 13C6
+      alone = Lys6, none of the four); arginine + 13C6 (14N4) = Arg6, + 13C6 15N4 = Arg10. A unit belongs to one
+      amino acid: 'lysine (13C6), arginine' names nothing; on a word with a number it must name that number's label
+      ('13C6-Arg6' names Arg6, '13C6-Arg10' nothing);
+    - the exact masses 4.0251, 8.0142 and 10.0083;
+    - a mass shift tied to a residue (_mass_forms()): a lysine/arginine word or K/R, then the mass ('lysine (+8)',
+      'Lys4 (+4.0251 Da)', 'K+8', 'K +4.0251', 'K (4.025107)'), or the mass, then the residue ('+10 Da Arg', '+4.0251
+      Da on K', '8.0142 daltons for lysine', '4.025107 (K)'), or a DIA-NN channel ('KR,4.025107:6.020129': K, then R).
+      Integers need '+' or 'Da'; a mass without either needs three decimals. 6.0201 on K is Lys6.
+ 3. Weak forms are K/R tokens (K4, K8, R6, R10; glued K8R10 is two tokens) and lysine/arginine with a number (Lys8,
+    Lys-8, lysine 8, Arg10, arginine 10); every one of them is also a residue number, a clone, sample or antibody
+    name. A weak form names its label only with (a) label words in its sentence and (b) a tie of its own:
+    (a) label words (CTX_V): SILAC (or the name spelled out), isotope(s), 13C/15N, a label state (light, medium,
+        intermediate, heavy; not heavy/light chain), label/labelled/labelling (not label-free), incorporation,
+        channel(s), multiplicity (not of infection), N-plex, amino acid(s), medium/media, DMEM/RPMI, a mass shift on
+        K/R; for a K/R pair also K0/R0 in its list.
+    (b) a tie:
+        - a pair: a SILAC token of the other residue in its list ('K8 and R10', 'Arg10;Lys8', 'Lys8 (+8.014 Da) and
+          Arg10');
+        - a set (Lys/Arg words only): a token of the same residue with another SILAC number in its list ('Lys4 and
+          Lys8', 'Lys0/Lys8'; bare 'K4 and K8' is not, as keratins K4/K8 are common);
+        - an annotation right next to it: a label state before ('heavy R10', 'heavy arginine (R10)', '"heavy" =
+          Lysine 8', 'heavy amino acid Lys8'; 'medium' only with a label or amino-acid word, as in 'medium lysine
+          (K4)', because 'Medium: R10' is RPMI) or in brackets after ('R10 (heavy)'); a label word ('labelled with K8',
+          'K8R10-labeled', 'Lys8 as heavy label', 'labels Arg10'); a concentration ('146 mg/L Lys8', '100 mg/l K8');
+          an isotope unit or mass after it that names the same label ('Lysine 4 [4,4,5,5-D4]', 'Arginine 6 [13C6]',
+          'Lys8 (+8.014 Da)').
+        A lysine/arginine word alone is no tie: 'H3 lysine K4', 'methylated lysine (K4)' and 'lysine 4 of histone H3'
+        are residue numbers.
+    Lists: tokens joined by ',', '/', ';', 'and', 'or', brackets, label states, amino-acid words or concentrations
+    (at most LIST_GAP characters), skipping bracket groups without a token ('K8 (Cambridge Isotope Laboratories) and
+    R10 (Cambridge Isotope Laboratories)'); a list stays at one bracket depth ('K562 (K8R10)' is two lists).
+    The mass 10.008 (three decimals, Arg10) needs (a) only.
+ 4. Negatives veto a form inside its sentence:
+    - weak forms: a list with a K/R number no SILAC label has (a residue list: 'K5, K8, K12 and K16', keratins
+      K8/K18); a histone or modification before ('H3 K4', 'H3 at lysine 4', 'H4 lysine K8', 'acetylation at K8',
+      'methylated lysine (K4)') or after ('lysine 4 of histone H3', 'Lys8 acetylation', 'Lys4-me3',
+      'Lys4-trimethylated'); antibody and protein names ('anti-K8', 'keratin K8', 'Fab R6', 'R10 heavy chain',
+      'antibodies R10 and K8'); sample, patient, clone, donor, replicate (and similar) names, singular or plural,
+      directly before ('replicate R10', 'Samples K8 and R10'; not 'samples (K8, R10)'); a time or unit after
+      ('arginine 6 h', 'R10 min', '10.008 mm'); the R6/2 mouse line; mTRAQ/dimethyl right before;
+    - every form: a form on lysine 'and N-termini' after it is a chemical label ('+4 Da on lysine and N-termini');
+    - strong forms: a time or unit after, and a chemical label reagent anywhere in the sentence (REAGENT: mTRAQ,
+      ICPL, dimethyl labels, reductive (di)methylation, Succinyl:, succinic anhydride), whose Unimod names and mass
+      shifts use the same notation ('mTRAQ D8 (13C6 15N2)', 'Dimethyl:2H(4)', 'ICPL:2H(4)', '+4 Da on lysine').
+ 5. PTM accessions (ACC_LABEL): PRIDE cuts PSI-MOD names at a comma (MOD:00582, 13C6 15N2 lysine, is stored as
+    '6x(13)C'), so a label accession names its label (strong, after the text's names).
  Lys6 (13C6 lysine, K+6.0201) is no label of FASTag's four (v5: other_label); K6/Lys6 only serves as a partner.
 
 PRIDE metadata that is missing, unreadable, not a JSON object, or a JSON without any of title, projectDescription,
@@ -68,64 +95,98 @@ LABELS = ("Lys4", "Arg6", "Lys8", "Arg10")
 TEXT_FIELDS = ("title", "projectDescription", "sampleProcessingProtocol", "dataProcessingProtocol")
 TOKEN_LABEL = {("k", 4): "Lys4", ("k", 8): "Lys8", ("r", 6): "Arg6", ("r", 10): "Arg10"}
 SILAC_NUM = {"k": (0, 4, 6, 8), "r": (0, 6, 10)}  # numbers a SILAC lysine/arginine carries (K6 = Lys6: partner only)
-SHIFT = {"k": (("Lys4", 4.025107), ("Lys6", 6.020129), ("Lys8", 8.014199)),  # Lys6: SILAC context only
+SHIFT = {"k": (("Lys4", 4.025107), ("Lys6", 6.020129), ("Lys8", 8.014199)),  # Lys6: label words only
          "r": (("Arg6", 6.020129), ("Arg10", 10.008269))}
-ISO_NEAR = 40   # characters between 13C/15N and a lysine/arginine word or K/R token, (a)
-LIST_GAP = 30   # characters between two tokens of one list, (b)
+# 5. Label PTM accessions: PSI-MOD (DiffMono and Origin of PSI-MOD.obo) and Unimod. Label:13C(6) (UNIMOD:188,
+# MOD:00544) is Arg6 or Lys6 and names nothing.
+ACC_LABEL = {"MOD:00942": "Lys4", "MOD:01331": "Arg6", "MOD:00582": "Lys8", "MOD:00587": "Arg10",
+             "UNIMOD:481": "Lys4", "UNIMOD:259": "Lys8", "UNIMOD:267": "Arg10"}
+LIST_GAP = 30     # characters between two tokens of one list, bracket groups left out, 3.
+BRACKET_MAX = 60  # a bracket group without a token that a list skips ('(Cambridge Isotope Laboratories)'), 3.
+ISO_GAP = 24      # characters between two isotope specs of one unit ('13C6, 99%; 15N2'), 2.
 
-# 2. Strong forms (pattern order sets the order of the matches a label reports).
+DASH = "\\-–‐‑"
+STATE = r"(?:light|medium|intermediate|heavy)"
+TIE_STATE = r"(?:medium|intermediate|heavy)"  # a state that ties a label token (light is unlabelled)
+NOT_CHAIN = r"(?![\s\-]*(?:(?:and|or|/)[\s\-]*(?:heavy|light)[\s\-]*)?chains?\b)"  # heavy/light chain: antibodies
+LR = r"(?<![a-z])(?:l-)?(?:lysines?|arginines?|lys|arg)(?![a-z]|-[cn]\b|\s*-\s*(?:free|deficient|depleted|starv))"
+LRW = r"(?:l-)?(?:lysines?|arginines?|lys|arg)"  # an amino-acid word inside a tie
+AA_WORD = re.compile(r"(?<![a-z])(?:l-)?(lysines?|arginines?|lys|arg)(?![a-z]|-[cn]\b|\s*-\s*(?:free|deficient|"
+                     r"depleted|starv))")
+CONC = r"\d+(?:[.,]\d+)?\s*(?:(?:mg|µg|μg|ug|g|ng)\s*/\s*(?:l|ml|dl)\b|(?:mm|µm|μm|um)\b)"
+
+# 2. Strong forms (pattern order sets the order of the matches a label reports; isotope units rank 10, masses 50).
 STRONG = {
-    "Lys4": [r"4,4,5,5[\s\-–]*d4", r"\blys(?:ine)?[\s-]*\(?d4\)?(?![\d.])", r"\bd4[\s-]*(?:l-)?lys", r"2h\(4\)"],
-    "Arg6": [r"13c\(?6\)?\)?\s*\(r\)",
-             r"\barg(?:inine)?\s*[\[(]?\s*13c\s*\(?6\)?\s*[\])]?(?![\s,/\-]*1[45]n)",
-             r"13c\s*\(?6\)?\s*[\])]?(?![\s,/\-]*15n)[\s,/\-]*(?:14n\s*\(?4\)?)?[\s,/\-]*(?:l-)?arg"],
-    "Lys8": [r"13c\s*\(?6\)?[\s,/\-]*15\s*n\s*\(?2\)?", r"¹³c₆[\s\-–]*¹⁵n₂", r"(?<![\d.])8\.014[12]",
-             r"u-?13c\w*[\s,\-]*u?-?15n\w*[\s,\-]*(?:l-)?lys", r"lys\w*[\s\-]*u?13c6?[\s,\-]*u?15n2"],
-    "Arg10": [r"13c\s*\(?6\)?[\s,/\-]*15\s*n\s*\(?4\)?", r"¹³c₆[\s\-–]*¹⁵n₄", r"(?<![\d.])10\.008[23]",
-              r"u-?13c\w*[\s,\-]*u?-?15n\w*[\s,\-]*(?:l-)?arg", r"arg\w*[\s\-]*u?13c6?[\s,\-]*u?15n4"],
+    "Lys4": [r"4,4,5,5[\s\-–‐‑]*d4", r"2h\(4\)", r"(?<![\d.])4\.0251"],
+    "Arg6": [],
+    "Lys8": [r"13c\s*\(?6\)?[\s,/\-]*15\s*n\s*\(?2\)?", r"¹³c₆[\s\-–]*¹⁵n₂", r"(?<![\d.])8\.014[12]"],
+    "Arg10": [r"13c\s*\(?6\)?[\s,/\-]*15\s*n\s*\(?4\)?", r"¹³c₆[\s\-–]*¹⁵n₄", r"(?<![\d.])10\.008[23]"],
 }
 STRONG_RE = {L: [re.compile(p) for p in ps] for L, ps in STRONG.items()}
-# Mass shift on a residue: lysine (+8), lysine (+8.0141), K+8, R(+10); +10 Da Arg, 8.0142 daltons for lysine.
-NUM = r"(\d{1,2}(?:\.\d+)?)(?![\d.])"
-RES_MASS = re.compile(r"(?<![a-z0-9])(?:l-)?(lysine|lys|arginine|arg)\s*[\(\[]?\s*\+\s*" + NUM)
-KR_MASS = re.compile(r"(?<![a-z0-9])([kr])\(?\+" + NUM)
-MASS_RES = re.compile(r"(?<![\d.])\+?(\d{1,2}(?:\.\d+)?)\s*(?:da|daltons?)\s+(?:(?:on|at|for|of)\s+)?(?:heavy\s+)?"
-                      r"(?:l-)?(lysine|lys|arginine|arg)(?![a-z]|-[cn]\b)")
+U = r"(?:(?<![a-z0-9])u[" + DASH + r"]?)"
+ISO_SPEC = re.compile(  # one isotope spec: 13C6 (c), U-13C (c, no count), 15N2/15N4 (n), 15N without count (n 'u':
+    # uniform, 2 on lysine, 4 on arginine), 14N4 (x), D4 (d)
+    r"(?P<c6>" + U + r"?(?<![\d.])(?:13|¹³)\s?c\s?(?:\(\s?6\s?\)|6(?!\d)|6(?=1[45]\s?n)|₆))"
+    r"|(?P<cu>" + U + r"(?:13|¹³)c(?![\d₀-₉]|\s?\(?\s?\d))"
+    r"|(?P<n>" + U + r"?(?:(?<![\d.])|(?<=c6)|(?<=\(6\)))(?:15|¹⁵)\s?n\s?(?:\(\s?(?P<n1>[24])\s?\)|(?P<n2>[24])(?!\d)|"
+    r"(?P<n3>[₂₄])))"
+    r"|(?P<nu>" + U + r"?(?<![\d.])(?:15|¹⁵)n(?![\d₀-₉a-z]|\s?\(?\s?\d))"
+    r"|(?P<x>(?<![\d.])14\s?n\s?(?:\(\s?(?P<x1>[24])\s?\)|(?P<x2>[24])(?!\d)|(?P<x3>[₂₄]))?(?!\d))"
+    r"|(?P<d>(?<![a-z0-9])(?:d|2h|²h)\s?(?:\(\s?4\s?\)|4(?!\d)|₄))")
+ISO_FILL = re.compile(r"(?:[\s,;/+&·:" + DASH + r"]|\band\b|\(\s*\d{2,3}(?:[.,]\d+)?\s*%\s*\)|\d{2,3}(?:[.,]\d+)?\s*%|"
+                      r"\d{2}\s*[\-–]\s*\d{2,3}\s*%)*")  # between the specs of a unit: separators, 'and', purities
+SALT = r"(?:[\s" + DASH + r"·:]*(?:mono|di)?(?:2\s?hcl|hcl|hydrochloride))?"
+ISO_AFTER_W = re.compile(SALT + r"[\s" + DASH + r",:·(\[]*(?:4,4,5,5[\s" + DASH + r"]*)?")  # word, then its unit
+ISO_BEFORE_W = re.compile(r"[\])]?[\s" + DASH + r"]*(?:(?:labell?ed|labeled|deuterated)[\s" + DASH + r"]+)?"
+                          r"(?=(?:l-)?(?:lysines?|arginines?|lys|arg)(?![a-z]|-[cn]\b))")  # unit, then its word
+ISO_RES = re.compile(r"\s*\(\s*([kr])\s*\)")  # unit, then '(K)' / '(R)'
+# Mass shift on a residue: lysine (+8), Lys4 (+4.0251), K+8, K (4.025107); +10 Da Arg, 4.025107 (K); KR,a:b.
+NUM = r"(\d{1,2}(?:\.\d+)?)(?!\d|\.\d)"
+MASS_WORD = re.compile(r"(?<![a-z0-9])(?:l-)?(lysine|lys|arginine|arg)(?:[\s\-]?\d{1,2})?\s*[\(\[]?\s*(\+)?\s*" + NUM)
+MASS_LETTER = re.compile(r"(?<![a-z0-9.,])([kr])\s*(?:[\(\[:]\s*)?(\+)?" + NUM)
+MASS_BEFORE = re.compile(r"(?<![\d.])(\+)?(\d{1,2}(?:\.\d+)?)(?!\d|\.\d)\s*(?:(da\b|daltons?\b)\s*(?:(?:on|at|for|of)\s+)?"
+                         r"(?:heavy\s+)?(?:l-)?(lysine|lys|arginine|arg|[kr])(?![a-z0-9]|-[cn]\b)|\(\s*([kr])\s*\))")
+MASS_CHANNEL = re.compile(r"(?<![a-z0-9])(kr|rk|k|r),\s*" + NUM + r"(?::" + NUM + r")?")
 WEAK_MASS = re.compile(r"(?<![\d.])10\.008(?!\d)")  # Arg10, 3 decimals
 
-# 3. Tokens and the SILAC context. LR: a lysine/arginine word (not Lys-C, Arg-C, Lys-N, lysate, lysis, arginine-free).
-STATE = r"(?:light|medium|intermediate|heavy)"
-LR = r"(?<![a-z])(?:l-)?(?:lysines?|arginines?|lys|arg)(?![a-z]|-[cn]\b|\s*-\s*(?:free|deficient|depleted|starv))"
-LYS = r"(?<![a-z])(?:l-)?(?:lysines?|lys)(?![a-z]|-[cn]\b|\s*-\s*(?:free|deficient|depleted|starv))"
-ARG = r"(?<![a-z])(?:l-)?(?:arginines?|arg)(?![a-z]|-[cn]\b|\s*-\s*(?:free|deficient|depleted|starv))"
-KRT = r"(?<![a-z0-9])[kr]\d{1,2}(?!\d)"  # a K/R token inside a context pattern (K8, the k8 of k8r10)
+# 3. Tokens, label words and ties.
+KRT = r"(?<![a-z0-9])[kr]\d{1,2}(?!\d)"
 BARE_RUN = re.compile(r"(?<![a-z0-9])(?:[kr]\d{1,3})+(?![a-z0-9]|[.,]\d)")  # K8, R10, K8R10, K0R0, K18
 BARE_ONE = re.compile(r"([kr])(\d{1,3})")
-AA_TOK = re.compile(r"(?<![a-z0-9])(?:l-)?(lysines?|lys|arginines?|arg)[\s\-]?(?:\(?d\)?)?[\s\-]?(\d{1,3})"
-                    r"(?![a-z0-9]|[.,]\d)")  # Lys8, lysine 8, Lys-8, Arg10, arginine 10 (not 'lys 4,4,5,5-d4')
-Q = r"[\s\-–(\[:=“”\"'‘’]*"
-ISO = r"(?:(?<!\d)13c(?![a-z])|(?<!\d)15\s?n(?![a-z])|¹³c|¹⁵n)"
-CTX = [  # (a), the sentence: (name, pattern)
-    ("silac", re.compile(r"silac|stable[\s-]+isotope[\s-]+label\w*\s+(?:by|with|of|using)\s+amino\s+acids|"
-                         r"amino\s+acids\s+in\s+cell\s+culture")),
-    ("state", re.compile(r"\b" + STATE + r"\b" + Q + r"(?:(?:isotopes?|isotopic|stable|labell?ed|labeled|silac|"
-                         r"amino\s+acids?|media|medium)" + Q + r"){0,2}(?:" + LR + "|" + KRT + ")")),
-    ("state", re.compile(r"\(\s*[“”\"'‘’]?" + STATE + r"[“”\"'‘’]?\s*\)")),
-    ("13c/15n", re.compile(ISO + ".{0,%d}?(?:" % ISO_NEAR + LR + "|" + KRT + ")|(?:" + LR + "|" + KRT + ").{0,%d}?"
-                           % ISO_NEAR + ISO)),
-    ("labelled with", re.compile(r"label(?:l?ed|l?ing|s)?\s+(?:with|using|by|as)\b.{0,40}?(?:" + LR + "|" + KRT + ")")),
+AA_TOK = re.compile(r"(?:(?<![a-z0-9])|(?<=lys\d)|(?<=arg\d)|(?<=lys\d\d)|(?<=arg\d\d))(?:l-)?(lysines?|lys|arginines?|arg)[\s\-]?(?:\(?d\)?)?[\s\-]?(\d{1,3})"
+                    r"(?!(?!lys|arg)[a-z0-9]|[.,]\d)")  # Lys8, lysine 8, Lys-8, Arg10, arginine 10 (not 'lys 4,4,5,5-d4')
+Q = r"[\s\-–‐‑(\[:=“”\"'‘’]*"
+CTX_V = re.compile(  # (a) label words
+    r"silac|stable[\s\-]+isotope|amino\s+acids?\s+in\s+cell\s+culture|isotop\w*|(?<!\d)13\s?c(?![a-z])|"
+    r"(?<!\d)15\s?n(?![a-z])|¹³c|¹⁵n|\b(?:light|medium|media|intermediate|heavy)\b" + NOT_CHAIN + r"|"
+    r"\blabel(?:s|l?ed|l?ing)?\b(?![\s\-]*free)|\bincorporat\w*|\bchannels?\b|\bmultiplicity\b(?!\s+of\s+infection)|"
+    r"\b\d+[\s\-]?plex\b|\b(?:duplex|triplex)\b|\b(?:dmem|rpmi)\b|\bamino\s+acids?\b")
+CONC_RE = re.compile(CONC)  # (a) for a pair or set only: a concentration in the sentence ('added at 146 and 84 mg/L')
+FILLER = r"(?:isotopes?|isotopic(?:ally)?|stable|labell?ed|labeled|labels?|silac|amino\s+acids?|states?|conditions?)"
+TIE_BEFORE = [  # (b) annotations right before a token; the string ends where the token starts
+    ("state", re.compile(r"\b(?:(?:intermediate|heavy)" + NOT_CHAIN + r"(?:" + Q + FILLER + r"){0,2}(?:" + Q +
+                         LRW + r")?|medium(?:(?:" + Q + FILLER + r"){1,2}(?:" + Q + LRW + r")?|(?:" + Q + FILLER +
+                         r"){0,2}" + Q + LRW + r"))" + Q + r"$")),
+    ("label word", re.compile(r"\blabel(?:l?ed|l?ing)\s+(?:with|using|by)\s+(?:(?:the|a)\s+)?(?:" + TIE_STATE + r"[\s\-]+)?"
+                              r"(?:" + FILLER + r"\s+){0,2}(?:" + LRW + r")?" + Q + r"$|\blabels?\s*[:=]?\s*$")),
+    ("concentration", re.compile(CONC + r"\s*(?:of\s+)?(?:" + LRW + Q + r")?$")),
 ]
-LABELSET = re.compile(r"\b(?:labels?|channels?|multiplicity(?!\s+of\s+infection)|\d+-?plex)\b")  # (a) for a K/R pair
+TIE_AFTER = [  # (b) annotations right after a token
+    ("state", re.compile(r"^\s*\(\s*[“”\"'‘’]?" + TIE_STATE + r"[“”\"'‘’]?\s*\)|^\s*as\s+(?:(?:the|a)\s+)?(?:" + TIE_STATE +
+                         r"\s+)?(?:silac\s+)?labels?\b")),
+    ("label word", re.compile(r"^[\s" + DASH + r"]*(?:labell?(?:ed|ing)|labeled|labels?)\b(?![\s\-]*free)")),
+    ("concentration", re.compile(r"^\s*[(\[,:]?\s*(?:at\s+)?" + CONC)),
+]
+TIE_AFTER_ISO = re.compile(r"^\s*[(\[]?\s*(?:4,4,5,5[\s" + DASH + r"]*)?")  # then an isotope unit of the same label
+TIE_AFTER_MASS = re.compile(r"^\s*[(\[]?\s*(\+)?\s*" + NUM + r"\s*(da\b|daltons?\b)?")  # a mass of the same label
 GAP_RE = re.compile(r"(?:[\s,/:;&+()\[\]{}'\"“”‘’=\-–]|\band\b|\bor\b|\bvs\b\.?|\bversus\b|\b" + STATE + r"\b|"
-                    + LR + r")*")
-ADJ = r"[\s()\[\]{}\-–,:'\"“”‘’=]*(?:(?:" + STATE + r"|labell?ed|labeled)[\s()\[\]{}\-–,:'\"“”‘’=]*)?"
-CONC = r"\d+(?:[.,]\d+)?\s*(?:(?:mg|µg|μg|ug|g|ng)\s*/\s*(?:l|ml|dl)\b|(?:mm|µm|μm|um)\b)"
-ADJ_AA = {"k": (re.compile(LYS + ADJ + "$"), re.compile("^" + ADJ + LYS)),
-          "r": (re.compile(ARG + ADJ + "$"), re.compile("^" + ADJ + ARG))}
-ADJ_CONC = (re.compile(CONC + r"\s*(?:of\s+)?$"), re.compile(r"^\s*[(\[,:]?\s*(?:at\s+)?" + CONC))
+                    + LR + r"|" + CONC + r")*")
+BRACKET_GROUP = re.compile(r"[(\[][^()\[\]]{0,%d}[)\]]" % BRACKET_MAX)
 
-# 4. Negatives: before (the sentence up to the form or list) and after (from its end).
-PTM = r"(?:mono|di|tri)?(?:acetyl|methyl|ubiquit|ubiquityl|sumoyl|phosphoryl|crotonyl|succinyl|lactyl|hydroxyl)\w*"
+# 4. Negatives: before (the sentence up to the form or list) and after (from its end); REAGENT: the whole sentence.
+PTM = (r"(?:mono|di|tri)?(?:acetyl|methyl|ubiquit|ubiquityl|sumoyl|phosphoryl|crotonyl|succinyl|lactyl|hydroxyl)"
+       r"(?!\w*om(?:es?|ics)\b)\w*")  # not an -ome word ('K8/R10 ubiquitylome')
+HIST = r"(?:histones?\s+)?(?:h[1-4]|h2[ab]|h1\.\d|h3\.[1-3]|histones?)"
 SAMPLE = (r"samples?|replicates?|reps?|runs?|fractions?|patients?|donors?|subjects?|individuals?|participants?|"
           r"clones?|lines?|strains?|isolates?|mice|mouse|animals?|batch(?:es)?|plates?|wells?|tubes?|lanes?|slides?|"
           r"days?|weeks?|biops(?:y|ies)|specimens?")
@@ -133,25 +194,38 @@ NEG_BEFORE = [
     ("antibody/protein name", re.compile(r"\b(?:anti|keratins?|cytokeratins?|krt|antibod(?:y|ies)|mabs?|fabs?|scfvs?|"
                                          r"nanobod(?:y|ies)|igg\d?|hybridomas?|clones?)\W{0,3}$")),
     ("sample name", re.compile(r"\b(?:" + SAMPLE + r")\s*(?:#|no\.?|nr\.?|:)?\s*$")),
-    ("histone/residue position", re.compile(r"(?:\b(?:histones?|h[1-4]|h2[ab]|h1\.\d)\W{0,3}|\b" + PTM +
+    ("histone/residue position", re.compile(r"(?:\b" + HIST + r"\W{0,3}(?:(?:at|on|of)\s+)?|\b" + PTM +
                                             r"\s+(?:(?:at|of|on)\s+)?|\b(?:mutat\w*|mutants?|residues?|positions?|"
-                                            r"sites?|substitut\w*)\s+(?:(?:at|of|on)\s+)?)$")),
+                                            r"sites?|substitut\w*)\s+(?:(?:at|of|on)\s+)?)(?:" + LRW +
+                                            r"[\s(\[]{0,3})?$")),
     ("reagent", re.compile(r"\b(?:mtraq|dimethyl)\W{0,3}$")),
 ]
 NEG_AFTER = [
+    ("chemical label", re.compile(r"^\s*(?:and|,|/|&)\s*(?:the\s+|free\s+)?(?:peptide\s+|protein\s+)?(?:n[\s\-]?term|"
+                                  r"amino[\s\-]?termin|α-amin)")),  # '+4 Da on lysine and N-termini'
     ("time/unit", re.compile(r"^\s*(?:h|hrs?|hours?|min|mins|minutes?|secs?|seconds?|d|days?|wks?|weeks?|months?|"
-                             r"mm|µm|μm|um|cm|nm|ml|µl|μl|ul|mg|µg|μg|ug|ng|g|kda|°c?|%|ppm|mol)(?![a-z0-9\-])")),
+                             r"s|mm|µm|μm|um|cm|nm|ml|µl|μl|ul|mg|µg|μg|ug|ng|g|kda|°c?|%|percent|ppm|[mµμn]?mol)(?![a-z0-9\-])")),
     ("antibody/protein name", re.compile(r"^[\s,\-]*(?:(?:heavy|light)[\s\-]*(?:(?:and|or|/)[\s\-]*(?:heavy|light)"
                                          r"[\s\-]*)?chains?\b|chains?\b|antibod|mabs?\b|fabs?\b|igg)")),
     ("mouse line", re.compile(r"^(?:/2\b|\s*(?:mice|mouse|transgenic)\b)")),
-    ("histone/residue position", re.compile(r"^\s*(?:(?:of|on|in)\s+(?:the\s+)?(?:histones?|h[1-4]|h2[ab])\b|" + PTM +
-                                            r"|sites?\b|residues?\b)")),
+    ("histone/residue position", re.compile(r"^(?:\s*(?:of|on|in)\s+(?:the\s+)?(?:histones?|h[1-4]|h2[ab])\b|"
+                                            r"[\s\-]*(?:(?:were|was|are|is|being)\s+)?(?:" + PTM +
+                                            r"|(?:me[1-3]|ac|ph|ub|cr)\b|sites?\b|residues?\b))")),
 ]
-STRONG_NEG = ("reagent", "time/unit")
+REAGENT = re.compile(r"\bmtraq|\bicpl|\bdimethyl(?=\s*[:(]|[\s\-]*label|[\s\-]*tag)|" + STATE + r"[\s\-]+dimethyl|"
+                     r"reductive\s+(?:di)?methyl|\bsuccinyl\s*:|succinic\s+anhydride")
+CAND = re.compile(r"silac|isotop|(?<!\d)13\s?c(?![a-z])|(?<!\d)15\s?n(?![a-z])|¹³c|¹⁵n|" + LR)  # sentences mode
 
 ABBREV = {"e.g", "i.e", "cf", "ca", "approx", "appr", "vs", "fig", "figs", "no", "nos", "nr", "cat", "ref", "refs",
-          "al", "resp", "conc", "vol", "wt", "sp", "spp", "var", "subsp", "suppl", "eq", "ver", "st", "pp", "dr", "prof"}
+          "resp", "conc", "vol", "sp", "spp", "var", "subsp", "suppl", "eq", "ver", "st", "pp", "dr", "prof"}
+ABBREV_CASE = {"al", "wt", "inc", "ltd", "co", "corp"}  # end a sentence before an upper-case word, like one letter
 OPEN, CLOSE = "([{", ")]}"
+
+
+def _lower(t):
+    """t in lower case, one character for one (positions stay valid)."""
+    low = t.lower()
+    return low if len(low) == len(t) else "".join(c.lower() if len(c.lower()) == 1 else c for c in t)
 
 
 def _inside_brackets(txt, a, b):
@@ -174,11 +248,13 @@ def _inside_brackets(txt, a, b):
     return out
 
 
-def sentence_spans(txt, pieces=None):
-    """Sentences of txt as (start, end): each piece (start, end) apart (default: all of txt); within one, a sentence
-    ends at a line break, at ';', or at '.', '!' or '?' followed by white space, unless inside matched brackets or,
-    for '.', after an abbreviation or a single letter. A sentence that starts lower-case is still a sentence (PRIDE
-    text often does): when in doubt the rule splits, which can lose context but never lends it."""
+def sentence_spans(txt, pieces=None, case=None):
+    """Sentences of the lower-case txt as (start, end): each piece (start, end) apart (default: all of txt); within one,
+    a sentence ends at a line break, or at ';', '.', '!' or '?' followed by white space, unless inside matched
+    brackets. A '.' after an ABBREV word ends none; after a single letter or an ABBREV_CASE word it ends one only when
+    case (txt as written, same length) shows an upper-case letter next. A sentence that starts lower-case is still a
+    sentence (PRIDE text often does): when in doubt the rule splits, which can lose context but never lends it."""
+    if case is not None and len(case) != len(txt): case = None
     out = []
 
     def add(s, e):
@@ -197,13 +273,15 @@ def sentence_spans(txt, pieces=None):
             for k in range(la, lb):
                 ch = txt[k]
                 if inside[k - la] or ch not in ".;!?": continue
-                if ch != ";":
-                    if k + 1 < lb and not txt[k + 1].isspace(): continue
+                if k + 1 < lb and not txt[k + 1].isspace(): continue
+                if ch == ".":
                     before = txt[s:k]
                     word = re.search(r"(?<![a-z])([a-z]+(?:\.[a-z]+)*)$", before)
-                    if ch == "." and (re.search(r"(?:^|(?<=[\s(\[\"'“‘]))[a-z]$", before) or  # E. coli, not °C.
-                                      (word and word.group(1) in ABBREV)):
-                        continue
+                    w = word.group(1) if word else None
+                    if w in ABBREV: continue
+                    if w in ABBREV_CASE or re.search(r"(?:^|(?<=[\s(\[\"'“‘]))[a-z]$", before):  # E. coli, not °C.
+                        nxt = re.match(r"\s*(\S)", case[k + 1:lb]) if case else None
+                        if not (nxt and nxt.group(1).isupper()): continue
                 add(s, k + 1); s = k + 1
             add(s, lb)
     return out
@@ -224,112 +302,224 @@ def _shift_label(res, num):
     return None
 
 
+def _exact(num):
+    return re.fullmatch(r"\d+\.\d{3,}", num) is not None
+
+
+def _mass_forms(sent):
+    """Mass shifts tied to a residue: [(start, end, label or 'Lys6', matched)] (2.). Integers need '+' or 'Da'; a
+    mass without either needs three decimals."""
+    out = []
+
+    def add(m, res, num, ok):
+        L = _shift_label(res, num) if ok else None
+        if L: out.append((m.start(), m.end(), L, m.group(0)))
+
+    for m in MASS_WORD.finditer(sent): add(m, m.group(1), m.group(3), m.group(2) or _exact(m.group(3)))
+    for m in MASS_LETTER.finditer(sent): add(m, m.group(1), m.group(3), m.group(2) or _exact(m.group(3)))
+    for m in MASS_BEFORE.finditer(sent): add(m, m.group(4) or m.group(5), m.group(2), m.group(3) or _exact(m.group(2)))
+    for m in MASS_CHANNEL.finditer(sent):
+        for res, num in zip(m.group(1), (m.group(2), m.group(3))):
+            if num: add(m, res, num, _exact(num))
+    return out
+
+
+def _count(ch):
+    return {"₂": 2, "₄": 4}.get(ch) or int(ch)
+
+
+def _iso_units(sent):
+    """Isotope units of a sentence: [dict(s, e, run, c, n, x, d)] (2.). Specs at most ISO_GAP apart with ISO_FILL
+    between form a run (run: its start); a run splits into units where an element (C; N, 15N or 14N; D) comes again
+    ('13C6 15N2 and 13C6 15N4' is two units). Values: c 6; n 2, 4 or 'u' (U-15N); x 2, 4 or 0; d 4."""
+    units, cur, last, run = [], None, None, None
+    for m in ISO_SPEC.finditer(sent):
+        g = m.lastgroup
+        if g in ("c6", "cu"): el, val = "c", 6
+        elif g == "nu": el, val = "n", "u"
+        elif g == "n": el, val = "n", _count(m.group("n1") or m.group("n2") or m.group("n3"))
+        elif g == "x": el, val = "x", _count(m.group("x1") or m.group("x2") or m.group("x3") or "0")
+        else: el, val = "d", 4
+        joined = last is not None and m.start() - last <= ISO_GAP and ISO_FILL.fullmatch(sent, last, m.start())
+        if not joined: run = m.start()
+        if not joined or el in cur or (el in "nx" and ("n" in cur or "x" in cur)):
+            cur = dict(s=m.start(), run=run); units.append(cur)
+        cur[el] = val; cur["e"] = last = m.end()
+    return units
+
+
+def _unit_label(u, res):
+    """The label of an isotope unit on residue res ('k', 'r', or None without an amino acid): one of LABELS or None."""
+    c, n, x, d = u.get("c"), u.get("n"), u.get("x"), u.get("d")
+    if d: return "Lys4" if res == "k" and not c and not n else None
+    if not c: return None
+    if n:
+        n = {"k": 2, "r": 4}.get(res) if n == "u" else n
+        L = {2: "Lys8", 4: "Arg10"}.get(n)
+        return L if L and res in (None, "k" if L == "Lys8" else "r") else None
+    if res == "r" or (res is None and x == 4): return "Arg6"
+    return None  # 13C6 alone on lysine: Lys6, no label of the four
+
+
+def _iso_forms(sent):
+    """Isotope units that name a label (2.): [(start, end, label, matched, rank)]; rank 10 when tied to an amino acid,
+    11 alone. A unit right after a lysine/arginine word belongs to it; else to the word right after it (a closing
+    bracket between only when the run opened with one), else to a following '(K)'/'(R)'."""
+    # 'Arg10', 'lysine 8': the number says the label, and a unit on it must agree ('13C6-Arg10' names nothing)
+    numbered = {m.start(): ("Lys" if m.group(1)[0] == "l" else "Arg") + m.group(2) for m in AA_TOK.finditer(sent)}
+    words = [(m.start(), m.end(), "k" if m.group(1)[0] == "l" else "r") for m in AA_WORD.finditer(sent)]
+    out = []
+    for u in _iso_units(sent):
+        res, a, b, at = None, u["s"], u["e"], None
+        for ws, we, r in words:
+            m = ISO_AFTER_W.match(sent, we)
+            if m and m.end() == u["s"]:
+                res, a, at = r, ws, ws
+                break
+        if res is None:
+            m = ISO_BEFORE_W.match(sent, u["e"])
+            if m and (sent[u["e"]:m.end()].strip()[:1] not in (")", "]") or sent[u["run"] - 1:u["run"]] in ("(", "[")):
+                w = next((x for x in words if x[0] == m.end()), None)
+                if w: res, b, at = w[2], w[1], w[0]
+        if res is None:
+            m = ISO_RES.match(sent, u["e"])
+            if m: res, b = m.group(1), m.end()
+        L = _unit_label(u, res)
+        if L and numbered.get(at, L) == L:
+            out.append((a, b, L, sent[a:b], 10 if res else 11))
+    return out
+
+
 def _tokens(sent):
-    """K/R tokens of a sentence in text order: [start, end, residue, number, form ('bare' K8 / 'aa' Lys8)]."""
+    """K/R tokens of a sentence in text order: [start, end, residue, number, form ('bare' K8, 'glued' Lys8 or Lys-8,
+    'spelled' lysine 8)]."""
     toks = []
     for m in BARE_RUN.finditer(sent):
         for t in BARE_ONE.finditer(m.group(0)):
             toks.append((m.start() + t.start(), m.start() + t.end(), t.group(1), int(t.group(2)), "bare"))
     for m in AA_TOK.finditer(sent):
-        toks.append((m.start(), m.end(), "k" if m.group(1).startswith("l") else "r", int(m.group(2)), "aa"))
+        glued = m.group(1) in ("lys", "arg") and not re.search(r"\s", m.group(0))
+        toks.append((m.start(), m.end(), "k" if m.group(1).startswith("l") else "r", int(m.group(2)),
+                     "glued" if glued else "spelled"))
     return sorted(toks)
 
 
+def _gap_ok(gap):
+    """Two tokens with this text between are one list (3.): bracket groups without a token are left out; the rest
+    keeps the bracket depth (closes, then opens: ') and arginine ('), is at most LIST_GAP long and is GAP_RE."""
+    g = BRACKET_GROUP.sub(" ", gap)
+    opens = [i for i, ch in enumerate(g) if ch in "(["]
+    closes = [i for i, ch in enumerate(g) if ch in ")]"]
+    if len(opens) != len(closes) or (opens and min(opens) < max(closes)): return False
+    return len(g) <= LIST_GAP and GAP_RE.fullmatch(g) is not None
+
+
 def _lists(sent, toks):
-    """Groups of token indices joined by list separators (GAP_RE, at most LIST_GAP characters)."""
+    """Groups of token indices joined by list separators (_gap_ok())."""
     groups = []
     for i, t in enumerate(toks):
-        gap = sent[toks[i - 1][1]:t[0]] if i else None
-        if i and toks[i - 1][1] <= t[0] and len(gap) <= LIST_GAP and GAP_RE.fullmatch(gap): groups[-1].append(i)
+        if i and toks[i - 1][1] <= t[0] and _gap_ok(sent[toks[i - 1][1]:t[0]]): groups[-1].append(i)
         else: groups.append([i])
     return groups
 
 
-MASS_FORMS = ((RES_MASS, 1, 2), (KR_MASS, 1, 2), (MASS_RES, 2, 1))  # (pattern, residue group, number group)
-
-
-def _mass_ctx(sent):
-    """A mass shift on a lysine/arginine word or K/R in the sentence (any SILAC shift, Lys6 too), or None."""
-    return next((m.group(0) for rx, ri, ni in MASS_FORMS for m in rx.finditer(sent)
-                 if _shift_label(m.group(ri), m.group(ni))), None)
+def _tie(sent, t, silac):
+    """(b) for token t ([start, end, residue, number, form]) among the SILAC tokens of its list: a text, or None."""
+    s, e, res, num, form = t
+    o = min((x for x in silac if x[2] != res), key=lambda x: abs(x[0] - s), default=None)
+    if o: return "pair:" + sent[o[0]:o[1]]  # a K/R pair
+    if form == "glued":
+        o = next((x for x in silac if x[2] == res and x[3] != num and x[4] == "glued"), None)
+        if o: return "set:" + sent[o[0]:o[1]]
+    L, before, after = TOKEN_LABEL[(res, num)], sent[max(0, s - 60):s], sent[e:e + 60]
+    for (name, rx), is_after in [(x, False) for x in TIE_BEFORE] + [(x, True) for x in TIE_AFTER]:
+        m = rx.match(after) if is_after else rx.search(before)
+        if not m: continue
+        if name == "state" and re.search(r"medium|intermediate", m.group(0)) and L in ("Lys8", "Arg10"):
+            continue  # a medium state names Lys4/Arg6
+        if name == "label word" and is_after and form == "bare" and not re.match(r"[" + DASH + "]", after):
+            continue  # 'K8-labelled' ties, 'K8 labelling' (keratin 8 immunolabelling) does not
+        return f"{name}:{m.group(0).strip()}"
+    m = TIE_AFTER_ISO.match(after)
+    u = next((u for u in _iso_units(after) if u["s"] == m.end()), None)
+    if u and _unit_label(u, res) == L: return "isotope:" + after[u["s"]:u["e"]]
+    m = TIE_AFTER_MASS.match(after)
+    if m and (m.group(1) or m.group(3) or _exact(m.group(2))) and _shift_label(res, m.group(2)) == L:
+        return "mass:" + m.group(0).strip()
+    return None
 
 
 def sentence_forms(sent):
     """Every label form of one lower-case sentence with the rule's verdict: dicts s, e (in sent), label, kind
-    ('strong'/'weak'), rank (strong pattern index, 50 mass shift, 100 weak), matched, context, verdict ('named',
-    'veto: <negative>', 'no SILAC context' or 'no partner')."""
+    ('strong'/'weak'), rank (strong pattern index, 10/11 isotope unit, 50 mass shift, 100 weak), matched, context,
+    verdict ('named', 'veto: <negative>', 'no label words' or 'no tie')."""
     out = []
+    reagent = REAGENT.search(sent)
 
     def strong(s, e, L, rank, matched):
-        v = _neg(NEG_BEFORE, sent[:s], STRONG_NEG) or _neg(NEG_AFTER, sent[e:], STRONG_NEG)
-        out.append(dict(s=s, e=e, label=L, kind="strong", rank=rank, matched=matched, context="-",
+        v = ("reagent" if reagent else None) or _neg(NEG_AFTER, sent[e:], ("time/unit", "chemical label"))
+        out.append(dict(s=s, e=e, label=L, kind="strong", rank=rank, matched=matched,
+                        context=("reagent:" + reagent.group(0)) if reagent else "-",
                         verdict="veto: " + v if v else "named"))
 
     for L in LABELS:
         for i, rx in enumerate(STRONG_RE[L]):
             for m in rx.finditer(sent): strong(m.start(), m.end(), L, i, m.group(0))
-    for rx, ri, ni in MASS_FORMS:
-        for m in rx.finditer(sent):
-            L = _shift_label(m.group(ri), m.group(ni))
-            if L in LABELS: strong(m.start(), m.end(), L, 50, m.group(0))
-    ctx = next((m.group(0) for _, rx in CTX for m in [rx.search(sent)] if m), None) or _mass_ctx(sent)
+    for s, e, L, matched, rank in _iso_forms(sent): strong(s, e, L, rank, matched)
+    masses = _mass_forms(sent)
+    for s, e, L, matched in masses:
+        if L in LABELS: strong(s, e, L, 50, matched)
+    cm = CTX_V.search(sent)
+    ctx = cm.group(0) if cm else (masses[0][3] if masses else None)
+    conc = CONC_RE.search(sent)
     toks = _tokens(sent)
     for grp in _lists(sent, toks):
         mem = [toks[i] for i in grp]
         ls, le = mem[0][0], mem[-1][1]
         silac = [t for t in mem if t[3] in SILAC_NUM[t[2]]]
-        both = {t[2] for t in silac} == {"k", "r"}
         if len(silac) < len(mem): lveto = "residue list"
         else: lveto = _neg(NEG_BEFORE, sent[:ls]) or _neg(NEG_AFTER, sent[le:])
-        pctx = None
-        if both:
-            m = LABELSET.search(sent)
-            pctx = m.group(0) if m else ("light K0/R0" if any(t[3] == 0 for t in silac) else None)
+        k0 = ("light K0/R0" if {t[2] for t in silac} == {"k", "r"} and any(t[3] == 0 for t in silac) else None)
         for t in mem:
             L = TOKEN_LABEL.get((t[2], t[3]))
             if not L: continue
             s, e = t[0], t[1]
             v = lveto or _neg(NEG_BEFORE, sent[:s]) or _neg(NEG_AFTER, sent[e:])
-            a = ctx or pctx
-            if t[4] == "aa":
-                b = "amino-acid word"
-            else:
-                o = min((x for x in silac if x[2] != t[2]), key=lambda x: abs(x[0] - s), default=None)
-                b = (("pair:" + sent[o[0]:o[1]]) if o else
-                     "amino-acid word" if ADJ_AA[t[2]][0].search(sent[max(0, s - 30):s]) or
-                                          ADJ_AA[t[2]][1].search(sent[e:e + 30]) else
-                     "concentration" if ADJ_CONC[0].search(sent[max(0, s - 30):s]) or
-                                        ADJ_CONC[1].search(sent[e:e + 30]) else None)
-            verdict = ("veto: " + v if v else "no SILAC context" if not a else "no partner" if not b else "named")
+            b = None if v else _tie(sent, t, silac)
+            a = ctx or k0 or (conc.group(0) if conc and b and b.startswith(("pair:", "set:")) else None)
+            verdict = ("veto: " + v if v else "no label words" if not a else "no tie" if not b else "named")
             out.append(dict(s=s, e=e, label=L, kind="weak", rank=100, matched=sent[s:e],
                             context=f"{a or '-'} | {b or '-'}", verdict=verdict))
     for m in WEAK_MASS.finditer(sent):
         v = _neg(NEG_AFTER, sent[m.end():], ("time/unit",))
         out.append(dict(s=m.start(), e=m.end(), label="Arg10", kind="weak", rank=100, matched=m.group(0),
                         context=f"{ctx or '-'} | mass", verdict="veto: " + v if v else "named" if ctx
-                        else "no SILAC context"))
-    return out
+                        else "no label words"))
+    seen = set()  # one form per label and span (an isotope pattern and its unit can match the same text)
+    return [f for f in out if not ((f["label"], f["s"], f["e"]) in seen or seen.add((f["label"], f["s"], f["e"])))]
 
 
-def all_forms(txt, pieces=None):
-    """sentence_forms() over every sentence of txt; s/e are made absolute and 'sent' holds the sentence span."""
+def all_forms(txt, pieces=None, case=None):
+    """sentence_forms() over every sentence of the lower-case txt (case: txt as written, for sentence ends); s/e are
+    made absolute and 'sent' holds the sentence span."""
     out = []
-    for a, b in sentence_spans(txt, pieces):
+    for a, b in sentence_spans(txt, pieces, case):
         for f in sentence_forms(txt[a:b]):
             f["s"] += a; f["e"] += a; f["sent"] = (a, b); out.append(f)
     return out
 
 
 def design_matches(txt, pieces=None):
-    """Every label name in lower-case metadata text: {label: [dict(kind, matched, context, snippet)]} (named labels
-    only; strong forms first, in pattern order, then mass shifts and weak forms, each in text order). pieces: (start,
-    end) of the fields, which sentences never cross (default: txt is one field)."""
-    named = [f for f in all_forms(txt, pieces) if f["verdict"] == "named"]
+    """Every label name in metadata text (as written or lower-case): {label: [dict(kind, matched, context, snippet)]}
+    (named labels only; strong forms first, in pattern order, then isotope units, mass shifts and weak forms, each in
+    text order). pieces: (start, end) of the fields, which sentences never cross (default: txt is one field)."""
+    low = _lower(txt)
+    named = [f for f in all_forms(low, pieces, txt) if f["verdict"] == "named"]
     out = {}
     for L in LABELS:
         for f in sorted((f for f in named if f["label"] == L), key=lambda f: (f["rank"], f["s"])):
             out.setdefault(L, []).append(dict(kind=f["kind"], matched=f["matched"], context=f["context"],
-                                              snippet=re.sub(r"\s+", " ", txt[max(0, f["s"] - 40):f["e"] + 40])))
+                                              snippet=re.sub(r"\s+", " ", low[max(0, f["s"] - 40):f["e"] + 40])))
     return out
 
 
@@ -339,12 +529,22 @@ def _pieces(d):
     return [(k, str(d.get(k, ""))) for k in TEXT_FIELDS] + [("ptm", x) for x in (ptm or [""])]
 
 
+def _accessions(d):
+    """The label PTM accessions (5.): [(label, accession, name)]."""
+    out = []
+    for x in d.get("identifiedPTMStrings") or []:
+        if isinstance(x, dict):
+            acc = str(x.get("accession") or "").strip().upper()
+            if acc in ACC_LABEL: out.append((ACC_LABEL[acc], acc, str(x.get("name") or "")))
+    return out
+
+
 def text_of(d):
     return " ".join(t for _, t in _pieces(d)).lower()
 
 
 def _load(meta_path):
-    """The metadata as (txt, orig, pieces, names), or None when there is no usable metadata."""
+    """The metadata as (txt, orig, pieces, names, accessions), or None when there is no usable metadata."""
     try:
         with open(meta_path) as f: d = json.load(f)
     except (OSError, ValueError):
@@ -355,30 +555,51 @@ def _load(meta_path):
     for name, t in ps:
         spans.append((p, p + len(t))); names.append(name); p += len(t) + 1
     orig = " ".join(t for _, t in ps)
-    return orig.lower(), orig, spans, names
+    return _lower(orig), orig, spans, names, _accessions(d)
 
 
 def design_labels(meta_path):
     """The labels a project's PRIDE metadata names, with their matches; None when there is no usable metadata: the file
-    is missing or unreadable, is not a JSON object, or has none of TEXT_FIELDS filled (e.g. a PRIDE error reply)."""
+    is missing or unreadable, is not a JSON object, or has none of TEXT_FIELDS filled (e.g. a PRIDE error reply).
+    Label PTM accessions (5.) come after the text's matches."""
     m = _load(meta_path)
-    return None if m is None else design_matches(m[0], m[2])
+    if m is None: return None
+    out = design_matches(m[1], m[2])
+    for L, acc, name in m[4]:
+        out.setdefault(L, []).append(dict(kind="strong", matched=acc, context="PTM accession", snippet=f"{acc} {name}"))
+    return {L: out[L] for L in LABELS if L in out}
 
 
 def sentence_rows(pxd, meta_path):
-    """Rows of the 'sentences' mode for one PXD: every label form with its verdict and its sentence."""
+    """Rows of the 'sentences' mode for one PXD: every label form with its verdict and its sentence, every label PTM
+    accession, and every sentence with SILAC words (CAND) but no label form."""
     m = _load(meta_path)
     if m is None:
         return [dict(pxd=pxd, field="-", label="-", kind="-", matched="-", verdict="no usable metadata", context="-",
                      sentence="-")]
-    txt, orig, spans, names = m
-    show = orig if len(orig) == len(txt) else txt  # the sentence as written, unless lower-casing changed its length
-    rows = []
-    for f in sorted(all_forms(txt, spans), key=lambda f: (f["s"], f["rank"])):
-        field = next(n for (a, b), n in zip(spans, names) if a <= f["s"] < b + 1)
-        rows.append(dict(pxd=pxd, field=field, label=f["label"], kind=f["kind"], matched=f["matched"],
-                         verdict=f["verdict"], context=f["context"],
-                         sentence=re.sub(r"\s+", " ", show[f["sent"][0]:f["sent"][1]])))
+    txt, orig, spans, names, accs = m
+
+    def field(pos):
+        return next(n for (a, b), n in zip(spans, names) if a <= pos < b + 1)
+
+    def show(a, b):
+        return re.sub(r"\s+", " ", orig[a:b])
+
+    keyed, has_form = [], set()
+    for f in all_forms(txt, spans, orig):
+        has_form.add(f["sent"])
+        keyed.append(((f["s"], f["rank"]), dict(pxd=pxd, field=field(f["s"]), label=f["label"], kind=f["kind"],
+                                                  matched=f["matched"], verdict=f["verdict"], context=f["context"],
+                                                  sentence=show(*f["sent"]))))
+    for a, b in sentence_spans(txt, spans, orig):
+        c = None if (a, b) in has_form else CAND.search(txt, a, b)
+        if c:
+            keyed.append(((a, -1), dict(pxd=pxd, field=field(a), label="-", kind="-", matched=c.group(0),
+                                        verdict="no label form", context="SILAC words", sentence=show(a, b))))
+    rows = [r for _, r in sorted(keyed, key=lambda x: x[0])]
+    for L, acc, name in accs:
+        rows.append(dict(pxd=pxd, field="ptm", label=L, kind="strong", matched=acc, verdict="named",
+                         context="PTM accession", sentence=f"{acc} {name}"))
     return rows or [dict(pxd=pxd, field="-", label="-", kind="-", matched="-", verdict="no label form", context="-",
                          sentence="-")]
 

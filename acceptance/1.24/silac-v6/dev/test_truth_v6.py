@@ -3,14 +3,16 @@ state for missing metadata.
 
 Usage: python3 -I test_truth_v6.py      (exit 0: all passed)
 
-0. Sentences (sentence_spans()): line breaks, ';' and '.' end one; brackets stay with their sentence; abbreviations.
+0. Sentences (sentence_spans()): line breaks, ';' and '.' end one; brackets stay with their sentence; abbreviations;
+   in text as written, '.' after one letter or 'al'/'wt' ends one only before an upper-case word (SENTENCES_CASE).
 1. No label (NO_LABEL): every false match of the reviews, alone and inside SILAC text: round 1 (the first patterns),
    round 2 (R10 for RPMI medium, generic context words) and the round-2 recheck (R10 media, 'heavy' chains, plural
    sample names, residue lists, anti-K8, units); the round-3 negatives; sentence ends; and the known limits of the
-   rule (a bare K8 or R10 without a partner, R10 (heavy) alone, one-residue lists, Lys6).
+   rule (a bare K8 or R10 without a partner or tie, one-residue lists, Lys6).
 2. Label names (NAMED): the true names of rounds 1 and 2, the SILAC-RPMI media that round 2 lost (recheck), pairs,
-   amino-acid words, concentrations and the strong forms (mass shifts on K/R).
-3. The 34 development PXDs keep their named labels (dev/pride_meta), pinned.
+   amino-acid words, concentrations and the strong forms (mass shifts on K/R); round 4: every realistic failure of
+   the round-3 attacks (ATTACK_PREC, ATTACK_REC, whole records FIELDS) and the pinned known limits (LIMITS).
+3. The 34 development PXDs keep their named labels (dev/pride_meta), pinned; PTM accessions name labels.
 4. truth_v6.py c_meta: a run that needs the metadata of a PXD without a JSON, or with a JSON that has none of title,
    project description and the protocols, is INVALID (tier no_meta, labels invalid) and listed in OUT.v6c.tsv; every
    v6-c exclusion is listed with its matched text. truth_v6.py sentences: one row per label form with its verdict and
@@ -116,10 +118,9 @@ NO_LABEL = [
     ("r3", "SILAC experiments were done; K8 and R10 were pooled."),
     ("r3", "SILAC labelling\nK8 and R10 were pooled."),
     ("r3", "Cells were kept at 37 °C. Then K8 and R10 were pooled; SILAC was not used."),
-    # known limits (by design): a bare K8/R10 without a partner or amino-acid word, also in SILAC text; R10 (heavy)
-    # alone; one-residue bare lists; Lys6 is no label of the four
+    # known limits (by design): a bare K8/R10 without a partner or a tie, also in SILAC text; one-residue bare lists;
+    # Lys6 is no label of the four
     ("limit", "Stable isotope labeling by amino acids in cell culture with K8 was used."),  # round 2: named Lys8
-    ("limit", "SILAC RPMI medium with R10 (heavy)."),
     ("limit", "SILAC-labelled K4 and K8 cells."),
     ("limit", "13C6-lysine was used for pulse labelling."),
     ("limit", "SILAC with light (K+0) and heavy (K+6.020129) labels."),
@@ -183,6 +184,154 @@ NAMED = [
     ("r3", "SILAC-labelled cells (approx. 10 million) were grown with K8 and R10.", K8R10),
     ("r3", "SILAC labelling, i.e. growth in medium with K8 and R10.", K8R10),
     ("r3", "Cells were kept at 37 °C. Samples were SILAC-labelled (K8 and R10).", K8R10),
+    # round 4: R10 tied by its state in brackets (round 3 pinned it as a limit); isotope units on numbered words
+    ("r4", "SILAC RPMI medium with R10 (heavy).", {"Arg10"}),
+    ("r4", "SILAC heavy medium with 13C6-Arg6.", {"Arg6"}),
+    ("r4", "Heavy 13C6-Arg10 was used.", N),  # the unit and the number disagree: nothing
+    ("r4", "Heavy SILAC: 13C6,15N4-Arg10.", {"Arg10"}),
+    ("r4", "Intermediate labels add +4 Da on lysine and N-termini.", N),  # dimethyl, said without the word
+]
+
+# 2b. The realistic failures of the round-3 attacks (final round): precision (text, labels), recall (id, text, labels),
+# whole PRIDE records through design_labels() (id, JSON, labels). Two precision cases are limits (LIMITS: G02, G03).
+ATTACK_PREC = [
+    ("We used SILAC to quantify changes in trimethylation of histone H3 at lysine 4 upon knockdown.", N),
+    ("SILAC-labelled (Lys8/Arg10) HeLa cells were used to measure methylation of H3 at lysines 4 and 9.", K8R10),
+    ("SILAC analysis revealed increased acetylation of histone H4 at lysine 8.", N),
+    ("SILAC nucleosome pull-downs: methylation of histone H3 at lysine 4 recruits the complex.", N),
+    ("SILAC nucleosome affinity purification identified readers of trimethylation of histone H3 at lysine 4.", N),
+    ("SILAC (K8/R10) cells: H3 at lysine 4 and H4 at lysine 8 were quantified.", K8R10),
+    ("Cells labelled with heavy lysine and arginine were used to study methylation of histone H3 at lysine 4.", N),
+    ("SILAC-based proteomics of cells expressing H3.3 lysine 27 to methionine and lysine 4 to methionine mutants.", N),
+    ("SILAC heavy-labelled cells expressing H3.3 with lysine 4 mutated to methionine (K4M).", N),
+    ("SILAC heavy and light extracts were incubated with H3 1-20 peptides modified at lysine 4.", N),
+    ("In a SILAC screen, KDM5A, which demethylates H3 at lysine 4, was depleted.", N),
+    ("In a SILAC screen, we depleted the lysine 4 demethylase KDM5A.", N),
+    ("SILAC pull-downs with H4 peptides carrying acetyl groups on lysine 8.", N),
+    ("SILAC ratios of histone H3 peptides, for example the peptide spanning lysine 4 (TKQTAR), were computed.", N),
+    ("SILAC quantification of trimethylation at H3 lysine K4 (H3K4me3).", N),
+    ("SILAC: the K4 lysine of histone H3 is methylated by MLL.", N),
+    ("SILAC: methylated lysine (K4) in histone H3.", N),
+    ("SILAC: acetylation of H4 lysine K8.", N),
+    ("SILAC heavy cells: Lys4-me3 levels increased.", N),
+    ("SILAC pull-downs with unmodified and Lys4-trimethylated H3 peptides were performed.", N),
+    ("In SILAC experiments, lysine 8 of the protein was mutated to arginine.", N),
+    ("In the SILAC experiment, Lys4 (homoaconitase) was the most induced protein.", N),
+    ("SILAC-labelled peptides were separated with a gradient of 2-30% B. Histone H3 at lysine 4 was the most changed site.", N),
+    ("SILAC-labelled peptides were eluted with 30% solvent B. Methylation of H3 at lysine 4 increased after treatment.", N),
+    ("SILAC-labelled peptides were loaded in buffer A. Lysine 8 of the reporter was mutated.", N),
+    ("SILAC-labelled H3K4A cells were compared to wt. H3 at lysine 4 was mutated in the mutant line.", N),
+    ("Cells were SILAC labelled as described by Ong et al. The protein's lysine 8 was mutated.", N),
+    ("Heavy SILAC medium contained L-lysine (13C6, 99%; 15N2, 99%) and L-arginine (13C6, 99%; 15N4, 99%) from Cambridge Isotope Laboratories.", K8R10),
+    ("L-Arginine (13C6, 99%; 15N4, 99%)", {"Arg10"}),
+    ("heavy arginine (13C6 and 15N4) and heavy lysine (13C6 and 15N2)", K8R10),
+    ("L-arginine 13C6 (99%) 15N4 (99%)", {"Arg10"}),
+    ("arginine (13C6 + 15N4)", {"Arg10"}),
+    ("Arg (13C6; 15N4) and Lys (13C6; 15N2)", K8R10),
+    ("SILAC heavy: Lys 13C6 99% 15N2 99%, Arg 13C6 99% 15N4 99%", K8R10),
+    ("SILAC mice were fed a diet with lysine (13C6), arginine was not labelled.", N),
+    ("Cells were collected on day 0 (D0) and day 4 (D4); D4 lysates were labelled with TMT.", N),
+    ("Samples were harvested at D0, D4 and D8 and D4 lysates were pooled.", N),
+    ("Samples were taken on day 0, day 2 and day 4 (D0, D2, D4) and D4 lysates were analysed by SILAC spike-in.", N),
+    ("D4 lysate and D7 lysate were mixed with SILAC heavy standard (K8, R10).", K8R10),
+    ("plexDIA: samples were labelled with mTRAQ Δ0, Δ4 and Δ8 (+8.0142 Da).", N),
+    ("mTRAQ Δ4 (+4.0070 Da) and Δ8 (+8.0142 Da) relative to Δ0.", N),
+    ("mTRAQ Δ8 (13C6 15N2) labelled samples were mixed with Δ0 and Δ4.", N),
+    ("Samples were labelled with mTRAQ reagents (Δ0, Δ4: 13C(3)15N(1), Δ8: 13C(6)15N(2)).", N),
+    ("mTRAQ Δ4 and Δ8 add +4 Da and +8 Da on lysine and N-termini relative to Δ0.", N),
+    ("Dimethyl labels differ by +4 Da on lysine and peptide N-termini.", N),
+    ("Dimethyl labelling: light (CH2O), intermediate (CD2O; 2H(4)) and heavy (13CD2O).", N),
+    ("Dimethyl labelling of SILAC samples (hyperplexing): light, medium (2H(4)) and heavy dimethyl; SILAC Lys8/Arg10.", K8R10),
+    ("Isotope-coded affinity tags; ICPL:2H(4) on lysine.", N),
+    ("Peptides were succinylated with d4-succinic anhydride (Succinyl:2H(4)).", N),
+]
+ATTACK_REC = [
+    ("v02", "Medium SILAC DMEM contained L-Lysine-2HCl, 4,4,5,5-D4 and L-Arginine-HCl, 13C6 (Thermo Fisher Scientific).", K4R6),
+    ("v03", "For SILAC, cells were grown with L-Arginine-HCl, 13C6 for SILAC (Thermo 88433).", {"Arg6"}),
+    ("v04", "Heavy medium contained L-Lysine:2HCl (13C6, 99%; 15N2, 99%) and L-Arginine:HCl (13C6, 99%; 15N4, 99%) from Cambridge Isotope Laboratories.", K8R10),
+    ("v05", "SILAC medium was supplemented with L-Arginine·HCl (13C6, 99%) and L-Lysine·2HCl (4,4,5,5-D4, 96-98%) (Cambridge Isotope Laboratories).", K4R6),
+    ("v07", "SILAC medium-heavy medium: L-Lysine-4,4,5,5-d4 hydrochloride and L-Arginine-13C6 hydrochloride (Sigma-Aldrich).", K4R6),
+    ("v08", "SILAC media contained L-lysine (U-13C6, U-15N2) and L-arginine (U-13C6, U-15N4) (Silantes).", K8R10),
+    ("v11", "Medium SILAC medium contained L-lysine-2H4 and L-arginine-13C6.", K4R6),
+    ("v14", "SILAC labelling used L-arginine (13C6, 14N4) and L-lysine (4,4,5,5-D4).", K4R6),
+    ("g05", "MaxQuant: multiplicity 2, heavy labels Arg10;Lys8.", K8R10),
+    ("g08", "Heavy cells were grown with Lys8 and Arg10, light cells with Lys0 and Arg0.", K8R10),
+    ("g09", "Lys8/Arg10-labelled HeLa cells were mixed 1:1 with unlabelled cells.", K8R10),
+    ("g10", "K8R10-labeled cells were mixed 1:1 with K0R0 cells.", K8R10),
+    ("s01", "--channels SILAC,L,KR,0:0; SILAC,M,KR,4.025107:6.020129; SILAC,H,KR,8.014199:10.008269", ALL4),
+    ("s02", "Variable modifications: Lys4 (+4.0251 Da), Arg6 (+6.0201 Da), Lys8 (+8.0142 Da) and Arg10 (+10.0083 Da).", ALL4),
+    ("s03", "MSFragger variable modifications: 4.025107 (K), 6.020129 (R), 8.014199 (K), 10.008269 (R).", ALL4),
+    ("s04", "Variable modifications were +4.0251 Da on K and +6.0201 Da on R.", K4R6),
+    ("s06", "MaxQuant multiplicity was set to 2 with Lys8 as heavy label.", {"Lys8"}),
+    ("s07", "Heavy labels were set to Lys8 (+8.014 Da) and Arg10 (+10.008 Da).", K8R10),
+    ("s08", "Medium labels Lys4 (+4.025 Da) and Arg6 (+6.020 Da) were set.", K4R6),
+    ("x01", "Cells were SILAC labelled for six passages. Heavy medium contained Lys8 and Arg10.", K8R10),
+    ("x02", "SILAC labelling was performed as described. Heavy cells were grown in medium supplemented with K8 and R10.", K8R10),
+    ("x03", "Cells were grown in SILAC DMEM; heavy medium was supplemented with Lys8 and Arg10.", K8R10),
+    ("x04", "For SILAC the following amino acids were used: light, Lys0 and Arg0; heavy, Lys8 and Arg10.", K8R10),
+    ("x06", "Cells were grown in medium containing stable isotope-labelled amino acids (Lys8 and Arg10).", K8R10),
+    ("x07", "Cells were cultured in medium containing heavy isotopes of lysine and arginine (Lys8, Arg10).", K8R10),
+    ("x08", "Heavy isotope-labeled amino acids (Lys8, Arg10) were from Silantes.", K8R10),
+    ("x11", "SILAC medium was supplemented with K8 (Cambridge Isotope Laboratories) and R10 (Cambridge Isotope Laboratories).", K8R10),
+    ("t14", "Yeast lys1 cells were SILAC labelled with K8 for Lys-C digestion.", {"Lys8"}),
+    ("b02", "MaxQuant: labels Arg10;Lys8.", K8R10),
+    ("b07", "SILAC medium with 13C6-labelled arginine and D4-labelled lysine.", K4R6),
+    ("b08", "Medium cells received 13C6-labeled L-arginine and deuterated (D4) L-lysine.", K4R6),
+    ("b10", "FragPipe variable modifications: K (4.025107), R (6.020129).", K4R6),
+    ("b11", "Variable modifications: K +4.0251, R +6.0201, K +8.0142, R +10.0083.", ALL4),
+    ("b13", "SILAC RPMI with heavy R10 (Silantes) and K8 (Silantes).", K8R10),
+    ("b15", "Medium-heavy cells: Lys4 and Arg6.", K4R6),
+    ("b17", "Medium state Lys4/Arg6, heavy state Lys8/Arg10.", ALL4),
+    ("b18", "The heavy condition contained Lys8 and Arg10.", K8R10),
+    ("b19", "Arg10 and Lys8 were used for the heavy condition.", K8R10),
+    ("r21", "Yeast (lys1Δ arg4Δ) were grown in SC medium with Lys8 and Arg10.", K8R10),
+    ("m03", "The medium-labelled cells received Lys4 and Arg6.", K4R6),
+    ("m04", "SILAC DMEM (Gibco), 10 % dFBS, 1 % P/S. Lys8 and Arg10 were added at 146 and 84 mg/L.", K8R10),
+    ("m05", "SILAC media were prepared as follows. To DMEM without Lys and Arg, 146 mg/L Lys8 and 84 mg/L Arg10 were added.", K8R10),
+    ("m08", "Metabolic labelling (Lys8/Arg10) was performed for 6 doublings.", K8R10),
+    ("m09", "Incorporation of Lys8 and Arg10 was >97%.", K8R10),
+    ("m10", "Labelling efficiency of Lys8/Arg10 was checked by LC-MS/MS.", K8R10),
+    ("m16", "Medium cells were grown with Arg6 and Lys4.", K4R6),
+]
+FIELDS = [
+    ("f01", {'title': 'SILAC proteomics of ATRX-deficient cells', 'sampleProcessingProtocol': 'Heavy cells were grown in DMEM with Lys8 and Arg10 for 6 passages.'}, K8R10),
+    ("f02", {'title': 'SILAC phosphoproteomics', 'sampleProcessingProtocol': 'SAOS-2 SILAC-labelled cells were treated. Heavy or light-labelled extracts were mixed.', 'identifiedPTMStrings': [{'accession': 'MOD:00582', 'name': '6x(13)C'}, {'accession': 'MOD:00587', 'name': '6x(13)C'}]}, K8R10),
+    ("f03", {'title': 'Triple SILAC', 'dataProcessingProtocol': 'MaxQuant, multiplicity 3, medium labels Lys4;Arg6, heavy labels Lys8;Arg10.'}, ALL4),
+]
+
+# 2c. Known limits, pinned as they are (the prereg lists them): (id, text, labels now, labels wanted).
+LIMITS = [
+    # negation and comparison: a named label is named, whatever the sentence says about it
+    ("G01", "Medium-heavy SILAC labels (Lys4/Arg6) were not used; cells were labelled with Lys8/Arg10.", ALL4, K8R10),
+    ("G02", "For SILAC we used Lys8 instead of Lys4 because deuterated lysine shifts retention times.", N, {"Lys8"}),
+    ("G03", "Unlike the original three-plex SILAC (Lys4/Arg6 and Lys8/Arg10), we used only Lys6 in SILAC mice.", ALL4, N),
+    # spike-in standards (AQUA, SpikeTides) are named like SILAC labels
+    ("C09", "Heavy synthetic peptides (SpikeTides, C-terminal 13C6 15N2 lysine or 13C6 15N4 arginine) were spiked into "
+            "TMT-labelled samples.", K8R10, N),
+    # a line break or '; ' ends the sentence, also inside a list
+    ("n01", "Cells were grown in SILAC DMEM containing heavy\nlysine (Lys8) and arginine (Arg10).", N, K8R10),
+    ("n06", "Cells were grown in SILAC RPMI with K8\nand R10.", N, K8R10),
+    ("g06", "SILAC labels: Lys8; Arg10.", {"Lys8"}, K8R10),
+    # a single form without a tie; a sample word vetoes; time points read as a label
+    ("t13", "SILAC mice were fed a Lys8 diet.", N, {"Lys8"}),
+    ("r23", "SILAC-labeled plants (Arg10) were mixed 1:1 with unlabeled plants.", N, {"Arg10"}),
+    ("t12", "SILAC samples: K8/R10 (heavy) and K0/R0 (light).", N, K8R10),
+    ("D03", "Cells were pulsed with heavy lysine 4, 8 and 24 h before harvest (pulsed SILAC).", {"Lys4"}, N),
+    # names of clones or groups that pair K/R with label words
+    ("E01", "SILAC-labelled K4 and R6 cells were compared.", K4R6, N),
+    ("U04", "SILAC labelling: 50 mg/l R10 medium additive.", {"Arg10"}, N),
+    # a label named in a negated clause of another reagent
+    ("Z08", "Peptides were labelled with d4-acetic anhydride (Acetyl:2H(3)) and D4-lysine was not used.", {"Lys4"}, N),
+]
+
+# 0b. Sentences of text as written: '.' after one letter or 'al'/'wt' ends a sentence before an upper-case word;
+# ';' only before white space.
+SENTENCES_CASE = [
+    ("Gradient 2-30% B. Histone H3 x", ["Gradient 2-30% B.", "Histone H3 x"]),
+    ("E. coli cells. Next", ["E. coli cells.", "Next"]),
+    ("As by Ong et al. The x", ["As by Ong et al.", "The x"]),
+    ("Compared to wt. H3 x", ["Compared to wt.", "H3 x"]),
+    ("Labels Arg10;Lys8 set; next", ["Labels Arg10;Lys8 set;", "next"]),
 ]
 
 # 0. Sentences.
@@ -199,7 +348,7 @@ SENTENCES = [
 ]
 
 DEV = {  # 3. The development PXDs (dev/pride_meta, frozen with the draft): their named labels, pinned
-    "PXD029481": "Arg10+Lys8", "PXD033811": "Arg10+Lys8", "PXD037501": "", "PXD057266": "", "PXD065857": "Arg10+Lys8",
+    "PXD029481": "Arg10+Lys8", "PXD033811": "Arg10+Lys8", "PXD037501": "Arg10+Lys8", "PXD057266": "", "PXD065857": "Arg10+Lys8",
     "PXD066402": "Arg10+Arg6+Lys4+Lys8", "PXD066753": "Arg6", "PXD066763": "Arg10+Arg6+Lys4+Lys8", "PXD067012": "",
     "PXD067091": "", "PXD067415": "Arg10+Arg6+Lys4+Lys8", "PXD068486": "Arg10+Lys8", "PXD068487": "Arg10+Lys8",
     "PXD070694": "", "PXD070854": "Arg10+Arg6+Lys4+Lys8", "PXD071779": "Arg10+Arg6+Lys8",
@@ -207,13 +356,14 @@ DEV = {  # 3. The development PXDs (dev/pride_meta, frozen with the draft): thei
     "PXD074990": "Arg10+Lys8", "PXD075274": "Arg10+Lys8", "PXD076071": "", "PXD077889": "", "PXD077924": "",
     "PXD078938": "Arg10+Arg6+Lys4+Lys8", "PXD079310": "", "PXD079319": "", "PXD079777": "Arg10+Arg6+Lys4+Lys8",
     "PXD079779": "", "PXD082146": "Arg10+Lys8", "PXD082712": "Arg10+Lys8", "PXD086824": "Arg10+Lys8",
-    # 1 change against the first patterns: "lysine (+8.0141)" names Lys8 (8.014199 Da truncated); rounds 2 and 3: none
+    # 1 change against the first patterns: "lysine (+8.0141)" names Lys8 (8.014199 Da truncated); rounds 2 and 3: none;
+    # round 4: PXD037501 names Arg10+Lys8 through its PTM accessions MOD:00582/MOD:00587 (its search saw both)
     "PXD087571": "Arg10+Lys8",
 }
 
 
 def named(text):
-    return set(T.design_matches(text.lower()))
+    return set(T.design_matches(text))
 
 
 def main():
@@ -232,6 +382,18 @@ def main():
         check(named(t) == N, f"[{src}] no label in {t!r}: got {named(t)}")
     for src, t, want in NAMED:
         check(named(t) == want, f"[{src}] {t!r}: want {want}, got {named(t)}")
+    for t, want in ATTACK_PREC:
+        check(named(t) == want, f"[attack, precision] {t!r}: want {want}, got {named(t)}")
+    for src, t, want in ATTACK_REC:
+        check(named(t) == want, f"[attack {src}] {t!r}: want {want}, got {named(t)}")
+    for src, t, now, want in LIMITS:
+        check(now != want and named(t) == now, f"[limit {src}] {t!r}: pinned {now}, got {named(t)}")
+    for text, want in SENTENCES_CASE:
+        got = [text[a:b] for a, b in T.sentence_spans(text.lower(), None, text)]
+        check(got == want, f"sentences of {text!r} (as written): want {want}, got {got}")
+    check(T.sentence_spans("e. coli cells. next") == [(0, 14), (15, 19)], "lower-case text: no case split")
+    for t in ("SILAC heavy medium with K8 and R10.", "Heavy SILAC (Lys8/Arg10) and medium SILAC (Lys4/Arg6)."):
+        check(named(t) == set(T.design_matches(t.lower())), f"same labels as written and lower-case: {t!r}")
     # fields are apart: a PTM name or the next field never lends context
     two = "silac heavy medium k8 and r10 were pooled"
     check(set(T.design_matches(two)) == K8R10 and set(T.design_matches(two, [(0, 18), (19, 41)])) == N,
@@ -263,6 +425,16 @@ def main():
                                                                           {"name": "K8"}, {"name": "Dimethyl:2H(4)"}]}, f)
     check(set(T.design_labels(os.path.join(badmeta, "PXD999996.json")) or {}) == {"Lys8"},
           "PTM names: each its own sentence (Label:13C(6)15N(2) names Lys8; K8 alone and Dimethyl:2H(4) nothing)")
+    for cid, js, want in FIELDS:
+        with open(os.path.join(badmeta, cid + ".json"), "w") as f: json.dump(js, f)
+        got = set(T.design_labels(os.path.join(badmeta, cid + ".json")) or {})
+        check(got == want, f"[attack {cid}] whole record: want {want}, got {got}")
+    # PTM accessions name labels (PSI-MOD and Unimod, unambiguous ones only); UNIMOD:188 (13C6, K or R) names nothing
+    with open(os.path.join(badmeta, "PXD999997.json"), "w") as f:
+        json.dump({"title": "Phosphoproteomics", "identifiedPTMStrings": [
+            {"accession": "UNIMOD:481", "name": "Label:2H(4)"}, {"accession": "MOD:01331", "name": "6x(13)C"},
+            {"accession": "UNIMOD:188", "name": "Label:13C(6)"}, {"accession": "MOD:00696", "name": "phosphorylated residue"}]}, f)
+    check(set(T.design_labels(os.path.join(badmeta, "PXD999997.json")) or {}) == K4R6, "PTM accessions: Lys4 and Arg6")
 
     # 4. truth_v6.py c_meta on a small table: one run of a named PXD, one of a PXD without metadata, one T2 run.
     LAB = T.LABELS
@@ -325,8 +497,10 @@ def main():
         check({("Lys8", "named"), ("Arg10", "named"), ("Lys4", "named"), ("Arg6", "named")} <= n66, f"sentences: PXD066402 {n66}")
         check(any(r["pxd"] == "PXD066402" and "(Arg 13C6 15N4, Lys 13C6 15N2) SILAC media" in r["sentence"] for r in s),
               "sentences: the sentence as written")
-        check([r["verdict"] for r in s if r["pxd"] != "PXD066402"] == ["no usable metadata", "no label form"],
-              "sentences: no metadata / no label form")
+        check([r["verdict"] for r in s if r["pxd"] == "PXD999999"] == ["no usable metadata"], "sentences: no metadata")
+        s77 = [r for r in s if r["pxd"] == "PXD077889"]
+        check(s77 and all(r["verdict"] == "no label form" and r["context"] == "SILAC words" for r in s77),
+              f"sentences: SILAC sentences without a label form are listed for the blinded check: {s77}")
 
     print("all checks passed" if not failures else f"{failures} checks failed")
     return 1 if failures else 0
