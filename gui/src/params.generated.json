@@ -386,6 +386,14 @@
       "toppAdvanced": true
     },
     {
+      "name": "extension_ppm_stop",
+      "type": "bool",
+      "default": "false",
+      "description": "Opt-in. With -extension, for MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF): the stop of -extension_da_stop (more than one residue mass fits the step, or its peak has no complementary ion). Without it the closest fit is appended, as 1.23 and earlier; Da MS2 are not affected (use -extension_da_stop). A default change awaits a preregistered held-out test",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
       "name": "fasta",
       "type": "input-file",
       "default": "",

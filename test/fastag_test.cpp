@@ -1161,6 +1161,72 @@ int main()
                 e0.decoy, dl.maxlen);
   }
 
+  // 25. the same stop at a ppm tolerance, opt-in apart (extension_ppm_stop; #151 follow-up)
+  //
+  // Test 24's decoys do not work at 20 ppm: a decoy one residue below y1 is
+  // already inside a seed (decoy, y1, y2, y3), so greedy and stop report the
+  // same tags through it. The complement rule is tested instead on FHWMYEK's
+  // y ladder alone (no b ion, so no peak has a complementary ion):
+  //   (a) the greedy walk extends the seeds; the ppm stop extends none;
+  //   (b) the full b/y ladder (every peak complemented) still extends with it;
+  //   (c) extension_ppm_stop leaves a Da tolerance alone, extension_da_stop
+  //       leaves ppm alone (24 c), on both spectra.
+  // The ambiguity rule is the same code as at Da (24 b, e), gated by the unit.
+  {
+    const std::string pep = "FHWMYEK";
+    const AASequence aa = AASequence::fromString(pep);
+    double pmz = 0;
+    const MSSpectrum ladder = synth(pep, 0, 1, pmz);
+    MSSpectrum yonly;
+    for (const auto& pk : ladder)
+      for (size_t i = 1; i < pep.size(); ++i)
+        if (std::fabs(pk.getMZ() - aa.getSuffix(i).getMonoWeight(Residue::YIon, 1)) < 1e-6) { yonly.push_back(pk); break; }
+    CHECK(yonly.size() == pep.size() - 1, "25 fixture: %zu y ions found, %zu expected", yonly.size(), pep.size() - 1);
+    FASTag::Param pp;
+    pp.frag_tol = 20; pp.tol_ppm = true; pp.complement_tol = 0.02; pp.max_extension = 6;  // complement_tol is in Da
+    pp.max_tag_count = 0; pp.max_evalue = 0;
+    FASTag::Param pp_stop = pp; pp_stop.extension_ppm_stop = true;
+    FASTag::Param pp_da = pp; pp_da.extension_da_stop = true;
+    FASTag::Param da;
+    da.frag_tol = 0.5; da.tol_ppm = false; da.complement_tol = 0.5; da.max_extension = 6;
+    da.max_tag_count = 0; da.max_evalue = 0;
+    FASTag::Param da_ppm = da; da_ppm.extension_ppm_stop = true;
+    const FASTag::Tables tpp(pp), tst(pp_stop), tpd(pp_da), tda(da), tdp(da_ppm);
+    struct Count { int n = 0, ext = 0; size_t maxlen = 0; };
+    const auto count = [&](const MSSpectrum& sp, const FASTag::Param& p, const FASTag::Tables& tb) {
+      Count c;
+      for (const auto& t : FASTag::tagSpectrum(sp, pmz, 2, p, tb))
+      {
+        ++c.n; c.maxlen = std::max(c.maxlen, t.seq.size());
+        if (t.extended) ++c.ext;
+      }
+      return c;
+    };
+    const auto same = [&](const MSSpectrum& sp, const FASTag::Param& p0, const FASTag::Tables& t0,
+                          const FASTag::Param& p1, const FASTag::Tables& t1) {
+      const auto r0 = FASTag::tagSpectrum(sp, pmz, 2, p0, t0), r1 = FASTag::tagSpectrum(sp, pmz, 2, p1, t1);
+      bool eq = r0.size() == r1.size() && !r0.empty();
+      for (size_t i = 0; eq && i < r0.size(); ++i) eq = r0[i].seq == r1[i].seq && r0[i].evalue == r1[i].evalue;
+      return eq;
+    };
+    const Count yg = count(yonly, pp, tpp), ys = count(yonly, pp_stop, tst);
+    CHECK(yg.ext > 0 && yg.maxlen > 3, "25 (a) y ladder at ppm: the greedy walk should extend (%d extended, max %zu)",
+          yg.ext, yg.maxlen);
+    CHECK(ys.n > 0 && ys.ext == 0 && ys.maxlen == 3,
+          "25 (a) y ladder at ppm with the stop: %d tags, %d extended, max length %zu (no complements: none may extend)",
+          ys.n, ys.ext, ys.maxlen);
+    const Count fs = count(ladder, pp_stop, tst);
+    CHECK(fs.ext > 0 && fs.maxlen > 3, "25 (b) full ladder at ppm with the stop: %d extended, max length %zu", fs.ext, fs.maxlen);
+    for (const MSSpectrum* sp : {static_cast<const MSSpectrum*>(&yonly), &ladder})
+    {
+      CHECK(same(*sp, da, tda, da_ppm, tdp), "25 (c) a Da tolerance changed with extension_ppm_stop");
+      CHECK(same(*sp, pp, tpp, pp_da, tpd), "25 (c) a ppm tolerance changed with extension_da_stop");
+    }
+    std::printf("25. ppm extension stop: y ladder without complements, greedy %d extended (max length %zu) -> stop %d "
+                "(max %zu); full ladder with the stop to length %zu; each unit's switch leaves the other alone\n",
+                yg.ext, yg.maxlen, ys.ext, ys.maxlen, fs.maxlen);
+  }
+
   std::printf(failures ? "\n%d FAILURES\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;
 }
