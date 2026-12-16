@@ -135,8 +135,9 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
   const mode: TerminalMode = byResidue ? 'residue' : 'terminus'
   const own = useMemo(() => sourceOf(t), [t])
   const funnel = useFunnel(t)
-  // The CLI's family column (1.21.6): offered when the table has families.
-  const hasFamily = useMemo(() => !!own && own.rows.some((r) => r.family !== ''), [own])
+  // The CLI's family column (1.21.6): offered when a table shown has
+  // families (pooled, a table without the column joins them by mass).
+  const hasFamily = useMemo(() => [own, ...(pool?.tables.map((x) => x.source) ?? [])].some((src) => !!src && src.rows.some((r) => r.family !== '')), [own, pool])
   const families = byFamily && hasFamily
   const tol = useMemo(() => (pool ? poolTolerance([pool.own, ...pool.tables.map((x) => x.group)]) : null), [pool])
   // One table: its own rows (tolerance 0 merges nothing); pooled: merged by mass.
@@ -278,18 +279,23 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
   // spectrum; the rows shown after it; and why the survey's own count of
   // localized gaps is higher (its unshifted placements, left out here).
   const rowWord = (n: number): string => (families ? plural(n, 'row') : `${en(n)} mass ${n === 1 ? 'shift' : 'shifts'}`)
-  const whole = `${en(m.localized)} of ${en(m.spectra)} shifted spectra (${pctOf(m.localized, m.spectra)} %) are localized.`
+  const whole = m.rows.length === 0 ? `No mass shift: every row has a gap under ${SHIFT_MIN_DA} Da.` : `${en(m.localized)} of ${en(m.spectra)} shifted spectra (${pctOf(m.localized, m.spectra)} %) are localized.`
   const rowsShown = `${rowWord(ids.length)} with ${en(spectra)} spectra: ${en(loc)} localized (${pctOf(loc, spectra)} %), ${en(unloc)} unlocalized.`
   const below =
-    m.unshiftedLocalized > 0
-      ? ` ${plural(m.unshiftedLocalized, 'more localized spectrum', 'more localized spectra')} with a gap under ${SHIFT_MIN_DA} Da ${m.unshiftedLocalized === 1 ? 'is' : 'are'} left out (unshifted placements), so the survey counts ${en(m.localized + m.unshiftedLocalized)} localized.`
-      : ''
+    m.unshiftedLocalized > 0 && m.rows.length === 0
+      ? ` The survey counts ${plural(m.unshiftedLocalized, 'localized spectrum', 'localized spectra')}, all with a gap under ${SHIFT_MIN_DA} Da (unshifted placements, left out).`
+      : m.unshiftedLocalized > 0
+        ? ` ${plural(m.unshiftedLocalized, 'more localized spectrum', 'more localized spectra')} with a gap under ${SHIFT_MIN_DA} Da ${m.unshiftedLocalized === 1 ? 'is' : 'are'} left out (unshifted placements), so the survey counts ${en(m.localized + m.unshiftedLocalized)} localized.`
+        : ''
+  // No shifted row at all: nothing a filter hides (review of #382).
   const summary =
-    ids.length === 0
-      ? `${whole} No ${families ? 'row' : 'mass shift'} has that many localized spectra.${below}`
-      : ids.length < m.rows.length
-        ? `${whole} Shown (Localized at least ${en(min)}): ${rowsShown}${below}`
-        : `${rowsShown}${below}`
+    m.rows.length === 0
+      ? `${whole}${below}`
+      : ids.length === 0
+        ? `${whole} No ${families ? 'row' : 'mass shift'} has that many localized spectra.${below}`
+        : ids.length < m.rows.length
+          ? `${whole} Shown (Localized at least ${en(min)}): ${rowsShown}${below}`
+          : `${rowsShown}${below}`
 
   async function exportMatrix(): Promise<void> {
     setSaved(null)
@@ -374,7 +380,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
           </label>
         )}
         {hasFamily && (
-          <label className="check" title="One row per family of the Family column (n × one modification, its isotope variants included), whatever their gaps: one shift spread over several rows (oxidation over 15.98 to 16.03 Da) counts as one. Rows without a family stay as they are">
+          <label className="check" title="One row per family of the Family column (n × one modification, its isotope variants included), whatever their gaps: one shift spread over several rows (oxidation over 15.98 to 16.03 Da) counts as one. Pooled tables merge by mass first, so a row of a table without the column joins the family at its mass. Rows without a family stay as they are">
             <input type="checkbox" checked={byFamily} onChange={(e) => setByFamily(e.target.checked)} /> Pool rows by family
           </label>
         )}
@@ -426,7 +432,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
         columns={cols}
         ids={ids}
         total={m.rows.length}
-        empty="No mass shift has that many localized spectra: lower Localized at least."
+        empty={m.rows.length === 0 ? `No mass shift: every row has a gap under ${SHIFT_MIN_DA} Da.` : 'No mass shift has that many localized spectra: lower Localized at least.'}
         sort={{ column: 'spectra', desc: true }}
         keep={t}
         onOrder={(o) => {

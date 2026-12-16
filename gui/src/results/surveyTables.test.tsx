@@ -21,6 +21,7 @@ import { countsBeside, poolTables, sourceOf, surveyFunnel } from './shiftMatrix'
 import s493Delta from '../fixtures/cli-1.23/pxd045734-s4_93-survey/S4_93.delta.tsv?raw'
 import s493Counts from '../fixtures/cli-1.23/pxd045734-s4_93-survey/S4_93.delta_counts.tsv?raw'
 import pxd1Delta from '../fixtures/cli-1.16/pxd000001-survey/run.delta.tsv?raw'
+import lensN57 from '../fixtures/cli-1.16/pxd045734-lens/ah_4068_ZW_032115_UIF_N_57yo.delta.tsv?raw'
 
 const model = (c: CliCase) =>
   buildOverview({
@@ -178,6 +179,22 @@ describe('By residue: the run’s share, the survey’s accounting, and families
     expect(sumLine()).toMatch(/^419 of 3,042 shifted spectra \(14 %\) are localized\. No mass shift has that many localized spectra\. 7 more/)
   })
 
+  it('a table with no shift of 0.5 Da or more says so, not that a filter hides its rows', async () => {
+    // S4_93's 13 rows under 0.5 Da (985 spectra, 7 localized), alone.
+    const lines = s493Delta.split('\n')
+    const small = lines.filter((l, k) => k === 0 || (l !== '' && Math.abs(Number(l.split('\t')[0])) < 0.5))
+    expect(small).toHaveLength(14)
+    const mock = installMockBridge()
+    mock.reportFiles = { '/lens/small.delta.tsv': `${small.join('\n')}\n` }
+    render(<ReconView massgap={null} tables={{ delta: '/lens/small.delta.tsv' }} onOpen={vi.fn()} />)
+    await flush()
+    await click(screen.getByRole('button', { name: 'By residue' }))
+    await waitFor(() => expect(sumLine()).not.toBe(''))
+    expect(sumLine()).toBe('No mass shift: every row has a gap under 0.5 Da. The survey counts 7 localized spectra, all with a gap under 0.5 Da (unshifted placements, left out).')
+    expect(screen.getAllByText('No mass shift: every row has a gap under 0.5 Da.').length).toBeGreaterThan(0)
+    expect(screen.queryByText(/has that many localized spectra/)).toBeNull()
+  })
+
   it('shows the funnel from the run’s accounting: placed, sampled, gap inside the peptide, localized, ambiguous, tie', async () => {
     const mock = await openLens()
     await click(screen.getByRole('button', { name: 'By residue' }))
@@ -242,6 +259,31 @@ describe('By residue: the run’s share, the survey’s accounting, and families
     await waitFor(() => expect(screen.getByRole('grid', { name: 'Mass shifts by residue' })).toBeTruthy())
     expect(screen.queryByRole('checkbox', { name: 'Pool rows by family' })).toBeNull()
   })
+
+  it('a table without families pooled with one that has them: the shift stays one row', async () => {
+    // Review of #382: a 1.16 table's +15.995 row stayed apart from the
+    // Oxidation family of a 1.23 table at the same mass.
+    const OLD = '/lens/N57.delta.tsv'
+    const mock = installMockBridge()
+    mock.reportFiles = { [OLD]: lensN57, [S493]: s493Delta }
+    render(<ReconView massgap={null} tables={{ delta: OLD }} onOpen={vi.fn()} />)
+    await flush()
+    await click(screen.getByRole('button', { name: 'By residue' }))
+    await waitFor(() => expect(screen.getByRole('grid', { name: 'Mass shifts by residue' })).toBeTruthy())
+    expect(screen.queryByRole('checkbox', { name: 'Pool rows by family' })).toBeNull()
+    mock.nextPickFiles = [S493]
+    await click(screen.getByRole('button', { name: 'Add tables…' }))
+    await waitFor(() => expect(screen.getByText(/^Pooled:/)).toBeTruthy())
+    await act(async () => void fireEvent.change(screen.getByRole('spinbutton', { name: 'Localized at least' }), { target: { value: '0' } }))
+    await click(screen.getByRole('checkbox', { name: 'Pool rows by family' }))
+    const grid = screen.getByRole('grid', { name: 'Mass shifts by residue' })
+    const ox = within(grid)
+      .getAllByRole('row')
+      .map((r) => within(r).queryAllByRole('gridcell').map((c) => c.textContent ?? ''))
+      .filter((c) => c.length > 0 && Math.abs(Number(c[0]) - 16) < 0.03)
+    // The old table's 15.9950 (84 spectra) leads the family it joined.
+    expect(ox.map((c) => c.slice(0, 3))).toEqual([['15.9950', 'Oxidation (family)', '2']])
+  })
 })
 
 describe('shiftMatrix: the accounting beside a table, and families', () => {
@@ -269,5 +311,22 @@ describe('shiftMatrix: the accounting beside a table, and families', () => {
     expect(ox(one).names).toMatch(/^Family Oxidation: 15 rows\. Best names of the pooled rows: /)
     expect(two.rows).toHaveLength(one.rows.length)
     expect([one.spectra, one.localized, one.byFamily]).toEqual([3042, 419, true])
+  })
+
+  it('pools by mass first, so a table without families joins them and no shift is split', () => {
+    const src = sourceOf(parseDelta(s493Delta, S493))!
+    const bare = { ...src, path: '/old/copy.delta.tsv', rows: src.rows.map((r) => ({ ...r, family: '' })) }
+    const one = poolTables([src], 'terminus', 0, 0.5, true)
+    const mixed = poolTables([src, bare], 'terminus', 0.004, 0.5, true)
+    const near16 = (m: typeof one) => m.rows.filter((r) => Math.abs(r.delta - 16) < 0.03)
+    expect(near16(mixed).map((r) => [r.key, r.name, r.spectra, r.localized, r.members, r.tables])).toEqual([['15.9960', 'Oxidation (family)', 332, 40, 30, 2]])
+    expect(mixed.rows).toHaveLength(one.rows.length)
+    // Mass only: the same rows merged per mass, every one in both tables.
+    const byMass = poolTables([src, bare], 'terminus', 0.004, 0.5, false)
+    expect(near16(byMass).every((r) => r.tables === 2)).toBe(true)
+    // A real 1.16 table (no family column) with the 1.23 one: one row from 15.97 to 16.03 Da (16.0325 is Met->Phe).
+    const old = sourceOf(parseDelta(lensN57, '/lens/N57.delta.tsv'))!
+    const both = poolTables([old, src], 'terminus', 0.004, 0.5, true)
+    expect(near16(both).map((r) => [r.key, r.name, r.tables])).toEqual([['15.9950', 'Oxidation (family)', 2]])
   })
 })

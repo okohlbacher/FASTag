@@ -374,10 +374,12 @@ function poolName(rs: readonly { r: SourceRow; s: number }[], detail: ReadonlyMa
 /// localized, unlocalized and site counts of its rows, and the best name of
 /// the entry the most of its spectra carry (poolName). One table pools to its own rows:
 /// at the default its gaps are more than 0.004 Da apart. With @p byFamily the
-/// rows of one family (the CLI's family column: n x one modification, its
-/// isotope variants included) are one row first, whatever their gaps, named
-/// "<family> (family)"; rows without a family merge by mass as above. Rows
-/// in order of gap.
+/// rows so merged are then one row per family (the CLI's family column: n x
+/// one modification, its isotope variants included), whatever their gaps,
+/// named "<family> (family)" when it joins more than one: a merged row's
+/// family is the one the most of its spectra carry, so a row of a table
+/// without the column (1.21.5 or older) joins the family of the rows at its
+/// mass, and mass pooling never splits a shift. Rows in order of gap.
 export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode = 'terminus', tolerance = DELTA_GROUP_DA, minAbs = SHIFT_MIN_DA, byFamily = false): PooledMatrix {
   const all: { r: SourceRow; s: number; i: number }[] = []
   let unreadable = 0
@@ -415,24 +417,7 @@ export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode 
   // The rows' gaps are printed to 4 decimals: a row 0.0040 Da away is within 0.004.
   const eps = 1e-9
   const taken = new Uint8Array(all.length)
-  const groups: number[][] = []
-  // A family's rows first, the one with the most spectra leading (seeds' order).
-  const familyOf = new Map<number[], string>()
-  if (byFamily) {
-    const fam = new Map<string, number[]>()
-    for (const k of seeds) {
-      const f = all[k].r.family
-      if (!f) continue
-      let g = fam.get(f)
-      if (!g) {
-        fam.set(f, (g = []))
-        familyOf.set(g, f)
-        groups.push(g)
-      }
-      g.push(k)
-      taken[k] = 1
-    }
-  }
+  let groups: number[][] = []
   for (const k of seeds) {
     if (taken[k]) continue
     const d = all[k].r.delta
@@ -445,6 +430,32 @@ export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode 
       g.push(m)
     }
     groups.push(g)
+  }
+  // By family: the merged rows of one family are one, in the seeds' order
+  // (the row with the most spectra leads); a merged row without a family
+  // stays as it is. One table at tolerance 0: its own rows, by family.
+  const familyOf = new Map<number[], string>()
+  if (byFamily) {
+    const byName = new Map<string, number[][]>()
+    const kept: number[][] = []
+    for (const g of groups) {
+      const w = new Map<string, number>()
+      for (const k of g) if (all[k].r.family) w.set(all[k].r.family, (w.get(all[k].r.family) ?? 0) + all[k].r.spectra)
+      const f = [...w].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0]?.[0]
+      if (!f) {
+        kept.push(g)
+        continue
+      }
+      let list = byName.get(f)
+      if (!list) byName.set(f, (list = []))
+      list.push(g)
+    }
+    for (const [f, list] of byName) {
+      const g = list.flat()
+      if (list.length > 1) familyOf.set(g, f)
+      kept.push(g)
+    }
+    groups = kept
   }
   groups.sort((a, b) => all[a[0]].r.delta - all[b[0]].r.delta)
   const used = new Set<string>()
@@ -461,8 +472,8 @@ export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode 
     )
     const named = poolName(members, m.detail)
     const family = familyOf.get(g)
-    m.name = family && members.length > 1 ? `${family} (family)` : named.name
-    m.names = family && members.length > 1 ? `Family ${family}: ${members.length} rows${named.names ? `. ${named.names}` : ''}` : named.names
+    m.name = family ? `${family} (family)` : named.name
+    m.names = family ? `Family ${family}: ${members.length} rows${named.names ? `. ${named.names}` : ''}` : named.names
     m.row = i
     if (term) terminal = true
     for (const c of m.counts.keys()) used.add(c)
