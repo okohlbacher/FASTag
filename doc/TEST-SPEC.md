@@ -131,7 +131,7 @@ uncompressed input only.
 | CLI-IN-03 | mzPeak (pinned OpenMS archive; FASTag's own archive) |
 | CLI-IN-04 | Thermo .raw (pinned OpenMS third-party file) |
 | CLI-IN-05 | Bruker timsTOF .d |
-| CLI-IN-06 | Bruker .d.zip |
+| CLI-IN-06 | Bruker .d.zip [the tags of the .d; a stored archive whose text names diaTracer is not read as an mzML header: DDA, not pseudo-DDA] |
 | CLI-IN-07 | mzML.gz is refused with its reason |
 | CLI-IN-08 | MGF.gz is refused with its reason |
 | CLI-IN-09 | FASTA (filter, entrapment, placement, shortlist background) |
@@ -261,6 +261,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-12 | Identifications without q-values: exit 11 with the accept options named |
 | CLI-E-13 | Filter database the tags cannot beat: exit 6 with the fix named |
 | CLI-E-14 | Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged (the ion-trap screen kept no candidate, so no peak pass ran before) |
+| CLI-E-15 | mzML with a non-ASCII userParam name, which OpenMS refuses since OpenMS/OpenMS#11046: tagged without -out_spectra (the tags of the same file with ASCII names); with -out_spectra exit 3, OpenMS's message on the `Error: Unable to read file (` line, then the hint to run again without -out_spectra, no output; another ParseError, and this one for a file FASTag's reader turns down, without the hint |
 
 ### 4.6 Cross-cutting properties
 

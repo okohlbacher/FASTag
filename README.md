@@ -483,6 +483,13 @@ fast reader cannot understand at all still falls back to loading the whole run
 into memory, with its own warning. `-out_spectra` runs need run-level metadata
 and read it up front instead.
 
+**A userParam name with a non-ASCII character** (`Column temperature (°C)`, say)
+makes the OpenMS FASTag builds against (since 1.22.0, OpenMS/OpenMS#11046)
+refuse the whole file. FASTag's own reader accepts it, so only a run that reads
+the file through OpenMS stops: with `-out_spectra`, exit 3 with OpenMS's message
+and a line saying to run again without `-out_spectra`. To write the spectra as
+well, replace those characters in the file first.
+
 **Param groups and index offsets.** Spectrum, scan, precursor and selected-ion
 parameters given through `referenceableParamGroupRef`s are read as OpenMS's
 `MzMLFile` reads them; SCIEX MS Data Converter keeps the MS level and the scan

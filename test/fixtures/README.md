@@ -299,3 +299,16 @@ hit of the second result is set to `passThreshold="false"`, so that
 `-census_ids_accept threshold` and `all` differ. sha256
 `3c45b62916944ccc94a6f7a8cb9eeab9c72e8fc8ab68f572dba7d15eb2aa3b0e`.
 Both are read by `sciex_cli_test.sh`, the mzML also by `indexed_mzml_test`.
+
+## Non-ASCII userParam name
+
+`nonascii_userparam.mzML` — the first 6 spectra (all MS2) of
+`Ecoli_MS2_small.mzML` (BSD-3-Clause, as that file), made by
+`make_nonascii_fixture.py Ecoli_MS2_small.mzML nonascii_userparam.mzML`
+(Python 3.15.2, standard library only). Each spectrum gets one userParam
+`Column temperature (°C)` = 40 (UTF-8; before its `<scanList>`), which the
+OpenMS of the pin refuses since OpenMS/OpenMS#11046; the XML declaration says
+UTF-8. Otherwise the run header and the spectra are the source's byte for byte;
+no chromatogram list; a new exact index (offsets at each `<spectrum`, SHA-1
+file checksum). Read by `nonascii_userparam_cli_test.sh`. sha256
+`97ef47bfbd74c03d52dba2b13edbb195e1fb6fe5314ce1907bf09f1e59a918c5`.
