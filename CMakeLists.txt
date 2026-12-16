@@ -591,6 +591,13 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta)
   set_tests_properties(recon_proteome_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # F2: a database above 4 GiB of text is indexed in parts; FASTAG_INDEX_PART_LIMIT
+  # splits the shipped E. coli proteome the same way, outputs byte-identical.
+  add_test(NAME index_parts_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/index_parts_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/alkylation)
+  set_tests_properties(index_parts_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.16: Bruker timsTOF input (.d, .d.zip, dia-PASEF refusal) on a trimmed
   # real run; a build without WITH_OPENTIMS checks its refusal instead.

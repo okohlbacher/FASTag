@@ -55,6 +55,19 @@ namespace
   /// peak when -out_spectra is mzPeak, which cannot store it.
   struct IonMobilityRefused {};
 
+  /// FASTAG_INDEX_PART_LIMIT=<n>: the most text characters one part of a
+  /// ProteomeIndex holds. For tests only: it splits a small database the way
+  /// one above 4 GiB is split. Unset, empty or not a positive number: the
+  /// 4 GiB part limit.
+  uint64_t indexPartLimit_()
+  {
+    const char* v = std::getenv("FASTAG_INDEX_PART_LIMIT");
+    if (!v || !*v) return FASTag::ProteomeIndexPart::TEXT_LIMIT;
+    char* end = nullptr;
+    const unsigned long long n = std::strtoull(v, &end, 10);
+    return (end && *end == 0 && n > 0) ? static_cast<uint64_t>(n) : FASTag::ProteomeIndexPart::TEXT_LIMIT;
+  }
+
   /// -fasta_proteins writes a protein as its identifier only: warn once per
   /// database (@p what) whose entries repeat an identifier, since a hit in
   /// one of them cannot be told from one in another (the GUI does not align
@@ -1631,7 +1644,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                        << shipped_alt << "." << std::endl;
       return INPUT_FILE_CORRUPT;
     }
-    pindex.build(rentries, fixed_deltas, iso_tol);
+    pindex.build(rentries, fixed_deltas, iso_tol, indexPartLimit_());
     if (handoff_on)
     {
       // Decoys by accession, per entry; duplicates by identifier and
@@ -1723,8 +1736,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       id_fixed = ModifiedPeptideGenerator::getModifications(id_params.fixed_modifications);
     }
     OPENMS_LOG_INFO << "Recon index: " << pindex.proteinCount() << " proteins, "
-                    << pindex.residueCount() << " residues, "
-                    << pindex.collapseRuleCount() << " isobaric rules; min tag length "
+                    << pindex.residueCount() << " residues"
+                    << (pindex.partCount() > 1 ? " in " + std::to_string(pindex.partCount()) + " parts" : std::string())
+                    << ", " << pindex.collapseRuleCount() << " isobaric rules; min tag length "
                     << rmin
                     << (recon_min_length == 0 ? " (derived)"
                         : preset_.count("recon_min_length") ? " (preset " + getStringOption_("preset") + ")"
@@ -2441,7 +2455,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                       << entrap.indexedKeys() << " keys" << std::endl;
       if (fasta_proteins > 0)
       {
-        db_entrap_index.build(eentries, fixed_deltas, iso_tol);
+        db_entrap_index.build(eentries, fixed_deltas, iso_tol, indexPartLimit_());
         warnRepeatedIdentifiers_(eentries, "-entrapment_fasta");
         const std::vector<std::string> affixes = FASTag::Shortlist::defaultDecoyAffixes();
         for (const auto& e : eentries)
@@ -2459,7 +2473,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         db_index = &pindex;
       else
       {
-        db_index_own.build(entries, fixed_deltas, iso_tol);
+        db_index_own.build(entries, fixed_deltas, iso_tol, indexPartLimit_());
         db_index = &db_index_own;
       }
       warnRepeatedIdentifiers_(entries, "-fasta");
@@ -5145,9 +5159,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           ob.tol_da = survey_ppm ? survey_tol * chosen.pep_mass * 1e-6 : survey_tol;
           ob.precursor_flank = delta_sample.precursor_flank;
           ob.interp = chosen.delta_interp;
-          const uint32_t L = chosen.win_end - chosen.win_start;
-          const uint32_t pstart = chosen.win_start - static_cast<uint32_t>(chosen.start);
-          const uint32_t pend = pstart + pindex.proteinLength(chosen.protein_index);
+          const uint32_t L = static_cast<uint32_t>(chosen.win_end - chosen.win_start);  // a peptide window
+          const FASTag::ProteomeIndex::Pos pstart = chosen.win_start - chosen.start;
+          const FASTag::ProteomeIndex::Pos pend = pstart + pindex.proteinLength(chosen.protein_index);
           for (uint32_t k = 1; k <= 3; ++k)
           {
             if (delta_sample.gap_side == 'N' && chosen.win_start >= pstart + k)

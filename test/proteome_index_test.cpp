@@ -388,6 +388,132 @@ int main()
     std::cout << "9. filter hits locate in their orientation; protein cells\n";
   }
 
+  // --- 10. above 4 GiB: parts of whole proteins, 64-bit positions ---
+  {
+    // planParts: greedy, 1 + sum(length + 1) per part, at least one protein each.
+    const std::vector<uint64_t> lens = {10, 20, 5, 40, 3};
+    const auto len = [&lens](size_t i) { return lens[i]; };
+    check(ProteomeIndex::planParts(5, len) == std::vector<size_t>({5}), "10. one part below the limit");
+    check(ProteomeIndex::planParts(5, len, 1 + 11 + 21) == std::vector<size_t>({2, 3, 4, 5}), "10. split at the limit");
+    check(ProteomeIndex::planParts(5, len, 1 + 41 + 4) == std::vector<size_t>({3, 5}), "10. split, filled to the limit");
+    check(ProteomeIndex::planParts(5, len, 1) == std::vector<size_t>({1, 2, 3, 4, 5}), "10. a protein above the limit stands alone");
+    check(ProteomeIndex::planParts(0, len) == std::vector<size_t>({0}), "10. no proteins: one empty part");
+    // What 1.23.2 refused (a database above 4 GiB) is split; what nothing can
+    // hold (one protein above 4 GiB) is refused, naming the limit.
+    const uint64_t big = 3000000000ull;  // two of them: 6 G characters
+    check(ProteomeIndex::planParts(2, [big](size_t) { return big; }) == std::vector<size_t>({1, 2}),
+          "10. a 6 G-character database in two parts");
+    std::string msg;
+    try { ProteomeIndex::planParts(2, [](size_t i) { return i ? 5000000000ull : 7ull; }); }
+    catch (const Exception::InvalidParameter& e) { msg = e.what(); }
+    check(msg.find("FASTA entry 2") != std::string::npos && msg.find("5000000000") != std::string::npos &&
+          msg.find("4294967293") != std::string::npos && msg.find("4 GiB") != std::string::npos,
+          "10. one protein above 4 GiB is refused, naming the limit: " + msg);
+
+    // Every query on a split index answers as the one-part index does, with
+    // the same positions and the same masses, bit for bit (one running sum).
+    const char AAX[] = "ACDEFGHIKLMNPQRSTVWYX";
+    std::vector<std::string> seqs;
+    for (int p = 0; p < 40; ++p)
+    {
+      std::string s;
+      const int n = 20 + static_cast<int>(rng() % 180);
+      for (int i = 0; i < n; ++i) s += AAX[rng() % (i % 37 == 5 ? 21 : 20)];
+      seqs.push_back(s);
+    }
+    seqs.push_back(seqs[7]);  // a duplicate in a later part
+    auto es = entries(seqs);
+    es[3].identifier = "rev_P3";
+    std::vector<char> decoy(es.size(), 0);
+    decoy[3] = 1;
+    const std::vector<std::pair<char, double>> fixed = {{'C', 57.021464}};
+    size_t total = 1;
+    for (const auto& s : seqs) total += s.size() + 1;
+    for (const double tol : {0.0, 0.04})
+    {
+      ProteomeIndex one;
+      one.build(es, fixed, tol);
+      check(one.partCount() == 1, "10. one part by default");
+      for (const uint64_t limit : {uint64_t{1}, uint64_t{total / 7}, uint64_t{total / 2}})
+      {
+        ProteomeIndex split;
+        split.build(es, fixed, tol, limit);
+        const std::string at = " (part limit " + std::to_string(limit) + ", tol " + std::to_string(tol) + ")";
+        check(split.partCount() > 1, "10. split into parts" + at);
+        check(split.proteinCount() == one.proteinCount() && split.residueCount() == one.residueCount() &&
+              split.collapseRuleCount() == one.collapseRuleCount() && split.autoMinLen() == one.autoMinLen(),
+              "10. counts" + at);
+        size_t diff = 0, occs = 0, wins = 0;
+        double worst = 0;
+        for (uint32_t i = 0; i < one.proteinCount(); ++i)
+          if (split.proteinText(i) != one.proteinText(i) || split.proteinLength(i) != one.proteinLength(i) ||
+              split.accession(i) != one.accession(i))
+            ++diff;
+        for (int trial = 0; trial < 1500; ++trial)
+        {
+          const std::string& s = seqs[rng() % seqs.size()];
+          const size_t k = 4 + rng() % 4;
+          std::string tag;
+          if (trial % 4 == 3) for (size_t i = 0; i < k; ++i) tag += AAX[rng() % 20];
+          else if (s.size() > k) tag = s.substr(rng() % (s.size() - k), k);
+          else continue;
+          const bool both = trial % 2;
+          std::vector<ProteomeIndex::TagOcc> a, b;
+          one.locateTag(tag, both, a);
+          split.locateTag(tag, both, b);
+          occs += a.size();
+          if (a.size() != b.size()) { ++diff; continue; }
+          for (size_t j = 0; j < a.size(); ++j)
+          {
+            if (a[j].pos != b[j].pos || a[j].len != b[j].len || a[j].reversed != b[j].reversed) { ++diff; continue; }
+            const auto pos = a[j].pos;
+            const uint32_t l = a[j].len;
+            if (split.proteinIndexAt(pos) != one.proteinIndexAt(pos) || split.proteinAt(pos) != one.proteinAt(pos) ||
+                split.proteinOffset(pos) != one.proteinOffset(pos) ||
+                split.foldedText(pos, pos + l) != one.foldedText(pos, pos + l) ||
+                split.originalText(pos, pos + l) != one.originalText(pos, pos + l))
+              ++diff;
+            std::vector<ProteomeIndex::Window> wa, wb;
+            one.windowsAt(pos, l, 2, wa);
+            split.windowsAt(pos, l, 2, wb);
+            const double m = one.massBetween(pos, pos + l);
+            one.windowsByMass(pos, l, {0.0, m, 300.0}, {0.0, 450.0}, 120.0, wa);
+            split.windowsByMass(pos, l, {0.0, m, 300.0}, {0.0, 450.0}, 120.0, wb);
+            wins += wa.size();
+            if (wa.size() != wb.size()) { ++diff; continue; }
+            for (size_t w = 0; w < wa.size(); ++w)
+            {
+              if (wa[w].start != wb[w].start || wa[w].end != wb[w].end) ++diff;
+              worst = std::max(worst, std::fabs(split.massBetween(wa[w].start, wa[w].end) -
+                                                one.massBetween(wa[w].start, wa[w].end)));
+            }
+          }
+          for (const bool rev : {false, true})
+          {
+            std::vector<ProteomeIndex::ProteinHit> ha, hb;
+            one.proteinHits(tag, rev, decoy, ha);
+            split.proteinHits(tag, rev, decoy, hb);
+            if (ha.size() != hb.size()) { ++diff; continue; }
+            for (size_t j = 0; j < ha.size(); ++j)
+              if (ha[j].protein != hb[j].protein || ha[j].start != hb[j].start || ha[j].end != hb[j].end) ++diff;
+          }
+        }
+        // Every range of up to 70 characters, across parts too, and the whole text.
+        const ProteomeIndex::Pos end = static_cast<ProteomeIndex::Pos>(total - 1);
+        for (ProteomeIndex::Pos a = 0; a < end; a += 1 + rng() % 5)
+          for (ProteomeIndex::Pos b = a; b <= std::min(end, a + 70); b += 1 + rng() % 9)
+            if (split.massBetween(a, b) != one.massBetween(a, b)) ++diff;
+        worst = std::max(worst, std::fabs(split.massBetween(0, end) - one.massBetween(0, end)));
+        check(split.foldedText(0, end) == one.foldedText(0, end) && split.originalText(0, end) == one.originalText(0, end),
+              "10. text across parts" + at);
+        check(occs > 1000 && wins > 1000, "10. enough occurrences and windows compared" + at);
+        check(diff == 0, "10. " + std::to_string(diff) + " answers differ from the one-part index" + at);
+        check(worst == 0.0, "10. masses bit-identical, worst difference " + std::to_string(worst) + at);
+      }
+    }
+    std::cout << "10. a split index answers as the one-part index\n";
+  }
+
   if (failures == 0) std::cout << "proteome_index_test: all checks passed\n";
   return failures == 0 ? 0 : 1;
 }
