@@ -312,7 +312,9 @@ placed too few spectra with an extension below 3 it offers the run with extensio
 Without its run's `-massgap_out`, a `-delta_out` is matched with the window the CLI uses for
 the run's fragment tolerance (0.02 Da in ppm, 0.5 Da in Da) when the app knows the run,
 else with an assumed 0.5 Da window, and the chart says which. Its **By residue** view is the `residues` column as a
-mass-shift × residue matrix, for one run or the tables of several runs pooled by mass. The tab's
+mass-shift × residue matrix, for one run or the tables of several runs pooled by mass (or by
+`family`), with the localized share of all shifted spectra and, when the run's
+`-delta_counts_out` lies beside the table, the survey's count from placed spectra to localized sites. The tab's
 tables (bins, mass shifts, placements, spectra per shift) do not list gaps under 0.5 Da in size (unshifted
 placements), which the files keep, and the tab uses the full window width. Tables up to 128 MB open in the app; larger ones
 open only in a spreadsheet. A **Glyco** tab lists the `-glyco_out` spectra, flagged ones first by their

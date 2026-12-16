@@ -32,6 +32,7 @@ import ReconView, { deltaGapBins } from './ReconView'
 import { parseDelta } from './tables'
 import { isobarsOf, markLabel, markNames, marksIn, nearestMark } from './unimod'
 import { runToleranceUnit } from './overview'
+import { NEAREST_MASS_LABEL, SHIFT_SOURCE } from './shiftName'
 import daveDelta from '../fixtures/cli-1.23/pxd045734-s4_93-survey/S4_93.delta.tsv?raw'
 import daveMassgap from '../fixtures/cli-1.23/pxd045734-s4_93-survey/S4_93.massgap.tsv?raw'
 
@@ -566,6 +567,15 @@ describe('zoom', () => {
       'Placement interpretations'
     ])
     for (const h of heads) expect(h.querySelector('[title]')?.getAttribute('title') ?? h.getAttribute('title') ?? '', h.textContent ?? '').not.toBe('')
+    // Each tooltip ends with its source, in the Mass-shift table's words.
+    const tip = Object.fromEntries(heads.map((h) => [(h.textContent ?? '').replace(/[↑↓]/g, '').trim(), h.querySelector('[title]')?.getAttribute('title') ?? h.getAttribute('title') ?? '']))
+    for (const c of ['Gap (Da)', 'Spectra']) expect(tip[c], c).toContain(SHIFT_SOURCE.bins)
+    expect(tip['Best name']).toContain(SHIFT_SOURCE.bestName)
+    expect(tip['Best name']).toContain('else the composition')
+    for (const c of [NEAREST_MASS_LABEL, 'Off by (mDa)']) expect(tip[c], c).toContain(SHIFT_SOURCE.list)
+    expect(tip[NEAREST_MASS_LABEL]).toContain('68 masses of the bundled list')
+    expect(tip['Mass-gap report peak']).toContain(SHIFT_SOURCE.massgap)
+    expect(tip['Placement interpretations']).toContain(SHIFT_SOURCE.recon)
   })
 })
 

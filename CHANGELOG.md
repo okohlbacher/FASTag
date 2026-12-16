@@ -20,20 +20,45 @@
     line is an isotope error or missed-cleavage residue, not a modification; no line means the mass is not in the
     bundled list (see Best name in the Mass-shift table).
   - The window comes from the report; without a mass-gap report it comes from the fragment tolerance unit of the run
-    shown (0.02 Da for ppm, 0.5 Da for Da), as FASTag sets it. Only a report opened on its own still assumes 0.5 Da,
-    and the caption says so.
+    shown (0.02 Da for ppm, 0.5 Da for Da), as FASTag sets it. Only a mass-shift table opened on its own, whose run
+    the app does not know, still assumes 0.5 Da, and the caption says so.
   - Hover and the keyboard pick the tallest row within 3 px, a shift before the zero bin (at ±650 Da deamidation
     shares its pixels), and say how many rows and unshifted spectra share that spot. The tooltip shows the best name,
     Localized and the sites. Range buttons are announced to screen readers as the zoom is.
   - Labels use the report's best name, else a reading most spectra of the row share; a minority `sub:` reading never
     labels a stick. Exact isobars are named together (`Dehydrated (S, T) / Glu->pyro-Glu (N-term E)`) on the chart,
     on Bins and in the Mass-shift table.
-  - Bins: column headers have tooltips; "Unimod delta within window" is now "Nearest known mass (usual site, not
-    observed)".
+  - Bins: every column header has a tooltip that ends with its source, as in the Mass-shift table; "Unimod delta
+    within window" is now "Nearest known mass (usual site, not observed)", the Mass-shift table's name for the same
+    column. Bins lists the rows of a zoom (a drag, the zoom buttons or keys, ±25 Da, its range fields), not of a range
+    button (±650 Da, Central 98 %, All gaps).
   - Tests: `massGapZoom.test.tsx` (geometry, picking, labels, legend, zoom, the window) on a new fixture,
     `gui/src/fixtures/cli-1.23/pxd045734-s4_93-survey` (FASTag 1.23.2 survey outputs of a public PXD045734 run;
     development data, not for a preregistration), and the Playwright spec `mass-shift-zoom.spec.ts` (drag, keys,
     hover).
+- **GUI: Overview › Suggested search settings** (GUI only, as the three entries after it: the CLI and every file it
+  writes are unchanged). The variable-modification row reads "Variable modifications: Oxidation (M) only" with
+  "default, not measured; FASTag does not suggest modifications from data", in the panel and in Copy as text.
+  Without a mass-shift survey, the row offers the Mass shifts tab's own action (Choose a FASTA and run again, or
+  Write these reports and run again).
+- **GUI: Mass shifts › Mass-shift table.** Sites and Localized stand next to Best name; the bundled-list column is now
+  "Nearest known mass (usual site, not observed)"; the table's "Export shown rows…" follows both (column order and header).
+  Every header's tooltip names its source (the survey's localization, the survey on the localized sites, the
+  placements' interpretations, the bundled list or the mass-gap report); Best name says that a name without sites comes
+  from the mass alone, so a row without localized spectra can have one. In every sortable table of the app, a
+  heading's tooltip is also the description of its sort button, for the keyboard and screen readers.
+- **GUI: Mass shifts › By residue.** The summary gives the localized share of all shifted spectra (for example 419 of
+  3,042, 14 %) and the localized spectra with a gap under 0.5 Da that the matrix leaves out. When the run's
+  `-delta_counts_out` lies beside its `-delta_out` and agrees with it, a funnel shows the survey's count from placed
+  spectra to localized, ambiguous and unlocalized ones, with its breakdowns in a line under it. "Pool rows by family"
+  pools the rows of one `family`; pooled tables merge by mass first, so a table without the column (1.21.5 or older)
+  joins the family at its mass. A table without a shift of 0.5 Da or more says so.
+- **GUI Help and FAQ.** A section "Reading the mass-shift chart and tables" describes the chart as it now works
+  (sticks and cut sticks, the lines and the legend, the matching window, labels, picking, the ranges, zoom, and which
+  rows Bins lists), the four name sources and why the tables differ, and residues from localized spectra only;
+  "Working with mass gaps and reconciliation" points to it. The Help said the Bins table lists the plotted bins; it
+  lists every bin with a shift. FAQ entries on the chart's lines (a tall peak with no line, or a dotted one) and on
+  dehydroalanine and dehydrobutyrine (beta-elimination) in the Mass-shift survey.
 
 ### Fixed
 
