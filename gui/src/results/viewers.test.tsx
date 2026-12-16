@@ -65,7 +65,7 @@ describe('MassGapChart', () => {
     expect(container.querySelectorAll('.mg-grid line').length).toBeGreaterThanOrEqual(3)
     const legend = screen.getByRole('list', { name: 'Legend' })
     expect(legend.textContent).toMatch(/Spectra per gap peak/)
-    expect(legend.textContent).toMatch(/Unimod delta at a gap peak \(\d+\)/)
+    expect(legend.textContent).toMatch(/Known mass \(bundled list\) within ±0\.02 Da of a row with ≥ 2 spectra \(\d+\)/)
   })
 
   // Round 6, 27: only the marks near a gap peak by default; every bundled
@@ -75,12 +75,12 @@ describe('MassGapChart', () => {
     const near = container.querySelectorAll('.mg-mark')
     expect(near.length).toBeGreaterThan(0)
     expect([...near].every((m) => m.classList.contains('hit'))).toBe(true)
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).not.toMatch(/Other Unimod delta/)
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).not.toMatch(/Other known mass/)
     await click(screen.getByRole('checkbox', { name: 'All Unimod marks' }))
     const all = container.querySelectorAll('.mg-mark')
     expect(all.length).toBeGreaterThan(near.length)
     expect([...all].map((m) => m.querySelector('title')?.textContent)).toContain('Oxidation (M) +15.9949 Da')
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(/Other Unimod delta \(\d+\)/)
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(/Other known mass \(bundled list\) \(\d+\)/)
   })
 
   it('labels the peak the CLI explains, with its explanation', () => {
@@ -92,6 +92,11 @@ describe('MassGapChart', () => {
   it('steps through the sticks with the keyboard, with a tooltip and a spoken description', async () => {
     render(<MassGapChart bins={deltaBins()} peaks={gapPeaksOf(human())} window={0.02} source="d" />)
     const plot = screen.getByRole('group', { name: /^Mass-gap chart: 475 placed spectra in 273 gap peaks/ })
+    // At ±650 Da the 10.0090 row shares 3 pixels with the 8.0150 one (12
+    // spectra), which the keyboard stops at: zoom in five times (about 0)
+    // to −20.3 to +20.3 Da first, where each has its own stop.
+    for (let i = 0; i < 5; i++) await act(async () => void fireEvent.keyDown(plot, { key: '+' }))
+    expect(document.querySelector('.footnote')?.textContent).toMatch(/shown −20\.3 to \+20\.3 Da \(zoomed\)/)
     await act(async () => void fireEvent.keyDown(plot, { key: 'Home' }))
     expect(screen.getByRole('tooltip').textContent).toMatch(/spectra/)
     // Step to the 10.0090 peak: the tooltip names the CLI's explanation and the mark.
@@ -101,7 +106,7 @@ describe('MassGapChart', () => {
     expect(tip).toMatch(/10 spectra/)
     expect(tip).toMatch(/Mass-gap report peak 1: Label:13C\(6\)15N\(4\)/)
     expect(tip).toMatch(/Label:13C\(6\)15N\(4\) \(R\), 0\.7 mDa off/)
-    expect(document.querySelector('.sr-only[aria-live]')?.textContent).toMatch(/^\+10\.009 Da: 10 spectra; peak 1, explained by Label:13C\(6\)15N\(4\)/)
+    expect(document.querySelector('.sr-only[aria-live]')?.textContent).toMatch(/^\+10\.009 Da: 10 spectra; the tallest of 9 rows here \(30 spectra\); peak 1, explained by Label:13C\(6\)15N\(4\)/)
     await act(async () => void fireEvent.keyDown(plot, { key: 'Escape' }))
     expect(screen.queryByRole('tooltip')).toBeNull()
   })

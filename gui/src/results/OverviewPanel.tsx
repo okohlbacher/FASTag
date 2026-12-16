@@ -14,6 +14,7 @@ import type { RunQcTile } from './runQcTiles'
 import { TAB_LABEL, tileTarget, type TileTarget } from './tileLinks'
 import { PRODUCTS } from '../setup/products'
 import { PARAM_BY_NAME, humanName } from '../paramLayout'
+import { reconRerun } from './ReconView'
 
 export interface OverviewPanelProps {
   overview: Overview
@@ -274,15 +275,27 @@ export default function OverviewPanel({ overview: o, input, busy, onAction, acti
         </div>
         <table aria-label="Suggested search settings">
           <tbody>
-            {o.suggestions.map((s) => (
-              <tr key={s.setting}>
-                <th scope="row">{settingWords(s.setting)}</th>
-                <td className="mono">{s.value}</td>
-                <td className="sug-note">
-                  <span className={`evidence ev-${s.evidence}`}>{EVIDENCE[s.evidence]}</span> {noteAfterBadge(s.evidence, s.note)}
-                </td>
-              </tr>
-            ))}
+            {o.suggestions.map((s) => {
+              // The Mass shifts tab's own action, where the run on screen can be repeated.
+              const survey = s.survey && actionable && params ? reconRerun(params) : null
+              return (
+                <tr key={s.setting}>
+                  <th scope="row">{settingWords(s.setting)}</th>
+                  <td className="mono">{s.value}</td>
+                  <td className="sug-note">
+                    <span className={`evidence ev-${s.evidence}`}>{EVIDENCE[s.evidence]}</span> {noteAfterBadge(s.evidence, s.note)}
+                    {survey && (
+                      <>
+                        {': '}
+                        <button type="button" className="link" disabled={busy} onClick={() => onAction(survey)}>
+                          {survey.label}
+                        </button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
         <p className="caveat muted">* {o.caveats.join(' ')}</p>

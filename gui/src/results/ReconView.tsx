@@ -23,8 +23,8 @@ import ReportHeader from './ReportHeader'
 import ProductFiles, { type ProductFile } from './ProductFiles'
 import ResidueMatrix from './ResidueMatrix'
 import { UnshiftedLine, listedGap } from './unshifted'
-import { bestShiftNames } from './shiftName'
-import { nearestMark } from './unimod'
+import { BEST_NAME_TITLE, NEAREST_MASS_LABEL, SHIFT_SOURCE, nearestMassTitle, tableShiftNames } from './shiftName'
+import { markNames, nearestMark } from './unimod'
 import { EVALUE_TITLE, evalueText } from '../ResultsTable'
 import { exportName } from './exportRows'
 import './viewers.css'
@@ -34,11 +34,21 @@ import './viewers.css'
 /// share of 0.005 of the placed; 100 is where one such peak can stand out).
 export const LOW_PLACED = 100
 
-/// The gap window when no mass-gap report of the run is at hand (a delta.tsv
-/// opened alone): the wider of the CLI's two windows, 0.5 Da with a Da
-/// fragment tolerance (0.02 on a ppm run; constants since 1.21). The delta
-/// file does not record the window, so the view says it assumed it.
-export const ASSUMED_WINDOW = 0.5
+/// The gap windows of the CLI's mass-gap report (Da; constants since 1.21,
+/// src/CliParam.h Fixed::MASSGAP_WINDOW and MASSGAP_WINDOW_DA): 0.02 Da on a
+/// run whose fragment tolerance is in ppm, 0.5 Da on one in Da.
+export const CLI_WINDOW: Record<'ppm' | 'Da', number> = { ppm: 0.02, Da: 0.5 }
+
+/// The gap window when neither a mass-gap report nor the run's fragment
+/// tolerance unit is at hand (a delta.tsv opened alone): the wider of the
+/// CLI's two windows. The delta file does not record the window, so the
+/// view says it assumed it.
+export const ASSUMED_WINDOW = CLI_WINDOW.Da
+
+/// Where the gap window came from: the run's mass-gap report (or the one
+/// beside its delta table), the run's fragment tolerance unit (the window
+/// the CLI uses for it), or assumed.
+export type WindowFrom = 'report' | 'run' | 'assumed'
 
 export interface ReconViewProps {
   /// The -massgap_out report of the run shown, if any.
@@ -56,6 +66,11 @@ export interface ReconViewProps {
   onOpen(): void
   /// The mass-shift tables of the batch's finished jobs: By residue offers to pool them.
   batchDeltas?: readonly string[]
+  /// The fragment tolerance unit of the run whose tables are shown (as it
+  /// was sent, or as its reports state it); null or absent: not known (a
+  /// file opened from disk). It gives the gap window the CLI uses for that
+  /// run when no mass-gap report states it.
+  toleranceUnit?: 'ppm' | 'Da' | null
 }
 
 const given = (v: unknown): boolean => (typeof v === 'string' ? v.trim() !== '' : v === true)
@@ -163,6 +178,28 @@ function useSiblingWindow(deltaPath: string | undefined, skip: boolean, gen = 0)
   return key && found?.at === key ? found.win : null
 }
 
+/// The chart's bins of a mass-shift table: each row's gap, spectra and
+/// interpretations, and with the survey columns its best name, localized
+/// spectra and sites.
+export function deltaGapBins(d: DeltaTable): GapBin[] {
+  const names = tableShiftNames(d)
+  const [loc, sites] = [d.extra['localized'], d.extra['residues']]
+  const cell = (v: string | undefined): string | undefined => (v == null || v.trim() === '' || v.trim() === '-' ? undefined : v.trim())
+  return Array.from(d.delta, (gap, i) => {
+    const localized = loc ? Number(loc[i]) : NaN
+    const site = cell(sites?.[i])
+    return {
+      gap,
+      key: d.keys[i],
+      spectra: d.spectra[i],
+      interps: d.interps[i],
+      ...(names && names[i] ? { best: names[i] } : {}),
+      ...(Number.isFinite(localized) ? { localized } : {}),
+      ...(site ? { sites: site } : {})
+    }
+  }).filter((b) => !Number.isNaN(b.gap))
+}
+
 /// <dir>/<stem>.massgap.tsv beside @p deltaPath (massgap.tsv for a bare delta.tsv).
 export function siblingMassgap(deltaPath: string): string {
   const stem = runStem(deltaPath)
@@ -183,7 +220,7 @@ const DATASET_TITLE: Partial<Record<Dataset, string>> = {
 
 const signed = (v: number, d = 4): string => (Number.isNaN(v) ? '' : v > 0 ? `+${v.toFixed(d)}` : v < 0 ? `−${(-v).toFixed(d)}` : (0).toFixed(d))
 
-export default function ReconView({ massgap, tables, gen = {}, notice, action, extend, onOpen, batchDeltas }: ReconViewProps): JSX.Element {
+export default function ReconView({ massgap, tables, gen = {}, notice, action, extend, onOpen, batchDeltas, toleranceUnit }: ReconViewProps): JSX.Element {
   const recon = useTable(tables.recon, 'recon', gen.recon)
   const delta = useTable(tables.delta, 'delta', gen.delta)
   // Only an mzTab -recon_id_out is read here. An idXML or mzid one (the
@@ -215,20 +252,22 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
   const errors = [recon.error, delta.error, ids.tooLarge ? null : ids.error].filter((e): e is string => !!e)
   const loading = recon.loading || delta.loading || ids.loading
 
-  // The bins: -delta_out (with its interpretations), else the hist rows of
-  // the mass-gap report (the same rows, as -massgap_out reads them).
+  // The bins: -delta_out (with its interpretations, and with the survey
+  // columns its best name, sites and localized spectra), else the hist rows
+  // of the mass-gap report (the same rows, as -massgap_out reads them).
   const bins: GapBin[] = useMemo(() => {
-    const d = delta.table
-    if (d) return Array.from(d.delta, (gap, i) => ({ gap, key: d.keys[i], spectra: d.spectra[i], interps: d.interps[i] })).filter((b) => !Number.isNaN(b.gap))
+    if (delta.table) return deltaGapBins(delta.table)
     return massgap ? gapHistogram(massgap).map((b) => ({ gap: b.gap, key: b.key, spectra: b.spectra })) : []
   }, [delta.table, massgap])
   const peaks = useMemo(() => (massgap ? gapPeaks(massgap) : []), [massgap])
   // The window the CLI matched with: the report's; else the sibling
-  // report's; else assumed (and said so).
+  // report's; else the one the CLI uses for the run's fragment tolerance
+  // unit; else assumed (and said so).
   const sibWin = useSiblingWindow(tables.delta, !!massgap, gen.delta ?? 0)
   const reportWin = (massgap && num(value(massgap, 'run', 'window_da'))) ?? sibWin
-  const win = reportWin ?? ASSUMED_WINDOW
-  const winAssumed = reportWin == null
+  const runWin = toleranceUnit ? CLI_WINDOW[toleranceUnit] : null
+  const win = reportWin ?? runWin ?? ASSUMED_WINDOW
+  const winFrom: WindowFrom = reportWin != null ? 'report' : runWin != null ? 'run' : 'assumed'
   const placed =
     (massgap && num(value(massgap, 'cys', 'spectra'))) ?? (bins.length ? bins.reduce((n, b) => n + b.spectra, 0) : null)
 
@@ -350,7 +389,7 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
           The gap chart is hidden while By residue pools {pooled} mass-shift tables: it shows the opened run only. This table only brings it back.
         </p>
       ) : bins.length > 0 ? (
-        <MassGapChart key={`${tables.delta ?? massgap?.path ?? ''}#${bins.length}#${peaks.length}`} bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} sourcePath={tables.delta ?? massgap?.path} />
+        <MassGapChart key={`${tables.delta ?? massgap?.path ?? ''}#${bins.length}#${peaks.length}`} bins={bins} peaks={peaks} window={win} windowFrom={winFrom} toleranceUnit={toleranceUnit ?? null} source={baseName(tables.delta ?? massgap?.path ?? '')} sourcePath={tables.delta ?? massgap?.path} />
       ) : (
         !loading && <p className="muted">No gap rows to draw.</p>
       )}
@@ -489,43 +528,49 @@ function PlacementTable({ t }: { t: ReconTable }): JSX.Element {
   )
 }
 
+/// Where a column of the mass-shift table comes from (shiftName.ts).
+export { SHIFT_SOURCE }
+
 /// The survey columns of a mass-shift table, in words (README, -delta_out).
 const DELTA_EXTRA: { id: string; label: string; title: string; num?: true }[] = [
   {
     id: 'localized',
     label: 'Localized',
-    title: 'Spectra whose shift is placed on one site class: fragment-localized plus sequence-constrained',
+    title: `Spectra whose shift is placed on one site class: fragment-localized plus sequence-constrained. ${SHIFT_SOURCE.localization}`,
     num: true
   },
   {
     id: 'fragment_localized',
     label: 'Fragment-localized',
-    title: 'Localized spectra whose site the fragments chose, with enough site-determining evidence',
+    title: `Localized spectra whose site the fragments chose, with enough site-determining evidence. ${SHIFT_SOURCE.localization}`,
     num: true
   },
   {
     id: 'sequence_constrained',
     label: 'Sequence-constrained',
-    title: 'Localized spectra whose shift region is one residue: the placement, not a fragment, fixes the site',
+    title: `Localized spectra whose shift region is one residue: the placement, not a fragment, fixes the site. ${SHIFT_SOURCE.localization}`,
     num: true
   },
-  { id: 'residues', label: 'Sites', title: 'Site:count pairs of the localized spectra, most frequent first' },
-  { id: 'unlocalized', label: 'Unlocalized', title: 'Spectra with a shift and no site-determining evidence', num: true },
-  { id: 'ambiguous', label: 'Ambiguous', title: 'Unlocalized spectra with some site evidence, below the localization margin', num: true },
-  { id: 'unimod', label: 'Unimod match', title: 'Unimod entries within the naming tolerance on a site of the row' },
-  { id: 'isotope_error', label: 'Isotope error', title: 'A precursor isotope error, when the shift is one' },
-  { id: 'isobars', label: 'Isobars', title: 'Exact isobars of the best name: mass cannot choose among them' },
-  { id: 'class', label: 'Observation class', title: 'The observation classes of the row, most frequent first' },
+  { id: 'residues', label: 'Sites', title: `Site:count pairs of the localized spectra, most frequent first: the residues the Best name and By residue read. ${SHIFT_SOURCE.survey}` },
+  { id: 'unlocalized', label: 'Unlocalized', title: `Spectra with a shift and no site-determining evidence (the ambiguous ones included). ${SHIFT_SOURCE.localization}`, num: true },
+  { id: 'ambiguous', label: 'Ambiguous', title: `Unlocalized spectra with some site evidence, below the localization margin. ${SHIFT_SOURCE.localization}`, num: true },
+  { id: 'unimod', label: 'Unimod match', title: `Unimod entries within the naming tolerance on a site of the row. ${SHIFT_SOURCE.survey}` },
+  { id: 'isotope_error', label: 'Isotope error', title: `A precursor isotope error, when the shift is one. ${SHIFT_SOURCE.surveyMass}` },
+  { id: 'isobars', label: 'Isobars', title: `Exact isobars of the best name: mass cannot choose among them. ${SHIFT_SOURCE.survey}` },
+  { id: 'class', label: 'Observation class', title: `The observation classes of the row, most frequent first: what kind of mass it is, tried before any name. ${SHIFT_SOURCE.surveyMass}` },
   // CLI 1.21.6 (#314-#316)
   {
     id: 'composition',
     label: 'Composition',
-    title: 'The modifications (with the run’s label) whose summed mass fits the shift, mass only; readings separated by ; are ambiguous'
+    title: `The modifications (with the run’s label) whose summed mass fits the shift; readings separated by ; are ambiguous. ${SHIFT_SOURCE.massgap}`
   },
-  { id: 'family', label: 'Family', title: 'The family total the row’s spectra count in: n × one modification, with label units' },
-  { id: 'isotope_of', label: 'Isotope of', title: 'A 13C isotope variant: its parent shift and the number of 13C' },
-  { id: 'isotope_spectra', label: 'Isotope variants', title: 'Spectra of this shift’s 13C isotope variants (counted with it)', num: true }
+  { id: 'family', label: 'Family', title: `The family total the row’s spectra count in: n × one modification, with label units. ${SHIFT_SOURCE.massgap}` },
+  { id: 'isotope_of', label: 'Isotope of', title: `A 13C isotope variant: its parent shift and the number of 13C. ${SHIFT_SOURCE.surveyMass}` },
+  { id: 'isotope_spectra', label: 'Isotope variants', title: `Spectra of this shift’s 13C isotope variants (counted with it). ${SHIFT_SOURCE.surveyMass}`, num: true }
 ]
+
+/// The survey columns shown beside Best name: the evidence behind the name.
+const BESIDE_NAME = ['residues', 'localized']
 
 /// An interpretation as the tables show it: the CLI's "?" (none) in words.
 export const interpText = (s: string): string => (s.trim() === '?' ? 'unexplained' : s)
@@ -548,67 +593,58 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
   const rows = useMemo(() => shifted.filter((i) => t.spectra[i] >= min), [t, shifted, min])
   // The best name of each row, as By residue and the Overview give it
   // (bestShiftName); only for a table with the survey columns.
-  const names = useMemo(() => {
-    const [un, pm, iso, comp, isoOf] = ['unimod', 'psimod', 'isotope_error', 'composition', 'isotope_of'].map((c) => t.extra[c])
-    if (!un && !pm && !iso) return null
-    return bestShiftNames(
-      Array.from({ length: t.rows }, (_, i) => ({
-        key: t.keys[i],
-        delta: t.delta[i],
-        unimod: un?.[i],
-        psimod: pm?.[i],
-        isotope: iso?.[i],
-        composition: comp?.[i],
-        isotopeOf: isoOf?.[i]
-      }))
-    )
-  }, [t])
+  const names = useMemo(() => tableShiftNames(t), [t])
+  // The survey columns (1.15.2 on): localization, residues, UniMod names
+  // and ambiguity, shown when the file has them.
+  const extra = (c: (typeof DELTA_EXTRA)[number]): Column => {
+    const v = t.extra[c.id]!
+    const numeric = c.num === true
+    return {
+      id: c.id,
+      label: c.label,
+      title: c.title,
+      num: numeric,
+      mono: !numeric,
+      text: (i) => (v[i] === '-' ? '' : v[i]),
+      key: numeric ? (i) => Number(v[i]) : undefined
+    }
+  }
+  const present = DELTA_EXTRA.filter((c) => t.extra[c.id])
   const cols: Column[] = [
-    { id: 'delta', label: 'Gap (Da)', num: true, text: (i) => t.keys[i], key: (i) => t.delta[i] },
+    { id: 'delta', label: 'Gap (Da)', num: true, title: `The row’s mass shift: its most populated 0.0005 Da bin. ${SHIFT_SOURCE.table}`, text: (i) => t.keys[i], key: (i) => t.delta[i] },
     ...(names
       ? [
           {
             id: 'best_name',
             label: 'Best name',
-            title: 'An isotope error, else the first common modification of the Unimod match, else its first entry, else the first PSI-MOD name; without the mass error',
+            title: `${BEST_NAME_TITLE}. ${SHIFT_SOURCE.bestName}`,
             mono: true,
             text: (i: number) => names[i]
           }
         ]
       : []),
-    { id: 'spectra', label: 'Spectra', num: true, text: (i) => fmt(t.spectra[i]), key: (i) => t.spectra[i] },
+    // The evidence behind the name next to it (D. Tabb, 1.23.2: a Trp
+    // attribution resting on 3 spectra was only visible far to the right).
+    ...present.filter((c) => BESIDE_NAME.includes(c.id)).sort((a, b) => BESIDE_NAME.indexOf(a.id) - BESIDE_NAME.indexOf(b.id)).map(extra),
+    { id: 'spectra', label: 'Spectra', num: true, title: `Spectra in the row, each counted once. ${SHIFT_SOURCE.table}`, text: (i) => fmt(t.spectra[i]), key: (i) => t.spectra[i] },
     {
       id: 'interps',
       label: 'Top interpretations',
-      title: 'What the placements of this shift could be, with how many spectra each: sub: a substitution, mod: a modification; unexplained: no interpretation',
+      title: `What the placements of this shift could be, with how many spectra each: sub: a substitution, mod: a modification; unexplained: no interpretation. ${SHIFT_SOURCE.recon}`,
       mono: true,
       text: (i) => t.interps[i].map((x) => (x.name.trim() === '?' ? `unexplained (${x.n})` : `${x.name} ${x.n}`)).join(', ')
     },
     {
       id: 'nearest',
-      label: 'Nearest Unimod mass',
-      title: `The nearest of the common Unimod deltas the chart marks, within the gap window (±${fmt(window, 3)} Da): a hypothesis, not an assignment`,
+      label: NEAREST_MASS_LABEL,
+      title: nearestMassTitle(`the gap window (±${fmt(window, 3)} Da)`),
       mono: true,
       text: (i) => {
         const m = Number.isNaN(t.delta[i]) ? null : nearestMark(t.delta[i], window)
-        return m ? `${m.name} (${m.mass > 0 ? '+' : '−'}${Math.abs(m.mass).toFixed(3)})` : ''
+        return m ? `${markNames(m)} (${m.mass > 0 ? '+' : '−'}${Math.abs(m.mass).toFixed(3)})` : ''
       }
     },
-    // The survey columns (1.15.2 on): localization, residues, UniMod names
-    // and ambiguity, shown when the file has them.
-    ...DELTA_EXTRA.filter((c) => t.extra[c.id]).map((c): Column => {
-      const v = t.extra[c.id]!
-      const numeric = c.num === true
-      return {
-        id: c.id,
-        label: c.label,
-        title: c.title,
-        num: numeric,
-        mono: !numeric,
-        text: (i) => (v[i] === '-' ? '' : v[i]),
-        key: numeric ? (i) => Number(v[i]) : undefined
-      }
-    })
+    ...present.filter((c) => !BESIDE_NAME.includes(c.id)).map(extra)
   ]
   return (
     <>
