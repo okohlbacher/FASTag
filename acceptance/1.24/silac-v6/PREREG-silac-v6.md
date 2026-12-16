@@ -91,63 +91,106 @@ combined modifications; v5-b a search that names no label), with one change:
 
 - **v6-c, a search that sees only part of the design:** in a T1 run, a label the run's search could not see is
   `unseen` (not scored, as ambiguous) **when the project's PRIDE metadata names it**: title, project description,
-  sample and data processing protocols and identified PTM names, read from the frozen screen listing. The rule is
-  `design_matches()` of `dev/truth_v6.py` (review round 3: a sentence rule). It reads one sentence at a time:
-  1. **Sentences.** Each field and each PTM name is split at line breaks, at ';' and at '.', '!' or '?' before white
-     space, never inside matched brackets (a parenthesis stays with its sentence), and not after an abbreviation or
-     a single letter ("e.g.", "cat. no.", "E. coli"). Every check below looks only inside one sentence; no character
-     window crosses a sentence end.
-  2. **Strong forms** name a label by themselves: isotope names ("13C6 15N2 lysine", "Arg 13C6", "Lys-d4",
-     "4,4,5,5-D4", "2H(4)", "U-13C-15N-arginine"), the masses 8.0142 and 10.0083, and a mass shift on a
-     lysine/arginine word or on K/R ("heavy lysine (+8)", "lysine (+8.0141)", "K+8", "+10 Da Arg").
-  3. **Weak forms** are K/R tokens (K4, K8, R6, R10; glued "K8R10" is two tokens), lysine/arginine with a number
-     ("Lys8", "lysine 8", "Arg10") and the mass 10.008. A weak form names a label only with **(a) SILAC context in the
-     same sentence** and **(b) a partner**.
-     - (a) is "SILAC" (or the name spelled out); a label state tied to a lysine/arginine word or K/R token ("heavy
-       lysine", "heavy (K8, R10)", "light K0R0", "(heavy)"); 13C/15N within 40 characters of one; "labelled with" plus
-       one; or a mass shift on K/R. For a K/R pair it is also the words label(s), channel(s), multiplicity (not "of
-       infection") or N-plex in the sentence, or K0/R0 in the pair (residue numbers start at 1, so only SILAC writes
-       them).
-     - (b) for a K/R token is a SILAC token of the other residue in its list ("K8 and R10", "R10/K8", "K0R0 / K8R10"),
-       a lysine/arginine word right next to it ("heavy arginine (R10)"), or a concentration right next to it ("100
-       mg/l R10"). "Lys8", "Arg10" and 10.008 carry their own amino acid or mass and need (a) only. They are not
-       strong forms because Lys4 and Lys8 are also residue numbers ("H3 Lys4", "Lys8 of the protein").
-     - A pair needs (a) too: "Samples K8 and R10 were pooled" names nothing.
+  sample and data processing protocols and identified PTM names and accessions, read from the frozen screen
+  listing. The rule is `design_matches()` of `dev/truth_v6.py` (review round 4, the last automated round: a
+  sentence rule in which every weak form needs a tie). It reads one sentence at a time:
+  1. **Sentences.** Each field and each PTM name is split at line breaks, at ';' before white space ("Arg10;Lys8"
+     stays one sentence) and at '.', '!' or '?' before white space, never inside matched brackets (a parenthesis
+     stays with its sentence), and not after an abbreviation that runs on ("e.g.", "cat. no.", "approx."). After a
+     single letter, "al.", "wt." or "Inc." the text splits only when the next word starts upper-case as written
+     ("solvent B. Histone" and "Ong et al. The" split, "E. coli" does not). Every check below looks only inside one
+     sentence; no character window crosses a sentence end.
+  2. **Strong forms** name a label by themselves:
+     - isotope names: 13C6 15N2 (Lys8) and 13C6 15N4 (Arg10), also with purities between ("13C6, 99%; 15N2, 99%"),
+       "U-" prefixes and Unicode digits; 4,4,5,5-D4 and 2H(4) (Lys4); 13C6 with 14N4 (Arg6);
+     - an isotope unit tied to a lysine/arginine word, after it ("L-Arginine-HCl, 13C6", "L-lysine-2H4"), before it
+       ("13C6-labelled arginine", "deuterated (D4) L-lysine") or before "(K)"/"(R)". The label follows from residue
+       and isotopes: lysine with D4 is Lys4, with 13C6 15N2 Lys8 (13C6 alone is Lys6, none of the four); arginine
+       with 13C6 (14N4) is Arg6, with 13C6 15N4 Arg10. On a word with a number the unit must name that number's label
+       ("13C6-Arg10" names nothing);
+     - the exact masses 4.0251, 8.0142 and 10.0083;
+     - a mass shift tied to a residue: a lysine/arginine word or K/R, then the mass ("lysine (+8)", "K +4.0251",
+       "K (4.025107)"); the mass, then the residue ("+10 Da Arg", "4.025107 (K)", "8.0142 daltons for lysine"); or a
+       DIA-NN channel ("KR,4.025107:6.020129"). Integers need '+' or "Da"; a mass with neither needs three decimals.
+     - PTM accessions: PRIDE cuts PSI-MOD names at a comma (MOD:00582, 13C6 15N2 lysine, is stored as "6x(13)C"),
+       so the label accessions name their labels (PSI-MOD 00942, 01331, 00582, 00587; Unimod 481, 259, 267;
+       Label:13C(6), UNIMOD:188, is Arg6 or Lys6 and names nothing).
+  3. **Weak forms** are K/R tokens (K4, K8, R6, R10; glued "K8R10" is two tokens) and lysine/arginine with a number
+     ("Lys8", "lysine 8", "Arg10"). Each is also a residue number, a clone, sample or antibody name. A weak form names
+     its label only with **(a) label words in the same sentence** and **(b) a tie of its own**:
+     - (a) SILAC (or the name spelled out), isotope(s), 13C/15N, a label state (light, medium, intermediate, heavy;
+       not heavy chain), label/labelled/labelling (not label-free), incorporation, channel(s), multiplicity (not "of
+       infection"), N-plex, amino acid(s), medium/media, DMEM/RPMI, a mass shift on K/R; for a pair also K0/R0.
+     - (b) a pair: a SILAC token of the other residue in its list ("K8 and R10", "R10/K8", "Arg10;Lys8"); a set, for
+       Lys/Arg words only: the same residue with another SILAC number ("Lys4 and Lys8"; bare "K4 and K8" is not,
+       keratins K4/K8 are common); or an annotation right next to it: a label state before ("heavy arginine (R10)";
+       "medium" only with a label or amino-acid word, since "Medium: R10" is RPMI) or in brackets after ("R10
+       (heavy)"), a label word ("labelled with K8", "Lys8 as heavy label"), a concentration ("146 mg/L Lys8"), or an
+       isotope unit or mass after it that names the same label ("Arginine 6 [13C6]", "Lys8 (+8.014 Da)").
+     - A lysine/arginine word alone is no tie: "H3 lysine K4", "methylated lysine (K4)" and "lysine 4 of histone H3"
+       are residue numbers. Lists are tokens joined by ',', '/', ';', "and", "or", brackets, states, amino-acid words
+       or concentrations, at most 30 characters apart, skipping bracket groups without a token ("K8 (Cambridge
+       Isotope Laboratories) and R10 (...)"), at one bracket depth.
   4. **Negatives** veto a form inside its sentence:
-     - a list with a K/R number that no SILAC label has (residue lists such as "K5, K8, K12 and K16", or K8/K18);
-     - a histone or modification next to it ("H3 K4", "H3 lysine 4", "acetylation at K8", "lysine 4 of histone H3");
-     - antibody and protein names ("anti-K8", "keratin K8", "Fab R6", "R10 heavy chain", "antibodies R10 and K8");
-     - sample, patient, clone, donor or replicate names (and similar) directly before, singular or plural ("replicate
-       R10", "Patients R6 and K4"; not "samples (K8, R10)");
-     - a time or unit after ("arginine 6 h", "R10 min", "10.008 mm"), the R6/2 mouse line, and mTRAQ or dimethyl
-       reagent names before an isotope form ("mTRAQ:13C(6)15N(2)", "Dimethyl:2H(4)").
+     - weak forms: a list with a K/R number that no SILAC label has (residue lists such as "K5, K8, K12 and K16", or
+       K8/K18); a histone or modification before or after ("H3 K4", "H3 at lysine 4", "acetylation at K8", "lysine 4
+       of histone H3", "Lys4-me3"); antibody and protein names ("anti-K8", "keratin K8", "R10 heavy chain"); sample,
+       patient, clone, donor or replicate names (and similar) directly before, singular or plural ("replicate R10";
+       not "samples (K8, R10)"); a time or unit after ("arginine 6 h", "R10 min"); the R6/2 mouse line;
+     - every form: "and N-termini" after a form on lysine (a chemical label: "+4 Da on lysine and N-termini");
+     - strong forms: a time or unit after, and a chemical label reagent anywhere in the sentence (mTRAQ, ICPL,
+       dimethyl labels, reductive methylation, "Succinyl:", succinic anhydride), whose Unimod names and mass shifts
+       use the same notation ("mTRAQ D8 (13C6 15N2)", "Dimethyl:2H(4)", "ICPL:2H(4)").
 
-     Strong forms are vetoed only by the reagent and unit negatives. R10 used as a medium ("in R10", "R10 (10% FCS)",
-     "R10 medium") needs no negative of its own: without a partner it fails (b), in SILAC text too.
+     R10 used as a medium ("in R10", "R10 (10% FCS)", "R10 medium") needs no negative of its own: without a tie it
+     fails (b), in SILAC text too.
 
-  `dev/test_truth_v6.py` pins the rule. It covers every false and true example of the review rounds and their
-  rechecks (2026-12-16; 84 sentences that must name nothing, 52 with their labels) and the 34 development PXDs, which
-  name the same labels as under rounds 1 and 2. Two parts of (a) were adapted from
-  the design on that evidence: the label-set words and K0/R0 in a pair. Without them, three development PXDs whose
-  only label sentence is a search setting ("Arg10 and Lys8 were defined as heavy labels", "channel 2 (Arg6, Lys4)")
-  would lose their names. A label the metadata does not name stays absent, which keeps the cross-label absent pairs
-  (Arg6 in an Arg10 design). The design is recomputed: a run with an `unseen` label is not light-only. Made from the
-  v5 result: PXD066402's protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10) medium; its search looked for
+  `dev/test_truth_v6.py` pins the rule: every false and true example of the review rounds and their rechecks (83
+  sentences that must name nothing, 57 with their labels), every realistic failure of the round-3 attacks (49
+  precision and 46 recall sentences, 3 whole PRIDE records), 14 known limits pinned as they are (below), 13 sentence
+  splits and the 34 development PXDs. Of the 345 round-3 attack cases the round-3 rule failed 171 (72 rated
+  realistic); round 4 fails 29 (2 realistic, 10 plausible, 17 contrived), each a listed limit or a variant of one.
+  The development PXDs name the same labels as under rounds 1 to 3, except PXD037501, which names Arg10 and Lys8
+  through its PTM accessions; its search saw both, so no truth changes. Two parts of (a) were adapted from the
+  design on that evidence: the label-set words and K0/R0 in a pair. Without them, three development PXDs whose only
+  label sentence is a search setting ("Arg10 and Lys8 were defined as heavy labels", "channel 2 (Arg6, Lys4)") would
+  lose their names. A label the metadata does not name stays absent, which keeps the cross-label absent pairs (Arg6
+  in an Arg10 design). The design is recomputed: a run with an `unseen` label is not light-only. Made from the v5
+  result: PXD066402's protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10) medium; its search looked for
   Lys4/Arg6 only, so v5 scored its four Lys8+Arg10 calls as false (4 of the 5 false SILAC calls).
 
-  **Known limits of the rule.** A label the rule fails to name stays truth-absent and is scored, which counts
-  against format 5, not for it.
-  - A bare R10 or K8 with SILAC context but no partner, amino-acid word or concentration is not named ("SILAC
-    medium with R10", "SILAC ... with K8"). R10 is also RPMI with 10 % FCS, and K8 is keratin 8 and many antibody,
-    clone and sample names.
-  - Not named either: "R10 (heavy)" alone, a one-residue list of bare tokens ("K4 and K8"; "Lys4 and Lys8" is named),
-    and label tokens on a line of their own after a context line ("SILAC labels:" with "K8, R10" on the next line).
+  **Known limits of the rule.** Errors go both ways. A label the rule names wrongly (over-naming) becomes `unseen`
+  and hides a false format-5 call: it counts **for** format 5. A label it fails to name (under-naming) stays
+  truth-absent and is scored: it counts **against** format 5. The test pins examples of both as they behave now.
+  - Over-naming:
+    - negation and comparison: a label named in a negated or contrasting clause is named ("Lys4/Arg6 were not used;
+      cells were labelled with Lys8/Arg10" names all four; "Unlike the original three-plex SILAC (Lys4/Arg6 and
+      Lys8/Arg10), we used only Lys6" names all four; "D4-lysine was not used" names Lys4);
+    - spike-in standards (AQUA, SpikeTides: "C-terminal 13C6 15N2 lysine or 13C6 15N4 arginine") look like SILAC
+      labels and are named;
+    - clone, group or sample names that pair K/R in a sentence with label words ("SILAC-labelled K4 and R6 cells
+      were compared"), when no sample word stands right before them;
+    - a chemical label described without its reagent word (dimethyl, mTRAQ) unless "and N-termini" follows;
+    - numbers in a label sentence read as labels ("heavy lysine 4, 8 and 24 h" names Lys4, "heavy arginine 6 x 10^6
+      cells" Arg6);
+    - "R10 medium" as a SILAC additive with a concentration ("50 mg/l R10 medium additive").
+  - Under-naming:
+    - a single weak form without a tie, also in SILAC text ("SILAC mice were fed a Lys8 diet", "SILAC-labeled plants
+      (Arg10)", "SILAC ... with K8", "we used Lys8 instead of Lys4", which names nothing);
+    - context only in another sentence or field: a line break or "; " ends the sentence, also inside a list ("heavy" +
+      line break + "lysine (Lys8)", "SILAC labels: Lys8; Arg10." names Lys8 only), and label tokens on a line of
+      their own after a "SILAC labels:" line;
+    - a sample word directly before a list vetoes it ("SILAC samples: K8/R10 (heavy)");
+    - a one-residue list of bare tokens ("K4 and K8"; "Lys4 and Lys8" is named);
+    - conflicting writing ("13C6-Arg10") and misspellings ("lysin (K8)", "Lys(8)").
   - Lys6 (13C6 lysine, K+6.0201) is not one of the four labels (v5: `other_label`).
   - A kit name alone ("SILAC Protein Quantitation Kit") names no label, because it does not say which isotopes the
     kit holds. No kit name occurs in the development metadata.
-  - Sentence ends are found by punctuation. An unusual abbreviation can split a sentence and lose its context; a
-    missing full stop can join two sentences.
-  - Only the four text fields and the PTM names are read.
+  - Sentence ends are found by punctuation and case. An unusual abbreviation can split a sentence and lose its
+    context; a missing full stop can join two sentences.
+  - Only the four text fields, the PTM names and the PTM accessions are read.
+  These limits stay open: the review ended with round 4 (2026-12-16). Fixing them needs patterns for single cases or
+  a reading of negation, which the design does not do.
 - **Every v6-c exclusion is recorded** in `v6c-exclusions.tsv` with the matched text, its kind and context and a
   snippet, and frozen with the truth record; the result lists them.
 - **Missing metadata is a state, not a fallback:** a T1 run that needs the metadata (a label its search could not
@@ -165,8 +208,10 @@ opened before the truth record is committed.
 **Open for the owner, not adopted: a blinded check of the matched sentences.** This would add one step before
 unblinding: after the truth record is committed and before any FASTag result of a held-out run is opened.
 - `dev/truth_v6.py <truth table> <listing> sentences <out>` prints, for every held-out PXD, each metadata sentence
-  that holds a label form, with the rule's verdict: named, vetoed and why, no SILAC context, or no partner. It
-  prints no FASTag result.
+  that holds a label form, with the rule's verdict (named, vetoed and why, no label words, or no tie), each label
+  PTM accession, and each sentence with SILAC words (SILAC, isotope, 13C/15N, lysine/arginine) but no label form, so
+  the checker also sees what the rule could not read (on the 34 development PXDs: 148 named forms, 1 veto, 121 such
+  sentences). It prints no FASTag result.
 - A person who has not seen FASTag's calls reads every sentence. For each PXD and label they record whether the
   metadata names the label. The record is committed with its sha256 before unblinding.
 - The rule stays the primary truth and decides the endpoints. As a secondary analysis, the endpoints are also scored
@@ -215,9 +260,10 @@ v5 could not read were not fetched), refetched on 2026-12-16 into a private pxd 
 (`dev/fetch_dev.sh`; the run list `tiers.tsv` is in the project folder with the results). **No new PXD was read** for v6; the fresh pool of section 3 is untouched.
 Truth: each set's frozen table brought to the v5 rule (v4 set: v5-b from its `labels seen` column, PXD073468's labels
 ambiguous for v5-a, `dev/patch_v4.txt`), then v6-c (`dev/truth_v6.py`, PRIDE metadata of the 34 development SILAC
-PXDs in `dev/pride_meta/`). The review hardened the rule in three rounds; round 3 made it the sentence rule of
-section 3.3. After each round the truth tables are byte-identical to the first patterns': 12 v6-c exclusions, all of
-them PXD066402's Lys8 and Arg10 by strong forms, and none invalid. Every variant
+PXDs in `dev/pride_meta/`). The review hardened the rule in four rounds; round 3 made it a sentence rule, round 4
+(the last) gave every weak form a tie of its own (section 3.3). After each round the truth tables are byte-identical
+to the first patterns': 12 v6-c exclusions, all of them PXD066402's Lys8 and Arg10 by strong forms, and none
+invalid. Every variant
 ran on one build of the branch after the review fixes (dax, OpenMS efc03828), next to the frozen v5 binary for
 format 4. Runner `dev/eval_all.sh` (`dev/run_v6.sh`, `dev/chain2.sh`), scorer `dev/score_silac_v6.py` via
 `dev/eval_v6.py`; results in the project folder `output/w1216-silac-next/` (REPORT.md, `dev-eval-2/`; the first
