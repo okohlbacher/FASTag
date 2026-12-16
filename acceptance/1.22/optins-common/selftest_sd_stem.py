@@ -11,8 +11,8 @@ usage: python3 -I -B selftest_sd_stem.py      (exit 0 and 'ok N checks', else ea
    Invalid (3 and 4), where r3b bound it.
 2. A run name with a '.' keeps it ('x_1.5ug.raw' gives 'x_1.5ug'; the old cut gave 'x_1').
 3. Edge cases: no extension, an unknown one, an extension alone, Windows and URL paths, a file inside a Bruker '.d'.
-4. truth_mzid on a synthetic three-SpectraData mzid (Windows '.wiff.scan', URL '.mzML.gz' and Shimadzu '.LCD'
-   locations): each run binds to its own results only; a run with no SpectraData, or one whose location carries an
+4. truth_mzid on a synthetic four-SpectraData mzid (Windows '.wiff.scan', URL '.mzML.gz', Shimadzu '.LCD' and an
+   unknown '.xyz' location): each run binds to its own results only; a run with no SpectraData, or one whose location carries an
    extension outside SPECTRA_EXT, is Invalid.
 """
 import os, re, sys, tempfile
