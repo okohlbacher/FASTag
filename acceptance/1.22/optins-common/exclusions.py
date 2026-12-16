@@ -46,6 +46,9 @@ lists, STATUS, result.json, logs, scripts that ran) is a run record, so a PXD us
 excluded.
 Text files: the extensions in TEXT_EXT, at most 64 MB; .gz and binaries are skipped (counted in the report).
 Skipped directories: .git, node_modules, .to-delete-*, build*, target, __pycache__.
+Each file counts once, by its real path (r5, 2026-12-16): roots that overlap (the freeze command's checkout lies
+under work/ when it is a worktree in work/FASTag/.worktrees) do not count a file twice; the path reported is the one
+the walk met first (roots in the order given). The summary line gives the number of paths met again.
 """
 import argparse, fnmatch, json, os, re, sqlite3, sys
 from collections import defaultdict
@@ -107,13 +110,21 @@ def selection(path, data=b""):
 
 
 def scan(roots):
-    run_hits, sel_hits, skipped = defaultdict(list), defaultdict(int), 0
+    """Hits per PXD: run-record paths, selection-record count, skipped files, paths met again. A file is identified by
+    its real path (the real directory plus the name: a symbolic link to a file stays a link and is skipped, as before);
+    only the first path met counts."""
+    run_hits, sel_hits, skipped, seen, again = defaultdict(list), defaultdict(int), 0, set(), 0
     for root in roots:
         for d, dirs, files in os.walk(root):
             dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS and not x.startswith(".to-delete")
                              and not x.startswith("build"))
+            real_d = os.path.realpath(d)
             for f in sorted(files):
                 p = os.path.join(d, f)
+                key = os.path.join(real_d, f)
+                if key in seen:
+                    again += 1; continue
+                seen.add(key)
                 if os.path.splitext(f)[1].lower() not in TEXT_EXT or os.path.islink(p):
                     skipped += f.endswith(".gz"); continue
                 try:
@@ -131,7 +142,7 @@ def scan(roots):
                         sel_hits[a] += 1
                     else:
                         run_hits[a].append(p)
-    return run_hits, sel_hits, skipped
+    return run_hits, sel_hits, skipped, again
 
 
 def dump_mirror(db):
@@ -175,7 +186,7 @@ def main():
     for l in list(open(a.mirror))[1:]:
         acc, n = l.rstrip("\n").split("\t")
         mirror[acc] = int(n)
-    run_hits, sel_hits, skipped = scan([os.path.abspath(r) for r in a.roots])
+    run_hits, sel_hits, skipped, again = scan([os.path.abspath(r) for r in a.roots])
     excl = {}
     for x in fixed:
         excl[x] = "fixed"
@@ -190,7 +201,8 @@ def main():
         for x in sorted(excl):
             f.write(f"{x}\t{excl[x]}\n")
     print(f"{len(excl)} excluded ({len(fixed)} fixed, {len(run_hits)} in run records, "
-          f"{sum(1 for n in mirror.values() if n)} with RAWs in the mirror); {skipped} files skipped")
+          f"{sum(1 for n in mirror.values() if n)} with RAWs in the mirror); {skipped} files skipped; "
+          f"{again} paths met again through overlapping roots (counted once)")
     for x in sorted(allowed):
         print(f"allowed (owner exception): {x}: {allow[x]}; would be: {allowed[x] or 'not excluded'} "
               f"({len(run_hits.get(x, []))} run records, {mirror.get(x, 0)} RAWs in the mirror)")

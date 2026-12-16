@@ -1,8 +1,9 @@
 # PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
 
-Status: **DRAFT r1d, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
+Status: **DRAFT r1e, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
 exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7; r1d: the shared tool's r3d
-changes and a date error in §3). Not reviewed yet. No
+changes and a date error in §3; r1e: the shared tool's r3e changes and §3's RAW-count rule against the recorded
+search lists). Not reviewed yet. No
 held-out file of any kind has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the
 tag `prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
 `runs.tsv`, `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
@@ -80,7 +81,8 @@ the other's studies).
 
 **Studies** (newest first, the first four of the pool after exclusions with distinct instrument models; reserves:
 the next two after the fourth by date, in that order. A first search of the 400 newest projects per instrument term
-found 26 that pass the pool rule, 25 of them already used; the search of 1,500 per term found 64 unused):
+found 26 candidates, 25 of them already used; the search of 1,500 per term found 64 unused. Both searches allowed 4-60
+RAWs, not this rule's 6-60 (r1e, below); with 6-60 the counts are 24, 23 and 60):
 
 | study | PXD (published) | instrument, organism | truth (author) | RAWs | runs planned | genus taxid |
 |---|---|---|---|---|---|---|
@@ -100,10 +102,12 @@ UP000005640 (human), UP000000589 (mouse).
 now counts draw orders, pools, PRIDE project records and other harnesses' exclusion lists as selection records. Its scan
 of 16:18 CET excludes 3,638 PXDs (18 fixed, 3,577 in run records, 600 with RAWs in the mirror); the six still pass. But
 the pool above was built with r1b's list: of the 25 first-search candidates it counted as used, 19 are not excluded now
-(they were only in the alkylation draw's order, pool and PRIDE records or in the PSM-v2 exclusion list), and the widened
-search skipped every PXD r1b's list excluded without recording it. On the recorded lists the §3 rule still gives S1-S4
-(three of the 19 are newer than S4, but PXD074149 is an Exploris 480 like S2, PXD080235 and PXD076462 Q Exactive HFs
-like S1). Between S4 (2026-10-21) and R2 PXD064460 (2026-09-06) by date lie two of the 19: PXD074919 (2026-10-15, Q
+(they were only in the alkylation draw's order, pool and PRIDE records or in the PSM-v2 exclusion list), 18 of them
+with 6-60 RAWs, and the widened search skipped every PXD r1b's list excluded without recording it. On the recorded
+lists the §3 rule still gives S1-S4: two of the 18 are newer than S4, but PXD074149 is an Exploris 480 like S2 and
+PXD076462 a Q Exactive HF like S1; PXD080235 (2026-11-02, Q Exactive HF) has 4 RAWs and fails the 6-60 rule (r1d
+named it as ruled out by its instrument only; corrected in r1e). Between S4 (2026-10-21) and R2 PXD064460
+(2026-09-06) by date lie two of the 18: PXD074919 (2026-10-15, Q
 Exactive HF), newer than R1 PXD074273 (2026-10-07), and PXD074288 (2026-09-21, Q Exactive HF-X), older than R1 (r1c
 said both were newer than R1; corrected in r1d). So the reserves by the rule would be PXD074919, then PXD074273;
 PXD074288 would come next. The table above is unchanged pending §11 Q7. Records:
@@ -112,6 +116,13 @@ PXD074288 would come next. The table above is unchanged pending §11 Q7. Records
 of 16:48 CET, PREREG-extension-da-stop §3) excludes the same 3,638 PXDs; PXD064520 (2026-03-17), the one first-search
 candidate excluded only through PSM-v2 records, is now held only by the three A5-L `stage1.tsv` screens (its PRIDE file
 listing no longer counts), and is older than both reserves either way.
+**r1e: the recorded lists were searched with 4-60 RAWs.** `pride-candidates-4pages.tsv` and `-15pages.tsv` were written
+by a copy of `pride_search.py` that kept 4-60 RAWs (`output/w1216-prereg-extension/selection/pride_search.py:74`);
+the pool rule above and the committed `extension-ppm-stop/pride_search.py:74` say 6-60. Six listed projects have
+fewer than 6: PXD080235 and PXD083032 (4 each) in the first search, PXD062363, PXD066260, PXD058847 (4 each) and
+PXD038660 (5) in the second. None is a study or a reserve: S1-S4 have 21, 12, 18 and 7 RAWs, R1 and R2 8 and 6, and
+the rule's reserves on the recorded lists, PXD074919 and PXD074273, 24 and 8 (PXD074288, next, 8); the selection does
+not change. Q7's pool redo starts from a new search with the committed `pride_search.py` (6-60), not from these lists.
 
 **Eligibility, on the author files only, at the freeze** (`optins-common/eligibility.py --analyzer FTMS
 --fragmentation any`, output `eligibility.tsv`, hashed; MaxQuant labels HCD on some Orbitraps as "CID", so the
@@ -308,8 +319,12 @@ PREREG-extension-da-stop §9. **r1b (2026-12-16), after an adversarial verificat
 ppm; `-params_out` listed among the outputs that differ by the new option. **r1c (2026-12-16):** the shared
 `exclusions.py` and `common.sd_stem` changes of PREREG-extension-da-stop §9 r3c (the pool consequence: §3, §11 Q7);
 §8 says that `P` must match `controls.tsv`. **r1d (2026-12-16):** the shared tool's r3d changes (PRIDE file records
-as selection records, the full `sd_stem` extension list with `selftest_sd_stem.py`, `--allow`; PREREG-extension-da-stop
-§9 r3d; no exclusion changes); §3's dates of PXD074288 corrected (older than R1, newer only than R2).
+as selection records, a longer `sd_stem` extension list with `selftest_sd_stem.py`, `--allow`; PREREG-extension-da-stop
+§9 r3d; no exclusion changes); §3's dates of PXD074288 corrected (older than R1, newer only than R2). **r1e
+(2026-12-16):** the shared tool's r3e changes (each scanned file counted once, by real path; vendor and peak-list
+`sd_stem` extensions; PREREG-extension-da-stop §9 r3e; the same excluded PXDs, and the six studies still pass); §3:
+PXD080235 has 4 RAWs and fails the 6-60 rule, the recorded search lists were built with 4-60 RAWs, and Q7's redo
+starts from a 6-60 search (S1-S4 and the reserves all have 6-60 RAWs).
 
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
@@ -333,6 +348,9 @@ tests, -j6): all passed; again after r1b (test 25 (d) added; with the ambiguity 
 
 **Rerun after r1b** (`OPTINS_DRY_RUN=1`, 14:09): `result.json` byte-identical to the dry run above; again after r1c
 (the shared `common.py` changed; 15:39-15:42): byte-identical; again after r1d (`SPECTRA_EXT`; 16:59-17:02): byte-identical.
+Not rerun after r1e (no new dax runs: its `/scratch` is 98 % full), although `common.py`'s hash changed: this draft
+has no mzid truth (dev: Tabb and `msms.txt`; held-out: MaxQuant only), so `SPECTRA_EXT` cannot change `result.json`,
+and `exclusions.py` takes no part in a run.
 
 **Freeze-checklist test (r1b, same day):** every command block of §8, extracted from this file and run unchanged on a
 scratch clone, with the stand-ins of PREREG-extension-da-stop §10 and the branch build as `I` (no release ships the flag
@@ -358,7 +376,8 @@ byte-identical to the dry run's (14:27-14:31).
   default change would need the shortlist recipe and Characterize carved out, which is the owner's call later.**
 - **Q5. Pool thinness:** r1b's list counted 25 of the first 26 candidates as used by other selections (alkylation,
   SILAC, PSM v2); r1c's list, which no longer counts pools, draw orders, PRIDE records and exclusion lists as use,
-  excludes 6 of them, one by this draft's fixed list (Q7). **Recommended: accept the four studies of §3 (or the rule's
+  excludes 6 of them, one by this draft's fixed list (Q7). (These lists allowed 4-60 RAWs; with §3's 6-60, 23 of the
+  first 24, of which r1c's list excludes 5; §3 r1e.) **Recommended: accept the four studies of §3 (or the rule's
   result after Q7); if eligibility removes two, widen the pool rule to mzIdentML studies by amendment before the
   freeze.**
 - **Q6. Overlap with other selections in flight:** the six studies occur in PRIDE listings of the PSM-v2 selection (a
@@ -366,8 +385,9 @@ byte-identical to the dry run's (14:27-14:31).
   replaces it by its next reserve before its own freeze, through a line in its `fixed-exclusions.txt` (run lists of
   the 1.22 preregistrations are selection records, so the scan alone does not catch them).**
 - **Q7. Redo the pool with the r1c exclusion list?** (§3, r1c.) The studies were picked newest first from a pool
-  that r1b's over-broad list had thinned (25 of the first 26 candidates "used"; 19 of those 25 pass now). The rule
-  is fixed, so the pool should be the one the frozen list gives. **Recommended: before the freeze, rerun
-  `pride_search.py` (PRIDE metadata only) with the r1c `exclusions.tsv` and apply the §3 rule as written; on the
-  recorded lists that keeps S1-S4 and makes the reserves PXD074919, then PXD074273.** The alternative, keeping the
-  six as selected, departs from the written rule and needs a dated note.
+  that r1b's over-broad list had thinned (25 of the first 26 candidates "used"; 19 of those 25 pass now; with §3's
+  6-60 RAWs, 23 of 24 and 18 of those 23). The rule is fixed, so the pool should be the one the frozen list gives.
+  **Recommended: before the freeze, rerun the committed `extension-ppm-stop/pride_search.py` (6-60 RAWs, as §3; the
+  recorded lists came from a 4-60 copy, §3 r1e; PRIDE metadata only) with the r1c `exclusions.tsv` and apply the §3
+  rule as written; on the recorded lists that keeps S1-S4 and makes the reserves PXD074919, then PXD074273.** The
+  alternative, keeping the six as selected, departs from the written rule and needs a dated note.

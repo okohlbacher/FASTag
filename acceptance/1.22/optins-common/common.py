@@ -146,10 +146,12 @@ def _mgf_scans(path):
 
 
 # Extensions a SpectraData location can carry after the run name (case-insensitive): open and vendor spectrum
-# formats, peak lists, then compression and archive suffixes. Checked by selftest_sd_stem.py (r4).
-SPECTRA_EXT = (".mzml", ".mzmlb", ".mzxml", ".mzdata", ".mz5", ".mzdb", ".mzpeak", ".mgf", ".ms1", ".ms2", ".dta",
-               ".pkl", ".apl", ".raw", ".d", ".wiff", ".wiff2", ".wiff.scan", ".gz", ".bz2", ".xz", ".zst", ".zip",
-               ".7z", ".rar", ".tar", ".tgz")
+# formats, peak lists, then compression and archive suffixes. Checked by selftest_sd_stem.py (r4; r5 added the vendor
+# and peak-list ones .lcd (Shimadzu), .baf, .yep, .fid, .tdf (Bruker), .t2d (AB SCIEX TOF/TOF), .cdf (ANDI/netCDF) and
+# .cms2). Any other extension stays part of the run name, so such an mzid does not bind (Invalid, not a wrong run).
+SPECTRA_EXT = (".mzml", ".mzmlb", ".mzxml", ".mzdata", ".mz5", ".mzdb", ".mzpeak", ".mgf", ".ms1", ".ms2", ".cms2",
+               ".dta", ".pkl", ".apl", ".raw", ".d", ".wiff", ".wiff2", ".wiff.scan", ".lcd", ".baf", ".yep", ".fid",
+               ".tdf", ".t2d", ".cdf", ".gz", ".bz2", ".xz", ".zst", ".zip", ".7z", ".rar", ".tar", ".tgz")
 
 
 def sd_stem(loc):

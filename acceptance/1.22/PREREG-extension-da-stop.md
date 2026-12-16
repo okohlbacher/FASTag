@@ -1,8 +1,9 @@
 # PREREG: `-extension_da_stop` on fresh ion-trap data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3d, freeze-ready once §11 is answered, not frozen** (2026-12-16; r2 2026-12-08, review §9; dev dry run
-and freeze-checklist test §10; r3c the same day: selection records, mzid binding, `P`; r3d: PRIDE file listings, the
-full extension list of `sd_stem`, owner exceptions; §9). No held-out file of any kind
+Status: **DRAFT r3e, freeze-ready once §11 is answered, not frozen** (2026-12-16; r2 2026-12-08, review §9; dev dry run
+and freeze-checklist test §10; r3c the same day: selection records, mzid binding, `P`; r3d: PRIDE file listings, more
+`sd_stem` extensions, owner exceptions; r3e: each scanned file counted once, vendor and peak-list `sd_stem`
+extensions; §9). No held-out file of any kind
 has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the tag
 `prereg/extension-da-stop-1` names a commit that holds this file, `extension-da-stop/` (run.sh, score.py, `runs.tsv`,
 `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
@@ -73,7 +74,8 @@ studies, reserves and dev study PXD066863, so the two pools are disjoint); (2) i
 **run record**: any text file under the repository checkout, `output/` or `work/` (all of `work/`, other worktrees
 and clones included, as the §8 step 2 command scans it; r3's text left out `work/FASTag` and `work/openms-upstream`;
 scanning more can only shrink the pool) that is not a selection record; or (3) the group mirror holds at
-least one RAW file of it.
+least one RAW file of it. Each file counts once, by its real path (r3e): the command's roots overlap when the checkout
+is a worktree under `work/`, and r3c-r3d counted such a checkout's files twice (counts only; no PXD changes).
 Run records are what a use leaves: run manifests and run lists, run and staging logs, FASTag outputs and result
 tables, dry-run outputs, RESULT and LOG files. Selection records name a PXD that was screened, proposed or ranked
 (the globs in `exclusions.py`, plus PRIDE metadata by content): preregistration drafts, the opt-ins' run lists,
@@ -424,6 +426,25 @@ uniform re-search (independent of FASTag; the gates are paired on/off).
 - §3's line on the 10,955 PXDs said "named only in" another harness's exclusion list; they are also named in selection
   records, so "held only by" (as the PR said).
 
+**r3e (2026-12-16): fixes after the round-4 verification** (no threshold, gate, study or excluded PXD changed):
+- **Overlapping roots counted files twice.** §8's roots (`"$L" "$R/output" "$R/work"`) contain the checkout twice when
+  it is a worktree under `work/.worktrees`, and `exclusions.py` counted each of its files twice in `run_record_files`
+  and `selection_files`. It now reads each file once, by its real path (the first path met is the one reported), and
+  the summary line gives the number of paths met again. Scan of 17:27 CET (Mac; §8 roots, the 16:48 mirror dump; r3d
+  and r3e tools back to back, `work/scratch/wave-1216/prereg-trio/exclusions-r5/`): the same 3,643 / 3,643 / 3,637
+  PXDs, with byte-identical `exclusions.tsv` files (reasons included); 2,434 paths met again (2,424 for the
+  localization roots). The 5 PXDs more than at 16:48 and 17:08 (3,638) are synthetic IDs, PXD999991-PXD999995, in a
+  SILAC test script another session wrote after 17:08. S1-S4, R1 and R2 pass. The localization draft's L3 count was
+  the one quoted figure that changes: 52 distinct files at 15:27 and 16:48 (reported 55), 64 at 17:08 and 17:27
+  (reported 67). A synthetic check (nested roots, one root given twice, a symbolic link to a directory as a root)
+  gives the counts of the plain scan; the r3d tool doubles them.
+- **`sd_stem` still missed vendor and peak-list extensions** the old first-dot cut removed: `SPECTRA_EXT` now also lists
+  `.lcd` (Shimadzu), `.baf`, `.yep`, `.fid`, `.tdf` (Bruker), `.t2d` (AB SCIEX TOF/TOF), `.cdf` and `.cms2`. Any other
+  extension stays part of the name, so such an mzid does not bind (Invalid, where r3b bound it); `selftest_sd_stem.py`
+  and its docstring now say only that. It has 762 checks (also: the tested list must equal `SPECTRA_EXT`, a `.LCD`
+  SpectraData binds, a `.xyz` one keeps its extension) and passes; on r3d's `common.py` 194 fail.
+- `common.py` and `exclusions.py` changed hash; the dev dry runs were not rerun (§10).
+
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
 Purpose: prove the frozen harness end to end with the production truth readers; its numbers do not move
@@ -440,6 +461,13 @@ INVALID (missing FASTA): the INVALID path works as specified. Rerun after the r3
 Rerun after r3c (`common.py`'s `sd_stem` and `exclusions.py` changed; 15:34-15:39): `PREREG_DONE`, `result.json`
 byte-identical to the r3b rerun. Rerun after r3d (`SPECTRA_EXT`, `exclusions.py`, `selftest_sd_stem.py`; 16:55-16:59):
 `PREREG_DONE`, `result.json` byte-identical to the r3c rerun; `selftest_sd_stem.py` passes on dax (562 checks).
+Not rerun after r3e (no new dax runs: its `/scratch` is 98 % full), although `common.py`'s hash changed. `result.json`
+cannot change: `exclusions.py` takes no part in a run, and `SPECTRA_EXT` only matters for mzid truth. The 7 dev mzids
+each hold one SpectraData (read on dax, 2026-12-16): `<run>.mzML` (PXD001945, 4 files; not `.raw`) and
+`Z:\...\<run>.MGF` (PXD060978, 3 files); r3d and r3e give these the same stem, and no run name ends in an added
+extension. The held-out mzid studies (S4 PXD054592, R1 PXD059520) are unread until the freeze; there r3e differs from
+r3d only for a SpectraData whose location ends in an added extension, which r3d left unbound (an mzid with no other
+SpectraData of the run was Invalid). `selftest_sd_stem.py` (r3e) passes on the Mac (762 checks).
 
 **Frozen-path rehearsal (same day, same runs):** `freeze.py write` on a copy of the harness (489 hashes: 460
 bundle files, the scripts, `runs.tsv`, 15 truth files and MGFs, 2 proteomes) and `freeze.py raws`
