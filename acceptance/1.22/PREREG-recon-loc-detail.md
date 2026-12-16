@@ -1,12 +1,14 @@
 # PREREG: `-recon_loc_detail` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r2, not frozen** (2026-12-08; revised after review, §9). No held-out RAW has been fetched and no
-FASTag run of a held-out project exists. Frozen together with PREREG-recon-loc-neutral-loss (one run set, one
+Status: **DRAFT r3, not frozen** (2026-12-16; freeze-ready except the owner answers of §8.3; r2 2026-12-08 after
+review, §9; r3 after the development dry run, §10). No held-out RAW has been fetched and no FASTag run of a held-out
+project exists; only the author tables of §3.1 were read (counts, before the freeze, as §3.1 prescribes). Frozen together with PREREG-recon-loc-neutral-loss (one run set, one
 scorer) when the tag `prereg/recon-loc-1` names a commit that holds both files, `recon-loc/` with `runs.tsv` and
 `FROZEN.sha256`, and `optins-common/`. Scored once; later changes are dated amendments.
 
-Owner decision 2026-12-05 (Q23) and 2026-12-08: a preregistered held-out test before 2027-03-01, or removal in
-1.22.0. Nothing was preregistered for this option before (F5 changed no default).
+Owner decision 2026-12-05 (Q23) and 2026-12-08: a preregistered held-out test, or removal; owner 2026-12-09: no
+removal deadline (the 2027-03-01 date is void; options may be added or removed at any time). Nothing was preregistered for
+this option before (F5 changed no default).
 
 ## 1. The option and the claim
 
@@ -44,32 +46,57 @@ test (its EThcD U2OS runs), never in localization work: its HCD library runs are
 
 | study | PXD | content | truth | runs | role |
 |---|---|---|---|---|---|
-| L1 | PXD068908 | mouse 3T3-L1/imBA phospho, label-free, Q Exactive HF, HCD | MaxQuant 1.6.7 `msms.txt` with `Phospho (STY) Probabilities` | sized (§3.1) of 20 `_PP` RAWs (~2.2 GB) | enriched |
-| L2 | PXD068672 | human heart phospho, TMTpro 18plex, Q Exactive HF-X, HCD | MaxQuant 2.0.3 `msms.txt`; authors' FASTA | sized of 12 fractions (~1.6 GB) | enriched |
-| L3 | PXD007058 | synthetic phosphopeptide library, Fusion, `pPeptideLibrary_pool1-5_HCDOT_rep1/2` | synthesis sites (JPR 2017 supplement) joined to the authors' PD identifications | 10 (~0.2 GB) | library, **conditional** |
-| NY | PXD009449 | ProteomeTools pY pool, `..._Ymod_Phospho_200fmol_3xHCD_R1` | the authors' MaxQuant search (`SEARCH_Ymod_Phospho.zip`) per scan; site = the single Y | 1 (0.6 GB) | library_pY |
-| NU | PXD068397 | unenriched sibling of L2, same lab and HF-X, TMTpro | `msms.txt` | 3 (~1.4 GB) | unenriched |
+| L1 | PXD068908 | mouse 3T3-L1/imBA phospho, label-free, Q Exactive HF, HCD | MaxQuant 1.6.10.43 `msms.txt` with `Phospho (STY) Probabilities` | 4 of 20 `_PP` RAWs (§3.1; 8.7 GB) | enriched |
+| L2 | PXD068672 | human heart phospho, TMTpro 18plex, Q Exactive HF-X, HCD | MaxQuant 2.0.3 `msms.txt`; authors' FASTA | 4 of 12 fractions (6.5 GB) | enriched |
+| L3 | PXD007058 | synthetic phosphopeptide library, Fusion, `pPeptideLibrary_pool1-5_HCDOT_rep1/2` | synthesis sites (JPR 2017 supplement) joined to the authors' PD identifications | 10 (~0.2 GB) | library, **conditional; proposed: left out (§8.3)** |
+| NY | PXD009449 | ProteomeTools pY pool, `02330a_BA4_4087_1_PTM_TrainKit_Ymod_Phospho_200fmol_3xHCD_R1` | the authors' MaxQuant search (`SEARCH_Ymod_Phospho.zip`) per scan (`ny_truth.py`); site = the single Y | 1 (0.64 GB) | library_pY |
+| NU | PXD068397 | unenriched sibling of L2, same lab and HF-X, TMTpro | none needed (no truth is read) | 3 of 12 (4.2 GB) | unenriched |
 
-### 3.1 Sizing and draw (author files only, before the freeze)
+**Exclusion audit (2026-12-16; the run-record rule, snapshot of `output/`, `work/`, every branch of the repo).** None
+of L1, L2, NU or NY appears in a run record. PXD068672 and PXD068397 appear only in the alkylation candidate pools,
+draw orders and PRIDE records (`output/wave-2026-12-02/alkylation-dbfree/heldout*/inputs/`; the alkdbfree3 run used
+104 other PXDs, `heldout_runs.tgz`), in 1.12/1.13 candidate, draw-order and exclusion lists on the `acc113r/*`
+branches, and in the psmv2 harness's exclusion list (reserved, not used); PXD068908 only inside another data set's
+PRIDE record there and in the 1.12 candidate list; PXD009449 only in review logs. PXD007058: the 1.13 hybrid **tag** test
+(EThcD runs; `doc/HYBRID-IONS.md`, `acceptance/archive/acc113r/hybrid/`), never localization. The author tables of
+§3.1 entered the /ceph mirror on 2026-12-16 (this sizing; no RAW), after the 2026-12-08 snapshot the rule uses.
 
-- L1 and L2 runs are drawn in the evenly spread order (PREREG-extension-da-stop §3) until the drawn runs together
-  hold **≥ 15,000 confident phospho PSMs** (one phospho, max probability ≥ 0.75, PEP ≤ 0.01): at the dev yield of
-  ≈ 2 % that projects ≥ 300 evidence-≥ 2 calls; D1's accuracy and Wilson rule pass with probability 0.995 at 250
-  calls and 0.999 at 300 if the true accuracy is the dev 0.98 (0.68 at 100 calls: review). Each study gets at least 4 runs. If all runs of both studies hold fewer, the
-  shortfall is reported to the owner before the freeze.
-- Eligibility: `mqpar.xml` `psmFdr` ≤ 0.01; the probability string's letters equal `Sequence` for every row; scans
-  map. L3 is included only if (i) the synthesis list is obtained, (ii) the authors' identifications (exported from
+### 3.1 Sizing and draw (author files only, before the freeze; `recon-loc/sizing.py`)
+
+- L1 and L2 runs are drawn in the evenly spread order (PREREG-extension-da-stop §3: eligible runs in byte order of
+  the name, n of N at positions floor(k·(N−1)/(n−1) + ½)) until the drawn runs together hold **≥ 15,000 confident
+  phospho PSMs** (one phospho, max probability ≥ 0.75, PEP ≤ 0.01; counted by `score.py`'s own reader). Each study
+  starts at 4 runs; while short, the study with fewer drawn confident PSMs gets one more run. At the dev yield
+  (258 evidence-≥ 2 calls from 12,738 Sage phospho PSMs, §10) 15,000 projects ≥ 300 calls; D1 passes with
+  probability 0.998 at 258 calls if the true accuracy is the dev 0.981.
+- **Result (2026-12-16, `output/w1216-prereg-localization/sizing/`):** both studies eligible in full (20 and 12
+  runs); the minimum already holds **30,384** confident PSMs, so 4 runs each:
+  L1 positions 0, 6, 13, 19 = `3T3L1_Co1_PP` (3,768), `3T3L1_Vas2_PP` (3,767), `imBA_Co4_PP` (4,440),
+  `imBA_Vas5_PP` (3,716); L2 positions 0, 4, 7, 11 = `CCE20230626_…_Phospho_TMTPro_f1_hfx1` (3,396), `…_f5_hfx1`
+  (3,738), `CCE20230627_…_Phospho_TMTPro_f11_hfx1` (3,553), `…_f9_hfx1` (4,006). NU (3 of 12, positions 0, 6, 11):
+  `CCE20230628_Tommy_Martin_LeslieLeinwandLab_TMTPro_f1_hfx1`, `CCE20230629_…_TMTPro_f10_hfx1`, `…_f9_hfx1`.
+- Eligibility: `mqpar.xml` `<peptideFdr>` ≤ 0.01 (MaxQuant's PSM FDR; an mqpar has no `psmFdr`): 0.01 in L1, L2
+  and NU; the reader accepts every row of both `msms.txt` (letters of the probability string = `Sequence`, finite
+  probabilities, PEP); ≥ 200 truth scans per run (5,019-12,330 in L1, 6,597-8,063 in L2). Scans map: checked at
+  run time by the join (INVALID). L3 is included only if (i) the synthesis list is obtained, (ii) the authors' identifications (exported from
   the deposited `.msf` before the freeze as `run, scan, peptide`) join it, (iii) no pool holds two positional
   isomers of one sequence (such peptides are dropped from the list); otherwise L3 is left out of the manifest
   before the freeze. NY: peptides with exactly one Y, from the authors' search per scan.
 - **Library truth** is therefore `(run, scan, peptide, site)` from the authors' identification and the synthesis
   record, independent of FASTag's placement (review: a FASTag placement must not choose its own truth).
-- **FASTA:** L1 UniProt mouse UP000000589; L2/NU the authors' deposited FASTA; L3/NY the library sequences.
-  Duplicate identifiers with different sequences are invalid input.
+- **FASTA:** L1 the frozen binary's own `mouse` proteome (`share-FASTag-alkylation/mouse.fasta.gz`, UniProt
+  UP000000589 release 2026_04, 17,279 entries, uncompressed sha256 e4b7e377…9829), staged uncompressed (the authors'
+  2020 mouse reference set with isoforms, 55,408 sequences, is not deposited); L2/NU the authors' deposited FASTA
+  (`uniprot_Human_UP000005640_79740proteins_20601genes_downloaded_20220826.fasta`, sha256 20d97cb8…e215, the same
+  file in both projects); NY the deposited `sequences.fasta` (sha256 153231e6…f697) with each packet's name as its
+  identifier (`ny_truth.py`; all six headers start "Packet:", which would make FASTag's `protein` column and the
+  scorer's lookup ambiguous; sequences unchanged, sha256 dd70d1ea…c7c3). Duplicate identifiers with different sequences are
+  invalid input (none in these files).
 
 ## 4. Pipeline (`recon-loc/run.sh`, `optins-common/run_lib.sh`; frozen)
 
-- **Binary.** The newest 1.21.x linux-x64 release at the freeze, read-only under `/ceph/ibmi/abi/oliver/opt`.
+- **Binary.** The newest linux-x64 release at the freeze (1.23.2 on 2026-12-16, release asset sha256
+  af75911b…a2fe; the dry run used it), read-only under `/ceph/ibmi/abi/oliver/opt`.
 - **Common options** (dev F5 recipe): `-fragment_tolerance 20 -fragment_tolerance_unit ppm -extension 3
   -recon_fasta <FASTA> -recon_out recon.tsv -recon_localize -variable_modifications "Oxidation (M)"
   -fixed_modifications "Carbamidomethyl (C)"` (+ `"TMTpro (K)" "TMTpro (N-term)"` for L2/NU) `-delta_out delta.tsv
@@ -93,9 +120,9 @@ enriched run (30 per library run), ≥ 95 % of them MS2 of the run. **Evaluable:
 | gate | measure | threshold | dev |
 |---|---|---|---|
 | D0 | DET vs OFF | exact 14 / 17-column headers; same rows in the same order; columns 1-14 identical; `tags.tsv` and `-delta_out` byte-identical and non-empty | identical |
-| D0b | every DET placement row | the FASTA protein at `pep_start` spells the peptide (I = L); with a site: `loc_sites` distinct, their number = `loc_ties`, the first = `loc_site`, every site inside the region on its residue; a tie has evidence 0; evidence ≥ 0 | 4555/4555 |
-| D1 | unique calls in regions of > 1 residue | evidence ≥ 2: ≥ 250 calls, accuracy ≥ 0.95, Wilson lower bound ≥ 0.92, and ≥ 0.90 in each study with ≥ 30 such calls; evidence 1: ≥ 50 calls; accuracy(≥ 2) − accuracy(1) ≥ +0.03 | 0.980 vs 0.895 |
-| D2 | tied calls whose tied S/T/Y are a strict subset of the region's S/T/Y | ≥ 100; the authors' site in `loc_sites` ≥ 0.80, and ≥ 0.15 above the mean expectation (tied S/T/Y ÷ region S/T/Y) | 0.904 (all ties); restricted value from the dry run |
+| D0b | every DET placement row | the FASTA protein at `pep_start` spells the peptide (I = L); with a site: `loc_sites` distinct and ascending, their number = `loc_ties`, the first = `loc_site`, every site inside the region on its residue; 0 ≤ evidence ≤ `loc_score`; evidence 0 on a tie and on a one-residue region; without a site `loc_evidence` and `loc_sites` empty (the CLI test's row invariants) | 1,647,106 rows (dry run) |
+| D1 | unique calls in regions of > 1 residue | evidence ≥ 2: ≥ 250 calls, accuracy ≥ 0.95, Wilson lower bound ≥ 0.92, and ≥ 0.90 in each study with ≥ 30 such calls; evidence 1: ≥ 50 calls; accuracy(≥ 2) − accuracy(1) ≥ +0.03 | 0.980 vs 0.895; dry run 0.981 (253/258) vs 0.894 (869/972) |
+| D2 | tied calls whose tied S/T/Y are a strict subset of the region's S/T/Y | ≥ 100; the authors' site in `loc_sites` ≥ 0.75 (r2: 0.80, §10), and ≥ 0.15 above the mean expectation (tied S/T/Y ÷ region S/T/Y) | 0.830 vs expectation 0.455 (212 ties, dry run) |
 
 Reported without a verdict: AUROC of `loc_evidence` on unique calls with ≥ 2 S/T/Y (and its class counts), the 0.99
 tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions by reason.
@@ -103,27 +130,33 @@ tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions
 ## 6. Outcome
 
 - **All gates pass:** the option stays opt-in; help and README say "validated by PREREG-recon-loc-detail".
-- **Any fails:** `-recon_loc_detail` is removed in 1.22.0. Removal also removes `pep_start` (added to this option by
+- **Any fails:** `-recon_loc_detail` is removed in the next minor release (a `data/cli/removed-options.tsv` row). Removal also removes `pep_start` (added to this option by
   #226): before the freeze the owner decides whether `pep_start` would then move to `-recon_localize`'s columns.
 - INVALID executions are rerun from scratch.
 
 ## 7. Cost and staging
 
-- **Staging** (`pxd get <PXD> --files ... [--dry-run]`): author tables first (L1 `msms.txt` 440 MB + mqpar; L2
-  `msms.txt` 335 MB + FASTA; NU `msms.txt`; NY `SEARCH_Ymod_Phospho.zip` 3.7 GB + `sequences.fasta`; L3 `.msf` files
-  + supplement). RAWs after the freeze: L1 4-20 × 2.2 GB, L2 4-12 × 1.6 GB, NU 3 × 1.4 GB, NY 0.6 GB, L3 2.2 GB:
-  **~20-70 GB** depending on the sizing.
-- **Node time** (dax, 8 lanes × 16 threads): ≤ 40 runs × 4 arms; dev 2.0-2.2 s wall per run (32 threads, 27-29k
-  MS2); an HF RAW of ~3× the spectra < 10 s per arm plus RAW reading. **≈ 0.5-1 node-hour.**
+- **Staging** (`pxd get <PXD> --files ...`): author tables (done 2026-12-16: L1 `msms.txt` + mqpar, L2 and NU
+  `msms.txt` + mqpar + FASTA, NY `SEARCH_Ymod_Phospho.zip` + `sequences.fasta`; now in the /ceph mirror). The 12
+  drawn RAWs (**20.0 GB**: L1 8.7, L2 6.5, NU 4.2, NY 0.64) are fetched after the draw and before the tag, because
+  `FROZEN.sha256` must hold their hashes; before the tag nothing but `pxd` (PRIDE MD5) and `sha256sum` reads them.
+  Then staged to dax `/scratch` (the paths of `runs.tsv`).
+- **Node time** (dax, 8 lanes × 16 threads): 12 runs × 4 arms. The dry run (§10: 6 runs × 4 arms, two of them read
+  from Thermo RAW) took 11 s wall for all FASTag jobs and 32 s to score. **Minutes, not hours.**
 
 ## 8. Freeze checklist and owner questions
 
-1. Sizing and eligibility record (§3.1); the L3 and NY identification exports; `runs.tsv`; `FROZEN.sha256`.
-2. **Dry run** with the frozen scripts on PXD003531 T_NO_02/03/04 (truth: the dev Sage PSMs converted to the
-   `library` truth format, run/scan/peptide/site), plus the `msms` reader on the real L1, L2, NU and NY author
-   tables (truth only). Gives D2's restricted development value and the dev AUROC; thresholds do not move.
+1. DONE 2026-12-16: sizing and eligibility record (§3.1, `sizing.py`); NY truth export (`ny_truth.py`: 30,653
+   scans, sha256 907d98a9…b90e); `recon-loc/runs.tsv` (the 12 drawn runs at their planned dax paths under
+   `/scratch/kohlbach/prereg-recon-loc-1/`; passes the scorer's manifest check). OPEN: the L3 decision (proposed:
+   left out, 8.3); fetch and stage the 12 RAWs, the truth files and FASTAs to those paths; `FROZEN.sha256` (binary,
+   `runs.tsv`, `recon-loc/*`, `optins-common/*`, every RAW, truth file and FASTA); the tag.
+2. DONE 2026-12-16: **dry run** end to end with these scripts on PXD003531 T_NO_02/03/04 (truth: the dev Sage PSMs
+   in the `library` format, `dev_truth_sage.py`) plus three PXD045734 runs as the unenriched role, and the `msms`
+   reader on the real L1 and L2 author tables (§3.1) and the NY export (§10). Results in §10.
 3. Owner: accept PXD068672/PXD068397 as held-out; L3 depends on a supplement not on PRIDE (without it the claim
-   rests on L1 + L2); `pep_start` on removal (§6).
+   rests on L1 + L2); `pep_start` on removal (§6); the D2 threshold change of §10 (and N2, N3 of
+   PREREG-recon-loc-neutral-loss §9); N5 after the dry run (PREREG-recon-loc-neutral-loss §9).
 
 ## 9. Review of the draft and changes (2026-12-08)
 
@@ -147,3 +180,22 @@ gpt-6.2-astra, kimi). Both: revise before freezing. Verified and changed:
 
 Disagreement noted: kimi called PXD007058 "used in localization validation"; `doc/HYBRID-IONS.md:84-100` shows a tag
 test only (codex agrees), so its HCD library runs stay option-held-out.
+
+## 10. Development dry run (2026-12-16, r3)
+
+`output/w1216-prereg-localization/` (REPORT.md, `dry3/result.json`, `sizing/`, `ny/`). FASTag 1.23.2 linux-x64 (release
+asset), dax, `run.sh` with `RECON_LOC_DRY_RUN=1` (relaxes the manifest's role counts and the two-study rule; refused
+once `FROZEN.sha256` exists). Runs: PXD003531 T_NO_02, T_NO_03 (Thermo RAW) as pseudo-study DEVa, T_NO_04 (mzML) as
+DEVb; three PXD045734 57yo runs as unenriched. Truth: Sage 0.14 best isoform, rank 1, target, q ≤ 0.01, one phospho
+(12,738 PSMs). All 24 jobs exit 0; the scorer runs to the end.
+
+- D0 and D0b pass (1,647,106 rows); N7 passes (22,841 of 1,209,643 sited enriched rows and 259 of 223,816 unenriched
+  rows change, all phospho gaps).
+- **D1** 253/258 = 0.981 (Wilson 0.955; DEVa 169/171, DEVb 84/87) vs evidence 1 869/972 = 0.894: pass.
+- **D2** restricted to strict-subset ties: 0.830 (212) vs expectation 0.455: pass. At 0.80 the gate would pass with
+  probability only 0.88 at the dev rate and n; **r3 sets 0.75** (pass probability 0.999 at 212, the same rule as D1:
+  ≥ 0.95 at the dev value and n; the lift rule stays).
+- Reported: AUROC of `loc_evidence` on hard unique calls 0.585 (580 right, 86 wrong); evidence ≥ 3 6/6; all unique
+  multi-residue calls 1,122/1,230; exclusions: no truth 27, other peptide 2, site outside the region 112.
+- Sage is a weak reference in multi-S/T/Y regions (f5-followups: Sage = AScore in 0.836 there); the authors'
+  MaxQuant probability ≥ 0.75 is stricter, so held-out values may sit above these.

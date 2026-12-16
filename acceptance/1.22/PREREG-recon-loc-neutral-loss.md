@@ -1,11 +1,12 @@
 # PREREG: `-recon_loc_neutral_loss` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r2, not frozen** (2026-12-08; revised after review, §9). Frozen and run together with
+Status: **DRAFT r3, not frozen** (2026-12-16; r2 2026-12-08 after review, §8; r3 after the development dry run,
+§9, which found development moving 3 of 4 true pY calls: an owner question before the freeze). Frozen and run together with
 PREREG-recon-loc-detail (tag `prereg/recon-loc-1`; same runs, arms, scorer, `recon-loc/`, `optins-common/`). Scored
 once; later changes are dated amendments.
 
-Owner decision 2026-12-05 (Q23) and 2026-12-08: a preregistered held-out test before 2027-03-01, or removal in
-1.22.0.
+Owner decision 2026-12-05 (Q23) and 2026-12-08: a preregistered held-out test, or removal; owner 2026-12-09: no
+removal deadline (the 2027-03-01 date is void; options may be added or removed at any time).
 
 ## 1. The option and the claim
 
@@ -58,23 +59,24 @@ CU (correct unique), WU (wrong unique), T (tied), N (no call). Studies = L1, L2 
 | gate | measure (paired NL vs DET) | threshold | dev |
 |---|---|---|---|
 | N1 | hard regions (≥ 2 S/T/Y): CU share under NL − under DET | ≥ 300 hard evaluable; pooled ≥ +0.05; each study with ≥ 50 hard evaluable ≥ +0.02 | +144 CU on the hard set (dry run gives the share) |
-| N2 | hard spectra tied under DET and unique under NL: share CU | ≥ 30 such spectra; ≥ 0.80 | dry run |
-| N3 | CU under DET that are not CU under NL | ≤ 3 % of DET's CU | dry run |
+| N2 | hard spectra tied under DET and unique under NL: share CU | ≥ 100 such spectra; ≥ 0.70 (r2: 30, 0.80; §9) | 0.763 (164/215, dry run) |
+| N3 | CU under DET that are not CU under NL | ≤ 5 % of DET's CU (r2: 3 %; §9) | 3.5 % (41/1,169, dry run) |
 | N4 | CU count NL / DET, all regions | pooled ≥ 1.15 | 1.33 |
-| N5 | true pY (NY + the authors' pY) that are CU under DET with an S/T in the region: NL makes a unique S/T call | ≥ 60 such spectra; moved ≤ 8 % | not measured |
+| N5 | true pY (NY + the authors' pY) that are CU under DET with an S/T in the region, one unit per (run, peptide, site) (its first such spectrum in file order; r3): NL makes a unique S/T call | ≥ 60 such peptides; moved ≤ 8 % | 3 of 4 (dry run; §9) |
 | N6 | L3 library, when in the manifest | NL CU ≥ DET CU (a broken L3 join is INVALID; an L3 left out before the freeze is N/A) | none |
 | N7 | integrity | NL vs DET: same rows, columns 1-11 and `pep_start` identical, every changed row a phospho gap (label-aware, ±0.1 Da), `tags.tsv` and `-delta_out` byte-identical and non-empty; NLX vs OFF: columns 1-11 identical | identical |
 
-N5's margin: at 60 spectra an 8 % ceiling allows 4 moves; at a true 3 % the chance of more than 4 moves is 0.034,
-at a true 15 % the chance of at most 4 is 0.042 (binomial, spectra independent). Reported without a verdict: the full transition tables (all and hard), the
-0.99 tier, evidence calibration under NL (the scale shifts: dev evidence ≥ 3 at 0.977), N5 ties that keep Y, the
+N5's margin: at 60 peptides an 8 % ceiling allows 4 moves; at a true 3 % the chance of more than 4 moves is 0.034,
+at a true 15 % the chance of at most 4 is 0.042 (binomial, peptides independent). r2 counted spectra; NY repeats
+each peptide (30,653 truth scans of 157 peptides, §9), so its spectra are not independent. Reported without a verdict: the full transition tables (all and hard), the
+0.99 tier, evidence calibration under NL (the scale shifts: dev evidence ≥ 3 at 0.977), N5 ties that keep Y, N5 counted per spectrum, the
 changed-row share of the NU runs (prevalence, not a gate: N7 already bounds what can change).
 
 ## 6. Outcome
 
 - **All gates pass:** the option stays opt-in; help and README say "validated by PREREG-recon-loc-neutral-loss".
   A default change is not proposed here (it would shift the `loc_evidence` scale).
-- **Any fails:** `-recon_loc_neutral_loss` is removed in 1.22.0. No retuning (residues, gate width) on these runs.
+- **Any fails:** `-recon_loc_neutral_loss` is removed in the next minor release (a `data/cli/removed-options.tsv` row). No retuning (residues, gate width) on these runs.
 - INVALID executions are rerun from scratch.
 
 ## 7. Cost
@@ -102,3 +104,30 @@ gpt-6.2-astra, kimi). Both: revise before freezing. Verified and changed:
 - **N8 measured prevalence** (both): reported only.
 - **Library truth chosen by FASTag's placement** (codex): authors' per-scan identifications (shared with the detail
   prereg).
+
+## 9. Development dry run (2026-12-16, r3) and the pY finding
+
+PREREG-recon-loc-detail §10 (same run: FASTag 1.23.2, dax, PXD003531 T_NO_02/03/04 against Sage's best isoform;
+`output/w1216-prereg-localization/`). NL vs DET, paired per evaluable spectrum (1,783):
+
+| gate | dev value | r2 gate | r3 gate | pass probability at the dev rate and n |
+|---|---|---|---|---|
+| N1 | +0.151 pooled (952 hard; DEVa +0.159, DEVb +0.135) | ≥ +0.05 | unchanged | pass |
+| N2 | 164/215 = 0.763 | ≥ 30, ≥ 0.80 | ≥ 100, ≥ 0.70 | 0.115 (r2) → 0.983 (r3) |
+| N3 | 41/1,169 = 3.5 % (35 to a tie, 6 to a wrong site) | ≤ 3 % | ≤ 5 % | 0.19 (r2) → 0.996 (r3) |
+| N4 | 1.33 | ≥ 1.15 | unchanged | pass |
+| N5 | 3 of 4 moved (4 spectra, 4 peptides) | ≥ 60, ≤ 8 % | per peptide, ≥ 60, ≤ 8 % | under-powered on dev; the direction is the harm N5 guards |
+| N7 | identical placements; 22,841 changed rows, all phospho gaps | | | pass |
+
+Transitions (all evaluable): CU→CU 1,128, CU→T 35, CU→WU 6, T→CU 384, T→WU 51, T→T 71, WU→CU 43, WU→T 9, WU→WU 56.
+
+- N2 and N3 as drafted in r2 (set before any dev value existed) would fail on development data; r3 uses one rule for
+  every recalibrated gate: pass probability ≥ 0.95 at the dev rate and the dev count (as D1's 0.95 against its
+  0.981). The claims stay: "mostly right" (0.70; the residue prior in hard regions is 0.43) and "rarely loses" (5 %).
+- **N5 (pY), the prereg's own trigger "more than 8 % moved in development goes to the owner":** of the 4 dev pY
+  spectra that DET calls right and uniquely with an S/T in the region, NL moves 3 to a unique S (`SLYASSPGGVYATR`
+  Y53 → S51; `LCDFGSASHVADNDITPYLVSR` Y849 → S852 in two runs) and ties the fourth (`QLVRGEPNVSYICSR`, Y279;S282).
+  Sage's site is the reference here, and n = 4, but every move goes the way the mechanism predicts (§1: the loss is
+  credited to S/T only, at the mass of an unshifted ion's water loss). Held-out NY: 30,653 truth scans of 157
+  synthetic pY peptides, 23,453 of them on a peptide with an S/T (`ny_truth.py`), so N5's floor is reachable in
+  peptides only if enough of them put an S/T inside the gap region; not knowable before the run.

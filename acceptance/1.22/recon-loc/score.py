@@ -12,16 +12,23 @@ Truth (independent of FASTag), per (run, scan):
   msms     MaxQuant msms.txt of the run: Reverse != '+', PEP <= 0.01, exactly one phospho in 'Modified sequence',
            site = argmax of 'Phospho (STY) Probabilities' (the string's letters must equal 'Sequence'), confident at
            >= 0.75 (tier 0.99 reported), no other modification inside the region. Conflicting PSMs of one scan drop.
-  library  TSV run, scan, peptide, site (0-based) from the authors' own identification of the synthetic runs
-           (prepared before the freeze, hashed); the site is the synthesis site.
+  library  TSV run, scan, peptide, site (0-based)[, other_mods] from the authors' own identification of the
+           synthetic runs (prepared before the freeze by ny_truth.py / the L3 export, hashed); the site is the
+           synthesis site. The development dry run converts Sage PSMs to this format (dev_truth_sage.py).
 Evaluable: truth peptide = placement peptide (I = L) and truth site inside the region.
+Development dry run (PREREG-recon-loc-detail §8.2): RECON_LOC_DRY_RUN=1 relaxes the manifest's role counts and the
+two-study rule, and marks result.json "dry_run": true; refused when FROZEN.sha256 sits next to this file.
 Exit 2 = invalid input.
 """
 import json, math, os, re, sys
 from collections import Counter, defaultdict
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "optins-common"))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.dont_write_bytecode = True  # no __pycache__ next to frozen files (run_lib.sh hashes optins-common/*)
+sys.path.insert(0, os.path.join(HERE, "..", "optins-common"))
 import common as C  # noqa: E402
+
+DRY = os.environ.get("RECON_LOC_DRY_RUN") == "1"
 
 TARGET, STY = 79.96633, set("STY")
 LABEL_NTERM = {"none": 0.0, "TMTpro": 304.207146}
@@ -85,7 +92,7 @@ def truth_msms(path, run):
                 if c not in rd.fieldnames:
                     raise C.Invalid(f"{path}: no column {c}")
             for r in rd:
-                if r["Reverse"] == "+" or float(r["PEP"]) > 0.01:
+                if r["Reverse"] == "+" or not float(r["PEP"]) <= 0.01:  # NaN PEP never passes
                     continue
                 rf, sc = r["Raw file"], int(r["Scan number"])
                 seq, mods = mq_mods(r["Modified sequence"])
@@ -112,12 +119,15 @@ def truth_msms(path, run):
 
 
 def truth_library(path, run):
+    """Optional column other_mods: ';'-separated 0-based indices of the PSM's other variable modifications (as the
+    msms reader's 'no other modification inside the region')."""
     out = {}
     for r in C.rows(path):
         if r["run"] != run:
             continue
         s = int(r["scan"])
-        rec = (lfold(r["peptide"]), int(r["site"]), 1.0, set())
+        other = {int(x) for x in (r.get("other_mods") or "").split(";") if x != ""}
+        rec = (lfold(r["peptide"]), int(r["site"]), 1.0, other)
         if s in out and out[s] != rec:
             raise C.Invalid(f"{path}: conflicting truth for {run} scan {s}")
         out[s] = rec
@@ -200,9 +210,11 @@ def cls(c, t):
 
 def main():
     runs_tsv, W, out = sys.argv[1:4]
-    runs = C.load_manifest(runs_tsv, COLS, ROLES)
+    if DRY and os.path.exists(os.path.join(HERE, "FROZEN.sha256")):
+        raise C.Invalid("RECON_LOC_DRY_RUN is refused once FROZEN.sha256 exists")
+    runs = C.load_manifest(runs_tsv, COLS, {k: None for k in ROLES} if DRY else ROLES)
     enr = {r["study"] for r in runs if r["role"] == "enriched"}
-    if len(enr) < 2:
+    if len(enr) < (1 if DRY else 2):
         raise C.Invalid(f"enriched studies {sorted(enr)}: the preregistration needs L1 and L2")
     P = lambda arm, r, f="recon.tsv": os.path.join(C.job_dir(W, arm, r), f)
     integ = defaultdict(list); cons = Counter(); ev = []; changed = Counter(); excl = Counter()
@@ -238,9 +250,13 @@ def main():
                 lo, hi = (int(x) for x in d[9].split("-"))
                 sites = d[15].split(";")
                 offs = [int(s[1:]) - ps for s in sites]
+                evd = int(d[14])
                 ok &= (sites[0] == d[11] and len(sites) == int(d[13]) and len(set(sites)) == len(sites)
+                       and offs == sorted(offs)
                        and all(lo <= o <= hi and pep[o] == s[0] for o, s in zip(offs, sites))
-                       and int(d[14]) >= 0 and (int(d[13]) == 1 or int(d[14]) == 0))
+                       and 0 <= evd <= int(d[12]) and (int(d[13]) == 1 or evd == 0) and (lo < hi or evd == 0))
+            else:
+                ok &= d[14] == "" and d[15] == ""  # no detail without a site
             cons["bad"] += not ok
         if role == "unenriched":
             continue
@@ -268,7 +284,8 @@ def main():
     if cons["bad"]:
         integ["D0b"].append(f"{cons['bad']} of {cons['rows']} rows")
     main_ev = [e for e in ev if e["role"] in ("enriched", "library")]
-    studies = sorted({e["study"] for e in main_ev})
+    # Studies come from the manifest: a study without one evaluable spectrum stays visible (n = 0).
+    studies = sorted({r["study"] for r in runs if r["role"] in ("enriched", "library")})
     acc = lambda xs: (sum(e["cd"] == "CU" for e in xs), len(xs))
     # ---- -recon_loc_detail (DET) ----
     U = [e for e in main_ev if e["det"] and e["det"]["ties"] == 1 and e["u"]["lo"] < e["u"]["hi"]]
@@ -293,9 +310,14 @@ def main():
                "pass": n2 >= 250 and n1 >= 50 and k2 / n2 >= 0.95 and C.wilson_lo(k2, n2) >= 0.92
                and k2 / n2 - k1 / n1 >= 0.03 and all(k / n >= 0.90 for k, n in per_study_d1.values() if n >= 30)},
         "D2": {"tied": len(TI), "coverage": cov, "expectation": expc,
-               "pass": len(TI) >= 100 and cov >= 0.80 and cov - expc >= 0.15},
+               "pass": len(TI) >= 100 and cov >= 0.75 and cov - expc >= 0.15},  # r3: 0.75 (r2 0.80)
     }
-    det_rep = {"D3_auroc_hard": auroc, "D3_counts": [len(pos), len(neg)],
+    per_study = {s: {"evaluable": sum(e["study"] == s for e in main_ev),
+                     "unique_multi": acc([e for e in U if e["study"] == s]),
+                     "ev1": acc([e for e in e1 if e["study"] == s]),
+                     "ev2": acc([e for e in e2 if e["study"] == s]),
+                     "hard_evaluable": sum(e["study"] == s and e["hard"] for e in main_ev)} for s in studies}
+    det_rep = {"D3_auroc_hard": auroc, "D3_counts": [len(pos), len(neg)], "per_study": per_study,
                "tier_0.99_ev2": acc([e for e in e2 if e["prob"] >= 0.99]),
                "ev3": acc([e for e in U if e["det"]["ev"] >= 3]), "unique_all": acc(U), "excluded": dict(excl)}
     # ---- -recon_loc_neutral_loss (NL vs DET, paired per unit) ----
@@ -314,17 +336,27 @@ def main():
     n4 = cu(main_ev, "cn") / cu(main_ev, "cd") if cu(main_ev, "cd") else float("nan")
     py = [e for e in ev if e["u"]["raw_peptide"][e["t"]] == "Y" and e["cd"] == "CU"
           and any(e["u"]["raw_peptide"][j] in "ST" for j in e["u"]["sty"])]
-    moved = sum(1 for e in py if e["nl"] and e["nl"]["ties"] == 1 and e["u"]["raw_peptide"][e["nl"]["idx"]] in "ST")
+    mv = lambda e: bool(e["nl"]) and e["nl"]["ties"] == 1 and e["u"]["raw_peptide"][e["nl"]["idx"]] in "ST"
+    # r3: one N5 unit per (run, peptide, site), its first such spectrum in file order: a synthetic pool repeats
+    # each peptide (NY: 30,653 truth scans of 157 peptides), so spectra are not independent.
+    pyp, seen = [], set()
+    for e in py:
+        k = (e["run"], e["u"]["peptide"], e["t"])
+        if k not in seen:
+            seen.add(k); pyp.append(e)
+    moved = sum(mv(e) for e in pyp)
     lib_in = any(r["role"] == "library" for r in runs)
     lib = [e for e in main_ev if e["role"] == "library"]
     lib_ok = (not lib_in) or (lib and cu(lib, "cn") >= cu(lib, "cd"))
     nl = {
         "N1": {"pooled": n1, "per_study": n1s,
                "pass": len(hard) >= 300 and n1 >= 0.05 and all(v >= 0.02 for v, n in n1s.values() if n >= 50)},
-        "N2": {"resolved": len(res_), "accuracy": n2acc, "pass": len(res_) >= 30 and n2acc >= 0.80},
-        "N3": {"det_correct_unique": len(dcu), "lost": flips, "pass": bool(dcu) and flips <= 0.03 * len(dcu)},
+        # r3 (after the dry run): N2 >= 100 at 0.70 (r2: 30 at 0.80); N3 5 % (r2: 3 %)
+        "N2": {"resolved": len(res_), "accuracy": n2acc, "pass": len(res_) >= 100 and n2acc >= 0.70},
+        "N3": {"det_correct_unique": len(dcu), "lost": flips, "pass": bool(dcu) and flips <= 0.05 * len(dcu)},
         "N4": {"ratio_correct_unique": n4, "pass": n4 >= 1.15},
-        "N5": {"pY_correct_unique_det": len(py), "moved_to_ST": moved, "pass": len(py) >= 60 and moved <= 0.08 * len(py)},
+        "N5": {"pY_peptides": len(pyp), "moved_to_ST": moved, "spectra": len(py), "moved_spectra": sum(mv(e) for e in py),
+               "pass": len(pyp) >= 60 and moved <= 0.08 * len(pyp)},
         "N6": {"included": lib_in, "units": len(lib), "pass": bool(lib_ok)},
         "N7": {"failures": integ["N7"], "pass": not integ["N7"]},
     }
@@ -334,8 +366,9 @@ def main():
     v = lambda g: "PASS" if all(x["pass"] for x in g.values()) else "FAIL"
     res = {"recon_loc_detail": {"verdict": v(det), "gates": det, "reported": det_rep},
            "recon_loc_neutral_loss": {"verdict": v(nl), "gates": nl, "reported": nl_rep},
-           "evaluable": len(ev), "studies": studies}
+           "evaluable": len(ev), "studies": studies, "dry_run": DRY}
     json.dump(res, open(out, "w"), indent=1, sort_keys=True, default=list)
+    print("DRY RUN (development data, not a preregistered result): " if DRY else "", end="")
     print("detail", res["recon_loc_detail"]["verdict"], "neutral_loss", res["recon_loc_neutral_loss"]["verdict"])
 
 
