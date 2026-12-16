@@ -103,7 +103,8 @@ gui/
                        overview.ts (tiles, checks, suggested settings) and calls.ts (the
                        parser of the calls FASTag wrote); P4c: ReconView.tsx (Mass gaps &
                        recon), MassGapChart.tsx (the gap sticks with the bundled Unimod
-                       deltas of unimod.ts), GlycoTable.tsx, DataTable.tsx (the shared
+                       deltas of unimod.ts drawn over them, the zoom and its range bar,
+                       the Bins table), GlycoTable.tsx, DataTable.tsx (the shared
                        keyboard table) and tables.ts (readers of -recon_out, -delta_out,
                        the mzTab -recon_id_out and -glyco_out), tableStore.ts (the parsed
                        tables and their filters and sort, kept across tab switches)
@@ -346,8 +347,10 @@ from the species report, label from the `label_call` rows of `-label_out`,
 cysteine mass-gap counts from a mass-gap report, which needs a FASTA; otherwise
 "not assessed (needs a FASTA)"), the checks (the 1.12 acquisition check
 line, a Da tolerance, electron activation) and suggested search settings,
-each line naming its evidence (a call, a default, a preset or the run).
-Every tile names its cutoff or caveat; the species ranking reads "too little
+each line naming its evidence (a call, a default, a preset or the run); the
+variable modifications are Oxidation (M) only, a default, not measured (FASTag
+does not suggest modifications from data, and the line points to the Mass-shift
+survey). Every tile names its cutoff or caveat; the species ranking reads "too little
 evidence" below the minimum the species call needs (200 spectra with taxon
 evidence by default), and the other calls give FASTag's own no call with its reason. The Overview does not turn report counts into a call: `calls.ts`
 only parses what the CLI wrote, and what an older CLI does not write reads
@@ -737,7 +740,10 @@ orchestration), `results/digest.app.test.tsx` (the Digest tab),
 `results/viewers.app.test.tsx` (Mass gaps & recon and Glyco; the component
 and parser tests `results/viewers.test.tsx`, `results/tables.test.ts` and
 `results/unimod.test.ts` read the real recon, delta, mzTab and glyco output
-in `src/fixtures/cli/`),
+in `src/fixtures/cli/`; `results/massGapZoom.test.tsx` the chart's geometry,
+picking, labels, legend and zoom on a 1.23.2 survey run in
+`src/fixtures/cli-1.23/`, and `e2e-web/specs/mass-shift-zoom.spec.ts` its
+drag-to-zoom in a browser),
 `results/overview.app.test.tsx` (the Overview and the running state; the
 parser and model tests `results/calls.test.ts` and `results/overview.test.ts`
 read real CLI output on the gate PXDs from `src/fixtures/cli/`),

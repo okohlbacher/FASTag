@@ -855,8 +855,10 @@ build, WebKitGTK and WebView2 are judged by the same code.
 ### 7.6 Keyboard, accessibility, themes, window sizes
 
 The app window defaults to 1200×800 with a minimum of 960×600
-(`tauri.conf.json`). The theme cycles System › Light › Dark through
-`<html data-theme>`.
+(`tauri.conf.json`); a window larger than its monitor's work area opens
+shrunk to it, not below the minimum, and on Windows one that sticks out of
+it opens moved inside (`window_fit.rs`, unit-tested). The theme cycles
+System › Light › Dark through `<html data-theme>`.
 
 | ID | Item |
 |---|---|
