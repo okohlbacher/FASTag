@@ -156,7 +156,8 @@ export const START: HelpPage = {
             read-only folder) is refused with exit code 5, never written in place, and another hard link to an earlier
             output keeps the old content. The app deletes nothing at an output path; it removes only the run&apos;s
             own temporary files. If an output file already exists, the app asks before the run whether to
-            replace it. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
+            replace it, names the earlier run that wrote it, and offers to run under a new name instead (for
+            example run01.mass-shift), so the earlier run&apos;s files stay together. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
             or Keep running. More in{' '}
             <L to="faq-incomplete">The Tags tab says Outdated, Removed or Incomplete</L>.
           </p>

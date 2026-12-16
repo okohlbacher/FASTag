@@ -343,6 +343,8 @@ export function mockOutputs(call: RunCall): ResolvedOutputs {
   if (params['glyco'] === true && !o.glyco_out) o.glyco_out = derive('.glyco.tsv')
   if (census && !o.census_out) o.census_out = derive('.census.tsv')
   if (census && !o.census_summary_out) o.census_summary_out = derive('.census_summary.tsv')
+  // fastag.rs build_args: every run writes -params_out beside -out.
+  if (out) o.params_out = derive('.params.ini')
   return o
 }
 

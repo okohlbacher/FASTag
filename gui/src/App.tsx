@@ -180,7 +180,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     onStart: () => setView('results'),
     // A Mass-shift survey without a database wrote the tags only: no Mass shifts tab to land on.
     landing: (wf, params) => (wf === 'mass-shift' && params && !params['recon_out'] ? null : wf ? (LANDING_TAB[wf as TaskId] ?? null) : null),
-    workflow: () => taskRef.current ?? null
+    workflow: () => taskRef.current ?? null,
+    onRename: (o) => session.moveOut(o)
   })
   const { running, batchRunning, busy, jobs } = run
   // The queued inputs reach the session's checks (mzPeak refusals per file).

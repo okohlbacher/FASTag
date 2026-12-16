@@ -150,7 +150,11 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     expect(within(ask).getByRole('heading').textContent).toBe('An output already exists')
     expect(ask.textContent).toContain('/d/a.tags.tsv')
     expect(ask.textContent).toMatch(/Red flag: Ion-trap MS2/)
-    expect(ask.getAttribute('aria-describedby')).toBe('overwrite-ask-w overwrite-ask-p')
+    // The run it repeats wrote the file (D. Tabb, 2026-12-16: the question names it).
+    expect(ask.getAttribute('aria-describedby')).toBe('overwrite-ask-w overwrite-ask-p overwrite-ask-e')
+    expect(ask.querySelector('#overwrite-ask-e')!.textContent).toMatch(/^Written on .+ by the run of a\.mzML.*: a\.tags\.tsv\./)
+    // A Re-run repeats its record's names: no new name is offered.
+    expect(within(ask).queryByRole('button', { name: /^Run under a new name/ })).toBeNull()
     expect(mock.runCalls).toHaveLength(0)
     await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
     await flush()
