@@ -692,8 +692,8 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
                     bad(f"{acc} {m[acc]!r} written, but the TSV's {key} is n/a")
             elif acc not in m or float(tv) != m[acc]:
                 bad(f"{acc} {m.get(acc)!r} != TSV {key} {tv}")
-    # qc_version 5 (and 6, which appends TSV-only rows): the run-level rows the mzQC file holds as single values
-    # are the same numbers.
+    # qc_version 5 (and 6, which adds one TSV-only row, tag_end_kr_share): the run-level rows the mzQC file holds
+    # as single values are the same numbers.
     if qc.get("qc_version") in ("5", "6"):
         for acc, key in (("MS:4000067", "run_duration"), ("MS:4000100", "empty_ms2"),
                          ("MS:4000192", "cycle_time_median_ms1")):

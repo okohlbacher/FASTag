@@ -987,7 +987,9 @@ void tagEndKrShare()
   const auto with = rows(1, &ce, nullptr);
   CHECK(get(with, "tag_end_kr_share") == std::make_pair(std::string("0.6667"), std::string("3")), "kr row %s n %s",
         get(with, "tag_end_kr_share").first.c_str(), get(with, "tag_end_kr_share").second.c_str());
-  CHECK(with == rows(3, &ce, nullptr), "the row does not depend on the threads");
+  // The same evidence through three collector threads (the evidence itself is per run: run_qc_cli_test (m)
+  // compares the row across -threads 1, 2 and 4).
+  CHECK(with == rows(3, &ce, nullptr), "the rows do not depend on the collector threads");
 
   // With the PSM estimate: its optional rows come after tag_end_kr_share, so the qc_version 6 row stays
   // with the version rows and the report still ends in the optional ones.
