@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+
+- **`-recon_out`: `protein` and `pep_start` described as written.** `protein` is the database entry's identifier,
+  the first word of its FASTA header (the README said "accession line"). `pep_start` (with `-recon_loc_detail`)
+  counts the protein's letters only, as `loc_site` does, so a `*` in a FASTA sequence is skipped; a peptide found in
+  several proteins, or twice in one, gives one row per occurrence with that occurrence's `protein`, `peptide`
+  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); the output is unchanged.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in

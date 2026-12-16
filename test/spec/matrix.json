@@ -4367,7 +4367,8 @@
    "title": "Placement, advanced: recon_fasta <shipped proteome>, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length",
    "tests": [
     "case:^cli\\.w3\\.(proteome|localize)",
-    "ctest:recon_loc_detail_cli_test"
+    "ctest:recon_loc_detail_cli_test",
+    "ctest:recon_pep_start_cli_test"
    ]
   },
   {
