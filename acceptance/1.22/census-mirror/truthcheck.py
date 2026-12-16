@@ -32,7 +32,7 @@ def main():
             if any(c not in S.MASS for c in pep) or (r["truth_kind"] == "ursgal" and um.get(s, 0) is None):
                 uns += 1
                 continue
-            S.prefix_sets(pep, r["label"], r["stratum"], um.get(s) if r["truth_kind"] == "ursgal" else None)
+            S.prefix_sets(pep, r["label"], True, um.get(s) if r["truth_kind"] == "ursgal" else None)
             for _, m in (um.get(s) or []):
                 names[round(m, 3)] += 1
         ok = len(T) >= 300 and uns <= 0.05 * len(T)

@@ -84,20 +84,21 @@ def main():
     sfx = "" if mode == "heldout" else "-dev"
     rows, reserves, log = [], [], []
     for st, kind, loc, prefix, n, label, rawdir in groups:
+        group = prefix if kind == "tabb" else f"{os.path.basename(loc).split('__')[0]}:{prefix}"
         cand = [(r, p) for r, p in candidates(kind, loc, prefix, rawdir) if r not in EXCLUDED]
         elig = []
         for run, p in cand:
             k = len(C.truth({"truth_kind": kind, "truth": p, "run": run}))
-            log.append(f"{st}\t{prefix}\t{run}\t{k}\t{'eligible' if k >= MIN_TRUTH else 'too few'}")
+            log.append(f"{st}\t{group}\t{run}\t{k}\t{'eligible' if k >= MIN_TRUTH else 'too few'}")
             if k >= MIN_TRUTH:
                 elig.append((run, p))
         if len(elig) < n:
-            sys.exit(f"group {st} {prefix}: {len(elig)} eligible runs < {n}")
+            sys.exit(f"group {st} {group}: {len(elig)} eligible runs < {n}")
         idx = [int((k + 0.5) * len(elig) / n) for k in range(n)]
         for i, (run, p) in enumerate(elig):
             (rows if i in idx else reserves).append(
                 {"run": run, "stratum": st, "role": "heldout", "raw": f"{raw_dir}/{run}.raw", "truth_kind": kind,
-                 "truth": p, "fasta": FASTA, "label": label, "group": prefix})
+                 "truth": p, "fasta": FASTA, "label": label, "group": group})
     for st in sorted({r["stratum"] for r in rows}):
         for r in sorted((r for r in rows if r["stratum"] == st), key=lambda r: r["run"])[:2]:
             rows.append(dict(r, role="nofasta"))

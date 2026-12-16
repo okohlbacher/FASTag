@@ -3,33 +3,36 @@
 
 usage: CENSUS_MIRROR_DEV=T=6,C=2,P=2 selftest.py runs-dev.tsv DRYRUN_DIR SCRATCH_DIR
 
-Development data only (a finished dev dry run of run.sh). Each case copies the dry run's outputs to a new
-SCRATCH_DIR/<case>, damages one thing, scores it with score.py and checks the outcome: INVALID (exit 2) or the
-named gate failing. The untouched copy must score as the dry run did. Exit 1 when any case ends otherwise.
+Development data only: DRYRUN_DIR is a finished dev dry run of run.sh (with its result.json). Each case copies the
+dry run's outputs to a new SCRATCH_DIR/<n>, damages one thing, scores it with score.py and checks the outcome: the
+named gates failing (exactly those, or at least those where marked), or INVALID with the expected reason. The untouched copy must
+score exactly as the dry run's own result.json. Exit 1 when any case ends otherwise.
 """
-import csv, json, os, shutil, subprocess, sys
+import csv, hashlib, json, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def score(runs, w, here=HERE):
+def score(runs, w, here=HERE, env=None):
     p = subprocess.run([sys.executable, "-I", os.path.join(here, "score.py"), runs, w, os.path.join(w, "r.json")],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, env=env)
     if p.returncode == 2:
-        return "INVALID", {}
+        return "INVALID", p.stderr
     if p.returncode != 0:
-        return f"CRASH {p.stderr[-300:]}", {}
+        return "CRASH", p.stderr[-300:]
     d = json.load(open(os.path.join(w, "r.json")))
     return d["verdict"], {k: g["pass"] for k, g in d["gates"].items()}
 
 
-def edit_tsv(path, fn):
+def read_tsv(path):
     with open(path) as f:
         lines = f.readlines()
     com = [l for l in lines if l.startswith("#")]
-    rows = list(csv.DictReader([l for l in lines if not l.startswith("#")], delimiter="\t"))
+    return com, list(csv.DictReader([l for l in lines if not l.startswith("#")], delimiter="\t"))
+
+
+def write_tsv(path, com, rows):
     cols = list(rows[0])
-    fn(rows)
     with open(path, "w") as f:
         f.writelines(com)
         f.write("\t".join(cols) + "\n")
@@ -37,101 +40,147 @@ def edit_tsv(path, fn):
             f.write("\t".join(r[c] for c in cols) + "\n")
 
 
+def edit_on_census(w, r, fn):
+    """fn(off_rows, on_rows) edits on_rows in place; the ON census is rewritten."""
+    off = read_tsv(os.path.join(w, "OFF", f"heldout__{r['run']}", "census.tsv"))[1]
+    p = os.path.join(w, "ON", f"heldout__{r['run']}", "census.tsv")
+    com, on = read_tsv(p)
+    fn(off, on)
+    write_tsv(p, com, on)
+
+
+def unchanged(off, on):
+    return next(i for i, (x, y) in enumerate(zip(off, on)) if x["res_cover"] and x == y)
+
+
+def lowered(off, on):
+    return next(i for i, (x, y) in enumerate(zip(off, on)) if x["res_cover"] and y["res_cover"]
+                and int(y["res_cover"]) < int(x["res_cover"]))
+
+
 def main():
     runs, dry, scratch = sys.argv[1:4]
     man = list(csv.DictReader(open(runs), delimiter="\t"))
     held = [r for r in man if r["role"] == "heldout"]
     nc = [r for r in man if r["role"] == "nofasta"][0]
-    r0 = held[0]
+    r0 = next((r for r in held if r["stratum"] == "T"), held[0])
     d = lambda w, arm, r: os.path.join(w, arm, f"{r['role']}__{r['run']}")
+    saved = json.load(open(os.path.join(dry, "result.json")))
+    base = (saved["verdict"], {k: g["pass"] for k, g in saved["gates"].items()})
 
-    def changed_row(rows):  # first row the check lowered, else first row with a res_cover
-        for x in rows:
-            if x["res_cover"] and x["res_cover_exact"] == "0":
-                return x
-        return next(x for x in rows if x["res_cover"])
+    def up(off, on):
+        i = unchanged(off, on); on[i]["res_cover"] = str(int(off[i]["res_cover"]) + 1)
 
-    def up_one(rows):
-        x = changed_row(rows); x["res_cover"] = str(int(x["res_cover"]) + 1)
+    def exact1(off, on):
+        i = lowered(off, on); on[i]["res_cover_exact"] = "1"
 
-    def exact_one(rows):
-        x = changed_row(rows); x["res_cover"] = str(max(0, int(x["res_cover"]) - 1)); x["res_cover_exact"] = "1"
+    def other(off, on):
+        i = unchanged(off, on); on[i]["status"] = on[i]["status"] + "x"
 
-    def other_col(rows):
-        x = changed_row(rows); x["status"] = x["status"] + "x"
+    def blank(off, on):
+        i = unchanged(off, on); on[i]["res_cover"] = ""
 
-    def drop_row(rows):
-        del rows[len(rows) // 2]
+    def drop(off, on):
+        del on[len(on) // 2]
 
-    cases = [
-        ("untouched", None, "same as dry run"),
-        ("E2: ON res_cover above OFF", lambda w: edit_tsv(os.path.join(d(w, "ON", r0), "census.tsv"), up_one), "E2"),
-        ("E2: ON exact 1 on a changed row", lambda w: edit_tsv(os.path.join(d(w, "ON", r0), "census.tsv"),
-                                                               exact_one), "E2"),
-        ("E2: another census column changed", lambda w: edit_tsv(os.path.join(d(w, "ON", r0), "census.tsv"),
-                                                                 other_col), "E2"),
-        ("E2: a census row missing in ON", lambda w: edit_tsv(os.path.join(d(w, "ON", r0), "census.tsv"),
-                                                              drop_row), "E2"),
-        ("E2: tags differ", lambda w: open(os.path.join(d(w, "ON", r0), "tags.tsv"), "a").write("x\n"), "E2"),
-        ("E2: malformed mirror_folded row", lambda w: summary_edit(os.path.join(d(w, "ON", r0), "census_summary.tsv"),
-                                                                   "garbage"), "E2"),
-        ("NC1: mirror_folded row without -fasta", lambda w: open(os.path.join(d(w, "ON", nc), "census_summary.tsv"),
-                                                                 "a").write("census\tmirror_folded\t0\t1\tx\n"), "NC1"),
-        ("E1/E4: arms swapped", "swap", "E1"),
-        ("INVALID: empty tags", lambda w: open(os.path.join(d(w, "OFF", r0), "tags.tsv"), "w").close(), "INVALID"),
-        ("INVALID: a job directory missing", lambda w: shutil.move(d(w, "ON", held[-1]), w + "/moved"), "INVALID"),
-        ("INVALID: manifest one run short", "short", "INVALID"),
-        ("INVALID: truth of another run", "truth", "INVALID"),
-        ("INVALID: development mode after the freeze", "frozen", "INVALID"),
+    def summary(w, r, fn):
+        p = os.path.join(d(w, "ON", r), "census_summary.tsv")
+        ls = open(p).readlines()
+        open(p, "w").writelines(fn(l) if l.startswith("census\tmirror_folded\t") else l for l in ls)
+
+    def nc_row(w):
+        for arm in ("OFF", "ON"):  # both arms: byte identity holds, only the explicit check can see it
+            open(os.path.join(d(w, arm, nc), "census_summary.tsv"), "a").write("census\tmirror_folded\t0\t1\tx\n")
+
+    def shift_tags(w):
+        for arm in ("OFF", "ON"):
+            p = os.path.join(d(w, arm, r0), "tags.tsv")
+            com, rows = read_tsv(p)
+            for x in rows:
+                x["spectrum"] = x["spectrum"].replace("scan=", "scan=9")
+            write_tsv(p, com, rows)
+
+    E2 = {"E2"}
+    cases = [  # name, action, expected: "same" | set of failing gates (exactly) | ("INVALID", reason substring)
+        ("untouched", None, "same"),
+        ("ON res_cover above OFF on an unchanged row", lambda w: edit_on_census(w, r0, up), E2),
+        ("ON exact 1 on a lowered row", lambda w: edit_on_census(w, r0, exact1), E2),
+        ("another census column changed", lambda w: edit_on_census(w, r0, other), E2),
+        ("ON res_cover emptied on a row", lambda w: edit_on_census(w, r0, blank), E2),
+        ("a census row missing in ON", lambda w: edit_on_census(w, r0, drop), ("atleast", E2)),
+        ("ON tags differ", lambda w: open(os.path.join(d(w, "ON", r0), "tags.tsv"), "a").write("x\n"), E2),
+        ("ON tags empty (FASTag exit 0)", lambda w: open(os.path.join(d(w, "ON", r0), "tags.tsv"), "w").close(), E2),
+        ("mirror_folded row with 4 fields", lambda w: summary(w, r0, lambda l: "\t".join(l.split("\t")[:4]) + "\n"),
+         E2),
+        ("mirror_folded count below the changed rows",
+         lambda w: summary(w, r0, lambda l: "\t".join(l.split("\t")[:2] + ["0"] + l.split("\t")[3:])), E2),
+        ("mirror_folded row in both no-FASTA arms", nc_row, {"NC1"}),
+        ("arms swapped", "swap", ("atleast", {"E1", "E2", "E4"})),
+        ("OFF tags empty", lambda w: open(os.path.join(d(w, "OFF", r0), "tags.tsv"), "w").close(),
+         ("INVALID", "empty")),
+        ("tags do not join the census", shift_tags, ("INVALID", "do not join")),
+        ("a job directory missing", lambda w: shutil.move(d(w, "ON", held[-1]), w + "/moved"),
+         ("INVALID", "missing")),
+        ("manifest one run short", "short", ("INVALID", "preregistration fixes")),
+        ("truth of another run", "truth", ("INVALID", "is not the table of")),
+        ("development mode beside FROZEN.sha256", "frozen", ("INVALID", "refused once FROZEN")),
+        ("preregistered mode without the freeze", "prereg", ("INVALID", "no FROZEN.sha256")),
+        ("a copied scorer with the original freeze list", "copied", ("INVALID", "not in FROZEN.sha256")),
     ]
-    base_v, base_g = score(runs, dry)
     bad = 0
-    for name, act, want in cases:
-        w = os.path.join(scratch, name.split(":")[0].replace("/", "") + "_" + str(cases.index((name, act, want))))
+    for n, (name, act, want) in enumerate(cases):
+        w = os.path.join(scratch, f"{n:02d}")
         shutil.copytree(dry, w, ignore=shutil.ignore_patterns("*.json"))
-        rr = runs
+        rr, here, env = runs, HERE, None
         if act == "swap":
             os.rename(os.path.join(w, "ON"), os.path.join(w, "TMP"))
             os.rename(os.path.join(w, "OFF"), os.path.join(w, "ON"))
             os.rename(os.path.join(w, "TMP"), os.path.join(w, "OFF"))
         elif act == "short":
             rr = os.path.join(w, "runs.tsv")
-            with open(runs) as f, open(rr, "w") as g:
-                ls = f.readlines()
-                g.writelines(ls[:1] + [l for l in ls[1:] if not l.startswith(held[-1]["run"] + "\t")
-                                         or "\tnofasta\t" in l])
+            ls = open(runs).readlines()
+            open(rr, "w").writelines(ls[:1] + [l for l in ls[1:] if not l.startswith(held[-1]["run"] + "\t")
+                                               or "\tnofasta\t" in l])
         elif act == "truth":
             rr = os.path.join(w, "runs.tsv")
-            with open(runs) as f, open(rr, "w") as g:
-                ls = f.readlines()
-                t0, t1 = held[0]["truth"], held[1]["truth"]
-                g.writelines([l.replace(t0, "@").replace(t1, t0).replace("@", t1) for l in ls])
+            t0, t1 = held[0]["truth"], held[1]["truth"]
+            open(rr, "w").writelines(l.replace(t0, "@").replace(t1, t0).replace("@", t1) for l in open(runs))
         elif act == "frozen":
             code = os.path.join(w, "code")
             shutil.copytree(HERE, os.path.join(code, "census-mirror"), ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copytree(os.path.join(HERE, "..", "optins-common"), os.path.join(code, "optins-common"),
                             ignore=shutil.ignore_patterns("__pycache__"))
             open(os.path.join(code, "census-mirror", "FROZEN.sha256"), "w").close()
+            here = os.path.join(code, "census-mirror")
+        elif act == "prereg":
+            env = {k: v for k, v in os.environ.items() if k != "CENSUS_MIRROR_DEV"}
+        elif act == "copied":  # the freeze list names the original scripts; the copies run
+            code = os.path.join(w, "code")
+            shutil.copytree(HERE, os.path.join(code, "census-mirror"), ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copytree(os.path.join(HERE, "..", "optins-common"), os.path.join(code, "optins-common"),
+                            ignore=shutil.ignore_patterns("__pycache__"))
+            orig = [os.path.join(dd, f) for dd in (HERE, os.path.normpath(os.path.join(HERE, "..", "optins-common")))
+                    for f in sorted(os.listdir(dd)) if f.endswith((".py", ".sh"))] + [os.path.abspath(runs)]
+            with open(os.path.join(code, "census-mirror", "FROZEN.sha256"), "w") as f:
+                for q in orig:
+                    f.write(f"{hashlib.sha256(open(q, 'rb').read()).hexdigest()}  {q}\n")
+            here = os.path.join(code, "census-mirror")
+            env = {k: v for k, v in os.environ.items() if k != "CENSUS_MIRROR_DEV"}
         elif act:
             act(w)
-        v, g = score(rr, w, os.path.join(w, "code", "census-mirror") if act == "frozen" else HERE)
-        if want == "same as dry run":
-            ok = (v, g) == (base_v, base_g)
-        elif want == "INVALID":
-            ok = v == "INVALID"
+        v, g = score(rr, w, here, env)
+        if want == "same":
+            ok = (v, g) == base
+        elif isinstance(want, tuple) and want[0] == "atleast":
+            ok = v == "FAIL" and want[1] <= {k for k, p in g.items() if not p}
+        elif isinstance(want, tuple):
+            ok = v == "INVALID" and want[1] in g
+            g = g.strip().splitlines()[-1][:120] if isinstance(g, str) and g.strip() else g
         else:
-            ok = v == "FAIL" and g.get(want) is False
+            ok = v == "FAIL" and {k for k, p in g.items() if not p} == want
         bad += not ok
         print(f"{'ok ' if ok else 'BAD'}\t{name}\t{v}\t{g}")
     sys.exit(1 if bad else 0)
-
-
-def summary_edit(path, value):
-    with open(path) as f:
-        ls = f.readlines()
-    with open(path, "w") as f:
-        f.writelines(l if not l.startswith("census\tmirror_folded\t") else f"census\tmirror_folded\t{value}\n"
-                     for l in ls)
 
 
 if __name__ == "__main__":

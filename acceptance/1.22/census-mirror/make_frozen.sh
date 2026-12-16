@@ -13,17 +13,18 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 COMMON=$(cd "$HERE/../optins-common" && pwd)
 [ -e "$OUT" ] && { echo "$OUT exists" >&2; exit 1; }
 RES=$(dirname "$RUNS")/reserves.tsv
+[ -f "$RES" ] || { echo "no $RES beside the manifest" >&2; exit 1; }
 {
   echo "$BIN"
-  find "$(dirname "$BIN")" -type f | LC_ALL=C sort
+  find "$(dirname "$BIN")" \( -type f -o -type l \) | LC_ALL=C sort
   echo "$RUNS"
-  [ -f "$RES" ] && echo "$RES"
+  echo "$RES"
   ls "$HERE"/*.sh "$HERE"/*.py "$COMMON"/*.py "$COMMON"/*.sh
   awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; next }
               { print $c["raw"]; print $c["truth"]; print $c["fasta"] }' "$RUNS"
 } | awk '!seen[$0]++' | while read -r p; do
   case $p in /*) ;; *) echo "not absolute: $p" >&2; exit 1 ;; esac
-  [ -f "$p" ] || { echo "missing: $p" >&2; exit 1; }
+  [ -f "$p" ] || { echo "missing (or a dangling link): $p" >&2; exit 1; }
   sha256sum "$p"
 done > "$OUT.part"
 mv "$OUT.part" "$OUT"
