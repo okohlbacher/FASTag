@@ -23,10 +23,11 @@
              screen.
   launch     opens the Start-menu shortcut through the desktop shell
              (explorer.exe, as a double-click does; Invoke-Item if the shell
-             starts nothing), waits for the main window (MainWindowTitle),
-             then for "FASTag ready" in the window's UI Automation tree (the
-             WebView rendered and the app's probe of its CLI passed), and
-             saves desktop and window screenshots (screens\*.png).
+             starts nothing), waits for the main window (the app's visible
+             top-level window titled FASTag), then for "FASTag ready" in
+             the window's UI Automation tree (the WebView rendered and the
+             app's probe of its CLI passed), and saves desktop and window
+             screenshots (screens\*.png).
   close      closes the window as a user does (WM_CLOSE) and waits for the
              app and its WebView2 processes to end.
   cli        one tagging run of the bundled CLI on the bundled example, as
@@ -141,8 +142,15 @@ function Initialize-Shots {
   if ('FastagWin' -as [type]) { return }
   Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class FastagWin {
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
@@ -163,6 +171,23 @@ public static class FastagWin {
     return new int[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top };
   }
   public static uint ForegroundPid() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
+  public static string Title(IntPtr h) { var sb = new StringBuilder(512); GetWindowText(h, sb, sb.Capacity); return sb.ToString(); }
+  // The visible, unowned top-level windows of @p pid (GW_OWNER is 4).
+  public static List<IntPtr> Windows(uint pid) {
+    var r = new List<IntPtr>();
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      uint p; GetWindowThreadProcessId(h, out p);
+      if (p == pid && IsWindowVisible(h) && GetWindow(h, 4) == IntPtr.Zero) r.Add(h);
+      return true;
+    }, IntPtr.Zero);
+    return r;
+  }
+  // The first of them whose title contains @p title (ordinal: "FASTag" does
+  // not match the single-instance plugin's helper "de.openms.fastag-siw").
+  public static IntPtr Main(uint pid, string title) {
+    foreach (var h in Windows(pid)) if (Title(h).IndexOf(title, StringComparison.Ordinal) >= 0) return h;
+    return IntPtr.Zero;
+  }
 }
 '@
 }
@@ -356,20 +381,29 @@ public static class FastagDisplay {
     $rec.pid = $p.ProcessId; $rec.parent = $(if ($parent) { $parent.Name } else { '(gone)' }); $rec.commandLine = $p.CommandLine
     $rec.processSeconds = [math]::Round($t.Elapsed.TotalSeconds, 1)
     Write-Host "FASTag pid $($p.ProcessId) after $($rec.processSeconds) s, parent $($rec.parent), '$($p.CommandLine)'"
-    # The main window.
+    # The main window: a visible top-level window of the app titled FASTag.
+    # Not Process.MainWindowHandle: that can be the single-instance plugin's
+    # helper window ('de.openms.fastag-siw', 16x16), which may come first
+    # (run 49801853396, windows-11-arm).
     $proc = Get-Process -Id $p.ProcessId
     $null = $proc.Handle
+    $h = [IntPtr]::Zero
     while ($t.Elapsed.TotalSeconds -lt $WindowSeconds) {
       $proc.Refresh()
       if ($proc.HasExited) { break }
-      if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $proc.MainWindowTitle) { break }
+      $h = [FastagWin]::Main([uint32]$p.ProcessId, 'FASTag')
+      if ($h -ne [IntPtr]::Zero) { break }
       Start-Sleep -Milliseconds 250
     }
     if ($proc.HasExited) { Save-Desktop ((Join-Path $Screens 'exited.png')) | Out-Null; Fail ("FASTag exited 0x{0:X8} before it showed a window" -f $proc.ExitCode) }
-    $h = $proc.MainWindowHandle
-    if ($h -eq [IntPtr]::Zero) { Save-Desktop ((Join-Path $Screens 'no-window.png')) | Out-Null; Show-Procs $s.dir; Fail "no main window within $WindowSeconds s" }
+    if ($h -eq [IntPtr]::Zero) {
+      Save-Desktop ((Join-Path $Screens 'no-window.png')) | Out-Null; Show-Procs $s.dir
+      foreach ($w in [FastagWin]::Windows([uint32]$p.ProcessId)) { Write-Host ("  window of the app: '{0}' frame {1}" -f [FastagWin]::Title($w), ([FastagWin]::Frame($w) -join ',')) }
+      Fail "no visible window titled FASTag within $WindowSeconds s"
+    }
     $rec.windowSeconds = [math]::Round($t.Elapsed.TotalSeconds, 1)
-    $rec.title = $proc.MainWindowTitle
+    $rec.title = [FastagWin]::Title($h)
+    $rec.processMainWindow = $proc.MainWindowTitle
     $rec.visible = [FastagWin]::IsWindowVisible($h); $rec.minimized = [FastagWin]::IsIconic($h)
     $rec.rect = [FastagWin]::Rect($h)
     try { $rec.windowDpi = [FastagWin]::GetDpiForWindow($h) } catch { $rec.windowDpi = 'n/a' }
@@ -383,7 +417,7 @@ public static class FastagDisplay {
     $rec.beyondWorkArea = @($right, $below)
     Summary ("- launch through the Start-menu shortcut ({0}): process after {1} s (parent {2}), window '{3}' after {4} s, visible {5}, frame {6} (x,y,w,h; {7} dpi) in the work area {8}" -f $rec.via, $rec.processSeconds, $rec.parent, $rec.title, $rec.windowSeconds, $rec.visible, ($rec.frame -join ','), $rec.windowDpi, ($rec.workArea -join ','))
     if ($below -gt 0 -or $right -gt 0) { Summary ("- **the window does not fit the work area**: {0} px beyond its right edge, {1} px below its bottom (under the taskbar)" -f [math]::Max(0, $right), [math]::Max(0, $below)); Write-Host ("::warning::the FASTag window extends {0} px below and {1} px right of the work area ({2})" -f $below, $right, ($rec.workArea -join ',')) }
-    if ($rec.title -notmatch 'FASTag') { Write-Host "::error::the main window is titled '$($rec.title)'" }
+    if ($rec.title -cnotmatch 'FASTag') { Write-Host "::error::the main window is titled '$($rec.title)'" }
     [FastagWin]::SetForegroundWindow($h) | Out-Null
     Start-Sleep -Milliseconds 500
     $fg = Get-Process -Id ([FastagWin]::ForegroundPid()) -ErrorAction SilentlyContinue
@@ -433,7 +467,7 @@ public static class FastagDisplay {
     }
     Save-Record 'launch' $rec
     $st = Get-State; $st | Add-Member -Force NoteProperty pid $p.ProcessId; Save-State $st
-    if ($rec.title -notmatch 'FASTag') { exit 1 }
+    if ($rec.title -cnotmatch 'FASTag') { exit 1 }
     if (-not $ready) { Write-Host "::error::the window never showed 'FASTag ready' in $ReadySeconds s (screens\2-ready.png shows what it showed; named elements: $(($names | Select-Object -First 15) -join ' | '))"; exit 1 }
   }
 
@@ -450,10 +484,20 @@ public static class FastagDisplay {
     $p = if ($id) { Get-Process -Id $id -ErrorAction SilentlyContinue } else { $null }
     if (-not $p) { Fail "FASTag$(if ($id) { " (pid $id)" }) is not running before the close" }
     $null = $p.Handle
+    # WM_CLOSE to the window titled FASTag (as the launch found it, not
+    # Process.MainWindowHandle, which can be the single-instance helper);
+    # Process.CloseMainWindow (the same message) only when there is none.
+    Initialize-Shots
+    $h = [FastagWin]::Main([uint32]$p.Id, 'FASTag')
     $t = [Diagnostics.Stopwatch]::StartNew()
-    $rec.sent = $p.CloseMainWindow()
+    if ($h -ne [IntPtr]::Zero) {
+      $rec.to = "'$([FastagWin]::Title($h))'"
+      $rec.sent = [FastagWin]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    } else {
+      $rec.to = "Process.CloseMainWindow ('$($p.MainWindowTitle)'; no visible window titled FASTag)"
+      $rec.sent = $p.CloseMainWindow()
+    }
     if (-not $p.WaitForExit(30000)) {
-      Initialize-Shots
       Save-Desktop ((Join-Path $Screens '4-close-refused.png')) | Out-Null
       Show-Procs $s.dir
       Fail 'FASTag did not end within 30 s of closing its window (screens\4-close-refused.png)'
@@ -469,7 +513,7 @@ public static class FastagDisplay {
     while ((Get-Left).Count -and $t.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 500 }
     $left = Get-Left
     $rec.leftProcesses = @($left | ForEach-Object { "$($_.Name) $($_.ProcessId)" })
-    Summary ("- close (WM_CLOSE): app exit {0} after {1} s; processes left after {2:N0} s: {3}" -f $rec.exit, $rec.seconds, $t.Elapsed.TotalSeconds, $(if ($left.Count) { $rec.leftProcesses -join ', ' } else { 'none' }))
+    Summary ("- close (WM_CLOSE to {4}): app exit {0} after {1} s; processes left after {2:N0} s: {3}" -f $rec.exit, $rec.seconds, $t.Elapsed.TotalSeconds, $(if ($left.Count) { $rec.leftProcesses -join ', ' } else { 'none' }), $rec.to)
     Save-Record 'close' $rec
     if ($rec.exit -ne 0) { Fail ("FASTag exited 0x{0:X8} after its window was closed" -f $rec.exit) }
     if ($left.Count) { Fail "processes still running 60 s after the close: $($rec.leftProcesses -join ', ')" }
