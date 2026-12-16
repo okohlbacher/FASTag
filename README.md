@@ -1798,7 +1798,9 @@ MS2 are flagged and on PXD020401 (mouse phagosomes, rich in lysosomal
 glycoproteins) 12,707 of 49,964; there the matched ions sit within 1-3 ppm of
 their masses (decoy masses 0.25 Th off match HexNAc over 1,000 times less often),
 HexNAc 204.087 is the base peak of 289 and 4,098 spectra, and Sage identifies
-6% and 1% of those, against 34% and 48% of the spectra without 204.087. Co-isolated glycopeptides flag spectra
+6% and 1% of those, against 34% and 48% of the spectra without 204.087 (PXD020401's
+cysteines were blocked with N-ethylmaleimide and then carbamidomethylated; searched
+with these forms variable instead of Carbamidomethyl fixed: 2% and 53%). Co-isolated glycopeptides flag spectra
 of other peptides too: the flag says a glycan fragmented in the isolation
 window.
 
@@ -2415,7 +2417,11 @@ only correct tag; leaving out every contained tag regardless of E-value would
 drop 47.6% and lose 3.2%, because a correct short tag often lies in a longer
 one extended past its correct part. Held out on PXD020401 (same settings) it
 drops 45.1% of the rows and 0.85% of the PSM spectra lose their only correct
-tag. A gapped tag lies only in a tag with
+tag. (PXD003531 is TiO2 phospho-enriched, and its search had Phospho variable.
+PXD020401 was blocked with N-ethylmaleimide and then carbamidomethylated, but its
+search had Carbamidomethyl fixed and missed the NEM peptides; with the C forms
+variable, on all its PSM spectra, 0.98% lose their only correct tag, against
+0.95% with Carbamidomethyl fixed.) A gapped tag lies only in a tag with
 the same gap; the same peaks read as b/y and as c/z• are two readings, not one.
 The test runs on the final rows of the spectrum, after every merge and cap, so
 a dropped row frees no slot; the remaining rows keep their order. Only `-out`
@@ -2480,6 +2486,10 @@ through a used token (`b` or `y`), and `-` when none or both are;
 called that way it was right for 99.8% of the correct tags it called on
 PXD003531 and 99.9% on PXD020401 (6,532 of 6,547 and 4,612 of 4,615, about
 12% and 16% of the correct tags; taking every token, 99.5% and 99.3%). The
+PXD020401 truth had Carbamidomethyl fixed, although the run was blocked with
+N-ethylmaleimide and then carbamidomethylated; on all its PSM spectra, with the
+C forms variable, the call is right for 99.95% (19,667 of 19,677) as with
+Carbamidomethyl fixed, and covers 15% of the correct tags instead of 16%. The
 c/z kinds were not measured, so a c/z row's `series` is always `-`; its
 `terminus` still lists the tokens (`z:`/`c:` when both readings have some;
 the GUI shows a c/z anchor as likely at most). Above 25 ppm or 0.02 Da fragment tolerance (an

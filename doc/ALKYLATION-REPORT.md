@@ -681,6 +681,18 @@ Carbamidomethyl. The evidence and each PRIDE record's wording are in
 acceptance/alkylation-label-corrections.tsv; the frozen 1.13 files carry a
 correction note (acceptance/archive/acc113r/alknodb/1.13/CORRECTIONS-2026-12-02.md).
 
+*Rescored (2026-12-16).* PXD003531, annotated CAM and counted above as a CAM
+run, is TiO2 phospho-enriched and C-poor, with mixed C forms (a CAM share of
+0.62 in an open search): not a clean CAM case, so it leaves the evaluable runs,
+as PXD020401 (NEM, then CAM) stays out. Rescored from the stored per-run
+table with these two changes alone: 122 runs (fitting half 58), 61 called, 51
+as annotated, 10 not, 61 no call. With every correction above: 122 runs (99
+CAM, 17 none, 5 NEM, 1 Methylthio), 61 called, 58 as labelled, 3 not (the
+PXD006939 HLA runs called none, PXD041573 called Propionamide); 57 and 4 if
+the disputed PXD062749 keeps its annotation. The first rule: 3 called, 3 as
+labelled (2 with PXD062749 as annotated). The held-out result below is
+unaffected: none of these PXDs is in its manifest.
+
 Limits: of the 17 runs annotated none, 1 is called none and 15 get no call
 (an unalkylated run reads about 0.5 unmodified and 0.2 CAM, the G + C twin).
 Runs with a fragment tolerance of 0.3 Da give flat votes and no call. The 62

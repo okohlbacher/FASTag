@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Documentation
+
+- **Reference labels of PXD020401 and PXD003531.** PXD020401 was blocked with N-ethylmaleimide and then
+  carbamidomethylated, so it is not a Carbamidomethyl case; PXD003531 is TiO2 phospho-enriched and C-poor, with
+  mixed C forms. The README's held-out numbers on PXD020401 (terminal anchors, tag subsumption, glyco flags) came
+  from a search with Carbamidomethyl fixed and now also give the numbers with the C forms variable; none changes a
+  conclusion. `acceptance/alkylation-label-corrections.tsv`, which doc/ALKYLATION-REPORT.md has named since
+  2026-12-02, is now in the repository; that report gives its development result rescored with the corrected labels,
+  and the 1.13 item 23 results carry an erratum. No output changes.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in
