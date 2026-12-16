@@ -124,7 +124,19 @@ pub fn run() {
             if let Some(args) = webview_args::merged(std::env::var(webview_args::ENV).ok().as_deref()) {
                 window = window.additional_browser_args(&args);
             }
-            window.build()?;
+            let _main = window.build()?;
+            // The Linux Edit items show their shortcut without taking the key
+            // from the webview (menu.rs show_edit_keys). On the main thread,
+            // once the window holds its menu bar.
+            #[cfg(target_os = "linux")]
+            {
+                let w = _main.clone();
+                let _ = app.handle().run_on_main_thread(move || {
+                    if let Ok(vbox) = w.default_vbox() {
+                        menu::show_edit_keys(&vbox);
+                    }
+                });
+            }
             #[cfg(debug_assertions)]
             if let Some(out) = std::env::var_os(feedback_capture::SELFTEST) {
                 let handle = app.handle().clone();

@@ -3,16 +3,20 @@
 // shown, as the app bar's Help and Cmd/Ctrl+? do; Esc closes it, or else cancels the run
 // when nothing else is open (@p escape says whether it did). Cmd/Ctrl
 // shortcuts in the webview and the native menu items (menu.rs) run one action
-// each; a key both see acts once (deduper).
+// each; a key both see acts once (deduper). On Linux, Ctrl+Z and Ctrl+Shift+Z
+// undo and redo in a text field (fieldUndo.ts).
 
 import { useEffect } from 'react'
 import { closeHelp, openHelp } from '../help/link'
 import { actionOfKey, deduper, type Action } from '../setup/shortcuts'
+import { useFieldUndo } from './fieldUndo'
 
 const typing = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
 export function useKeys(helpOpen: boolean, act: (a: Action) => void, escape: () => boolean, topic: () => string): void {
+  useFieldUndo()
+
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent): void => {
       if (e.key === 'F1' || (e.key === '?' && !typing(e.target))) {

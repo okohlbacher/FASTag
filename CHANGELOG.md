@@ -5,8 +5,10 @@
 ### Fixed
 
 - **GUI on Linux: Undo and Redo in text fields.** Ctrl+Z and Ctrl+Shift+Z did nothing in the text fields of the
-  Linux app, because WebKitGTK binds no key to undo and redo. The Linux Edit menu now has Undo (Ctrl+Z) and Redo
-  (Ctrl+Shift+Z), as on macOS; they run WebKitGTK's own undo and redo in the window. macOS and Windows are unchanged.
+  Linux app, because WebKitGTK binds no key to undo and redo. They now undo and redo in a text field, and the Linux
+  Edit menu has Undo and Redo, as on macOS; they run WebKitGTK's own undo and redo. The Edit items show their
+  shortcuts but take no key from the window, so the Feedback mark-up editor keeps Ctrl+Z for its shapes and the
+  Results table keeps Ctrl+C for the row. macOS and Windows are unchanged.
 
 ## 1.23.2 (2026-12-15)
 

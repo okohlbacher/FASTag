@@ -16,7 +16,8 @@
 //   Edit: Undo, Redo (macOS and Linux), Cut, Copy, Paste, Select All, which
 //         act on the focused text field (every field of the app, the Feedback
 //         form's included): the platform's own items on macOS and Windows; on
-//         Linux items of ours that run WebKitGTK's editing command (below)
+//         Linux items of ours that run WebKitGTK's editing command and only
+//         show their shortcut (below; the keys stay the webview's)
 //   Help: Help Cmd+? (F1 in the webview), FAQ, Send Feedback… Cmd+Shift+F,
 //         About
 
@@ -95,7 +96,8 @@ pub const HELP: &[Item] = &[
 /// (LINUX_EDIT_IS_OURS): muda's GTK Cut, Copy, Paste and Select All only send
 /// the keys through libxdo, a feature tauri leaves off, so a click did nothing
 /// (and xdo does not reach a Wayland window), and GTK has no Undo or Redo;
-/// ours run the webview's editing command (Dispatch::Editing).
+/// ours run the webview's editing command (Dispatch::Editing). None of ours
+/// is a window accelerator (show_edit_keys).
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Edit {
     Undo,
@@ -109,6 +111,7 @@ pub enum Edit {
 
 impl Edit {
     /// The shortcut the platform gives the item (none of ours may take it).
+    /// On Linux it is only shown beside the item (show_edit_keys).
     pub fn accel(self) -> Option<&'static str> {
         match self {
             Edit::Undo => Some("CmdOrCtrl+Z"),
@@ -131,21 +134,6 @@ impl Edit {
             Edit::Paste => Some(EDIT_PASTE_ID),
             Edit::SelectAll => Some(EDIT_SELECT_ALL_ID),
             Edit::Separator => None,
-        }
-    }
-
-    /// The accelerator of the item of ours (Linux). Only Undo and Redo have
-    /// one: WebKitGTK binds no key to its Undo and Redo editing commands, so
-    /// Ctrl+Z and Ctrl+Shift+Z did nothing in a text field (WebKitGTK 2.52 on
-    /// Ubuntu 24.04, 2026-12-16), and nothing else in the window uses them.
-    /// Cut, Copy, Paste and Select All have none: a GTK accelerator is taken
-    /// by the window before the webview sees the key, so Ctrl+C would no
-    /// longer reach the Results table's own Ctrl+C (copy the row), and
-    /// WebKitGTK binds those four keys itself.
-    pub fn ours_accel(self) -> Option<&'static str> {
-        match self {
-            Edit::Undo | Edit::Redo => self.accel(),
-            _ => None,
         }
     }
 
@@ -195,19 +183,88 @@ pub const LINUX_EDIT_IS_OURS: bool = cfg!(target_os = "linux");
 pub enum EditEntry {
     /// muda's predefined item.
     Predefined(Edit),
-    /// A MenuItem of ours: (id, label, accelerator); the accelerator is
-    /// Edit::ours_accel (Undo and Redo only). The other items' keys stay the
-    /// webview's, as with the predefined items, whose GTK accelerator is a
-    /// label only.
-    Ours(&'static str, &'static str, Option<&'static str>),
+    /// A MenuItem of ours: (id, label). It has no accelerator: GTK runs a
+    /// window accelerator before the webview sees the key, so Ctrl+C would no
+    /// longer reach the Results table's own Ctrl+C (copy the row), and Ctrl+Z
+    /// on Undo took the Feedback mark-up editor's own undo (review of #375,
+    /// 2026-12-16). The keys stay the webview's (WebKitGTK's for Cut, Copy,
+    /// Paste and Select All; src/shell/fieldUndo.ts for Undo and Redo, which
+    /// WebKitGTK leaves unbound), and show_edit_keys only shows them.
+    Ours(&'static str, &'static str),
+}
+
+impl EditEntry {
+    /// The accelerator the menu gives the entry; the window takes its key
+    /// before the webview sees it. None for an item of ours (see Ours); a
+    /// predefined item has the platform's (Edit::accel), whose key runs the
+    /// same command as the text field's own.
+    pub fn accel(self) -> Option<&'static str> {
+        match self {
+            EditEntry::Ours(..) => None,
+            EditEntry::Predefined(e) => e.accel(),
+        }
+    }
 }
 
 /// The entry of Edit item @p e when the items are ours (@p ours) or not.
 pub fn edit_entry(e: Edit, ours: bool) -> EditEntry {
     match (ours, e.id()) {
-        (true, Some(id)) => EditEntry::Ours(id, e.label(), e.ours_accel()),
+        (true, Some(id)) => EditEntry::Ours(id, e.label()),
         _ => EditEntry::Predefined(e),
     }
+}
+
+/// The Linux Edit item of ours whose GTK label is @p label, if any.
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+pub fn linux_edit_of_label(label: &str) -> Option<Edit> {
+    EDIT_LINUX.iter().copied().find(|e| e.id().is_some() && e.label() == label)
+}
+
+/// Shortcut @p accel ("CmdOrCtrl+Shift+Z") in GTK's notation
+/// ("<Control><Shift>z", gtk_accelerator_parse).
+#[cfg_attr(not(any(test, target_os = "linux")), allow(dead_code))]
+pub fn gtk_accel(accel: &str) -> String {
+    let mut parts: Vec<&str> = accel.split('+').collect();
+    let key = parts.pop().unwrap_or_default();
+    let mut s: String = parts
+        .iter()
+        .map(|m| match *m {
+            "CmdOrCtrl" | "CommandOrControl" | "Ctrl" | "Control" => "<Control>",
+            "Shift" => "<Shift>",
+            "Alt" | "Option" => "<Alt>",
+            other => other,
+        })
+        .collect();
+    s.push_str(&key.to_lowercase());
+    s
+}
+
+/// Shows each Linux Edit item's shortcut beside it, as muda does for its
+/// predefined GTK items (gtk_accel_label_set_accel), without making it a
+/// window accelerator (EditEntry::Ours). @p vbox is the main window's
+/// default_vbox, which holds the menu bar. Returns how many items it
+/// labelled (6 with the Edit menu of EDIT_LINUX); the items are found by
+/// their label, which no other menu of ours uses.
+#[cfg(target_os = "linux")]
+pub fn show_edit_keys(vbox: &gtk::Box) -> usize {
+    use gtk::prelude::*;
+    let items = |c: &gtk::Container| c.children().into_iter().filter_map(|w| w.downcast::<gtk::MenuItem>().ok()).collect::<Vec<_>>();
+    let mut n = 0;
+    for bar in vbox.children().into_iter().filter_map(|w| w.downcast::<gtk::MenuBar>().ok()) {
+        for top in items(bar.upcast_ref()) {
+            let Some(menu) = top.submenu().and_then(|m| m.downcast::<gtk::Menu>().ok()) else { continue };
+            for item in items(menu.upcast_ref()) {
+                let Some(accel) = item.label().and_then(|l| linux_edit_of_label(&l)).and_then(|e| e.accel()) else { continue };
+                let Some(label) = item.child().and_then(|c| c.downcast::<gtk::AccelLabel>().ok()) else { continue };
+                let (key, mods) = gtk::accelerator_parse(&gtk_accel(accel));
+                if key != 0 {
+                    label.set_accel(key, mods);
+                    n += 1;
+                }
+            }
+        }
+    }
+    n
 }
 
 /// The Edit menu on macOS.
@@ -220,9 +277,11 @@ pub const EDIT_MACOS: &[Edit] = &[Edit::Undo, Edit::Redo, Edit::Separator, Edit:
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const EDIT_WINDOWS: &[Edit] = &[Edit::Cut, Edit::Copy, Edit::Paste, Edit::Separator, Edit::SelectAll];
 /// The Edit menu on Linux: every item is ours and runs WebKitGTK's editing
-/// command on a click (edit_entry). Undo and Redo also take Ctrl+Z and
-/// Ctrl+Shift+Z, which WebKitGTK leaves unbound (Edit::ours_accel); the
-/// other shortcuts are the webview's own.
+/// command on a click (edit_entry). Each shows its shortcut (show_edit_keys),
+/// and every key stays the webview's: Ctrl+X, C, V and A are WebKitGTK's own;
+/// Ctrl+Z and Ctrl+Shift+Z, which WebKitGTK leaves unbound, run undo and redo
+/// in a text field through the renderer (src/shell/fieldUndo.ts), so the
+/// parts of the page with an undo of their own keep it.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub const EDIT_LINUX: &[Edit] = &[Edit::Undo, Edit::Redo, Edit::Separator, Edit::Cut, Edit::Copy, Edit::Paste, Edit::Separator, Edit::SelectAll];
 
@@ -317,7 +376,7 @@ fn edit_menu<R: Runtime>(app: &AppHandle<R>, items: &[Edit]) -> tauri::Result<Su
         .iter()
         .map(|i| {
             Ok(match edit_entry(*i, LINUX_EDIT_IS_OURS) {
-                EditEntry::Ours(id, label, accel) => Box::new(MenuItem::with_id(app, id, label, true, accel)?) as Entry<R>,
+                o @ EditEntry::Ours(id, label) => Box::new(MenuItem::with_id(app, id, label, true, o.accel())?) as Entry<R>,
                 EditEntry::Predefined(e) => Box::new(match e {
                     Edit::Undo => PredefinedMenuItem::undo(app, None)?,
                     Edit::Redo => PredefinedMenuItem::redo(app, None)?,
@@ -507,7 +566,6 @@ mod tests {
             .filter_map(|i| i.accel)
             .chain(["CmdOrCtrl+W", "CmdOrCtrl+Q"])
             .chain(EDIT_MACOS.iter().filter_map(|e| e.accel()))
-            .chain(EDIT_LINUX.iter().filter_map(|e| e.ours_accel()))
         {
             a.parse::<muda::accelerator::Accelerator>().unwrap_or_else(|e| panic!("{a}: {e}"));
         }
@@ -541,18 +599,17 @@ mod tests {
     #[test]
     fn linux_edit_items_are_ours_and_run_the_webviews_editing_command() {
         let six = [
-            (Edit::Undo, EDIT_UNDO_ID, "Undo", "Undo", Some("CmdOrCtrl+Z")),
-            (Edit::Redo, EDIT_REDO_ID, "Redo", "Redo", Some("CmdOrCtrl+Shift+Z")),
-            (Edit::Cut, EDIT_CUT_ID, "Cut", "Cut", None),
-            (Edit::Copy, EDIT_COPY_ID, "Copy", "Copy", None),
-            (Edit::Paste, EDIT_PASTE_ID, "Paste", "Paste", None),
-            (Edit::SelectAll, EDIT_SELECT_ALL_ID, "Select All", "SelectAll", None),
+            (Edit::Undo, EDIT_UNDO_ID, "Undo", "Undo"),
+            (Edit::Redo, EDIT_REDO_ID, "Redo", "Redo"),
+            (Edit::Cut, EDIT_CUT_ID, "Cut", "Cut"),
+            (Edit::Copy, EDIT_COPY_ID, "Copy", "Copy"),
+            (Edit::Paste, EDIT_PASTE_ID, "Paste", "Paste"),
+            (Edit::SelectAll, EDIT_SELECT_ALL_ID, "Select All", "SelectAll"),
         ];
         assert_eq!(LINUX_EDIT_IS_OURS, cfg!(target_os = "linux"));
-        for (e, id, label, cmd, accel) in six {
+        for (e, id, label, cmd) in six {
             assert_eq!(e.id(), Some(id));
-            assert_eq!(e.ours_accel(), accel, "{id}");
-            assert_eq!(edit_entry(e, true), EditEntry::Ours(id, label, accel));
+            assert_eq!(edit_entry(e, true), EditEntry::Ours(id, label));
             // macOS and Windows keep the platform's own item.
             assert_eq!(edit_entry(e, false), EditEntry::Predefined(e));
             assert_eq!(editing_command(id), Some(cmd));
@@ -565,23 +622,28 @@ mod tests {
             assert_eq!(edited, vec![cmd]);
             // Not an id of ours otherwise, nor muda's predefined one.
             assert!(all().all(|i| i.id != id) && id != QUIT_ID && id != CLOSE_ID, "{id}");
+            // show_edit_keys finds the item by its GTK label.
+            assert_eq!(linux_edit_of_label(label), Some(e));
         }
-        // The Linux list: every entry but the separators is ours, and only
-        // Undo and Redo take a key from the webview.
+        // The Linux list: every entry but the separators is ours, and none
+        // has an accelerator.
         let entries: Vec<_> = EDIT_LINUX.iter().map(|e| edit_entry(*e, true)).collect();
         assert_eq!(
             entries,
             [
-                EditEntry::Ours(EDIT_UNDO_ID, "Undo", Some("CmdOrCtrl+Z")),
-                EditEntry::Ours(EDIT_REDO_ID, "Redo", Some("CmdOrCtrl+Shift+Z")),
+                EditEntry::Ours(EDIT_UNDO_ID, "Undo"),
+                EditEntry::Ours(EDIT_REDO_ID, "Redo"),
                 EditEntry::Predefined(Edit::Separator),
-                EditEntry::Ours(EDIT_CUT_ID, "Cut", None),
-                EditEntry::Ours(EDIT_COPY_ID, "Copy", None),
-                EditEntry::Ours(EDIT_PASTE_ID, "Paste", None),
+                EditEntry::Ours(EDIT_CUT_ID, "Cut"),
+                EditEntry::Ours(EDIT_COPY_ID, "Copy"),
+                EditEntry::Ours(EDIT_PASTE_ID, "Paste"),
                 EditEntry::Predefined(Edit::Separator),
-                EditEntry::Ours(EDIT_SELECT_ALL_ID, "Select All", None),
+                EditEntry::Ours(EDIT_SELECT_ALL_ID, "Select All"),
             ]
         );
+        assert!(entries.iter().all(|e| e.accel().is_none()));
+        // A predefined item keeps the platform's key.
+        assert_eq!(edit_entry(Edit::Undo, false).accel(), Some("CmdOrCtrl+Z"));
         // The Windows list keeps the predefined items.
         for e in EDIT_WINDOWS {
             assert_eq!(edit_entry(*e, false), EditEntry::Predefined(*e));
@@ -593,5 +655,60 @@ mod tests {
         assert_eq!(editing_command("copy"), None);
         assert_eq!(editing_command("undo"), None);
         assert_eq!(editing_command("open-spectra"), None);
+        // No other item of ours has an Edit item's label.
+        for i in all() {
+            assert_eq!(linux_edit_of_label(i.label), None, "{}", i.id);
+        }
+        assert_eq!(linux_edit_of_label(""), None);
+    }
+
+    // The shortcut text show_edit_keys gives the Linux Edit items.
+    #[test]
+    fn linux_edit_keys_are_shown_in_gtks_notation() {
+        let shown: Vec<String> = EDIT_LINUX.iter().filter_map(|e| e.accel()).map(gtk_accel).collect();
+        assert_eq!(shown, ["<Control>z", "<Control><Shift>z", "<Control>x", "<Control>c", "<Control>v", "<Control>a"]);
+        assert_eq!(gtk_accel("CmdOrCtrl+Shift+Slash"), "<Control><Shift>slash");
+    }
+
+    // A window accelerator runs before the webview sees the key (GTK on
+    // Linux; the GTK Undo item's Ctrl+Z took the Feedback mark-up editor's
+    // own undo, review of #375, 2026-12-16). So no accelerator of ours may be
+    // a key that a part of the page handles itself: src/shell/webviewKeys.json
+    // lists those keys (the renderer's tests check its handlers against it).
+    // The keys of ours are those of the items of ours, Close, Quit and the
+    // Linux Edit items (EditEntry::accel: none); the predefined Edit items of
+    // macOS and Windows keep the platform's keys, which run the same command
+    // as the text field's own, and are not checked.
+    #[test]
+    fn no_accelerator_of_ours_takes_a_key_the_webview_handles() {
+        use muda::accelerator::Accelerator;
+        let doc: serde_json::Value = serde_json::from_str(include_str!("../../src/shell/webviewKeys.json")).unwrap();
+        let webview: Vec<(Accelerator, String)> = doc["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| {
+                let a = k["key"].as_str().unwrap();
+                (a.parse().unwrap_or_else(|e| panic!("{a}: {e}")), format!("{a} ({})", k["where"].as_str().unwrap()))
+            })
+            .collect();
+        for a in ["CmdOrCtrl+Z", "CmdOrCtrl+Shift+Z", "CmdOrCtrl+Y", "CmdOrCtrl+C"] {
+            let p: Accelerator = a.parse().unwrap();
+            assert!(webview.iter().any(|(w, _)| *w == p), "{a} is not listed");
+        }
+        // The Linux Edit items are all ours (edit_menu builds them with
+        // EditEntry::accel).
+        let mut ours: Vec<&str> = all()
+            .filter_map(|i| i.accel)
+            .chain(["CmdOrCtrl+W", "CmdOrCtrl+Q"])
+            .chain(EDIT_LINUX.iter().filter_map(|e| edit_entry(*e, true).accel()))
+            .collect();
+        ours.sort();
+        for a in ours {
+            let p: Accelerator = a.parse().unwrap();
+            if let Some((_, w)) = webview.iter().find(|(w, _)| *w == p) {
+                panic!("{a} is a window accelerator and a key of the webview: {w}");
+            }
+        }
     }
 }
