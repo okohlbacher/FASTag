@@ -553,28 +553,39 @@ run at the decoy-ratio threshold. All nine recall misses are true pairs stopped 
 (`src/SilacPairs.{h,cpp}`, the format-2 tag-end counts in `src/Digest*`) behind the environment variable
 `FASTAG_LABEL_FORMAT=5`, read only with `-label_out` (without it the variable is ignored with a warning; any other
 value too). Not an interface: no option, no GUI field, no help line; it may change or go without notice. Without
-the variable every output is byte-identical to the build without the code (checked against main on the 372 development runs
-below: `tags.tsv`, `label.tsv` and exit code equal on 358, the same refusal on 14; `tags.tsv` equal with the
-variable too). With it, `label.tsv` keeps every 1.21 row as a byte prefix
+the variable every output is byte-identical to the build without the code. Checked against a build of main
+df4d7b47: on the 372 development runs below, the exit code on all, and on the 358 that both builds run (14 are
+refused alike) `tags.tsv`, `label.tsv`, stdout and stderr (paths, times and memory masked); on 14 of them every
+output option in three passes (479 files, the idXML run date masked); on the test fixtures the baseline and score
+identity tests. With the variable `tags.tsv` stays equal and `label.tsv` keeps every 1.21 row as a byte prefix
 and appends the `route` and `silac2` sections (format 2), the `ms1pair` section and the run section `silac5`.
 
 The rules are format 4's (above) with two changes, each a response to the v5 held-out result:
 
 - **(a) The y1 check reads high-resolution MS2 only, and both y1 ions confirm.** An MS2 of the heavy form read in an
-  ion trap (`ITMS`) does not vote; `<L>.y1_low_res` counts them. In v5 the two PXDs whose MS2 were read in an ion
-  trap (PXD068487, PXD066402) showed heavy and light y1 ions about equally often on light and heavy forms alike: at
-  20 ppm on an ion-trap spectrum a y1 match is noise. An MS2 of the heavy form that shows both y1 ions now confirms
-  (`<L>.y1_both`); v5 left it out. On a Q Exactive the isolation window often holds the light form as well, which
+  ion trap (`ITMS`) does not vote; `<L>.y1_low_res` counts them. In v5 three PXDs had their MS2 read in an ion trap
+  (PXD068487, PXD066402 and PXD067012; 683-4,946 ion-trap MS2 per missed label, no high-resolution vote), and seven
+  of the nine v5 recall misses were theirs. In PXD068487 and PXD066402 heavy and light y1 ions showed about equally
+  often on light and heavy forms alike: at 20 ppm on an ion-trap spectrum a y1 match is noise. An MS2 of the heavy
+  form that shows both y1 ions now confirms (`<L>.y1_both`); v5 left it out, and the `<L>.y1_check` row counts it
+  in its n. On a Q Exactive the isolation window often holds the light form as well, which
   adds the light y1 (PXD066753 Seq76083, Arg6: 1,048 heavy-only, 1,133 light-only and 2,553 both; v5's confirming
   share 0.48 failed the 0.5 floor, with both it is 0.76).
-- **(b) The shift check.** An MS1-pair call needs the pairs' median measured shift (`<L>.shift_median`) within
-  2 mDa of the label's exact mass (`<L>.shift_check` = `pass` or `fail`; no check without a measured shift). On the
+- **(b) The shift check.** An MS1-pair call needs the median measured shift of the pairs it counts
+  (`<L>.pairs_shift_median`) within 2 mDa of the label's exact mass (`<L>.shift_check` = `pass` or `fail`; no check
+  without a measured shift). For Arg6 the heavy-proline pairs (`Arg6.pro6`) are left out of that median, as they are
+  of `Arg6.pairs`; `Arg6.shift_median` keeps format 3's median of the whole Arg6 window, which format 4's
+  `pro_conversion` guard reads, so the guard still makes an Arg6 call next to heavy proline not assessable (until the
+  review of 2026-12-16 the check read the window median: it failed such calls before the guard was reached, and a
+  true Arg6 next to much heavy proline could fail it). On the
   development data the truth-present pairs lie within 1 mDa of the label but one (PXD066763 R01_A, Lys8, -4.1 mDa;
-  missed by v5 too); the false calls at the decoy-ratio threshold lie 3-9 mDa off (PXD084070 blank Lys4 +3.8 mDa).
-  A shift check on the median can only remove calls.
+  missed by v5 too). Of the scored false calls of format 4, the check removes those 2.1-3.8 mDa off (PXD084070
+  blank Lys4 +3.8 mDa; PXD084776 timsTOF Arg6 +2.1 mDa) and keeps two at +1.85 and +1.99 mDa (PXD084776 timsTOF
+  Arg6, see below). A shift check on the median can only remove calls.
 
-The tag-end (heavy-only) path is format 4's. New rows: `<L>.y1_both`, `<L>.y1_low_res`, `<L>.shift_check` (format 5
-only). `FASTAG_SILAC3_SET` (development) also takes `shift_tol` (0 turns the shift check off), `y1_hires_only` and
+The tag-end (heavy-only) path is format 4's. New rows: `<L>.y1_both`, `<L>.y1_low_res`, `<L>.pairs_shift_median`,
+`<L>.shift_check` (format 5 only). The format-2 tag-end counts (`route`, `silac2`) are counted only under the
+variable: without it the tag-end counter does no work for them. `FASTAG_SILAC3_SET` (development) also takes `shift_tol` (0 turns the shift check off), `y1_hires_only` and
 `y1_both_confirms` (0 or 1).
 
 (c), the third v5 response, is a truth rule (PREREG-silac-v6 draft, `acceptance/1.24/silac-v6/`): a label that a run's
@@ -584,8 +595,11 @@ that its search, Lys4/Arg6 only, could not see; v5 scored the four Lys8+Arg10 ca
 **Development evidence (in-sample; the used-up v3, v4 and v5 held-out sets, 372 of their 390 runs: every run but
 the 18 timsTOF label-free runs v5 could not read; no new PXD).** Truth: each set's frozen table brought to the v5
 rule; "v6-c" in addition does not score a label the run's search could not see when the PRIDE metadata names it.
-The frozen v5 binary (`-label_format 4`) reproduces the v5 held-out Orbitrap numbers exactly. Orbitrap, all three
-sets together, v5 rule (v6-c in brackets), format 4 -> format 5:
+Every variant below ran on one build of the branch after the review fixes (dax, OpenMS efc03828), except the frozen
+v5 binary (`-label_format 4`), which reproduces the v5 held-out Orbitrap numbers exactly. Format 4's rules in the
+branch build (`FASTAG_LABEL_FORMAT=5` with `FASTAG_SILAC3_SET=shift_tol=0,y1_hires_only=0,y1_both_confirms=0`) give
+the frozen binary's call for every label of every run (372 x 4), so the changes below are (a) and (b) alone.
+Orbitrap, all three sets together, v5 rule (v6-c in brackets), format 4 -> format 5:
 
 | Measure | Format 4 (v5) | Format 5 |
 |---|---|---|
@@ -596,17 +610,20 @@ sets together, v5 rule (v6-c in brackets), format 4 -> format 5:
 
 On the v5 set alone: recall 35/44 -> 43/44; light-only false SILAC 5/124 -> 4/124 (v6-c: 1/120 -> 0/120). Of the
 nine v5 misses, (a) recovers all: seven by not counting ion-trap MS2 (PXD068487 x4, PXD067012 x2, PXD066402 T11),
-one by both y1 ions (PXD066753 Seq76083); (b) then loses one (PXD066763 R01_A Lys8, median 8.0101 Da; the run has
-Arg10 too; Arg10 pairs read two isotopes low, 10.0083 - 2 x 1.0034 = 8.0016 Da, would fall in the Lys8 window,
-not checked). (b)
-removes the blank run's Lys4 (PXD084070) and three label-free timsTOF Arg6 calls of the v4 set (PXD084776, medians
-6.0170-6.0174 Da). The four remaining light-only false calls are PXD066402's Lys8+Arg10 (medians 8.0141 and
-10.0083 Da), which v6-c does not score. v3 and v4 sets: no scored Orbitrap call changed. Ablations: (a) alone gives
-134/134 and keeps every false call of format 4; (b) alone keeps the nine misses. A decoy ratio of 3 instead of 2 (on top
-of format 5) removes the last false-present pair (PXD067415, Lys4 at ratio 2.4) but loses two Orbitrap and two
-timsTOF true pairs; it is not part of format 5. The shift check is a weak filter on random pairs (on the v5 set 180
-of 515 truth-absent Orbitrap labels fail it; the y1 check fails 251): it catches pairs of a nearby wrong mass, not
-noise.
+two by both y1 ions (PXD066753 Seq76083 Arg6; PXD066763 R01_A Lys8, 114 of 215 with both); (b) then loses R01_A (median 8.0101 Da; the
+run has Arg10 too; Arg10 pairs read two isotopes low, 10.0083 - 2 x 1.0034 = 8.0016 Da, would fall in the Lys8
+window, not checked). (b) removes the blank run's Lys4 (PXD084070) and one of three label-free timsTOF Arg6 calls of
+the v4 set (PXD084776 K2_GC2, Arg6 pairs' median +2.1 mDa). The other two stay (A1_GD3 and M1_GC6, +1.99 and +1.85 mDa):
+for Arg6 the heavy-proline split at 6.0170 Da (half-way between 6.0138 and 6.0201) cuts the low side of a broad
+noise distribution, so the median of the pairs left sits about 2 mDa high, at the edge of the tolerance; on true Arg6
+pairs it moves nothing (PXD066753: 6.02011 Da against 6.02004 for the whole window). The four remaining Orbitrap
+light-only false calls are PXD066402's Lys8+Arg10 (medians 8.0141 and 10.0083 Da), which v6-c does not score. v3 and
+v4 sets: no scored Orbitrap call changed. Ablations: (a) alone gives 134/134 and keeps every false call of format 4;
+(b) alone keeps the nine misses. A decoy ratio of 3 instead of 2 (on top of format 5) removes the last Orbitrap
+false-present pair (PXD067415, Lys4 at ratio 2.4) and both timsTOF ones but loses two Orbitrap and two timsTOF true
+pairs; it is not part of format 5. The shift check is a weak filter on random pairs (on the v5 set 190 of 515
+truth-absent Orbitrap labels fail it; the y1 check fails 251): it catches pairs of a nearby wrong mass, not noise.
+timsTOF, all sets: E1 6/6 for both formats, E2 3/180 -> 2/180, light-only false SILAC 3/42 -> 2/42.
 
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
 

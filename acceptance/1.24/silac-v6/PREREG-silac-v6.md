@@ -18,7 +18,8 @@ listed deviation in the result. Structure, endpoints, thresholds and decision ru
 | Fetch | private pxd root on dax scratch (v5 deviation D1 made the rule): `pxd get` of the named files (PRIDE MD5 and size checked); sha256 per file in `fetch-log.tsv` |
 | Runner | `run_heldout_v6.sh` (= v5's with the command above), on dax, 6 runs x 16 threads, niced |
 | Scorer | `score_silac_v6.py` = `score_silac_v5.py` reading the run section `silac5`; development check in `dev_check/` |
-| Truth | `truth_silac_v6.py` = `truth_silac_v5.py` plus rule v6-c (section 3.3) with its label patterns (`design_labels()`); readers for new deposit formats added before any held-out run |
+| Truth | `truth_silac_v6.py` = `truth_silac_v5.py` plus rule v6-c (section 3.3) with its label patterns (`design_matches()` of `dev/truth_v6.py`, pinned by `dev/test_truth_v6.py`); readers for new deposit formats added before any held-out run |
+| v6-c exclusions | `v6c-exclusions.tsv`: every label v6-c takes out of scoring (run, label, what the search saw, the matched metadata text, its kind and context) and every run made invalid by missing metadata; written by the truth script from metadata and search files only, committed with the truth record (sha256) before any held-out FASTag run |
 
 ## 1. What is tested
 
@@ -29,8 +30,10 @@ format 5"):
 - **(a)** the y1 check reads high-resolution MS2 only (an ion-trap MS2 does not vote), and an MS2 of the heavy form
   that shows both the light and the heavy y1 confirms. In v5 all nine recall misses were true pairs that the y1 check
   stopped.
-- **(b)** an MS1-pair call needs the pairs' median measured shift within 2 mDa of the label's exact mass. In v5 a
-  blank run's Lys4 call sat at the decoy-ratio threshold with a median 3.8 mDa off.
+- **(b)** an MS1-pair call needs the median measured shift of the pairs it counts (`<L>.pairs_shift_median`; Arg6:
+  heavy-proline pairs left out, as from `Arg6.pairs`) within 2 mDa of the label's exact mass. In v5 a blank run's
+  Lys4 call sat at the decoy-ratio threshold with a median 3.8 mDa off. Format 4's `pro_conversion` guard (the
+  median of the whole Arg6 window nearer heavy proline) still applies after the check.
 
 Every other rule and constant is v5's. Without the variable every output is byte-identical to main (section 7).
 
@@ -88,12 +91,27 @@ combined modifications; v5-b a search that names no label), with one change:
 
 - **v6-c, a search that sees only part of the design:** in a T1 run, a label the run's search could not see is
   `unseen` (not scored, as ambiguous) **when the project's PRIDE metadata names it**: title, project description,
-  sample and data processing protocols and identified PTM names, read from the frozen screen listing, matched by the
-  frozen patterns of `design_labels()` (e.g. "Lys8", "K8", "13C6 15N2 lysine", "8.0142"). A label the metadata does
-  not name stays absent, which keeps the cross-label absent pairs (Arg6 in an Arg10 design). The design is recomputed:
-  a run with an `unseen` label is not light-only. Made from the v5 result: PXD066402's protocol names a medium
-  (Lys4/Arg6) and a heavy (Lys8/Arg10) medium; its search looked for Lys4/Arg6 only, so v5 scored its four Lys8+Arg10
-  calls as false (4 of the 5 false SILAC calls).
+  sample and data processing protocols and identified PTM names, read from the frozen screen listing. A label is
+  named by a **strong** form, an isotope label by itself (e.g. "13C6 15N2 lysine", "Lys-d4", "4,4,5,5-D4", "2H(4)",
+  "8.0142", "10.0083", "K8R10"), or by a **weak** form ("Lys8", "K8", "R10", "arginine 6", "10.008") only with SILAC
+  context near it: within 60 characters "SILAC", "heavy", "13C", "15N", "label"/"labelled"/"labeled", "isotope",
+  "multiplicity", "Da" or "medium lysine/arginine", or a label token of the other residue within 15 characters
+  ("lys4/arg6", "arg10 and lys8", "K0/R0"). Known other uses next to a token never name a label, strong or weak:
+  keratin K8 (K8/K18), the R6/2 mouse line, H3 lysine 4, sample names ("replicate R10", "patient K4"), a unit after
+  the number ("10.008 mm"), R10 for RPMI medium, mTRAQ's 13C(6)15N(2). The rule is `design_matches()` of
+  `dev/truth_v6.py`; `dev/test_truth_v6.py` pins it on the review's false matches (2026-12-16), true names and the
+  34 development PXDs (one change against the first patterns: "lysine (+8.0141)" names Lys8 in PXD087571, whose
+  search saw Lys8, so no truth changes). A label the metadata does not name stays absent, which keeps the
+  cross-label absent pairs (Arg6 in an Arg10 design). The design is recomputed: a run with an `unseen` label is not
+  light-only. Made from the v5 result: PXD066402's protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10)
+  medium; its search looked for Lys4/Arg6 only, so v5 scored its four Lys8+Arg10 calls as false (4 of the 5 false
+  SILAC calls).
+- **Every v6-c exclusion is recorded** in `v6c-exclusions.tsv` with the matched text, its kind and context and a
+  snippet, and frozen with the truth record; the result lists them.
+- **Missing metadata is a state, not a fallback:** a T1 run that needs the metadata (a label its search could not
+  see is truth-absent) while the frozen listing holds no readable metadata for its project is **invalid**: tier
+  `no_meta`, every label `invalid`, not scored, listed in `v6c-exclusions.tsv` and counted in the result. The
+  freeze checks that the listing holds the metadata of every listed PXD, so none is expected.
 - Reported alongside (secondary; decide nothing): the endpoints under the v5 rule (no v6-c) and under v6-c-strict
   (every label a search could not see `unseen`, named or not).
 
@@ -140,34 +158,46 @@ v5 could not read were not fetched), refetched on 2026-12-16 into a private pxd 
 (`dev/fetch_dev.sh`; the run list `tiers.tsv` is in the project folder with the results). **No new PXD was read** for v6; the fresh pool of section 3 is untouched.
 Truth: each set's frozen table brought to the v5 rule (v4 set: v5-b from its `labels seen` column, PXD073468's labels
 ambiguous for v5-a, `dev/patch_v4.txt`), then v6-c (`dev/truth_v6.py`, PRIDE metadata of the 34 development SILAC
-PXDs in `dev/pride_meta/`). Builds on dax against OpenMS efc03828; the frozen v5 binary for format 4. Runner
-`dev/eval_all.sh` (`dev/run_v6.sh`), scorer `dev/score_silac_v6.py` via `dev/eval_v6.py`; results in the project
-folder `output/w1216-silac-next/` (REPORT.md, `dev-eval/`).
+PXDs in `dev/pride_meta/`; after the review's hardening the truth tables are byte-identical to the first patterns',
+12 v6-c exclusions, all PXD066402's Lys8 and Arg10 by strong forms, none invalid). Every variant ran on one build of
+the branch after the review fixes (dax, OpenMS efc03828), next to the frozen v5 binary for format 4. Runner
+`dev/eval_all.sh` (`dev/run_v6.sh`, `dev/chain2.sh`), scorer `dev/score_silac_v6.py` via `dev/eval_v6.py`; results
+in the project folder `output/w1216-silac-next/` (REPORT.md, `dev-eval-2/`; the first evaluation in `dev-eval/`).
 
 - The frozen v5 binary reproduces the v5 held-out Orbitrap result exactly on the refetched runs (E1 35/44, E2 10/527,
-  E3 17/19 vs 3/19 and 5/124 vs 0/124).
+  E3 17/19 vs 3/19 and 5/124 vs 0/124). Format 4's rules in the branch build (all v6 changes off) give the same call
+  for every label of every run (372 x 4), so (a) and (b) are measured on one build.
 - Orbitrap, the three sets together (v5 rule; with v6-c in brackets), format 4 -> format 5: E1 125/134 -> 133/134;
   E2 10/739 -> 9/739 (2/727 -> 1/727); labelled runs correct 53/55 -> 54/55 (1.16 call 12/55); light-only false
   SILAC 5/164 -> 4/164 (1/160 -> 0/160; 1.16 call 0). By the v5 endpoints: E1 and E2 pass at the pooled thresholds;
   E3 fails under the v5 rule (PXD066402's four Lys8+Arg10 runs) and passes under v6-c.
 - v5 set alone: E1 35/44 -> 43/44. (a) recovers all nine v5 misses (seven by not counting ion-trap MS2: PXD068487 x4,
-  PXD067012 x2, PXD066402 T11; one by both y1 ions: PXD066753 Seq76083); (b) loses one of them (PXD066763 R01_A
-  Lys8, median 8.0101 Da, likely Arg10 pairs read two isotopes low) and removes the blank-run Lys4 false call
-  (PXD084070, +3.8 mDa). The remaining false-present pair: PXD067415 OT_15 Lys4 (ratio 2.4, median -0.3 mDa; truth
-  share 0.0047, just under the 0.005 absent line).
-- v4 set: no scored Orbitrap call changed (E1 24/24, E2 0/98, E3 12/12, 0/18); timsTOF: (b) removes three
-  label-free Arg6 calls (PXD084776, -3.1 to -2.8 mDa). v3 set: no scored call changed (Orbitrap E1 66/66, E2 0/114,
-  E3 24/24 vs 8/24, 0/22; timsTOF 0/96, 0/24).
+  PXD067012 x2, PXD066402 T11; two by both y1 ions: PXD066753 Seq76083, PXD066763 R01_A); (b) loses one of them
+  (PXD066763 R01_A Lys8, median 8.0101 Da, likely Arg10 pairs read two isotopes low) and removes the blank-run Lys4
+  false call (PXD084070, +3.8 mDa). The remaining Orbitrap false-present pair: PXD067415 OT_15 Lys4 (ratio 2.4,
+  median -0.3 mDa; truth share 0.0047, just under the 0.005 absent line).
+- v4 set: no scored Orbitrap call changed (E1 24/24, E2 0/98, E3 12/12, 0/18); timsTOF: (b) removes one of three
+  label-free Arg6 calls (PXD084776; E2 3/72 -> 2/72, light-only 3/18 -> 2/18). v3 set: no scored call changed
+  (Orbitrap E1 66/66, E2 0/114, E3 24/24 vs 8/24, 0/22; timsTOF 0/96, 0/24). timsTOF, all sets: E1 6/6, E2 3/180 ->
+  2/180, light-only false SILAC 3/42 -> 2/42.
 - Not scored: format 5 also turns 10 truth-ambiguous labels of SILAC projects from not detected to present (v5 set
-  5, v4 set 3, v3 set 2), and 8 Arg6 labels from `not_assessable` (heavy proline next to Arg10) to not detected,
-  because their shift check failed (3 of them truth-absent, PXD083695).
+  5, v4 set 3, v3 set 2), and 3 truth-absent Arg6 labels (PXD083695) from `not_assessable` (heavy proline) to not
+  detected: their Arg6 pairs' own median is 2.4-2.5 mDa low. (Before the review fix the shift check read the whole
+  Arg6 window's median and moved 8 labels so; the other 5 are `not_assessable` again, as in format 4.)
 - Ablations (`FASTAG_SILAC3_SET`): (a) alone 134/134 with every false call of format 4; (b) alone keeps the nine
-  misses. A decoy ratio of 3 on top of format 5 removes the last false-present pair but loses two Orbitrap
-  and two timsTOF true pairs; not taken.
-- Identity: without the variable, `tags.tsv`, `label.tsv` and the exit code equal a build of main df4d7b47 on 358
-  of the 372 development runs, and the other 14 are refused alike (same exit code); `tags.tsv` equal with the variable; with the variable and no `-label_out`, the
-  variable is ignored with a warning.
+  misses. A decoy ratio of 3 on top of format 5 removes the last false-present pairs (Orbitrap and timsTOF) but loses
+  two Orbitrap and two timsTOF true pairs; not taken.
+- Identity: without the variable, against a build of main df4d7b47 on the 372 development runs: exit code equal on
+  all; on the 358 that both builds run (14 refused alike: exit 11 x 8, exit 3 x 6) `tags.tsv`, `label.tsv`, stdout
+  and stderr equal (paths, times and memory masked); on 14 of them every output option in three passes (479 files
+  equal, the idXML run date masked); Mac: baseline and score identity tests against a main build pass. With the
+  variable `tags.tsv` stays equal and `label.tsv` keeps main's rows as a byte prefix (358/358, every variant); with
+  the variable and no `-label_out`, the variable is ignored with a warning.
 - Known limits: Lys6 (13C6 lysine) has Arg6's mass shift and is called Arg6; ion-trap MS2 runs rest on MS1 pairs
   alone (no y1 vote); the shift check can fail a true label when a second label's pairs, read at the wrong isotope,
-  fall in its window (PXD066763 R01_A); timsTOF MS2 show no y1 here (the check says `few`), and timsTOF stays
-  inconclusive (4 development SILAC PXDs in all).
+  fall in its window (PXD066763 R01_A); for Arg6 the heavy-proline split at 6.0170 Da cuts the low side of a broad
+  noise distribution, so the median of the Arg6 pairs left sits about 2 mDa high on label-free runs and the shift
+  check barely filters them (PXD084776 timsTOF: two of three Arg6 false calls pass at +1.85 and +1.99 mDa); the
+  `pro_conversion` guard still reads the whole window's median, so a true Arg6 next to heavy proline is not
+  assessable, as in format 4; timsTOF MS2 show no y1 here (the check says `few`), and timsTOF stays inconclusive
+  (4 development SILAC PXDs in all).
