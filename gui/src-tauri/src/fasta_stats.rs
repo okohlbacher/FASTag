@@ -78,10 +78,11 @@ pub(crate) fn count<R: BufRead>(mut r: R, affixes: &[String]) -> Result<FastaSta
 }
 
 pub(crate) fn stats_of(path: &Path, affixes: &[String]) -> Result<FastaStats, String> {
-    let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !f.metadata().map_err(|e| e.to_string())?.is_file() {
+    // Ask before opening: Windows refuses to open a folder ("access denied").
+    if !std::fs::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.is_file() {
         return Err(format!("{} is not a file", path.display()));
     }
+    let f = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     count(BufReader::with_capacity(1 << 20, f), affixes)
 }
 
