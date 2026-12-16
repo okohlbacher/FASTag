@@ -1,0 +1,5 @@
+# Fixed exclusions of PREREG-recon-loc-detail and -neutral-loss §3 (r3b, 2026-12-16): read by optins-common/exclusions.py --fixed
+PXD003531  # development (F5)
+PXD045734  # F5 Ox/CAM arms
+PXD000865  # delta-shifts development and held-out
+PXD083668  # ion-trap MS2

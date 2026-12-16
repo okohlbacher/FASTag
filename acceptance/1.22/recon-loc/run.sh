@@ -7,7 +7,28 @@
 #   run.sh <FASTag binary> <runs.tsv> <new work dir> [lanes=8]
 # runs.tsv: run study role(enriched|unenriched|library|library_pY) raw truth_kind(msms|library) truth fasta label
 # Shared rules: ../optins-common/run_lib.sh
+# Before any job, whichever run_lib.sh is beside this file (the old one only noted a missing freeze; the one of
+# PR #376 refuses it unless OPTINS_DRY_RUN=1): without FROZEN.sha256 beside this file only a development dry run
+# starts (RECON_LOC_DRY_RUN=1, which exports OPTINS_DRY_RUN=1 for run_lib.sh), and never on a run of the held-out
+# manifest runs.tsv; beside FROZEN.sha256, RECON_LOC_DRY_RUN=1 is refused (the scorer refuses it again, but only
+# after the jobs). thresholds.tsv must pass the scorer's check (score.py --thresholds) before any job.
 HERE=$(cd "$(dirname "$0")" && pwd)
+[ $# -ge 3 ] || { echo "usage: run.sh <FASTag binary> <runs.tsv> <new work dir> [lanes]" >&2; exit 1; }
+if [ -f "$HERE/FROZEN.sha256" ]; then
+  [ "${RECON_LOC_DRY_RUN:-}" != 1 ] || { echo "RECON_LOC_DRY_RUN=1 is refused once FROZEN.sha256 exists" >&2; exit 1; }
+else
+  [ "${RECON_LOC_DRY_RUN:-}" = 1 ] || { echo "no FROZEN.sha256 beside run.sh: a preregistered run needs the freeze" \
+    "(PREREG-recon-loc-detail section 8); a development dry run sets RECON_LOC_DRY_RUN=1" >&2; exit 1; }
+  [ -f "$HERE/runs.tsv" ] && [ -f "$2" ] || {
+    echo "development dry run refused: needs $HERE/runs.tsv and $2" >&2; exit 1; }
+  held=$(awk -F'\t' 'FNR == 1 { f++; for (i = 1; i <= NF; i++) c[f, $i] = i; next }
+                     f == 1 { h[$c[f, "run"]] = 1; next }
+                     ($c[f, "run"] in h) { print $c[f, "run"] }' "$HERE/runs.tsv" "$2" | sort -u)
+  [ -z "$held" ] || { echo "development dry run refused, held-out runs in $2: $(echo $held | head -c 300)" >&2
+                      exit 1; }
+  export OPTINS_DRY_RUN=1
+fi
+python3 -I -B "$HERE/score.py" --thresholds > /dev/null || { echo "thresholds.tsv refused by score.py" >&2; exit 1; }
 . "$HERE/../optins-common/run_lib.sh"
 jobs() {
   tail -n +2 "$RUNS" | while IFS=$'\t' read -r run study role raw tk truth fasta label; do

@@ -1,8 +1,10 @@
 # PREREG: `-recon_loc_detail` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3, not frozen** (2026-12-16; freeze-ready except the owner answers of §8.3; r2 2026-12-08 after
+Status: **DRAFT r3b, not frozen** (2026-12-16; freeze-ready except the owner answers of §8.3; r2 2026-12-08 after
 review, §9; r3 after the development dry run, §10, corrected the same day after an independent review: exclusion
-audit, L1 truth-scan range, r2's "thresholds do not move" (§8.2), N5's unit bound, residual risks). No held-out RAW has been fetched and no FASTag run of a held-out
+audit, L1 truth-scan range, r2's "thresholds do not move" (§8.2), N5's unit bound, residual risks; r3b the same day:
+every gate threshold in one table, `recon-loc/thresholds.tsv`, r2's values by default; the exclusion audit by the shared
+tool; r2's history corrected, §8.2). No held-out RAW has been fetched and no FASTag run of a held-out
 project exists; only the author tables of §3.1 were read (counts, before the freeze, as §3.1 prescribes). Frozen together with PREREG-recon-loc-neutral-loss (one run set, one
 scorer) when the tag `prereg/recon-loc-1` names a commit that holds both files, `recon-loc/` with `runs.tsv` and
 `FROZEN.sha256`, and `optins-common/`. Scored once; later changes are dated amendments.
@@ -40,10 +42,13 @@ calls from 12,988 Sage phospho PSMs (≈ 2 %).
 ## 3. Data (shared with PREREG-recon-loc-neutral-loss)
 
 **Excluded:** PXD003531 (dev), PXD045734 (F5 Ox/CAM arms), every phospho run of PXD000865 (delta-shifts dev and
-held-out), PXD083668 (ion-trap MS2), and every PXD in a FASTag run record of localization work (the run-record rule
-of PREREG-extension-da-stop §3). PXD068672/PXD068397 appear only in an alkylation **candidate pool** (never fetched
-or run): eligible under the owner's rule, to be confirmed (§8). PXD007058 was used in the 1.13 hybrid-ion **tag**
-test (its EThcD U2OS runs), never in localization work: its HCD library runs are option-held-out.
+held-out), PXD083668 (ion-trap MS2) (`recon-loc/fixed-exclusions.txt`), and every PXD that the shared tool
+`optins-common/exclusions.py` (PREREG-extension-da-stop §3, PR #376) excludes: one named in a run record (any text file
+that is not a selection record: run manifests and lists, run logs, FASTag and dry-run outputs, results) or with a RAW
+in the group mirror. PXD068672/PXD068397 appear only in selection records (alkylation candidate lists, pools and draw
+orders; never drawn, fetched or run): eligible under the owner's rule, to be confirmed (§8). PXD007058 (L3) is in run
+records of the 1.13 hybrid-ion **tag** test (its EThcD U2OS runs; no localization work), so the tool excludes it: L3
+needs the owner's exception as well as the supplement (§8.3; proposed: left out).
 
 | study | PXD | content | truth | runs | role |
 |---|---|---|---|---|---|
@@ -53,14 +58,21 @@ test (its EThcD U2OS runs), never in localization work: its HCD library runs are
 | NY | PXD009449 | ProteomeTools pY pool, `02330a_BA4_4087_1_PTM_TrainKit_Ymod_Phospho_200fmol_3xHCD_R1` | the authors' MaxQuant search (`SEARCH_Ymod_Phospho.zip`) per scan (`ny_truth.py`); site = the single Y | 1 (0.64 GB) | library_pY |
 | NU | PXD068397 | unenriched sibling of L2, same lab and HF-X, TMTpro | none needed (no truth is read) | 3 of 12 (4.2 GB) | unenriched |
 
-**Exclusion audit (2026-12-16; the run-record rule, snapshot of `output/`, `work/`, every branch of the repo).** None
-of L1, L2, NU or NY appears in a run record: no FASTag run, staged or selected list, or result names them. Every place
-they do appear (branch in brackets; candidate, pool, draw-order, exclusion and PRIDE-record files only, none drawn,
-selected or staged):
-- **PXD068908 (L1):** the 1.12 candidate list `acceptance/1.12/inputs/h2r_pride_candidates.tsv` (14 `acc113r/*`
-  branches) and its copies in `acceptance/1.13/msfragger2/` [`post1131/msfragger-heldout2`], `acceptance/1.14/exactonly/`
-  [`acc114/exactonly`] and `acceptance/1.15/msfcalib/` [`acc115/msfcalib`]; the PRIDE record of its sibling data set
-  PXD069112 (`output/wave-2026-12-02/alkylation-dbfree/heldout3/inputs/records/`).
+**Exclusion audit (2026-12-16).** The shared tool (#376's `exclusions.py`, r3c; scan of the repository checkouts,
+`output/` and `work/` at 15:27 CET, `work/scratch/wave-1216/prereg-trio/exclusions-r3c-*`) finds L1, L2, NU and NY in
+0 run records and none with a RAW in the mirror: they pass. PXD007058 (L3) is in 55 run records, copies of four files
+of the 1.13 hybrid tag test (`doc/HYBRID-IONS.md`, `acceptance/archive/acc113r/hybrid/1.13/PREREG-hybrid.md`, its
+`results/verdict.log`, `output/backlog-1.13/hybrid/RESULT-heldout.md`): excluded. The tool's r3c version counts PRIDE
+project records as selection records; if the owner answers PREREG-extension-da-stop's Q6 "yes" (PRIDE metadata spends a
+PXD), L1, L2 and NU leave with it (the PRIDE records among the alkylation inputs below). By hand, over every branch
+of the repo: no FASTag run, staged or selected list, or result names L1, L2, NU or NY. Every place they do appear
+(branch in brackets; candidate, pool, draw-order, exclusion and PRIDE-record files only, none drawn, selected or
+staged):
+- **PXD068908 (L1):** the 1.12 candidate list `acceptance/1.12/inputs/h2r_pride_candidates.tsv` (10 `acc113r/*` branches
+  plus `acc114/acqcheck3`, `acc114/compltol3`, `acceptance/1.12` and `acceptance/1.13`) and its copies in
+  `acceptance/1.13/msfragger2/` [`post1131/msfragger-heldout2`], `acceptance/1.14/exactonly/` [`acc114/exactonly`] and
+  `acceptance/1.15/msfcalib/` [`acc115/msfcalib`]; the PRIDE record of its sibling data set PXD069112
+  (`output/wave-2026-12-02/alkylation-dbfree/heldout3/inputs/records/`).
 - **PXD068672 (L2):** the same four candidate lists; status "eligible", not selected, in the label-discovery pools
   `acceptance/1.13/labeldisc3/manifests/pool.tsv` [`acc113r/labeldisc3`] and `acceptance/1.13.1/labeldisc4/manifests/pool.tsv`
   [`post1131/labeldisc-heldout4`, `-heldout5`]; the exclusion lists of compltol3 [`acc114/compltol3`], msfragger2,
@@ -78,11 +90,10 @@ selected or staged):
   (position 657, not drawn) [`acc114/aspn`]; the exclusion lists of compltol3, msfragger2, exactonly and msfcalib.
 
 The 2026-12-08 reviews of the opt-in preregistrations (`output/backlog-2026-12-08/prereg-optins/review-*/`) name all
-four. Also on 2026-12-16, after the snapshot: the extension-da-stop agent's PRIDE searches, mirror listing and exclusion
-lists (`work/scratch/wave-1216/prereg-extension/`) name L1, L2, NU or NY as excluded or as mirror entries.
-PXD007058: the 1.13 hybrid **tag** test (EThcD runs; `doc/HYBRID-IONS.md`, `acceptance/archive/acc113r/hybrid/`), never
-localization. The author tables of §3.1 entered the /ceph mirror on 2026-12-16 (this sizing; no RAW), after the
-2026-12-08 snapshot the rule uses.
+four. Also on 2026-12-16: the extension-da-stop agent's PRIDE searches, mirror listing and exclusion lists
+(`work/scratch/wave-1216/prereg-extension/`) name L1, L2, NU or NY as excluded or as mirror entries (selection records
+for the tool). The author tables of §3.1 entered the /ceph mirror on 2026-12-16 (this sizing; no RAW); the tool's mirror
+rule counts RAW files only.
 
 ### 3.1 Sizing and draw (author files only, before the freeze; `recon-loc/sizing.py`)
 
@@ -140,12 +151,17 @@ inside the region; a scan whose PSMs disagree is dropped. **Join (INVALID otherw
 enriched run (30 per library run), ≥ 95 % of them MS2 of the run. **Evaluable:** truth peptide = placement peptide
 (I = L), truth site inside the region. Unique call = `loc_ties` 1. NY and NU do not enter D1-D2.
 
+**Thresholds** (r3b): the scorer reads every number of D1-D2 and N1-N5 (PREREG-recon-loc-neutral-loss §5) from one
+table, `recon-loc/thresholds.tsv` (key, `value`, `r2`, `r3_proposal`). `value` is r2's by default; a value equal to
+neither, or a missing, repeated or unknown key, makes the run INVALID; `result.json` records the values and the
+table's sha256. Where r3 proposes a change, the table below gives r2's value first.
+
 | gate | measure | threshold | dev |
 |---|---|---|---|
 | D0 | DET vs OFF | exact 14 / 17-column headers; same rows in the same order; columns 1-14 identical; `tags.tsv` and `-delta_out` byte-identical and non-empty | identical |
 | D0b | every DET placement row | the FASTA protein at `pep_start` spells the peptide (I = L; the protein read as FASTag indexes it, ASCII letters only, so a `*` is not counted); with a site: `loc_sites` distinct and ascending, their number = `loc_ties`, the first = `loc_site`, every site inside the region on its residue; 0 ≤ evidence ≤ `loc_score`; evidence 0 on a tie and on a one-residue region; without a site `loc_evidence` and `loc_sites` empty (the CLI test's row invariants) | 1,647,106 rows (dry run) |
 | D1 | unique calls in regions of > 1 residue | evidence ≥ 2: ≥ 250 calls, accuracy ≥ 0.95, Wilson lower bound ≥ 0.92, and ≥ 0.90 in each study with ≥ 30 such calls; evidence 1: ≥ 50 calls; accuracy(≥ 2) − accuracy(1) ≥ +0.03 | 0.980 vs 0.895; dry run 0.981 (253/258) vs 0.894 (869/972) |
-| D2 | tied calls whose tied S/T/Y are a strict subset of the region's S/T/Y | ≥ 100; the authors' site in `loc_sites` ≥ 0.75 (r2: 0.80, which r2 said would not move after the dry run; §8.2, §10; owner), and ≥ 0.15 above the mean expectation (tied S/T/Y ÷ region S/T/Y) | 0.830 vs expectation 0.455 (212 ties, dry run) |
+| D2 | tied calls whose tied S/T/Y are a strict subset of the region's S/T/Y | ≥ 100; the authors' site in `loc_sites` ≥ 0.80 (r2, the table's default; r3 proposes 0.75, against r2's "thresholds do not move": owner, §8.2-8.3, §10), and ≥ 0.15 above the mean expectation (tied S/T/Y ÷ region S/T/Y) | 0.830 vs expectation 0.455 (212 ties, dry run) |
 
 Reported without a verdict: AUROC of `loc_evidence` on unique calls with ≥ 2 S/T/Y (and its class counts), the 0.99
 tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions by reason.
@@ -172,18 +188,28 @@ tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions
 1. DONE 2026-12-16: sizing and eligibility record (§3.1, `sizing.py`); NY truth export (`ny_truth.py`: 30,653
    scans, sha256 907d98a9…b90e); `recon-loc/runs.tsv` (the 12 drawn runs at their planned dax paths under
    `/scratch/kohlbach/prereg-recon-loc-1/`; passes the scorer's manifest check). OPEN: the L3 decision (proposed:
-   left out, 8.3); fetch and stage the 12 RAWs, the truth files and FASTAs to those paths; `FROZEN.sha256` (binary,
-   `runs.tsv`, `recon-loc/*`, `optins-common/*`, every RAW, truth file and FASTA); the tag.
+   left out, 8.3); **the thresholds** (r3b): set `value` in `recon-loc/thresholds.tsv` from the owner's answer to
+   8.3 (`r3_proposal` for the rows accepted, r2 for the rest), commit it with `git add -f` (`*.tsv` is gitignored)
+   and check it with `python3 -I -B recon-loc/score.py --thresholds`; **the exclusion check** (r3b), with #376's
+   `optins-common/`: `exclusions.py --roots <checkout> <output> <work> --fixed recon-loc/fixed-exclusions.txt
+   --mirror <catalogue dump> --out recon-loc/exclusions.tsv --report recon-loc/exclusions-report.tsv --candidates
+   PXD068908,PXD068672,PXD068397,PXD009449` (and PXD007058 if L3 stays); an excluded candidate stops the freeze;
+   fetch and stage the 12 RAWs, the truth files and FASTAs to those paths; `FROZEN.sha256` (binary, `runs.tsv`,
+   `recon-loc/*` with `thresholds.tsv` and `exclusions.tsv`, `optins-common/*`, every RAW, truth file and FASTA);
+   the tag.
 2. DONE 2026-12-16: **dry run** end to end with these scripts on PXD003531 T_NO_02/03/04 (truth: the dev Sage PSMs
    in the `library` format, `dev_truth_sage.py`, and the same PSMs as an `msms.txt`, `dev_truth_msms.py`) plus three
    PXD045734 runs as the unenriched role, and the `msms` reader on the real L1 and L2 author tables (§3.1) and the NY
    export (§10). Results in §10.
-   **r2 committed here, before any development value existed: "Gives D2's restricted development value and the dev
-   AUROC; thresholds do not move."** The first r3 text dropped that sentence without saying so (restored after
-   review). After seeing the dry run, r3 proposes moving D2 (0.80 → 0.75) and N2 and N3 of
+   **r2 committed here: "Gives D2's restricted development value and the dev AUROC; thresholds do not move."** r2
+   did not set its thresholds before every development value existed (r3 said so; wrong, corrected in r3b): its gate
+   tables already held the F5 values D1 0.980 vs 0.895, D2 0.904 over all ties, N1 +144 CU and N4 1.33; only D2's
+   restricted value, the AUROC, N2 and N3 awaited the dry run. The first r3 text dropped the sentence without saying
+   so (restored after review). After seeing the dry run, r3 proposes moving D2 (0.80 → 0.75) and N2 and N3 of
    PREREG-recon-loc-neutral-loss (§9). That goes against r2's commitment, so it is an owner
    decision (8.3), not a settled change. If the owner holds r2 to it, the r2 thresholds stand (D2 0.80; N2 ≥ 30 at
-   0.80; N3 ≤ 3 %), with pass probabilities 0.88, 0.115 and 0.19 at the development values.
+   0.80; N3 ≤ 3 %), with pass probabilities 0.88, 0.115 and 0.19 at the development values. Since r3b these are the
+   `value` column of `recon-loc/thresholds.tsv` until the owner answers (step 1).
 3. Owner: accept PXD068672/PXD068397 as held-out; L3 depends on a supplement not on PRIDE (without it the claim
    rests on L1 + L2); `pep_start` on removal (§6); the D2 threshold change of §10 (and N2, N3 of
    PREREG-recon-loc-neutral-loss §9), against r2's "thresholds do not move" (8.2); N5 after the dry run, and whether
@@ -215,11 +241,13 @@ test only (codex agrees), so its HCD library runs stay option-held-out.
 
 ## 10. Development dry run (2026-12-16, r3)
 
-`output/w1216-prereg-localization/` (REPORT.md, `dry3/result.json`, `dry5/`, `dry5m/`, `sizing/`, `ny/`, `n5/`). FASTag 1.23.2 linux-x64 (release
-asset), dax, `run.sh` with `RECON_LOC_DRY_RUN=1` (relaxes the manifest's role counts and the two-study rule; refused
-once `FROZEN.sha256` exists). Runs: PXD003531 T_NO_02, T_NO_03 (Thermo RAW) as pseudo-study DEVa, T_NO_04 (mzML) as
-DEVb; three PXD045734 57yo runs as unenriched. Truth: Sage 0.14 best isoform, rank 1, target, q ≤ 0.01, one phospho
-(12,738 PSMs). All 24 jobs exit 0; the scorer runs to the end.
+`output/w1216-prereg-localization/` (REPORT.md, `dry3/result.json`, `dry5/`, `dry5m/`, `sizing/`, `ny/`, `n5/`). FASTag
+1.23.2 linux-x64 (release asset), dax, `run.sh` with `RECON_LOC_DRY_RUN=1` (relaxes the manifest's role counts and the
+two-study rule; refused once `FROZEN.sha256` exists; since r3b it also refuses a run named in `recon-loc/runs.tsv`,
+checks `thresholds.tsv` and exports `OPTINS_DRY_RUN=1`, which the shared `run_lib.sh` of PR #376 needs to run without
+`FROZEN.sha256`). Runs: PXD003531 T_NO_02, T_NO_03 (Thermo RAW) as pseudo-study DEVa, T_NO_04 (mzML) as DEVb; three
+PXD045734 57yo runs as unenriched. Truth: Sage 0.14 best isoform, rank 1, target, q ≤ 0.01, one phospho (12,738 PSMs).
+All 24 jobs exit 0; the scorer runs to the end.
 
 - D0 and D0b pass (1,647,106 rows); N7 passes (22,841 of 1,209,643 sited enriched rows and 259 of 223,816 unenriched
   rows change, all phospho gaps).
@@ -245,3 +273,9 @@ DEVb; three PXD045734 57yo runs as unenriched. Truth: Sage 0.14 best isoform, ra
   MaxQuant `Scan number` values also meet the census join for the first time there (the `dry5m` scan numbers come
   from Sage). A failed join is INVALID (a dated amendment and a rerun); an error in the label path could instead
   shrink L2's units or fail N7, which would be a gate result.
+- **Rerun after r3b** (thresholds table and runner guard; dax, 15:53-15:55 CET; `dry-r3b/` in the output folder):
+  once with PR #376's `optins-common/` and once with this branch's, 24 jobs each, `PREREG_DONE`; FASTag
+  outputs byte-identical to `dry5/` except the `run.out` logs' own paths and timing line. With the table's default
+  (r2) values: detail PASS (D2 0.830 ≥ 0.80), neutral_loss FAIL on N2, N3 and N5; every other value equals `dry5/`.
+  Rescored with every `value` set to `r3_proposal`: equal to `dry5/` (neutral_loss FAIL on N5 only). Without
+  `RECON_LOC_DRY_RUN=1` the runner refused before any job, with either `run_lib.sh`.

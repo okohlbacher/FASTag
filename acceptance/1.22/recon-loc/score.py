@@ -2,6 +2,7 @@
 """PREREG-recon-loc-detail and PREREG-recon-loc-neutral-loss scorer (acceptance/1.22), DRAFT. Standard library.
 
 usage: score.py runs.tsv WORKDIR result.json
+       score.py --thresholds        (check thresholds.tsv and print the values in use; run.sh does, before any job)
 
 Unit (development, output/wave-2026-12-02/f5-followups/eval_fu.py): a DET -recon_out row whose gap is a
 phosphorylation (|delta_mass - 79.96633| <= 0.01, or, with the run's N-terminal label, |delta_mass - label -
@@ -18,9 +19,11 @@ Truth (independent of FASTag), per (run, scan):
 Evaluable: truth peptide = placement peptide (I = L) and truth site inside the region.
 Development dry run (PREREG-recon-loc-detail §8.2): RECON_LOC_DRY_RUN=1 relaxes the manifest's role counts and the
 two-study rule, and marks result.json "dry_run": true; refused when FROZEN.sha256 sits next to this file.
-Exit 2 = invalid input.
+Gate thresholds: thresholds.tsv beside this file, column `value` (r2 by default; the owner's answer to the r3
+proposals is set there before the freeze, PREREG-recon-loc-detail §8.1); result.json reports them and the table's
+sha256. Exit 2 = invalid input.
 """
-import json, math, os, re, sys
+import hashlib, json, math, os, re, sys
 from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +41,32 @@ H14 = ["spectrum", "tag", "protein", "peptide", "pos", "reversed", "nterm_match"
        "region", "delta_interp", "loc_site", "loc_score", "loc_ties"]
 H17 = H14 + ["loc_evidence", "loc_sites", "pep_start"]
 TRUTH_FLOOR = 200
+THRESHOLDS = os.path.join(HERE, "thresholds.tsv")
+TH_KEYS = ("D1_n_ev2", "D1_n_ev1", "D1_acc_ev2", "D1_wilson_lo", "D1_lift", "D1_study_acc", "D1_study_n", "D2_n",
+           "D2_coverage", "D2_lift", "N1_n_hard", "N1_pooled", "N1_study", "N1_study_n", "N2_n", "N2_accuracy",
+           "N3_lost_share", "N4_ratio", "N5_units", "N5_moved_share")
+
+
+def thresholds(path=THRESHOLDS):
+    """{key: value} from the threshold table, and per key 'r2' or 'r3' (which column the value equals; 'r2' when both
+    are the same). Invalid: the table missing, a key missing, repeated or unknown, a number that does not parse or is
+    not finite, or a value that is neither the r2 value nor the r3 proposal."""
+    rows = C.rows(path)
+    if not rows or [c for c in ("key", "value", "r2", "r3_proposal") if c not in rows[0]]:
+        raise C.Invalid(f"{path}: needs columns key, value, r2, r3_proposal")
+    keys = [r["key"] for r in rows]
+    if sorted(keys) != sorted(TH_KEYS):
+        raise C.Invalid(f"{path}: keys {sorted(set(keys) ^ set(TH_KEYS)) or 'repeated'} do not match the scorer's")
+    th, src = {}, {}
+    for r in rows:
+        try:
+            v, a, b = (float(r[c]) for c in ("value", "r2", "r3_proposal"))
+        except (TypeError, ValueError):
+            raise C.Invalid(f"{path}: {r['key']}: not a number")
+        if not all(math.isfinite(x) for x in (v, a, b)) or v not in (a, b):
+            raise C.Invalid(f"{path}: {r['key']} = {r['value']} is neither the r2 value nor the r3 proposal")
+        th[r["key"]], src[r["key"]] = v, "r2" if v == a else "r3"
+    return th, src
 
 
 def lfold(s):
@@ -211,7 +240,12 @@ def cls(c, t):
 
 
 def main():
+    if sys.argv[1:] == ["--thresholds"]:
+        th, src = thresholds()
+        print(" ".join(f"{k}={th[k]:g}({src[k]})" for k in TH_KEYS))
+        return
     runs_tsv, W, out = sys.argv[1:4]
+    th, th_src = thresholds()
     if DRY and os.path.exists(os.path.join(HERE, "FROZEN.sha256")):
         raise C.Invalid("RECON_LOC_DRY_RUN is refused once FROZEN.sha256 exists")
     runs = C.load_manifest(runs_tsv, COLS, {k: None for k in ROLES} if DRY else ROLES)
@@ -309,10 +343,11 @@ def main():
         "D0": {"failures": integ["D0"], "pass": not integ["D0"]},
         "D0b": {"rows": cons["rows"], "failures": integ["D0b"], "pass": cons["rows"] > 0 and not integ["D0b"]},
         "D1": {"ev2": [k2, n2], "ev1": [k1, n1], "wilson_lo_ev2": C.wilson_lo(k2, n2), "per_study_ev2": per_study_d1,
-               "pass": n2 >= 250 and n1 >= 50 and k2 / n2 >= 0.95 and C.wilson_lo(k2, n2) >= 0.92
-               and k2 / n2 - k1 / n1 >= 0.03 and all(k / n >= 0.90 for k, n in per_study_d1.values() if n >= 30)},
+               "pass": n2 >= th["D1_n_ev2"] and n1 >= th["D1_n_ev1"] and k2 / n2 >= th["D1_acc_ev2"]
+               and C.wilson_lo(k2, n2) >= th["D1_wilson_lo"] and k2 / n2 - k1 / n1 >= th["D1_lift"]
+               and all(k / n >= th["D1_study_acc"] for k, n in per_study_d1.values() if n >= th["D1_study_n"])},
         "D2": {"tied": len(TI), "coverage": cov, "expectation": expc,
-               "pass": len(TI) >= 100 and cov >= 0.75 and cov - expc >= 0.15},  # r3: 0.75 (r2 0.80)
+               "pass": len(TI) >= th["D2_n"] and cov >= th["D2_coverage"] and cov - expc >= th["D2_lift"]},
     }
     per_study = {s: {"evaluable": sum(e["study"] == s for e in main_ev),
                      "unique_multi": acc([e for e in U if e["study"] == s]),
@@ -352,16 +387,19 @@ def main():
     lib_ok = (not lib_in) or (lib and cu(lib, "cn") >= cu(lib, "cd"))
     nl = {
         "N1": {"pooled": n1, "per_study": n1s,
-               "pass": len(hard) >= 300 and n1 >= 0.05 and all(v >= 0.02 for v, n in n1s.values() if n >= 50)},
-        # r3 (after the dry run): N2 >= 100 at 0.70 (r2: 30 at 0.80); N3 5 % (r2: 3 %)
-        "N2": {"resolved": len(res_), "accuracy": n2acc, "pass": len(res_) >= 100 and n2acc >= 0.70},
-        "N3": {"det_correct_unique": len(dcu), "lost": flips, "pass": bool(dcu) and flips <= 0.05 * len(dcu)},
-        "N4": {"ratio_correct_unique": n4, "pass": n4 >= 1.15},
+               "pass": len(hard) >= th["N1_n_hard"] and n1 >= th["N1_pooled"]
+               and all(v >= th["N1_study"] for v, n in n1s.values() if n >= th["N1_study_n"])},
+        # N2, N3 (and D2): r2 values unless the owner accepted the r3 proposal (thresholds.tsv)
+        "N2": {"resolved": len(res_), "accuracy": n2acc,
+               "pass": len(res_) >= th["N2_n"] and n2acc >= th["N2_accuracy"]},
+        "N3": {"det_correct_unique": len(dcu), "lost": flips,
+               "pass": bool(dcu) and flips <= th["N3_lost_share"] * len(dcu)},
+        "N4": {"ratio_correct_unique": n4, "pass": n4 >= th["N4_ratio"]},
         # units = (run, peptide, site); one peptide seen in several runs gives several units. floor_met tells a FAIL
         # for too few units (< 60) from a FAIL on moves; both FAIL the gate.
         "N5": {"units": len(pyp), "distinct_peptides": len({e["u"]["peptide"] for e in pyp}), "moved_to_ST": moved,
-               "spectra": len(py), "moved_spectra": sum(mv(e) for e in py), "floor_met": len(pyp) >= 60,
-               "pass": len(pyp) >= 60 and moved <= 0.08 * len(pyp)},
+               "spectra": len(py), "moved_spectra": sum(mv(e) for e in py), "floor_met": len(pyp) >= th["N5_units"],
+               "pass": len(pyp) >= th["N5_units"] and moved <= th["N5_moved_share"] * len(pyp)},
         "N6": {"included": lib_in, "units": len(lib), "pass": bool(lib_ok)},
         "N7": {"failures": integ["N7"], "pass": not integ["N7"]},
     }
@@ -371,7 +409,9 @@ def main():
     v = lambda g: "PASS" if all(x["pass"] for x in g.values()) else "FAIL"
     res = {"recon_loc_detail": {"verdict": v(det), "gates": det, "reported": det_rep},
            "recon_loc_neutral_loss": {"verdict": v(nl), "gates": nl, "reported": nl_rep},
-           "evaluable": len(ev), "studies": studies, "dry_run": DRY}
+           "evaluable": len(ev), "studies": studies, "dry_run": DRY,
+           "thresholds": {"values": th, "source": th_src,
+                          "sha256": hashlib.sha256(open(THRESHOLDS, "rb").read()).hexdigest()}}
     json.dump(res, open(out, "w"), indent=1, sort_keys=True, default=list)
     print("DRY RUN (development data, not a preregistered result): " if DRY else "", end="")
     print("detail", res["recon_loc_detail"]["verdict"], "neutral_loss", res["recon_loc_neutral_loss"]["verdict"])

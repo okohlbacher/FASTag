@@ -1,9 +1,10 @@
 # PREREG: `-recon_loc_neutral_loss` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3, not frozen** (2026-12-16; r2 2026-12-08 after review, §8; r3 after the development dry run,
+Status: **DRAFT r3b, not frozen** (2026-12-16; r2 2026-12-08 after review, §8; r3 after the development dry run,
 §9, which found development moving 3 of 4 true pY units: an owner question before the freeze; corrected the same day
 after an independent review: N5 counted in (run, peptide, site) units throughout, N5's author-table bound, §7 cost,
-r2's "thresholds do not move"). Frozen and run together with
+r2's "thresholds do not move"; r3b the same day: thresholds read from `recon-loc/thresholds.tsv`, r2's by default;
+r2's history corrected, §9). Frozen and run together with
 PREREG-recon-loc-detail (tag `prereg/recon-loc-1`; same runs, arms, scorer, `recon-loc/`, `optins-common/`). Scored
 once; later changes are dated amendments.
 
@@ -57,12 +58,14 @@ eligibility, independent per-scan truth and owner questions.
 Unit, truth, join (INVALID otherwise) and evaluability as PREREG-recon-loc-detail §5, defined on DET; the NL call is
 the NL row at the same index (N7 asserts the same rows and placements). **Per evaluable spectrum and arm one class:**
 CU (correct unique), WU (wrong unique), T (tied), N (no call). Studies = L1, L2 (and L3 when in the manifest).
+Every threshold below comes from `recon-loc/thresholds.tsv` (PREREG-recon-loc-detail §5): r2's values unless the
+owner accepts r3's proposals for N2 and N3 (§9; PREREG-recon-loc-detail §8.1-8.3).
 
 | gate | measure (paired NL vs DET) | threshold | dev |
 |---|---|---|---|
 | N1 | hard regions (≥ 2 S/T/Y): CU share under NL − under DET | ≥ 300 hard evaluable; pooled ≥ +0.05; each study with ≥ 50 hard evaluable ≥ +0.02 | +144 CU on the hard set (dry run gives the share) |
-| N2 | hard spectra tied under DET and unique under NL: share CU | ≥ 100 such spectra; ≥ 0.70 (r2: 30, 0.80; §9) | 0.763 (164/215, dry run) |
-| N3 | CU under DET that are not CU under NL | ≤ 5 % of DET's CU (r2: 3 %; §9) | 3.5 % (41/1,169, dry run) |
+| N2 | hard spectra tied under DET and unique under NL: share CU | ≥ 30 such spectra; ≥ 0.80 (r2, the default; r3 proposes ≥ 100 and ≥ 0.70; owner, §9) | 0.763 (164/215, dry run) |
+| N3 | CU under DET that are not CU under NL | ≤ 3 % of DET's CU (r2, the default; r3 proposes 5 %; owner, §9) | 3.5 % (41/1,169, dry run) |
 | N4 | CU count NL / DET, all regions | pooled ≥ 1.15 | 1.33 |
 | N5 | true pY (NY + the authors' pY) that are CU under DET with an S/T in the region, one unit per (run, peptide, site) (its first such spectrum in file order; r3): NL makes a unique S/T call | ≥ 60 such units; moved ≤ 8 % | 3 of 4 units (dry run; §9) |
 | N6 | L3 library, when in the manifest | NL CU ≥ DET CU (a broken L3 join is INVALID; an L3 left out before the freeze is N/A) | none |
@@ -116,7 +119,7 @@ gpt-6.2-astra, kimi). Both: revise before freezing. Verified and changed:
 PREREG-recon-loc-detail §10 (same run: FASTag 1.23.2, dax, PXD003531 T_NO_02/03/04 against Sage's best isoform;
 `output/w1216-prereg-localization/`). NL vs DET, paired per evaluable spectrum (1,783):
 
-| gate | dev value | r2 gate | r3 gate | pass probability at the dev rate and n |
+| gate | dev value | r2 gate (default) | r3 proposal | pass probability at the dev rate and n |
 |---|---|---|---|---|
 | N1 | +0.151 pooled (952 hard; DEVa +0.159, DEVb +0.135) | ≥ +0.05 | unchanged | pass |
 | N2 | 164/215 = 0.763 | ≥ 30, ≥ 0.80 | ≥ 100, ≥ 0.70 | 0.115 (r2) → 0.983 (r3) |
@@ -127,12 +130,14 @@ PREREG-recon-loc-detail §10 (same run: FASTag 1.23.2, dax, PXD003531 T_NO_02/03
 
 Transitions (all evaluable): CU→CU 1,128, CU→T 35, CU→WU 6, T→CU 384, T→WU 51, T→T 71, WU→CU 43, WU→T 9, WU→WU 56.
 
-- N2 and N3 as drafted in r2 (set before any dev value existed) would fail on development data; r3 proposes one
+- N2 and N3 as drafted in r2 (set before their own dev values existed; r2's tables already held N1's +144 CU and
+  N4's 1.33, and the detail prereg's D1 and D2 values) would fail on development data; r3 proposes one
   rule for every recalibrated gate: pass probability ≥ 0.95 at the dev rate and the dev count (as D1's 0.95 against
   its 0.981). The claims stay: "mostly right" (0.70; the residue prior in hard regions is 0.43) and "rarely loses"
   (5 %). r2 had committed, in PREREG-recon-loc-detail §8.2, that thresholds do not move after the dry run; these
   changes go against that and need the owner's consent (PREREG-recon-loc-detail §8.2-8.3). Without it N2 (≥ 30 at
-  0.80) and N3 (≤ 3 %) stay as in r2.
+  0.80) and N3 (≤ 3 %) stay as in r2: they are the default `value` in `recon-loc/thresholds.tsv` (r3b). The r3b
+  rerun scores this dry run with them: N2 and N3 fail, besides N5 (PREREG-recon-loc-detail §10).
 - **N5 (pY), the prereg's own trigger "more than 8 % moved in development goes to the owner":** of the 4 dev pY
   units (4 spectra, one per unit; 3 distinct peptides) that DET calls right and uniquely with an S/T in the region,
   NL moves 3 to a unique S (`SLYASSPGGVYATR` Y53 → S51; `LCDFGSASHVADNDITPYLVSR` Y849 → S852 in two runs, so two
