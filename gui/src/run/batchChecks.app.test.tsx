@@ -7,7 +7,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, renderApp, showStep } from '../testing/render'
+import { addBatch, click, isHeld, renderApp, showStep } from '../testing/render'
 import { filesText, mergeChecks } from './useBatchChecks'
 import type { Check } from '../inspector/checks'
 import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
@@ -48,11 +48,11 @@ describe('checks before a batch', () => {
     expect(mock.probeCalls.map((p) => p.input)).toEqual(['/d/a.mzML', '/d/b.mzML'])
     const flag = section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!
     expect(flag.textContent).toMatch(/Red flag: Ion-trap MS2 with a 20 ppm tolerance \(a\.mzML\)/)
-    expect(queueRun().disabled).toBe(true)
+    expect(isHeld(queueRun())).toBe(true)
     expect(document.getElementById('queue-preflight')!.textContent).toMatch(/Run waits for the checks of the batch files/)
     await click(within(flag).getByRole('button', { name: 'Use Ion trap CID 0.5 Da' }))
     await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')).toBeNull())
-    expect(queueRun().disabled).toBe(false)
+    expect(isHeld(queueRun())).toBe(false)
   })
 
   // Dave Tabb's report: a .raw or .d is read by the run, not by the input
@@ -71,7 +71,7 @@ describe('checks before a batch', () => {
     expect(section().querySelector('p.not-checked')!.textContent).toBe(
       'a.raw and c.d: Not checked before the run: the input check does not read Thermo .raw / timsTOF files yet; the run reads them and the checks come from its reports afterwards.'
     )
-    expect(queueRun().disabled).toBe(false)
+    expect(isHeld(queueRun())).toBe(false)
     await click(queueRun())
     expect(mock.runCalls.map((c) => c.in)).toEqual(['/d/a.raw'])
   })
@@ -84,7 +84,7 @@ describe('checks before a batch', () => {
     const flag = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!)
     expect(flag.textContent).toMatch(/\(all 2 files\)/)
     await click(within(flag).getByRole('button', { name: 'Run anyway' }))
-    expect(queueRun().disabled).toBe(false)
+    expect(isHeld(queueRun())).toBe(false)
     await click(queueRun())
     expect(mock.runCalls).toHaveLength(1)
   })
@@ -98,7 +98,7 @@ describe('checks before a batch', () => {
     await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML'])
     await waitFor(() => expect(within(section()).getByText(/Checking the files with FASTag: 0 of 1 read/)).toBeDefined())
-    await waitFor(() => expect(queueRun().disabled).toBe(false))
+    await waitFor(() => expect(isHeld(queueRun())).toBe(false))
   })
 
   it('a CLI without the probe says the files are not checked and holds nothing', async () => {
@@ -106,7 +106,7 @@ describe('checks before a batch', () => {
     await renderApp(plain)
     await addBatch(plain, ['/d/a.mzML', '/d/b.mzML'])
     await waitFor(() => expect(within(section()).getByText(/^Not checked before the run/)).toBeDefined())
-    expect(queueRun().disabled).toBe(false)
+    expect(isHeld(queueRun())).toBe(false)
   })
 })
 
@@ -119,10 +119,10 @@ describe('checks before a batch: review round 1', () => {
     await addBatch(mock, ['/d/a.mzML', '/d/gone.mzML'])
     const li = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="unreadable-input"]')!)
     expect(li.textContent).toMatch(/FASTag could not read this file \(gone\.mzML\)/)
-    expect(queueRun().disabled).toBe(true)
+    expect(isHeld(queueRun())).toBe(true)
     // A red flag: Run anyway releases it (the issue review).
     await click(within(li).getByRole('button', { name: 'Run anyway' }))
-    expect(queueRun().disabled).toBe(false)
+    expect(isHeld(queueRun())).toBe(false)
   })
 
   it('Run anyway holds only for the files it named: a file added later with the same flag asks again', async () => {
@@ -132,11 +132,11 @@ describe('checks before a batch: review round 1', () => {
     await addBatch(mock, ['/d/a.mzML'])
     const flag = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!)
     await click(within(flag).getByRole('button', { name: 'Run anyway' }))
-    expect(queueRun().disabled).toBe(false)
+    expect(isHeld(queueRun())).toBe(false)
     await addBatch(mock, ['/d/b.mzML'])
     showStep(2)
     await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')!.textContent).toMatch(/all 2 files/))
-    expect(screen.getByRole('button', { name: /^Run \d+ files?$/ }).hasAttribute('disabled')).toBe(true)
+    expect(isHeld(screen.getByRole('button', { name: /^Run \d+ files?$/ }))).toBe(true)
   })
 
   it('the files are read again when the window gets the focus back', async () => {
@@ -183,7 +183,7 @@ describe('checks before a batch: review round 4', () => {
     withProbes(mock, { '/d/a.mzML': orbitrapProbe, '/d/b.mzML': orbitrapProbe })
     await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
-    await waitFor(() => expect(queueRun().disabled).toBe(false))
+    await waitFor(() => expect(isHeld(queueRun())).toBe(false))
     await click(queueRun())
     await act(async () => mock.emitDone({ ok: false, code: 3, runId: 1 }))
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
@@ -196,7 +196,7 @@ describe('checks before a batch: review round 4', () => {
     showStep(2)
     const retry = await waitFor(() => screen.getByRole('button', { name: 'Retry failed' }) as HTMLButtonElement)
     await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')).not.toBeNull())
-    expect(retry.disabled).toBe(true)
+    expect(isHeld(retry)).toBe(true)
   })
 })
 
@@ -208,13 +208,13 @@ describe('checks before a batch: review round 8', () => {
     await addBatch(mock, ['/d/a.mzML'])
     const flag = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!)
     await click(within(flag).getByRole('button', { name: 'Run anyway' }))
-    expect(queueRun().disabled).toBe(false)
+    expect(isHeld(queueRun())).toBe(false)
     // Replaced by another ion-trap file: read again, and asked again.
     const status = mock.pathStatus
     mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => ({ ...x, size: 1, mtime: 2 })))
     await act(async () => void window.dispatchEvent(new Event('focus')))
     await waitFor(() => expect(within(section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!).getByRole('button', { name: 'Run anyway' })).toBeDefined())
-    expect(queueRun().disabled).toBe(true)
+    expect(isHeld(queueRun())).toBe(true)
   })
 
   it('a file that changes while an earlier job runs stops the pass before it', async () => {
@@ -245,7 +245,7 @@ describe('checks before a batch: review round 8', () => {
     await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
     await waitFor(() => expect(within(section()).getByText(/1 file checked|1 of 2/)).toBeDefined())
-    expect(queueRun().disabled).toBe(false)
+    expect(isHeld(queueRun())).toBe(false)
     await click(queueRun())
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))

@@ -7,7 +7,8 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
 import { shellLine } from '../app/format'
-import { addBatch, chooseTask, click, currentStep, flush, goTo, key, renderApp, renderColdApp, runButton, runHeld, showStep } from '../testing/render'
+import { addBatch, chooseTask, click, currentStep, flush, goTo, isHeld, key, renderApp, renderColdApp, runButton, runHeld, showStep } from '../testing/render'
+import { clearRing, recent } from '../feedback/consoleRing'
 
 const field = (n: string): HTMLInputElement | null => document.getElementById(`p-${n}`) as HTMLInputElement | null
 const change = (el: Element, value: string): Promise<void> => act(async () => void fireEvent.change(el, { target: { value } }))
@@ -166,7 +167,7 @@ describe('wizard: inputs per task', () => {
     expect(document.activeElement?.id).toBe('step-h-2')
   })
 
-  it('with a queue, the Setup footer says why its Run n files is disabled, with Go to Inputs and the plan', async () => {
+  it('with a queue, the Setup footer says why its Run n files is held, with Go to Inputs and the plan', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
     await chooseTask('Mass-shift survey')
@@ -178,11 +179,22 @@ describe('wizard: inputs per task', () => {
     showStep(4)
     const bar = document.querySelector<HTMLElement>('.view[data-view="setup"] .actionbar')!
     const queueRun = within(bar).getByRole('button', { name: 'Run 3 files' }) as HTMLButtonElement
-    expect(queueRun.disabled).toBe(true)
-    // The reason is on this screen, beside the disabled Run, and names it.
+    expect(isHeld(queueRun)).toBe(true)
+    // The reason is on this screen, beside the held Run, and names it; so
+    // does its tooltip, and a click moves focus to it and starts nothing.
     const why = within(bar).getByRole('status')
     expect(why.textContent).toContain('Not found: /d/missing.fasta. Choose it again in Inputs.')
     expect(queueRun.getAttribute('aria-describedby')).toBe(why.id)
+    expect(queueRun.getAttribute('title')).toBe('Not found: /d/missing.fasta. Choose it again in Inputs.')
+    clearRing()
+    await click(queueRun)
+    expect(document.activeElement).toBe(why)
+    expect(recent().map((e) => e.text)).toEqual(['Run (batch) click did nothing: Not found: /d/missing.fasta. Choose it again in Inputs.'])
+    // Run from the menu (as the shortcut): the same reason in the log.
+    await act(async () => mock.emitMenu('run'))
+    expect(recent().map((e) => e.text)).toEqual(Array(2).fill('Run (batch) click did nothing: Not found: /d/missing.fasta. Choose it again in Inputs.'))
+    expect(mock.runCalls).toHaveLength(0)
+    expect(currentStep()).toBe(4)
     expect(within(bar).getByRole('region', { name: 'Plan' })).toBeDefined()
     await click(within(bar).getByRole('button', { name: 'Go to Inputs' }))
     expect(currentStep()).toBe(2)
@@ -190,7 +202,7 @@ describe('wizard: inputs per task', () => {
     // Fixed, the reason goes and the queue can run.
     await change(field('recon_fasta')!, '/d/human.fasta')
     await waitFor(() => expect(within(bar).queryByRole('status')).toBeNull())
-    expect((within(bar).getByRole('button', { name: 'Run 3 files' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(isHeld(within(bar).getByRole('button', { name: 'Run 3 files' }))).toBe(false)
   })
 
   it.each([

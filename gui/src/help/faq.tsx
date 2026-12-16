@@ -150,7 +150,7 @@ export const FAQ: FaqEntry[] = [
     id: 'faq-run-disabled',
     group: 'Running',
     question: 'The Run button is grey',
-    symptoms: <>Run is grey, or a click on it starts nothing. A grey Run still takes the click: it says why beside the button (also in its tooltip) and moves the focus there, or to the check that holds it. Run remaining files cannot be clicked while it is grey.</>,
+    symptoms: <>Run is grey, or a click on it starts nothing. A grey Run still takes the click: it says why beside the button (also in its tooltip) and moves the focus there, or to the check that holds it. So do a batch's Run n files and Retry failed.</>,
     causes: [
       <>No input file is chosen yet.</>,
       <>The tags output path is empty. Choose where to save the tags TSV under Spectra › Output.</>,

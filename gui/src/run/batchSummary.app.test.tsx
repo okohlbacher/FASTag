@@ -73,6 +73,22 @@ describe('the batch summary', () => {
     expect(foot.textContent).toContain('no majority (no calls)')
   })
 
+  // The batch's Run is aria-disabled while the pass runs (it keeps the
+  // focus, PR 384): the summary still takes the focus when the pass ends.
+  it('a pass started from a focused Run hands the focus to the summary when it ends', async () => {
+    const mock = installMockBridge()
+    await renderCharacterizeNoAlkylation(mock)
+    const cases = [BATCH_CASES.pxd003531, BATCH_CASES.pxd004541]
+    ;['a', 'b'].forEach((s, i) => serve(mock, s, cases[i]))
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await goTo('batch')
+    const run = screen.getByRole('button', { name: 'Run 2 files' })
+    await waitFor(() => expect(run.getAttribute('aria-disabled')).toBeNull())
+    run.focus()
+    await runAll(mock, cases)
+    await waitFor(() => expect(document.activeElement?.id).toBe('sum-h'))
+  })
+
   it('Characterize asks every job for the alkylation report by default (1.16): its column is there', async () => {
     const mock = installMockBridge()
     await renderCharacterizeApp(mock)

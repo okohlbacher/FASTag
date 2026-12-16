@@ -175,6 +175,10 @@ export const runButton = (): HTMLElement => {
 /// instead of doing nothing (RunBar.tsx; D. Tabb, 2026-12-16).
 export const runHeld = (): boolean => runButton().getAttribute('aria-disabled') === 'true'
 
+/// Whether a batch's Run or Retry failed is held: aria-disabled too, never
+/// disabled.
+export const isHeld = (b: Element): boolean => b.getAttribute('aria-disabled') === 'true' && !b.hasAttribute('disabled')
+
 /// The text of the log drawer's log.
 export const logText = (c: HTMLElement): string => c.querySelector('pre.log')?.textContent ?? ''
 

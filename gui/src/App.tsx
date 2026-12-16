@@ -11,7 +11,7 @@ import { useKeys } from './shell/useKeys'
 import { useSession } from './setup/useSession'
 import SetupForm, { ownerOf } from './setup/SetupForm'
 import { besideInput, useRun } from './run/useRun'
-import RunBar, { NavBar, Preflight, runHoldOf, type ActionNav } from './run/RunBar'
+import RunBar, { NavBar, Preflight, batchHoldOf, heldClick, runHoldOf, type ActionNav, type RunHold } from './run/RunBar'
 import PageHeader from './shell/PageHeader'
 import EmptyState from './shell/EmptyState'
 import LogDrawer from './run/LogDrawer'
@@ -257,7 +257,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const latest = useRef({ run, remainingHeld, retryHeld, remainingFiles, failedFiles })
   latest.current = { run, remainingHeld, retryHeld, remainingFiles, failedFiles }
   const startBatch = (only?: Parameters<typeof run.runBatch>[0]): void => {
-    if (batchStarting.current) return
+    const what = only === 'failed' ? 'Retry failed' : 'Run (batch)'
+    if (batchStarting.current) return deadClick(what, 'the batch is starting: its files are being checked on disk.')
     batchStarting.current = true
     const files = only === 'failed' ? failedFiles : remainingFiles
     void batchChecks
@@ -265,7 +266,12 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       .then((changed) => {
         const l = latest.current
         const held = only === 'failed' ? l.retryHeld : l.remainingHeld
-        return changed || held || l.run.busy || l.run.rerunChecking ? undefined : l.run.runBatch(only)
+        // Never silently (D. Tabb, 2026-12-16): the bar says why, the log too.
+        const why = changed
+          ? 'a file changed since its check and is checked again; press Run again once that is done.'
+          : (held ?? (l.run.busy ? 'FASTag is running.' : l.run.rerunChecking ? 'A History Re-run is being checked; Run waits for it.' : null))
+        if (why) deadClick(what, why)
+        return why ? undefined : l.run.runBatch(only)
       })
       .finally(() => {
         batchStarting.current = false
@@ -667,6 +673,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       : !bin.ok && !bin.versionMismatch
         ? `FASTag cannot start: ${bin.detail}`
         : null
+  // The same for the batch's Run and its Retry failed.
+  const batchHoldIn = { running, batchRunning, holdNote: runHoldNote, binOk: !!bin?.ok, invalid: session.invalid, refused, remaining: run.remaining }
+  const queueHold = batchHoldOf({ ...batchHoldIn, held: remainingHeld })
+  const retryHold = batchHoldOf({ ...batchHoldIn, held: retryHeld }, 'failed')
   const runHold = runHoldOf({
     canRun,
     running,
@@ -926,8 +936,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && !remainingHeld && notFound.length === 0 && run.remaining > 0) startBatch()
-          else deadClick('Run (batch)', remainingHeld ?? (busy ? 'a run is going' : run.remaining === 0 ? 'no file is left to run' : 'the batch is held; the Batch view says why'))
+          if (!queueHold) startBatch()
+          else deadClick('Run (batch)', queueHold.text)
         } else if (canRun) void run.run()
         else deadClick('Run', runHold?.text ?? 'Run is not ready yet.')
         break
@@ -1092,10 +1102,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // the slot Run has elsewhere; filled on Outputs, the wizard's last step
   // (doc/GUI-SETUP-WIZARD.md 2.3). After a failed batch with nothing left,
   // Retry failed takes the slot.
-  const queueBase = batchRunning || running || run.rerunChecking || !bin?.ok || !!blocked || notFound.length > 0
-  const queueDisabled = queueBase || !!remainingHeld
-  const retryDisabled = queueBase || !!retryHeld
-  // Why the queue's Run is disabled, said beside it (as in the run bar).
+  // Why the queue's Run does nothing, said beside it (as in the run bar):
+  // a refusal, the checks of its files, or what else holds it.
+  const footHold: RunHold | null = jobs.length === 0 ? null : run.remaining > 0 ? queueHold : run.failedJobs > 0 ? retryHold : null
   const queueBlocked = !busy && (Object.keys(session.invalid).length > 0 || refused.length > 0)
   const queueHeld = !busy && !queueBlocked && jobs.length > 0 ? (run.remaining > 0 ? remainingHeld : retryHeld) : null
   const queuePreflight = queueBlocked ? (
@@ -1104,41 +1113,41 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     <p className="warn" id="queue-preflight">
       {queueHeld}
     </p>
+  ) : footHold?.kind === 'note' ? (
+    <p className="hint" id="queue-preflight">
+      {footHold.text}
+    </p>
   ) : null
+  // Held, they take the click (aria-disabled): the log says why, and focus
+  // moves to the line that says it.
   const queueRun = (nav: ActionNav): JSX.Element | null => {
     const cls = nav.next ? 'secondary' : 'primary'
-    if (run.remaining > 0)
-      return (
-        <button
-          type="button"
-          className={cls}
-          disabled={queueDisabled}
-          aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
-          onClick={() => {
-            startBatch()
-            setView('batch')
-          }}
-        >
-          Run {run.remaining} {run.remaining === 1 ? 'file' : 'files'}
-          {runSuffix}
-        </button>
-      )
-    if (run.failedJobs > 0)
-      return (
-        <button
-          type="button"
-          className={cls}
-          disabled={retryDisabled}
-          aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
-          onClick={() => {
-            startBatch('failed')
-            setView('batch')
-          }}
-        >
-          Retry failed
-        </button>
-      )
-    return null
+    const only = run.remaining > 0 ? undefined : run.failedJobs > 0 ? ('failed' as const) : null
+    if (only === null) return null
+    const describe = queuePreflight && footHold ? 'queue-preflight' : undefined
+    return (
+      <button
+        type="button"
+        className={cls}
+        aria-disabled={footHold ? true : undefined}
+        title={footHold?.text}
+        aria-describedby={describe}
+        onClick={() => {
+          if (footHold) return heldClick(only ? 'Retry failed' : 'Run (batch)', footHold, describe ? '#queue-preflight' : null)
+          startBatch(only)
+          setView('batch')
+        }}
+      >
+        {only ? (
+          'Retry failed'
+        ) : (
+          <>
+            Run {run.remaining} {run.remaining === 1 ? 'file' : 'files'}
+            {runSuffix}
+          </>
+        )}
+      </button>
+    )
   }
 
   return (
