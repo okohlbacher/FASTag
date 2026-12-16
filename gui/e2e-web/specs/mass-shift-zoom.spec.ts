@@ -5,9 +5,11 @@
 // mass-gap report: the window is assumed): a drag across the plot zooms, the
 // Bins table lists the gaps of the zoom and keeps it, the keyboard zooms and
 // pans without a mouse, Reset and 0 return to ±650 Da; the pointer picks the
-// tallest row within 3 px; the marks are drawn over the sticks and the cut
-// labels no longer overprint. Counts are checked against the file, read
-// here with no GUI code.
+// tallest row within 3 px, a shift before the zero bin; the marks are drawn
+// over the sticks and the cut labels no longer overprint; a range typed in
+// Bins is taken as typed and the range bar keeps its window inside (review
+// of PR 383). Counts are checked against the file, read here with no GUI
+// code.
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Locator, Page } from '@playwright/test'
@@ -139,4 +141,37 @@ test('the pointer picks the tallest row within 3 px; marks over sticks; one cut 
   const legend = chart.getByRole('list', { name: 'Legend' })
   await expect(legend).toContainText('Isotope error or missed-cleavage residue, not a modification')
   await expect(legend).toContainText('No line: mass not in the bundled list; see Best name in the Mass-shift table')
+})
+
+test('the pointer reaches deamidation beside the zero bin; a range typed in Bins is kept as typed; the range bar holds its window', async ({ page }) => {
+  const chart = await openDave(page)
+  const p = await pageX(chart)
+  // At ±650 Da the zero bin (973 spectra) lies within 3 px of +0.985 Da (150): the shift is shown.
+  await page.mouse.move(p.at(0.985), p.y)
+  const tip = chart.getByRole('tooltip')
+  await expect(tip).toContainText('150 spectra')
+  await expect(tip).toContainText('at +0.985 Da')
+  await expect(tip).toContainText(/the tallest shifted row of \d+ rows here \([\d,]+ spectra, [\d,]+ of them unshifted\)/)
+  // 100 to 5,000 Da lists the rows from 100 Da on, not a window moved inside every gap.
+  await chart.getByRole('button', { name: 'Bins' }).click()
+  const from = chart.getByRole('spinbutton', { name: 'Gap from (Da)' })
+  const to = chart.getByRole('spinbutton', { name: 'to (Da)' })
+  await from.fill('100')
+  await to.fill('5000')
+  await expect(chart.getByRole('grid', { name: 'Gap peaks' })).toHaveAttribute('aria-rowcount', String(listedIn(100, 5000) + 1))
+  await expect(chart.locator('.mg-bins-range')).toContainText("The chart's zoom: +100 to +5,000 Da.")
+  // Past every gap: none.
+  await from.fill('5000')
+  await to.fill('6000')
+  await expect(chart.getByText('No gap with a shift from +5,000 to +6,000 Da.')).toBeVisible()
+  // The chart shows that range; the range bar's window stays inside the bar.
+  await chart.getByRole('button', { name: 'Chart' }).click()
+  await expect(chart.locator('.footnote')).toContainText('shown +5,000 to +6,000 Da (zoomed)')
+  await expect(chart.locator('.mg-stick')).toHaveCount(0)
+  const nav = chart.locator('.mg-nav')
+  await nav.scrollIntoViewIfNeeded()
+  const bar = (await nav.boundingBox())!
+  const win = (await chart.locator('.mg-nav-win').boundingBox())!
+  expect(win.x).toBeGreaterThanOrEqual(bar.x - 0.5)
+  expect(win.x + win.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5)
 })
