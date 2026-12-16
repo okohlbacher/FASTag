@@ -96,7 +96,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rel"
           gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$name" -D "$RUNNER_TEMP/rel"
           want=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == \"$name\") | .digest")
-          got="sha256:$(sha256sum "$RUNNER_TEMP/rel/$name" | cut -d' ' -f1)"
+          # from stdin: Git Bash's sha256sum prefixes "\\" when the path has backslashes
+          got="sha256:$(sha256sum < "$RUNNER_TEMP/rel/$name" | cut -d' ' -f1)"
           echo "release $tag: $name, $(stat -c %s "$RUNNER_TEMP/rel/$name") bytes, $got (release digest $want)"
           [ "$got" = "$want" ] || { echo "::error::the downloaded installer's digest $got differs from the release's $want"; exit 1; }
           {
@@ -106,29 +107,32 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           { echo "tag=$tag"; echo "version=$ver"; echo "installer=$RUNNER_TEMP/rel/$name"; } >> "$GITHUB_OUTPUT"
       - name: Install (silent, per user)
+        id: install
         shell: powershell
         env:
           INSTALLER: ${{ steps.rel.outputs.installer }}
           VERSION: ${{ steps.rel.outputs.version }}
         run: ./tools/windows_desktop_smoke.ps1 -Phase install -Out $env:OUT -Installer $env:INSTALLER -Version $env:VERSION
       - name: Inspect the install
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: powershell
         env:
           VERSION: ${{ steps.rel.outputs.version }}
         run: ./tools/windows_desktop_smoke.ps1 -Phase inspect -Out $env:OUT -Version $env:VERSION
       - name: Launch from the Start menu, wait for the window, screenshots
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: powershell
         run: ./tools/windows_desktop_smoke.ps1 -Phase launch -Out $env:OUT
       - name: Close the window
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: powershell
         run: ./tools/windows_desktop_smoke.ps1 -Phase close -Out $env:OUT
       - name: One tagging run with the bundled CLI
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: powershell
         run: ./tools/windows_desktop_smoke.ps1 -Phase cli -Out $env:OUT
       - name: Share locks (outputs held by readers, inputs held by FASTag)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: pwsh
         env:
           COPIES: ${{ inputs.copies || '300' }}
@@ -136,7 +140,7 @@ jobs:
           $s = Get-Content -Raw "$env:OUT\state.json" | ConvertFrom-Json
           ./tools/windows_share_lock_check.ps1 -Cli (Join-Path $s.dir 'resources\fastag\bin\FASTag.exe') -Out $env:OUT -Copies ([int]$env:COPIES) -Repeat gui/e2e-tauri/mzml.mjs
       - name: Uninstall (silent) and list what stays
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: powershell
         run: ./tools/windows_desktop_smoke.ps1 -Phase uninstall -Out $env:OUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
