@@ -1,0 +1,110 @@
+{
+  "accession" : "PXD070854",
+  "title" : "SILAC-based carbonate extraction of subcellular fraction ER",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Mitochondria dynamically adapt to cellular stress to ensure cell survival. The stress-regulated mitochondrial peptidase OMA1 orchestrates these adaptive responses, which limit mitochondrial fusion and promote mitochondrial stress signaling and metabolic rewiring. Here, we show that cellular stress adaptation involves OMA1-mediated regulation of mitochondrial protein import and OXPHOS biogenesis. OMA1 cleaves the mitochondrial chaperone DNAJC15 and promotes its degradation by the m-AAA protease AFG3L2. Loss of DNAJC15 impairs mitochondrial protein import and restricts OXPHOS biogenesis under conditions of mitochondrial dysfunction. Non-imported mitochondrial preproteins accumulate at the endoplasmic reticulum inducing an unfolded protein response. Our results demonstrate stress-dependent changes in mitochondrial protein import as part of the OMA1-mediated mitochondrial stress response and highlight the interdependence of proteostasis regulation between different organelles.   In this dataset, we aimed to identifiy were mitochondrial proteins are localized when they cannot be imported into mitochondrial at given rate.",
+  "sampleProcessingProtocol" : "Cell culture   HeLa cells were cultured in DMEM medium without arginine, lysine and glutamine (Silantes, Cat# 282006500), supplemented with Glutamine and 10% (v/v) dialyzed FBS. Cells were adapted for seven doublings to heavy isotope media 13C615N4 arginine (Silantes, Cat#201604102) and 13C615N2 lysine (Silantes, Cat# 211604102), to middle isotope media 13C615N arginine (Silantes, Cat# 201204102) and 12C415N lysine (Silantes, Cat# 211104113), to light isotope media 12C15N arginine (Silantes, Cat# 201004102) and 12C15N lysine (Silantes, Cat# 211004102). The same medium was used for the corresponding siRNA transfection. After 48 h of incubation, cells were trypsinized, and cell counts were performed using the viability marker trypan blue (Thermo Fisher, Cat# T10282) with the Countess automated cell counter (Thermo Fisher, Cat# AMQAF2001). Equal numbers of cells were pooled, and subcellular fractionation was performed.     Subcellular fractionation   Cell pellets were resuspended in homogenization buffer (20 mM HEPES-KOH pH 7.4, 220 mM Mannitol, 70 mM Sucrose, 1 mM EGTA pH 7.4) containing complete EDTA-free protease inhibitor cocktail (Roche, Cat# 64755100). The suspension was kept on ice for 15 min. Cell disruption was performed by applying 20 strokes in a glass mortar and PTFE pestle at 1,000 rpm using a rotating homogenizer (Schuett Biotec, Cat# 3201011). Two consecutive centrifugation steps at 600xg for 5 min were conducted to remove nuclei. Mitochondrial fractions were pelleted at 8,000xg for 10 min at 4°C.  Sodium carbonate extraction of the ER fraction   Sodium carbonate extraction was performed to distinguish integral from peripheral ER-associated proteins. Sodium carbonate buffer (0.1 M, pH 11.0) was prepared freshly in water and adjusted to pH 11.0 with 0.1 M HCl. For the extraction, the supernatant obtained after mitochondrial isolation was centrifuged at 40,000 × g for 1 h to isolate the ER-enriched fraction. The resulting pellet was resuspended in 0.1 M sodium carbonate (pH 11.0) and incubated for 20 min on ice. Samples were then ultracentrifuged at 126,000xg for 30 min. Both the supernatant, containing carbonate-extracted peripheral proteins, and the pellet, containing integral membrane-associated proteins, were supplemented with sodium deoxycholate and subjected to TCA precipitation.  Pellet was resuspended in 30 µL 4%SDS in 100mM HEPES pH=8.5 buffer and subjected to SP3 digestion. Proteins were reduced (10 mM TCEP) and alkylated (20 mM CAA) for 45 min at 45°C in the dark. Samples were subjected to an SP3-based digestion 66. Washed SP3 beads (SP3 beads (Sera-Mag(TM) Magnetic Carboxylate Måodified Particles (Hydrophobic, GE44152105050250), Sera-Mag(TM) Magnetic Carboxylate Modified Particles (Hydrophilic, GE24152105050250) from Sigma Aldrich) were mixed equally, and 3 µL of bead slurry was added to each sample. Acetonitrile was added to a final concentration of 50% and washed twice using 70% ethanol (V = 200 µL) on a custom-made magnet. After a further acetonitrile wash (V = 200µL), 5 µL of digestion solution (10 mM HEPES-NaOH pH = 8.5 containing 0.5 µg Trypsin (Sigma, # T6567-1mg) and 0.5 µg LysC (Wako, # 129-02541) was added to each sample and incubated at 37°C overnight. Peptides were desalted on a magnet using 2 x 200 µL of acetonitrile. Peptides were eluted in 10 µL 5% (v/v) DMSO in LC-MS water (Sigma Aldrich, #900682) in an ultrasonic bath for 10 min and subjected to StageTip desalting using the SDB-RPS material (Affinisep, AttractSPE®Disks SDB-RP, #SPE-Disks-Bio-DVB-47.20) 67. Formic acid and acetonitrile were added to a final concentration of 2.5% (v/v) and 2% (v/v), respectively. Samples were stored at -20°C prior to LC-MS/MS analysis.",
+  "dataProcessingProtocol" : "SILAC-based subcellular fractionation  The Spectronaut (20.2.250922.92449) directDIA tool was used to analyse the acquired raw files. channel 2 (Arg6, Lys4) and channel 3 (Arg10, Lys8) were defined. The Uniprot human reference proteome UP000005640 was used (reviewed only). The option ‘exclude interference’ was enabled to exclude fragments with the same mass of different SILAC channels (e.g. co isolated b-ions). Otherwise, the default settings were utilized. The SILAC protein group ratio was then calculated by aggregating the precursor data to the mean of the log2 SILAC ratio at the elution group level and further calculating the median of the peptides log2 SILAC ratio to obtain the protein group H/L, H/M and M/L ratios. Intensities that were below 300 were replaced by NaN. The ratio distributions were then shifted to a median of 0. Significantly different protein groups were identified using a one-sample t-test on the log2 protein group SILAC ratio. The P values were adjusted using the Benjamini-Hochberg correction (adj. P value < 0.05) in the Instant Clue software.",
+  "projectTags" : [ ],
+  "keywords" : [ "Silac", "Carbonate extraction", "Er" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-11-17",
+  "publicationDate" : "2025-12-19",
+  "submitters" : [ {
+    "title" : "Mr",
+    "firstName" : "Hendrik",
+    "lastName" : "Nolte",
+    "identifier" : "123900106",
+    "affiliation" : "Max Planck Institute for Biology of Ageing, 50931 Cologne, Germany",
+    "email" : "h.nolte@age.mpg.de",
+    "country" : "Germany",
+    "orcid" : "",
+    "name" : "Hendrik Nolte",
+    "id" : "123900106"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Thomas",
+    "lastName" : "Langer",
+    "identifier" : "3319187",
+    "affiliation" : "Department Langer - Mitochondrial Proteostasis Max-Planck Institut für Altersforschung  Joseph-Stelzmann Str 9b 50931 Cologne, Germany",
+    "email" : "tlanger@age.mpg.de",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Thomas Langer",
+    "id" : "3319187"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003028",
+    "name" : "Orbitrap Exploris 480"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001327",
+    "name" : "Spectronaut"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000450",
+    "name" : "Data-independent acquisition"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "Germany" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Kroczek L, Nolte H, Lasarzewski Y, Agrawal I, Molinié T, Curbelo Piñero D, Lemke K, Rugarli E, Langer T. Stress adaptation of mitochondrial protein import by OMA1-mediated degradation of DNAJC15. Nat Struct Mol Biol. 2026 33(3):499-511",
+    "pubmedID" : 41760807,
+    "doi" : "10.1038/s41594-026-01756-0"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002864",
+    "name" : "No PTMs are included in the dataset"
+  } ],
+  "totalFileDownloads" : 36,
+  "otherOmicsLinks" : [ "pride.project:PXD070836", "pride.project:PXD056318", "pride.project:PXD061449", "pride.project:PXD072822", "pride.project:PXD061134", "pride.project:PXD061137", "pride.project:PXD061131", "pride.project:PXD061185", "pride.project:PXD061165" ]
+}

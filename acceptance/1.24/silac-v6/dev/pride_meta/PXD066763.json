@@ -1,0 +1,125 @@
+{
+  "accession" : "PXD066763",
+  "title" : "Stereo-random Oligonucleotides Enable Efficient Recruitment of ADAR in vitro and in vivo",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "We used our previously published isASO-ID protocol to identify binders for two different adenosine deaminases acting on RNA- (ADAR-) recruiting antisense oligonucleotides (ONs). The ONs differed in their phosphorothioate content and their RNA editing potency and efficiency through the recruitment of endogenous ADAR. We aimed to get a first insight into the protein interactions of this new ON class since ON toxicity is largely defined by the protein interactions. The results will help to understand class-specific mechanisms for ON toxicity and thus to design safer ON drugs.",
+  "sampleProcessingProtocol" : "Proximity biotinylation experiment. Cells were labeled for triple SILAC using DMEM containing light (Lys0/Arg0), medium (Lys4/Arg6) and heavy (Lys8/Arg10) amino acids. Cells were treated with ADAR recruiting oligonucleotides modified with a benzyl guanine moiety. For in situ experiments, Hela wildtype cells were fixed after oligonucleotide treatment with 3.7% formaldehyde (10 min, at r.t.), a recombinant biotin ligase (SNAP-BASU-His) was conjugated and biotinylation was induced by incubation in biotinylation buffer.  Lysates of three SILAC conditions were pooled (~1000 µg total) and biotinylated proteins were enriched on streptavidin magnetic sepharose. After elution, proteins were loaded on an 8-16% Tris-Glycine Mini Gel with 1x Lämmli. The gels were stained using Coomassie Stain for 2 h and destained by washing several times with water. Lanes of each sample were excised. The streptavidin band (running at ca. 17 kDa) was separated and measured independently. Gel pieces were digested in gel with trypsin, and desalted peptide mixtures were separated on an Easy-nLC 1200 coupled to a Q Exactive HF mass spectrometer as described previously with slight modifications: peptide mixtures were separated using a 57 minute segmented gradient of 10-33-50-90% of HPLC solvent B(80% acetonitrile in 0.1% formic acid) in HPLC solvent A (0.1% formic acid) at a flow rate of 200 nl/min. In each scan cycle, the 7 most intense precursor ions were sequentially fragmented using higher energy collisional dissociation fragmentation. In all measurements, sequenced precursor masses were excluded from further selection for 30 s. The target values for MS/MS fragmentation were 105 charges, and for the MS scan 3×106 charges.",
+  "dataProcessingProtocol" : "MS spectra were processed with MaxQuant software package version 2.5.0.0 with integrated Andromeda search engine. Database search was performed against a target-decoy Homo sapiens database obtained from Uniprot). In addition, data were searched against the sequence of SNAP-BASU-His. In database search, full trypsin digestion specificity was required and up to two missed cleavages were allowed. Carbamidomethylation of cysteine was set as fixed modification; protein N-terminal acetylation, and oxidation of methionine were set as variable modifications. Maximum allowed mass tolerance was set to 4.5 parts per million (ppm) for precursor ions and 20 ppm for fragment ions. The amino acids Lys4/Arg6 and Lys8/Arg10 were defined as medium and heavy labels, respectively. For protein group quantitation a minimum of two quantified peptides was required. Peptide, protein and modification site identifications were reported at a false discovery rate of 0.01, estimated by the target/decoy approach.",
+  "projectTags" : [ ],
+  "keywords" : [ "Antisense oligonucleotide", "Basu", "Drug protein interactome", "Rna editing", "Proximity biotinylation", "Biotin ligase", "Silac", "In situ biotinylation", "Adar-recruiting oligonucleotides" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-07-30",
+  "publicationDate" : "2025-07-31",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Mirita",
+    "lastName" : "Franz-Wachtel",
+    "identifier" : "111980178",
+    "affiliation" : "Proteome Center Tuebingen",
+    "email" : "mirita.franz@uni-tuebingen.de",
+    "country" : "Germany",
+    "orcid" : "",
+    "name" : "Mirita Franz-Wachtel",
+    "id" : "111980178"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Thorsten",
+    "lastName" : "Stafforst",
+    "identifier" : "3201126",
+    "affiliation" : "Interfaculty Institute of Biochemistry, University of Tübingen, Tübingen, Germany Gene and RNA Therapy Center (GRTC), Faculty of Medicine, University of Tübingen, Tübingen, Germany iFIT Cluster of Excellence (EXC2180) \"Image-Guided and Functionally Instructed Tumor Therapies, University of Tübingen, Tübingen, Germany",
+    "email" : "thorsten.stafforst@uni-tuebingen.de",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Thorsten Stafforst",
+    "id" : "3201126"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001911",
+    "name" : "Q Exactive"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000433",
+    "name" : "Affinity purification coupled with mass spectrometry proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "Germany" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000002",
+      "name" : "permanent cell line cell"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000002",
+    "name" : "Permanent cell line cell"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Pfeiffer LS, Merkle T, Vogel P, Jarmoskaite I, Geisinger JM, Latifi N, Herrera-Barrera M, Zhang F, Groß L, Schlitz C, Hofacker DT, Lochmann C, Fumagalli D, Gackstatter S, Deisling V, Kay MA, Li JB, Stafforst T. Stereo-random oligonucleotides enable efficient recruitment of ADAR in vitro and in vivo. Nat Commun. 2025 16(1):8849",
+    "pubmedID" : 41044092,
+    "doi" : "10.1038/s41467-025-64434-7"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00394",
+    "name" : "acetylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 153,
+  "otherOmicsLinks" : [ "geo:GSE303437" ]
+}

@@ -1,0 +1,146 @@
+{
+  "accession" : "PXD067091",
+  "title" : "Basement membrane turnover and circulating matrix biomarkers in kidney disease",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Chronic kidney disease (CKD) is characterised by kidney fibrosis and represents a major public health concern. Alport syndrome, a common monogenic cause of kidney failure caused by genetic variants in the type IV collagen genes COL4A3, COL4A4 or COL4A5, leads to abnormal basement membrane remodelling and kidney fibrosis. Understanding the dynamics and mechanisms of kidney matrix remodelling is crucial for directing emerging gene therapies and developing non-invasive biomarkers to detect and stage kidney fibrosis earlier, ultimately enabling risk stratification and timely intervention. To define the temporal and spatial dynamics of kidney matrix remodelling, we applied a multi-omics strategy in a Col4a5-/- mouse model of X-linked Alport syndrome, integrating stable isotope metabolic labelling, deep proteomic profiling, bulk RNA sequencing, super-resolution imaging, and bioinformatic prediction. Transcriptomic profiling identified enrichment of extracellular matrix degradation pathways and upregulation of matrix proteases. 13C-Lysine labelling coupled with mass spectrometry revealed altered abundance and accelerated turnover of basement membrane components in Alport kidneys. Super-resolution imaging confirmed spatial disorganisation of matrix proteins, supporting a loss of structural integrity. Using peptide location fingerprinting, we mapped damage modifications and predicted fragmentation in ~40 kidney matrix proteins, including collagens, laminins and nidogens. Targeted assays validated the presence of these predicted matrix fragments in serum from children with COL4A3–5 variants, demonstrating detectable alterations in circulating basement membrane peptides compared to healthy controls. These data define an uncoupling of matrix synthesis and degradation as a hallmark of Alport-associated kidney fibrosis. Our integrative approach establishes a framework for linking matrix proteolysis and basement membrane fragmentation with clinically accessible biomarkers of kidney matrix remodelling. The detection of circulating matrix fragments offers a promising non-invasive strategy to monitor basement membrane integrity and stage kidney fibrosis, with potential utility in both diagnosis and therapeutic response assessment in Alport syndrome and broader CKD contexts.",
+  "sampleProcessingProtocol" : "For the pulse-time experiments, wildtype mice were pulse-labelled with 13C-Lys (heavy diet) for 1-, 2, 4- or 8-weeks and were sacrificed at 22 weeks for tissue harvesting (see Figure 2B). For the Alport syndrome study, mice were fed either 4- or 8-week pulses of 13C-Lys diet and were sacrificed aged 16 weeks for tissue harvesting (see Figure 3A). Frozen-thawed kidneys were placed in a glass dish and cut into small pieces (<1mm3) and washed three times. To solubilise the kidney, 200l of SL-DOC buffer (1.1% (vol/vol) sodium dodecanoate; 0.3% (vol/vol) sodium deoxycholate; 25mM ammonium bicarbonate; 0.5mM dithiothreitol (DTT); protease and phosphate inhibitors as per manufacturer’s guidance; pH 7) was added to the kidney tissue along with six 1.6mm steel beads. Samples were homogenised at maximum speed for 5 minutes at 4oC. This sample was designated soluble fraction 1 (F1; cellular compartment). Remaining pellets were further solubilised using 75l of High Salt Buffer (3M sodium chloride (Sigma); 25mM DTT (Sigma); 25mM ammonium bicarbonate (Sigma), protease and phosphate inhibitors as per manufacturer’s guidance (Sigma); pH 7) and further homogenised using a bullet blender at maximum speed for an additional 5 minutes. Following centrifugation the pellets were sonicated in 300l of Lysis buffer (5% sodium dodecyl sulphate (Sigma); 50mM triethylammonium bicarbonate (TEAB) (Sigma); pH7) supplemented with protease and phosphatase inhibitors. To generate the matrix-enriched fraction 2 (F2; matrix compartment), the supernatants from the High Salt and Lysis buffer extractions were pooled.  Samples were reduced with DTT, alkylated with IAA and quenched with DTT. 50µg of protein from each sample was prepared in 5% SDS and acidified with H3PO4. 350µL binding buffer (90% methanol, 10% distilled water; 100mM TEAB) was added and the samples loaded onto an S-Trap plate (ProtiFi) according to the manufacturer’s protocol. Bound proteins were washed in Binding buffer and methyl tert-butyl ether (MTBE, Sigma), and then digested overnight at 37oC with 5µg of trypsin in Digestion buffer (50mM TEAB; 0.1% formic acid, FA, Sigma; at pH 8.5). Peptides were eluted from the column in Digestion buffer, 0.1% FA in distilled water, and finally with 0.1% FA, 30% acetonitrile in water. Peptides were desalted using Oligo R3 resin beads, according to the manufacturer’s protocol, in a 96-well, 0.2µm polyvinylidene fluoride  filter plate . The immobilised peptides were washed twice with 0.1% FA prior to elution in 2x 50µL 0.1% FA with 30% ACN, and lyophilisation using a speed-vac. Peptides were resuspended in 10µl 0.1% FA in 5% ACN. Liquid chromatography (LC) separation was performed on a Thermo RSLC system consisting of an NCP3200RS nano pump, WPS3000TPS autosampler and TCC3000RS column oven configured with buffer A as 0.1% (vol/vol) FA in water and buffer B as 0.1% (vol/vol) DA in ACN. The analytical column (Waters nanoEase M/Z Peptide CSH C18 Column, 130Å, 1.7µm, 75µm x 250mm) was kept at 35°C and at a flow rate of 300nL/minute for 8 minutes. The injection valve was set to load before a separation consisting of a 105-minute multistage gradient ranging from 2-65% of buffer B. The LC system was coupled to a Thermo Exploris 480 mass spectrometry system via a Thermo Nanospray Flex ion source. The nanospray voltage was set at 1900V and the ion transfer tube temperature set to 275°C. Data was acquired in a data-dependent manner using a fixed cycle time of 2 seconds, an expected peak width of 15 seconds and a default charge state of +2. Full mass spectra were acquired in positive mode over a scan range of 300 to 1750Th, with a resolution of 120000, a normalised automatic gain control (AGC) target of 300% and a maximum fill time of 25ms for a single microscan. Fragmentation data was obtained from signals with a charge state of +2 or +3 with an intensity over 5000 and they were dynamically excluded from further analysis for a period of 15 seconds after a single acquisition within a 10-ppm window. Fragmentation spectra were acquired with a resolution of 15000, a normalised collision energy of 30%, an AGC target of 300%, a first mass of 110Th, and a maximum fill time of 25ms for a single microscan. All data was collected in profile mode.",
+  "dataProcessingProtocol" : "Mass spectrometry analysis was carried out using a SILAC 1plex (Lys6) method in Proteome Discoverer (version 3.2) (Thermo Fisher Scientific). Carbamidomethylation of cysteine was selected as a fixed modification and variable modifications included oxidation of methionine, hydroxylation of proline and phosphorylation of threonine, serine, and tyrosine. A maximum of 2 missed cleavages per peptide was allowed. The minimum precursor mass was set to 350 Da with a maximum of 5000 Da. Precursor mass tolerance was set to 10 ppm, fragment mass tolerance was 0.02 Da and minimum peptide length was 6. Peptides were searched against the mouse Swiss-Prot database with additional TreEMBLl matrix protein sequences (unreviewed) using the SEQUEST HT search tool. Identified proteins were required to have a minimum false discovery rate (FDR) of 1% and at least 2 unique peptides. Known contaminants were removed. Abundance was calculated from the MS1 ion current peaks and combined for both heavy and light channels. Values were exported to Perseus (version 2.0.11.0) for further analysis, proteins were filtered for those with at least 3 calculated abundances, normalised by median subtraction (either to all proteins or, for F2, to matrisome proteins) and then missing data was imputed based on standard deviation. Heavy-to-light ratios were determined using the abundance of a protein detected in the heavy channel, containing 13C-lysine, compared to the light channel.",
+  "projectTags" : [ ],
+  "keywords" : [ "Ecm", "Kidney", "Alports", "Turnover" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-08-07",
+  "publicationDate" : "2026-05-21",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Anna",
+    "lastName" : "Hoyle",
+    "identifier" : "3331961",
+    "affiliation" : "University of Oxford",
+    "email" : "anna.hoyle@kennedy.ox.ac.uk",
+    "country" : "United Kingdom",
+    "orcid" : "",
+    "name" : "Anna Hoyle",
+    "id" : "3331961"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Rachel",
+    "lastName" : "Lennon",
+    "identifier" : "3237110",
+    "affiliation" : "Manchester Cell-Matrix Centre, Division of Cell-Matrix Biology and Regenerative Medicine, The University of Manchester",
+    "email" : "Rachel.Lennon@manchester.ac.uk",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Rachel Lennon",
+    "id" : "3237110"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003028",
+    "name" : "Orbitrap Exploris 480"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1000650",
+    "name" : "Proteome Discoverer"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000427",
+    "name" : "Top-down proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000652",
+    "name" : "Relative quantification"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "United Kingdom" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000671",
+      "name" : "kidney"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:10090",
+      "name" : "Mus musculus (Mouse)"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000408",
+      "name" : "disease"
+    },
+    "value" : [ {
+      "cvLabel" : "DOID",
+      "accession" : "DOID:10983",
+      "name" : "Alport syndrome"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:10090",
+    "name" : "Mus musculus (mouse)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000671",
+    "name" : "Kidney"
+  } ],
+  "diseases" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "DOID",
+    "accession" : "DOID:10983",
+    "name" : "Alport syndrome"
+  } ],
+  "references" : [ {
+    "pubmedID" : 0,
+    "doi" : "10.1016/J.CELREP.2026.117356"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00696",
+    "name" : "phosphorylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00399",
+    "name" : "iodoacetic acid derivatized residue"
+  } ],
+  "totalFileDownloads" : 0,
+  "otherOmicsLinks" : [ "arrayexpress:E-MTAB-15467" ]
+}

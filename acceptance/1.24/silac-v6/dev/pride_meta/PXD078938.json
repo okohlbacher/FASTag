@@ -1,0 +1,118 @@
+{
+  "accession" : "PXD078938",
+  "title" : "Agonist-Specific Modulation of the MyD88 Niche Governs Temporal Dynamics of Immune Responses",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Toll-like receptors (TLRs) are essential sentinels of innate immunity that detect pathogen-associated molecular patterns (PAMPs) and initiate downstream signaling cascades. Central to these pathways is the adaptor protein myeloid differentiation primary response 88 (MyD88), which functions as a pivotal hub coordinating early immune responses. Despite its importance, the temporal dynamics of MyD88-dependent signaling in response to distinct TLR agonists remain incompletely defined. In this study, we employed a systematic approach to dissect agonist-specific modulation of the MyD88 signaling niche in macrophages. Using a panel of canonical TLR ligands—lipopolysaccharide (LPS, TLR4), Pam3CysSerLys4 (P3C, TLR2/1), resiquimod (R848, TLR7/8), and polyinosinic-polycytidylic acid (poly(I:C), TLR3)—we demonstrate that different agonists drive unique temporal patterns of MyD88 engagement, resulting in distinct transcriptional programs and post-translational modifications. These findings reveal that MyD88 operates as a dynamic regulatory node whose functional output is shaped by the identity of the upstream agonist, thereby fine-tuning the magnitude and kinetics of innate immune activation.",
+  "sampleProcessingProtocol" : "Immortalized mouse macrophages (IMM) were cultured in SILAC-labeled cDMEM for six passages (>95% incorporation) using Light (Lys0/Arg0), Medium (Lys4/Arg6), and Heavy (Lys8/Arg10) conditions. Cells were stimulated with TLR agonists (LPS, R848, poly(I:C), or P3C) for 10–120 min, harvested, washed with PBS-EDTA, and combined into SILAC mixes (Mix 1: 0/10/60 min; Mix 2: 10/30/120 min). Lysates were prepared in MS-compatible lysis buffer with protease/phosphatase inhibitors and clarified by centrifugation. Immunoprecipitation was performed with anti-MyD88 or control IgG using protein A/G magnetic beads (Pierce MS-IP kit), and eluates were dried by vacuum centrifugation. Proteins were reduced with TCEP, alkylated with CAM, diluted, and digested overnight with trypsin. Peptides were acidified, centrifuged, desalted with C18 ZipTips, and dried prior to LC–MS/MS analysis.",
+  "dataProcessingProtocol" : "Raw MS/MS data were processed using Proteome Discoverer (Thermo Fisher Scientific, version 3.2) with the Sequest HT and Chimerys search engine. Spectra were searched against the UniProt Mus musculus reference proteome supplemented with common contaminants. Enzyme specificity was set to trypsin, allowing up to two missed cleavages. Precursor mass tolerance was set to 10 ppm and fragment mass tolerance to 0.02 Da. Carbamidomethylation of cysteine was set as a fixed modification, while oxidation of methionine and SILAC labels (Lys4/Arg6, Lys8/Arg10) were specified as variable modifications. Peptide-spectrum matches (PSMs) were validated using the Percolator node at a false discovery rate (FDR) of 1% at both peptide and protein levels. Reporter ion quantification was enabled for SILAC channels with normalization across samples. Protein groups were inferred using the parsimony principle, and only proteins identified with at least one unique peptide were retained. Quantitative values (Raw abundances) were exported for downstream statistical analysis.",
+  "projectTags" : [ ],
+  "keywords" : [ "Innate immunity", "Myddosome", "Toll-like receptors", "Myeloid differentiation primary response gene 88", "Interactome." ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-05-27",
+  "publicationDate" : "2026-08-13",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Aleksandra",
+    "lastName" : "Nita-Lazar",
+    "identifier" : "400162",
+    "affiliation" : "NIAID",
+    "email" : "nitalazarau@niaid.nih.gov",
+    "country" : "United States",
+    "orcid" : "",
+    "name" : "Aleksandra Nita-Lazar",
+    "id" : "400162"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "ALEKSANDRA",
+    "lastName" : "NITA-LAZAR",
+    "identifier" : "3473128",
+    "affiliation" : "NIH",
+    "email" : "NITALAZARAU@NIAID.NIH.GOV",
+    "country" : "",
+    "orcid" : "",
+    "name" : "ALEKSANDRA NITA-LAZAR",
+    "id" : "3473128"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003029",
+    "name" : "Orbitrap Eclipse"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1000650",
+    "name" : "Proteome Discoverer"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "United States" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    }, {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000235",
+      "name" : "macrophage"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:10090",
+      "name" : "Mus musculus (Mouse)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:10090",
+    "name" : "Mus musculus (mouse)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000235",
+    "name" : "Macrophage"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Saha S, Gillen J, Issara-Amphorn J, Verma R, Bhushan V, Bridgwater C, Jones S, Nita-Lazar A. Agonist-Specific Modulation of MyD88 Interactions Governs the Temporal Dynamics of Immune Responses. J Proteome Res. 2026 25(12):6697-6714",
+    "pubmedID" : 43124223,
+    "doi" : "10.1021/acs.jproteome.6c00480"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002864",
+    "name" : "No PTMs are included in the dataset"
+  } ],
+  "totalFileDownloads" : 0
+}

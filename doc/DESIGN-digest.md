@@ -547,6 +547,67 @@ so the check changed none. The false calls are MS1-pair calls: Lys8+Arg10 on fou
 for Lys4/Arg6 only (exact shift medians 8.0141 and 10.0083 Da; the truth may be wrong), and Lys4 on a label-free blank
 run at the decoy-ratio threshold. All nine recall misses are true pairs stopped by the y1 check.
 
+### Label report format 5 (development only: `FASTAG_LABEL_FORMAT=5`; the SILAC v6 candidate)
+
+`-label_format` and the code of formats 2-4 were removed in 1.21. The v6 candidate restores the 1.20 code
+(`src/SilacPairs.{h,cpp}`, the format-2 tag-end counts in `src/Digest*`) behind the environment variable
+`FASTAG_LABEL_FORMAT=5`, read only with `-label_out` (without it the variable is ignored with a warning; any other
+value too). Not an interface: no option, no GUI field, no help line; it may change or go without notice. Without
+the variable every output is byte-identical to the build without the code (checked against main on the 372 development runs
+below: `tags.tsv`, `label.tsv` and exit code equal on 358, the same refusal on 14; `tags.tsv` equal with the
+variable too). With it, `label.tsv` keeps every 1.21 row as a byte prefix
+and appends the `route` and `silac2` sections (format 2), the `ms1pair` section and the run section `silac5`.
+
+The rules are format 4's (above) with two changes, each a response to the v5 held-out result:
+
+- **(a) The y1 check reads high-resolution MS2 only, and both y1 ions confirm.** An MS2 of the heavy form read in an
+  ion trap (`ITMS`) does not vote; `<L>.y1_low_res` counts them. In v5 the two PXDs whose MS2 were read in an ion
+  trap (PXD068487, PXD066402) showed heavy and light y1 ions about equally often on light and heavy forms alike: at
+  20 ppm on an ion-trap spectrum a y1 match is noise. An MS2 of the heavy form that shows both y1 ions now confirms
+  (`<L>.y1_both`); v5 left it out. On a Q Exactive the isolation window often holds the light form as well, which
+  adds the light y1 (PXD066753 Seq76083, Arg6: 1,048 heavy-only, 1,133 light-only and 2,553 both; v5's confirming
+  share 0.48 failed the 0.5 floor, with both it is 0.76).
+- **(b) The shift check.** An MS1-pair call needs the pairs' median measured shift (`<L>.shift_median`) within
+  2 mDa of the label's exact mass (`<L>.shift_check` = `pass` or `fail`; no check without a measured shift). On the
+  development data the truth-present pairs lie within 1 mDa of the label but one (PXD066763 R01_A, Lys8, -4.1 mDa;
+  missed by v5 too); the false calls at the decoy-ratio threshold lie 3-9 mDa off (PXD084070 blank Lys4 +3.8 mDa).
+  A shift check on the median can only remove calls.
+
+The tag-end (heavy-only) path is format 4's. New rows: `<L>.y1_both`, `<L>.y1_low_res`, `<L>.shift_check` (format 5
+only). `FASTAG_SILAC3_SET` (development) also takes `shift_tol` (0 turns the shift check off), `y1_hires_only` and
+`y1_both_confirms` (0 or 1).
+
+(c), the third v5 response, is a truth rule (PREREG-silac-v6 draft, `acceptance/1.24/silac-v6/`): a label that a run's
+search could not see is not scored when the project's PRIDE metadata names it (PXD066402 names a Lys8/Arg10 medium
+that its search, Lys4/Arg6 only, could not see; v5 scored the four Lys8+Arg10 calls there as false).
+
+**Development evidence (in-sample; the used-up v3, v4 and v5 held-out sets, 372 of their 390 runs: every run but
+the 18 timsTOF label-free runs v5 could not read; no new PXD).** Truth: each set's frozen table brought to the v5
+rule; "v6-c" in addition does not score a label the run's search could not see when the PRIDE metadata names it.
+The frozen v5 binary (`-label_format 4`) reproduces the v5 held-out Orbitrap numbers exactly. Orbitrap, all three
+sets together, v5 rule (v6-c in brackets), format 4 -> format 5:
+
+| Measure | Format 4 (v5) | Format 5 |
+|---|---|---|
+| E1 recall | 125/134 | 133/134 |
+| E2 false-present | 10/739 (2/727) | 9/739 (1/727) |
+| E3 labelled runs correct (1.16 call: 12/55) | 53/55 | 54/55 |
+| E3 light-only false SILAC (1.16 call: 0) | 5/164 (1/160) | 4/164 (0/160) |
+
+On the v5 set alone: recall 35/44 -> 43/44; light-only false SILAC 5/124 -> 4/124 (v6-c: 1/120 -> 0/120). Of the
+nine v5 misses, (a) recovers all: seven by not counting ion-trap MS2 (PXD068487 x4, PXD067012 x2, PXD066402 T11),
+one by both y1 ions (PXD066753 Seq76083); (b) then loses one (PXD066763 R01_A Lys8, median 8.0101 Da; the run has
+Arg10 too; Arg10 pairs read two isotopes low, 10.0083 - 2 x 1.0034 = 8.0016 Da, would fall in the Lys8 window,
+not checked). (b)
+removes the blank run's Lys4 (PXD084070) and three label-free timsTOF Arg6 calls of the v4 set (PXD084776, medians
+6.0170-6.0174 Da). The four remaining light-only false calls are PXD066402's Lys8+Arg10 (medians 8.0141 and
+10.0083 Da), which v6-c does not score. v3 and v4 sets: no scored Orbitrap call changed. Ablations: (a) alone gives
+134/134 and keeps every false call of format 4; (b) alone keeps the nine misses. A decoy ratio of 3 instead of 2 (on top
+of format 5) removes the last false-present pair (PXD067415, Lys4 at ratio 2.4) but loses two Orbitrap and two
+timsTOF true pairs; it is not part of format 5. The shift check is a weak filter on random pairs (on the v5 set 180
+of 515 truth-absent Orbitrap labels fail it; the y1 check fails 251): it catches pairs of a nearby wrong mass, not
+noise.
+
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
 
 Input is the `-delta_out` histogram (0.0005 Da bins, local-max grouped), built whether or not
@@ -593,7 +654,7 @@ Input is the `-delta_out` histogram (0.0005 Da bins, local-max grouped), built w
 | `-digest_window` | 0.008 Da | advanced |
 | `-digest_background_share` | 0.05 | advanced; below 1 |
 | `-digest_silac_min` | 50 | advanced |
-| `-label_format` | 1 | experimental (1.17); 2 appends the route and silac2 sections to `-label_out` |
+| `-label_format` | 1 | 1.17-1.20 (formats 2-4); removed in 1.21. Development only: `FASTAG_LABEL_FORMAT=5` (environment variable, needs `-label_out`) |
 | `-label_call_min_tags` | 175 | removed in 1.14; no effect |
 | `-massgap_window`, `-massgap_window_da` | 0.02, 0.5 Da | advanced |
 | `-massgap_min_spectra`, `-massgap_min_share`, `-massgap_min_bin` | 20, 0.005, 2 | advanced |
@@ -602,8 +663,8 @@ Input is the `-delta_out` histogram (0.0005 Da bins, local-max grouped), built w
 | `-digest_quality <enzyme\|auto>` | empty (off) | experimental (1.13); requires `-digest_out` |
 
 `-digest_models`, `-digest_tag_min` and `-digest_background_share` without `-digest_out`,
-`-digest_window` without `-digest_out` or `-label_out`, and `-digest_silac_min` and `-label_format` without
-`-label_out` are ignored with a warning.
+`-digest_window` without `-digest_out` or `-label_out`, and `-digest_silac_min` and `FASTAG_LABEL_FORMAT=5`
+without `-label_out` are ignored with a warning.
 
 **`FASTAG_FULL_PRECISION=1`** (environment, not in `--help`): the tag TSV writes `nterm_mass`,
 `cterm_mass` and `evalue` in shortest round-trip form instead of 4 decimals and 6 significant digits,

@@ -1,0 +1,97 @@
+{
+  "accession" : "PXD065857",
+  "title" : "VAPA at the inner nuclear membrane affects nuclear lamins and nuclear morphology - RAPIDS12 experiment",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Vesicle-associated membrane protein–associated protein A (VAPA) is a protein of the endoplasmic reticulum (ER) and a component of several membrane contact sites (MCSs). We now show that VAPA also localizes to the inner nuclear membrane (INM), in close proximity to nuclear lamins, INM-proteins and nucleoporins. Using our proteomics approach RAPIDS (rapamycin- and APEX-dependent identification of proteins by SILAC), we identified several nuclear proximity partners of VAPA, including emerin, different LAP2 isoforms, lamin A/C and Nup153. Depletion of VAPA in various cellular systems resulted in reduced nuclear lamin levels and aberrant nuclear morphology including the formation of membrane invaginations and tunnels. Furthermore, histone acetylation levels were altered. Our data suggest that VAPA has distinct nuclear functions, in addition to its established role as an ER-organizer.",
+  "sampleProcessingProtocol" : "Samples were separated on 4-12% NuPAGE Novex Bis-Tris Minigels (Invitrogen, Carlsbad, California). Gels were stained with Coomassie Blue, and each lane sliced into 11-12 equidistant bands. After washing, gel slices were reduced with dithiothreitol (DTT), alkylated with 2-iodoacetamide and digested in-gel with trypsin (sequencing grade, Promega, Madison Wisconsin) overnight. The resulting peptide mixtures were then extracted, dried in a SpeedVac, reconstituted in 2% acetonitrile/0.1% formic acid/ (v/v) and analyzed by nanoLC-MS/MS on a hybrid quadrupole/orbitrap mass spectrometer (Q Exactive, Thermo Fisher Scientific, Dreieich, Germany) as described previously.",
+  "dataProcessingProtocol" : "Raw data were processed using MaxQuant Software version 1.5.7.4 (Max Planck Institute for Biochemistry, Martinsried, Germany). Proteins were identified against the human reference proteome (v2017.02) along with a set of common lab contaminants. The Arginine R10 and Lysine K8 labels including the ‘Re-quantify’ option were specified for relative protein quantitation. Perseus Software version 1.6.1.1 (Max Planck Institute for Biochemistry, Martinsried, Germany) was used for statistical evaluation of relative protein quantitation values and a two-sided Significance B test $ was performed using normalized log2 ratios. For the analysis, a Benjamini-Hochberg correction was applied and a threshold value of 0.05 was chosen.",
+  "projectTags" : [ ],
+  "keywords" : [ "Vapa", "Nuclear envelope", "Endoplasmic reticulum", "Nuclear tunnels", "Nucleus" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-07-07",
+  "publicationDate" : "2025-12-22",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Christof",
+    "lastName" : "Lenz",
+    "identifier" : "40140109",
+    "affiliation" : "Max Planck Institute for Biophysical Chemistry",
+    "email" : "christof.lenz@mpibpc.mpg.de",
+    "country" : "Germany",
+    "orcid" : "0000-0002-0946-8166",
+    "name" : "Christof Lenz",
+    "id" : "40140109"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Christof",
+    "lastName" : "Lenz",
+    "identifier" : "3179188",
+    "affiliation" : "Core Facility Proteomics, Department of Clinical Chemistry, University Medical Center Göttingen, Germany",
+    "email" : "christof.lenz@med.uni-goettingen.de",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Christof Lenz",
+    "id" : "3179188"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001911",
+    "name" : "Q Exactive"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "Germany" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ ],
+  "diseases" : [ ],
+  "references" : [ {
+    "pubmedID" : 0,
+    "doi" : "10.1242/JCS.264298"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002864",
+    "name" : "No PTMs are included in the dataset"
+  } ],
+  "totalFileDownloads" : 384,
+  "otherOmicsLinks" : [ "pride.project:PXD065852" ]
+}

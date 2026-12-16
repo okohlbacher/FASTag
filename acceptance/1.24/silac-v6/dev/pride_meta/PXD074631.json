@@ -1,0 +1,93 @@
+{
+  "accession" : "PXD074631",
+  "title" : "ATF4 coordinates amino acid and nucleotide synthesis with selective protein translation to ensure proper DNA replication timing in leukemia cells",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Proper timing of DNA replication relies on sufficient nucleotide pools and replication machinery.   The upstream regulatory programs that support the biomass production that is required for DNA replication, particularly in the accelerated growth setting of cancer, remain incompletely defined. Here we show that the transcription factor ATF4 coordinates amino acid and nucleotide metabolism with selective protein synthesis to ensure proper DNA replication initiation and timing in acute leukemia. Specifically, ATF4 promotes the expression of enzymes that biosynthesize amino acids required for nucleotide production and drive the transcription of tRNA charging enzymes that sustain translation of a subset of proteins involved in replication origin firing. Consequently, ATF4 inhibition limits nucleotide biosynthesis and replication machinery, thereby disrupting DNA replication timing and leading to leukemia cell differentiation and death.Our findings indicate that ATF4 coordinates metabolic and translational programs to maintain DNA replication fidelity in leukemia cells.",
+  "sampleProcessingProtocol" : "Proteomic analyses were performed at The Einstein Proteomics Core at the Albert Einstein College of Medicine. NOMO-1 cells expressing doxycycline inducible recombinant lentiviruses co-expressing RFP and shRNAs were induced with doxycycline for 48 hours for non-tracing, total steady-state polar metabolite analysis. For SILAC tracing experiments, NOMO-1 cells from each shRNA-condition were doxycycline induced for 12-hours followed by culture in lysine- and arginine-free RPMI-1640 media supplemented with 0.22 mM uniformly labeled U-13C-15N-lysine (ThermoFisher Scientific, L-Lysine-U13C6, U15N2, 88209) and 1.15 mM uniformly labeled U-13C-15N-arginine (ThermoFisher Scientific, L-Arginine-U13C6, U15N4, 89990) for 36 hours to reach isotopic steady-state. For serine tracing experiments, NOMO-1 cells from each shRNA-condition were doxycycline induced for 24-hours followed by culture in serine-free RPMI-1640 media supplemented with 0.29 mM uniformly labeled U-13C-serine (Cambridge Isotope Laboratories Inc., L-Serine-13C3, 99%, CLM-1574-H-PK) for 24 hours to reach isotopic steady-state. For each replicate, proteins were extracted from 3 million cells using protein lysis buffer solution containing 6M urea, 2M thiourea, 50 mM ammonium bicarbonate, and 1 X Halt Protease Inhibitor Cocktail (ThermoFisher Scientific, 78445) at pH 8. All protein samples were then digested with 5 mM dithiothreitol (DTT) for 1 hour at room temperature and 20 mM iodoacetamide for 30 minutes in the dark, followed by sequencing grade trypsin (Promega, V5111) at an approximate concentration of 1:50 enzyme:sample (w:w) overnight at room temperature. Prior to mass spectrometry analysis, samples were desalted using a 96-well plate filter (Orochem) packed with 1 mg of Oasis HLB C-18 resin (Waters). Briefly, the samples were resuspended in 100 µl of 0.1% TFA and loaded onto the HLB resin, which was previously equilibrated using 100 µl of the same buffer. After washing with 100 µl of 0.1% TFA, the samples were eluted with a buffer containing 70 µl of 60% acetonitrile and 0.1% TFA and then dried in a vacuum centrifuge. Samples were resuspended in 10 µl of 0.1% TFA and loaded onto a Dionex RSLC Ultimate 300 (Thermo Scientific), coupled online with an Orbitrap Fusion Lumos (Thermo Scientific). Chromatographic separation was performed with a two-column system, consisting of a C-18 trap cartridge (300 µm ID, 5 mm length) and a picofrit analytical column (75 µm ID, 25 cm length) packed in-house with reversed-phase Repro-Sil Pur C18-AQ 3 µm resin. Peptides were separated using a 120 min gradient from 4-30% buffer B (buffer A: 0.1% formic acid, buffer B: 80% acetonitrile + 0.1% formic acid) at a flow rate of 300 nl/min. The mass spectrometer was set to acquire spectra in a data-dependent acquisition (DDA) mode. Briefly, the full MS scan was set to 300-1200 m/z in the orbitrap with a resolution of 120,000 (at 200 m/z) and an AGC target of 5x10e5. MS/MS was performed in the ion trap using the top speed mode (2 secs), an AGC target of 1x10e4 and an HCD collision energy of 35.",
+  "dataProcessingProtocol" : "Proteome raw files were searched using MaxQuant (v2.0) (PMID: 27809316) using the SwissProt human database (updated June 2021). Search settings were kept as standard, with quantification multiplicity set as 2 (standard amino acids vs heavy labeled lysine and arginine using 13C and 15N). The search for total proteome included variable modification of N-terminal acetylation, and fixed modification of carbamidomethyl cysteine. Trypsin was specified as the digestive enzyme with up to 2 missed cleavages allowed. Mass tolerance was set to 10 pm for precursor ions and 0.2 Da for product ions. Peptide and protein false discovery rate was set to 1%. Following the search, data was processed as described by Aguilan et al. (PMID: 32968743). Briefly, proteins were log2 transformed, normalized by the average value of each sample and missing values were imputed using a normal distribution 2 standard deviations lower than the mean. Statistical regulation was assessed using heteroscedastic T-test (if p-value < 0.05).  Data distribution was assumed to be normal but this was not formally tested.",
+  "projectTags" : [ ],
+  "keywords" : [ "Proteomics", "Psilac", "Leukemia", "Atf4" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-02-19",
+  "publicationDate" : "2026-02-20",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Simone",
+    "lastName" : "Sidoli",
+    "identifier" : "27280100",
+    "affiliation" : "Albert Einstein College of Medicine",
+    "email" : "simone.sidoli@gmail.com",
+    "country" : "United States",
+    "orcid" : "0000-0001-9073-6641",
+    "name" : "Simone Sidoli",
+    "id" : "27280100"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Simone",
+    "lastName" : "Sidoli",
+    "identifier" : "3387198",
+    "affiliation" : "Department of Biochemistry, Albert Einstein College of Medicine, Bronx, NY 10461, United States",
+    "email" : "simone.sidoli@einsteinmed.edu",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Simone Sidoli",
+    "id" : "3387198"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002732",
+    "name" : "Orbitrap Fusion Lumos"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "United States" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Huhn JM, Valin L, Basse M, Sokei J, Gabriel N, Martinez E, Kanefsky JS, Stransky S, Dorrance A, Garzon R, Di Marcantonio D, Skorski T, Goldman AR, Tang HY, Cortellazzi S, di Martino O, Krais J, Sidoli S, Ferraro F, Wiest DL, Sykes SM. ATF4 coordinates amino acid and nucleotide synthesis with selective protein translation to ensure proper DNA replication timing in leukemia cells. Nat Commun. 2026 17(1):7760",
+    "pubmedID" : 42321188,
+    "doi" : "10.1038/s41467-026-74324-1"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002864",
+    "name" : "No PTMs are included in the dataset"
+  } ],
+  "totalFileDownloads" : 15,
+  "otherOmicsLinks" : [ "bioproject:PRJNA1462062" ]
+}

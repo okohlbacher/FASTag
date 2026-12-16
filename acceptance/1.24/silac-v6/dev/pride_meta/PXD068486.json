@@ -1,0 +1,151 @@
+{
+  "accession" : "PXD068486",
+  "title" : "Interactomics analysis of SLAP in colorectal cancer cells",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "The mechanistic target of rapamycin complex 2 (mTORC2) signaling pathway, which regulates cell growth and migration, exhibits oncogenic function in colorectal cancer (CRC). mTORC2 signaling is primarily activated by a complex assembly of mTOR, RICTOR, SIN1, and mLST8, but how dysregulation of this mechanism contributes to its oncogenic function remains elusive. Here, we show that the Src-Like Adaptor Protein (SLAP), a negative regulator of tyrosine kinase signaling receptors, controls mTORC2 integrity to mediate its tumor-suppressive function in CRC. Mechanistically, SLAP interacts with mLST8 and facilitates its non-degradative ubiquitination at lysines 86 and 215, thereby reducing mTORC2 integrity and mTORC2-AKT signaling. The E3 ubiquitin ligase UBE3C was identified as a novel SLAP interactor involved in this ubiquitination process. Functionally, SLAP inhibition of CRC cell growth and invasion was dependent upon mTORC2 signaling inhibition. In immunodeficient mice CRC xenografts, SLAP depletion enhanced mTORC2 activity and sensitized CRC cells to mTOR catalytic inhibitors. Together, our findings reveal a previously unrecognized SLAP–UBE3C–mLST8 axis that regulates mTORC2 integrity and suggest a potential therapeutic avenue for targeting mTORC2 in CRC.",
+  "sampleProcessingProtocol" : "SILAC-based interactomic analysis were performed as described in 29. Briefly, SW620 cells were cultured in SILAC DMEM (Pierce) without Lysine (Lys) and Arginine (Arg) and supplemented with 4mM L-glutamine, 10% dialyzed FBS (Invitrogen), 0.084g/l Arg and 0.146g/l Lys. Heavy (13C615N4-Arg and 13C615N2-Lys, from EurisoTop) or unlabeled amino acids (light Arg and Lys, from Sigma Aldrich) were used. After 3 weeks of metabolic labeling, cells were lysed in lysis buffer. Heavy and light lysates (30 mg of protein) were mixed and immunoprecipitated with anti-Flag M2 agarose overnight at 4°C. Peptides obtained after digestion of IP were analyzed using a LTQ orbitrap system coupled with a U3000 nano HPLC. Samples were desalted and pre-concentrated on-line on a Pepmap® precolumn (0.3 mm x 10 mm). A gradient consisting of 2-40% B for 60 min (A = 0.1% formic acid ; B = 0.1 % formic acid in 80% acetonitrile) at 300 nl/min was used to elute peptides from the capillary reverse-phase column (0.075 mm x 250 mm; Pepmap®, ThermoFisherScientific), fitted with a stainless steel emitter (Thermo Sientific). Spectra were acquired with the instrument operating in the data-dependent acquisition mode throughout the HPLC gradient. MS scans were acquired with the orbitrap. Peptides were fragmented and analyzed uin the ion trap. Peptide fragmentation was performed using nitrogen gas on the most abundant and at least doubly charged ions detected in the initial MS scan and a dynamic exclusion time of 30s.",
+  "dataProcessingProtocol" : "Analysis was performed with the MaxQuant software (version 2.0.3.0). All MS/MS spectra were searched using Andromeda against a decoy database consisting of a combination of the Homo sapiens reference proteome (release 2024_01 www.uniprot.org) and of 250 classical contaminants, containing forward and reverse entities. A maximum of two missed cleavages was allowed. The search was performed with oxidation (M) and acetyl (protein N-term) as variable modifications, and carbamidomethyl (C) as fixed modification. FDR was set at 0.05 for peptides and proteins, and the minimum peptide length was 7.",
+  "projectTags" : [ ],
+  "keywords" : [ "Human", "Cancer", "Silac", "Colon" ],
+  "doi" : "10.6019/PXD068486",
+  "submissionType" : "COMPLETE",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-09-18",
+  "publicationDate" : "2026-03-11",
+  "submitters" : [ {
+    "title" : "Mr",
+    "firstName" : "Functional Proteomics Platform",
+    "lastName" : "FPP",
+    "identifier" : "2260772",
+    "affiliation" : "FPP CNRS",
+    "email" : "contact@fpp.cnrs.fr",
+    "country" : "France",
+    "orcid" : "",
+    "name" : "Functional Proteomics Platform FPP",
+    "id" : "2260772"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Serge",
+    "lastName" : "ROCHE",
+    "identifier" : "3269148",
+    "affiliation" : "CRBM institute, UMR5237 CNRS, France",
+    "email" : "Serge.roche@crbm.cnrs.fr",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Serge ROCHE",
+    "id" : "3269148"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001910",
+    "name" : "LTQ Orbitrap Elite"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1000556",
+    "name" : "LTQ Orbitrap XL"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000433",
+    "name" : "Affinity purification coupled with mass spectrometry proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "France" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000408",
+      "name" : "disease"
+    },
+    "value" : [ {
+      "cvLabel" : "DOID",
+      "accession" : "DOID:219",
+      "name" : "colon cancer"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "DOID",
+    "accession" : "DOID:219",
+    "name" : "Colon cancer"
+  } ],
+  "references" : [ {
+    "referenceLine" : "Mevizou R, Naim D, Cauchois F, Naudin C, Greaves G, Espie K, Felipe B, Simon V, Boublik Y, Nguyen J, Urbach S, Roche S, Sirvent A. SLAP controls mTORC2 integrity via UBE3C-mediated non-degradative mLST8 ubiquitination to suppress colorectal tumorigenesis. Cell Death Differ. 2025",
+    "pubmedID" : 41398047,
+    "doi" : "10.1038/s41418-025-01633-1"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00582",
+    "name" : "6x(13)C",
+    "value" : "2x(15)N labeled L-lysine"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00587",
+    "name" : "6x(13)C",
+    "value" : "4x(15)N labeled L-arginine"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 46,
+  "botCount" : 0,
+  "hubCount" : 46,
+  "organicCount" : 0
+}

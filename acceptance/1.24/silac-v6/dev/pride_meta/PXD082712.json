@@ -1,0 +1,135 @@
+{
+  "accession" : "PXD082712",
+  "title" : "Induced degradation of Ufd1 reveals regulation of cohesin by the VCP/p97Ufd1-Npl4 complex",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "The AAA ATPase VCP/p97 has emerged as a critical regulator of ubiquitin and chromatin-associated processes but progress in understanding has been hampered by the complexity of p97 functions and the various p97 cofactors involved. Here, we combined ubiquitin profiling with acutely induced degradation of the Ufd1 subunit of the p97 ubiquitin adapter, Ufd1-Npl4, in human cells. We identified a set of chromatin regulators, HUS1, XRCC1, MORF4L1, and the cohesin subunit RAD21 as targets of p97Ufd1-Npl4. We find that RAD21 is ubiquitylated and targeted by p97Ufd1-Npl4 specifically in S phase to remove a subpopulation of cohesin from chromatin. Acute degradation of Ufd1 in S phase, after replication licensing is completed, impedes replication and leads to replication-associated DNA damage. Our findings suggest that a fraction of cohesin rings need to be removed by p97Ufd1-Npl4 from DNA to allow unhindered replication and reveal a critical function of p97 that ensures genome stability",
+  "sampleProcessingProtocol" : "For SILAC labeling, cells were cultured in media containing either L-arginine and L-lysine or (13C6,15N4) L-arginine and (13C6,15N2) L-lysine (Cambridge Isotope Laboratories). Cells were seeded in four 150-mm dishes per sample. Cells were lysed in modified RIPA buffer (50 mM Tris, pH 7.5, 150 mM NaCl, 1 mM EDTA, 1% NP-40, 0.1% sodium deoxycholate) supplemented with inhibitors (complete protease inhibitor cocktail, 1 mM sodium orthovanadate, 5 mM β-glycerophosphate, 5 mM sodium fluoride, 10 mM N-ethylmaleimide). Lysates were incubated for 15 min and chromatin-bound proteins were extracted with NaCl (final concentration 500 mM) followed by sample sonication using a Branson Sonifier (3 × 30s, output setting 1, on ice). Lysates were clarified (16,000 × g, 15 min, 4 °C), and protein concentration was determined by Bradford assay. SILAC-labeled extracts were combined in a 1:1 ratio prior to downstream processing. Protein lysates were precipitated with a fourfold excess of ice-cold acetone overnight and pelleted (1,000 × g, 5 min). Pellets were air-dried and resuspended in 6 M urea/2 M thiourea buffered with 10 mM HEPES (pH 8.0). Proteins were reduced by 1 mM DTT for 45 min and alkylated with 5.5 mM chloroacetamide for 30 min at room temperature. Digestion was performed overnight at room temperature with trypsin (1:100 enzyme:protein). Reactions were quenched with 0.5% TFA. Peptides were clarified by centrifugation (4,000 × g, 10 min, 4 °C), desalted using Sep-Pak C18 cartridges (Waters), eluted with 50% acetonitrile, and dried by SpeedVac prior to enrichment. Desalted peptides were incubated with 80 μL diglycine-lysine (K-ε-GG) antibody resin (Cell Signaling Technology) for 4 h or overnight at 4 °C with rotation (Wagner et al., 2011). Beads were washed three times with IAP buffer (50 mM MOPS/NaOH pH 7.2, 1000 mM Na2HPO4, 50 mM NaCl) and three times with water. Enriched peptides were eluted with 0.15% TFA and separated into six fractions by micro-SCX. SCX tips were assembled using six disks from 47 mm cation exchange extraction disks were cut with a 17-gauge Hamilton syringe and placed into a 200 μL pipette tip. Micro-SCX tips were equilibrated with 50 μl of methanol, SCX elution buffer pH 4, SCX elution buffer pH 11, and 100 μl of SCX wash buffer by centrifugation at 500 x g. Acidified samples (pH < 2) were loaded on micro-SCX tips by centrifugation at 500 x g and fractionated by eluting with 100 μl of SCX elution buffers at 500 x g from lowest to highest pH (pH of SCX-buffers: 4.0 / 5.0 / 6.0 / 7.0 / 8.5 / 11.0). ACN was removed by vacuum centrifugation for 20 minutes at 45 °C and eluates were subsequently desalted by C18 StageTipping prior to LC-MS/MS analysis. Liquid chromatography–tandem mass spectrometry (LC–MS/MS) analysis was performed using an EASY-nLC 1200 liquid chromatography system coupled to an Orbitrap Exploris 480 mass spectrometer. Peptides were separated on a 55 cm analytical column with an inner diameter of 75 µm using a 90 min gradient from 2.4% to 32% acetonitrile (ACN). Full MS spectra were acquired over an m/z range of 300–1650 at a resolution of 60,000. The full MS target value was set to 300%, with a maximum injection time of 40 ms. Data-dependent MS/MS (ddMS2) acquisition was performed using a top-15 method, in which the 15 most intense precursor ions were selected for fragmentation. MS/MS spectra were acquired at a resolution of 15,000 with a normalized collision energy (NCE) of 30%. The MS/MS target value was set to 100%, with a maximum injection time of 40 ms. Precursor ions were isolated using a 1.4 m/z isolation window.",
+  "dataProcessingProtocol" : "Raw files from SILAC-labeled ubiquitin remnant-enriched samples were analyzed using MaxQuant with multiplicity set to 2 (Lys0/Arg0 and Lys8/Arg10). The human UniProt reference proteome was used as the search database. Trypsin/P was specified as the enzyme, allowing up to two missed cleavages. Carbamidomethylation of cysteine was set as a fixed modification, while methionine oxidation, N-terminal acetylation, and GlyGly-lysine (K-ε-GG) were included as variable modifications. Peptide tolerance was 20 ppm for the first search and 4.5 ppm for the main search. Both peptide and protein FDR were controlled at 1%. SILAC quantification was performed using MaxQuant’s built-in normalization, and heavy/light ratios were calculated at the peptide level and collapsed to protein groups. Processed data were analyzed in R (4.4.2). The identified protein groups were filtered for potential contaminants, reverse-identified peptides, and localization probability (>75%). The p-values were calculated by a moderated t-test using the limma package (Ritchie et al., 2015). For downstream analysis, only regulated ubiquitylation sites with p-value <0.05 were considered significant.",
+  "projectTags" : [ ],
+  "keywords" : [ "Dna damage", "Replication", "Ubiquitin", "Vcp", "Cohesin" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-08-17",
+  "publicationDate" : "2026-08-31",
+  "submitters" : [ {
+    "title" : "Professor",
+    "firstName" : "Petra",
+    "lastName" : "Beli",
+    "identifier" : "1760101",
+    "affiliation" : "Institute of Molecular Biology (IMB), Mainz, Germany",
+    "email" : "p.beli@imb-mainz.de",
+    "country" : "Germany",
+    "orcid" : "0000-0001-9507-9820",
+    "name" : "Petra Beli",
+    "id" : "1760101"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Petra",
+    "lastName" : "Beli",
+    "identifier" : "3535184",
+    "affiliation" : "Institute of Molecular Biology (IMB), Ackermannweg 4, 55128 Mainz",
+    "email" : "p.beli@imb-mainz.de",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Petra Beli",
+    "id" : "3535184"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003028",
+    "name" : "Orbitrap Exploris 480"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "Germany" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    }, {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000066",
+      "name" : "epithelial cell"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000408",
+      "name" : "disease"
+    },
+    "value" : [ {
+      "cvLabel" : "DOID",
+      "accession" : "DOID:2893",
+      "name" : "cervix carcinoma"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000066",
+    "name" : "Epithelial cell"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "DOID",
+    "accession" : "DOID:2893",
+    "name" : "Cervix carcinoma"
+  } ],
+  "references" : [ {
+    "referenceLine" : "Munro D, Reinders M, Pravi A, van den Boom J, Gahlot P, Isaakova E, Oliveira CA, Boos D, Beli P, Meyer H. Induced degradation of Ufd1 reveals regulation of cohesin by the VCP/p97&lt;sup&gt;Ufd1-Npl4&lt;/sup&gt; complex. Life Sci Alliance. 2026 9(11):e202603698",
+    "pubmedID" : 42692794,
+    "doi" : "10.26508/lsa.202603698"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00492",
+    "name" : "ubiquitination signature dipeptidyl lysine"
+  } ],
+  "totalFileDownloads" : 0
+}

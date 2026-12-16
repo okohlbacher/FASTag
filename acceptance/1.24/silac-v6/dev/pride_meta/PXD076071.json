@@ -1,0 +1,110 @@
+{
+  "accession" : "PXD076071",
+  "title" : "Cell size-dependent mRNA transcription drives proteome remodeling",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Increasing cell size drives proteomic changes that impact cell physiology. However, the molecular basis of size-dependent proteome remodeling has remained unclear. Here, we develop an inducible Cyclin D1 expression system in human cells to generate populations of proliferating cells spanning over a two-fold size range. We use this genetic system to make comprehensive genome-wide measurements of mRNA and protein concentrations and stability. We find that protein and mRNA turnover rates are weakly related to cell size, but that mRNA concentrations are strongly size-dependent. This establishes that transcriptional regulation is the basis of proteome remodeling. Live-cell imaging of endogenous mRNAs using MS2 fluorescent protein binding motifs is used to measure how transcriptional dynamics change with cell size. Larger cells prolong transcriptional bursts and shorten inactive periods between bursts but maintain similar burst amplitudes to achieve transcriptional scaling. Taken together, our results show how transcription is modulated by cell size to remodel the proteome and alter cell physiology.",
+  "sampleProcessingProtocol" : "cells were trypsinized and pelleted by centrifugation at 1000xG for 5 minutes and lysed for 30 minutes on ice in RIPA lysis buffer (Abcam; ab156034) with a protease and phosphatase inhibitor cocktail (Thermo Scientific; 78440). Lysates were cleared by centrifugation at 16000xG for 10 minutes at 4℃. Samples were then denatured by 1% SDS, reduced with 5mM DTT, alkylated with 10mM iodoacetamide, then precipitated with three volumes of 50% acetone and 50% ethanol. Proteins were solubilized with 2M urea, 50 mM Tris-HCl, pH 8.0, and 150mM NaCl, then digested with TPCK-treated trypsin (50:1) overnight at 37℃. Following digestion, peptides were acidified with trifluoroacetic acid and desalted with Sep-Pak 50mg C18 columns (Sep-Pak; WAT054955). The columns were pre-conditioned with 80% acetonitrile and 0.1% acetic acid, and washed with 0.1% trifluoroacetic acid. After loading the peptides, the columns were then washed with 0.1% acetic acid and eluted with 80% acetonitrile and 0.1% acetic acid. The eluents were dried in a concentrator at 45℃.",
+  "dataProcessingProtocol" : "All raw files were searched using the Andromeda engine embedded in MaxQuant (v2). Reporter ion MS3 search was conducted using TMT10-plex settings. Variable modifications were oxidation (M) and protein N-terminal acetylation. For pulse SILAC experiments, carbamidomethyl (C) was a fixed modification. The number of modifications per peptide was capped at five. Digestion was tryptic (proline-blocked). Database search used the UniProt Human proteome. The minimum peptide length was 7 amino acids. 1% FDR was determined using a reverse decoy proteome.  Peptides were first filtered out for decoy and contaminants. Each TMT channel was normalized by the total intensity in all TMT channels that were loaded together. Any peptides with the resulting ratio values 0 or less were filtered out. Each peptide intensity was normalized by the mean of all peptide intensities in each TMT channel. This value was used as a measure of relative concentration of the peptide in the given TMT channel. To get the change in relative concentration of the peptide with cell size, we transformed the concentration values of the peptide and the respective originating cell’s volumetric mean-normalized measurements by log2. We then drew a linear regression line using np.polyfit and obtained the slope value for that peptide. To find the change in concentration of a protein with cell size increase, the slope values for all peptides matching to that protein were averaged. Only proteins with at least two unique peptide matches were carried forward for further analysis. Peptides were differentiated by their modified sequence, charge, fraction of loading, and leading razor protein.",
+  "projectTags" : [ ],
+  "keywords" : [ "Transcription", "Protein turnover", "Cell size", "Size scaling" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-03-24",
+  "publicationDate" : "2026-04-03",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Michael",
+    "lastName" : "Lanz",
+    "identifier" : "2477996",
+    "affiliation" : "Stanford University",
+    "email" : "mikelanz@stanford.edu",
+    "country" : "United States",
+    "orcid" : "",
+    "name" : "Michael Lanz",
+    "id" : "2477996"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Jan",
+    "lastName" : "Skotheim",
+    "identifier" : "3405170",
+    "affiliation" : "Department of Biology, Stanford University",
+    "email" : "skotheim@stanford.edu",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Jan Skotheim",
+    "id" : "3405170"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002732",
+    "name" : "Orbitrap Fusion Lumos"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "United States" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000066",
+      "name" : "epithelial cell"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000066",
+    "name" : "Epithelial cell"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "You DS, Bohrer CH, Rumde PH, Sanidas I, Swaffer MP, Larson DR, Elias JE, Lanz MC, Skotheim JM. Cell size-dependent mRNA transcription drives proteome remodeling. Cell Rep. 2026 45(6):117488",
+    "pubmedID" : 42275220,
+    "doi" : "10.1016/j.celrep.2026.117488"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002864",
+    "name" : "No PTMs are included in the dataset"
+  } ],
+  "totalFileDownloads" : 0,
+  "otherOmicsLinks" : [ "geo:GSE326081", "geo:GSE325723" ]
+}
