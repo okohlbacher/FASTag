@@ -116,50 +116,58 @@ function Invoke-UserCli([string]$exe, [string[]]$argv, [string]$cwd, [int]$secon
 function Test-Arm64 { return (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -eq 12 }
 
 # Screenshots: the whole desktop (what a user sees) and the window alone
-# (PrintWindow, also when covered).
+# (PrintWindow, also when covered). Only the user32 calls are compiled (no
+# System.Drawing types in C#, so the same code builds in Windows PowerShell
+# 5.1 and PowerShell 7); the drawing is done here.
 function Initialize-Shots {
-  if ('FastagShot' -as [type]) { return }
   Add-Type -AssemblyName System.Drawing
   Add-Type -AssemblyName System.Windows.Forms
-  Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms -TypeDefinition @'
+  if ('FastagWin' -as [type]) { return }
+  Add-Type -TypeDefinition @'
 using System;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
-public static class FastagShot {
+public static class FastagWin {
   [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
-  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
-  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
   public static void Aware() { try { SetProcessDPIAware(); } catch { } }
-  public static string Desktop(string path) {
-    Aware();
-    Rectangle b = System.Windows.Forms.SystemInformation.VirtualScreen;
-    using (var bmp = new Bitmap(b.Width, b.Height))
-    using (var g = Graphics.FromImage(bmp)) {
-      g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
-      bmp.Save(path, ImageFormat.Png);
-    }
-    return b.Width + "x" + b.Height + " at " + b.Left + "," + b.Top;
-  }
-  public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top }; }
-  public static bool Window(IntPtr h, string path) {
-    Aware();
-    RECT r; if (!GetWindowRect(h, out r)) return false;
-    int w = r.Right - r.Left, ht = r.Bottom - r.Top; if (w <= 0 || ht <= 0) return false;
-    using (var bmp = new Bitmap(w, ht))
-    using (var g = Graphics.FromImage(bmp)) {
-      IntPtr dc = g.GetHdc(); bool ok = PrintWindow(h, dc, 2); g.ReleaseHdc(dc);
-      if (ok) bmp.Save(path, ImageFormat.Png);
-      return ok;
-    }
-  }
+  public static int[] Rect(IntPtr h) { RECT r; if (!GetWindowRect(h, out r)) return new int[] { 0, 0, 0, 0 }; return new int[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top }; }
 }
 '@
+}
+function Save-Desktop([string]$path) {
+  Initialize-Shots
+  [FastagWin]::Aware()
+  $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
+  $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  try {
+    $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $b.Size)
+    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+  } catch {
+    Write-Host "::warning::desktop screenshot $(Split-Path -Leaf $path) failed: $($_.Exception.Message)"
+  } finally { $g.Dispose(); $bmp.Dispose() }
+  return "$($b.Width)x$($b.Height) at $($b.Left),$($b.Top)"
+}
+function Save-Window([IntPtr]$h, [string]$path) {
+  Initialize-Shots
+  [FastagWin]::Aware()
+  $r = [FastagWin]::Rect($h)
+  if ($r[2] -le 0 -or $r[3] -le 0) { return $false }
+  $bmp = New-Object System.Drawing.Bitmap $r[2], $r[3]
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  try {
+    $dc = $g.GetHdc()
+    $ok = [FastagWin]::PrintWindow($h, $dc, 2)
+    $g.ReleaseHdc($dc)
+    if ($ok) { $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Png) }
+    return $ok
+  } finally { $g.Dispose(); $bmp.Dispose() }
 }
 
 switch ($Phase) {
@@ -227,7 +235,7 @@ switch ($Phase) {
     foreach ($f in @('fastag.exe', 'uninstall.exe', 'resources\fastag\bin\FASTag.exe')) { $rec.authenticode[$f] = "$((Get-AuthenticodeSignature (Join-Path $s.dir $f)).Status)" }
     Summary "- Authenticode: $(($rec.authenticode.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')"
     Initialize-Shots
-    [FastagShot]::Aware()
+    [FastagWin]::Aware()
     $scr = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds.Width)x$($_.Bounds.Height)$(if ($_.Primary) { ' primary' })" })
     $rec.screens = $scr
     $rec.os = "$((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
@@ -265,7 +273,7 @@ switch ($Phase) {
         $p = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $app } | Select-Object -First 1
       }
     }
-    if (-not $p) { [FastagShot]::Desktop((Join-Path $Screens 'no-process.png')) | Out-Null; Fail 'the shortcut started no FASTag process' }
+    if (-not $p) { Save-Desktop ((Join-Path $Screens 'no-process.png')) | Out-Null; Fail 'the shortcut started no FASTag process' }
     $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)" -ErrorAction SilentlyContinue
     $rec.pid = $p.ProcessId; $rec.parent = $(if ($parent) { $parent.Name } else { '(gone)' }); $rec.commandLine = $p.CommandLine
     $rec.processSeconds = [math]::Round($t.Elapsed.TotalSeconds, 1)
@@ -279,19 +287,19 @@ switch ($Phase) {
       if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $proc.MainWindowTitle) { break }
       Start-Sleep -Milliseconds 250
     }
-    if ($proc.HasExited) { [FastagShot]::Desktop((Join-Path $Screens 'exited.png')) | Out-Null; Fail ("FASTag exited 0x{0:X8} before it showed a window" -f $proc.ExitCode) }
+    if ($proc.HasExited) { Save-Desktop ((Join-Path $Screens 'exited.png')) | Out-Null; Fail ("FASTag exited 0x{0:X8} before it showed a window" -f $proc.ExitCode) }
     $h = $proc.MainWindowHandle
-    if ($h -eq [IntPtr]::Zero) { [FastagShot]::Desktop((Join-Path $Screens 'no-window.png')) | Out-Null; Show-Procs $s.dir; Fail "no main window within $WindowSeconds s" }
+    if ($h -eq [IntPtr]::Zero) { Save-Desktop ((Join-Path $Screens 'no-window.png')) | Out-Null; Show-Procs $s.dir; Fail "no main window within $WindowSeconds s" }
     $rec.windowSeconds = [math]::Round($t.Elapsed.TotalSeconds, 1)
     $rec.title = $proc.MainWindowTitle
-    $rec.visible = [FastagShot]::IsWindowVisible($h); $rec.minimized = [FastagShot]::IsIconic($h)
-    $rec.rect = [FastagShot]::Rect($h)
-    try { $rec.windowDpi = [FastagShot]::GetDpiForWindow($h) } catch { $rec.windowDpi = 'n/a' }
+    $rec.visible = [FastagWin]::IsWindowVisible($h); $rec.minimized = [FastagWin]::IsIconic($h)
+    $rec.rect = [FastagWin]::Rect($h)
+    try { $rec.windowDpi = [FastagWin]::GetDpiForWindow($h) } catch { $rec.windowDpi = 'n/a' }
     Summary ("- launch through the Start-menu shortcut ({0}): process after {1} s (parent {2}), window '{3}' after {4} s, visible {5}, at {6} ({7} dpi)" -f $rec.via, $rec.processSeconds, $rec.parent, $rec.title, $rec.windowSeconds, $rec.visible, ($rec.rect -join ','), $rec.windowDpi)
     if ($rec.title -notmatch 'FASTag') { Write-Host "::error::the main window is titled '$($rec.title)'" }
-    [FastagShot]::SetForegroundWindow($h) | Out-Null
+    [FastagWin]::SetForegroundWindow($h) | Out-Null
     Start-Sleep -Milliseconds 500
-    $rec.desktopShot = [FastagShot]::Desktop((Join-Path $Screens '1-window.png'))
+    $rec.desktopShot = Save-Desktop ((Join-Path $Screens '1-window.png'))
     # "FASTag ready": the WebView rendered the app and its CLI probe passed.
     # Chromium builds its UI Automation tree once a client asks.
     $ready = $null
@@ -317,8 +325,8 @@ switch ($Phase) {
     $rec.readySeconds = if ($ready) { [math]::Round($t.Elapsed.TotalSeconds, 1) } else { $null }
     $rec.ready = "$ready"
     Start-Sleep -Milliseconds 500
-    $rec.desktopShot2 = [FastagShot]::Desktop((Join-Path $Screens '2-ready.png'))
-    $rec.windowShot = [FastagShot]::Window($h, (Join-Path $Screens '3-window-only.png'))
+    $rec.desktopShot2 = Save-Desktop ((Join-Path $Screens '2-ready.png'))
+    $rec.windowShot = Save-Window $h (Join-Path $Screens '3-window-only.png')
     $kids = @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $p.ProcessId } | ForEach-Object { "$($_.Name) $($_.ProcessId)" })
     $rec.children = $kids
     $wv = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'de\.openms\.fastag' })
@@ -347,7 +355,7 @@ switch ($Phase) {
     $rec.sent = $p.CloseMainWindow()
     if (-not $p.WaitForExit(30000)) {
       Initialize-Shots
-      [FastagShot]::Desktop((Join-Path $Screens '4-close-refused.png')) | Out-Null
+      Save-Desktop ((Join-Path $Screens '4-close-refused.png')) | Out-Null
       Show-Procs $s.dir
       Fail 'FASTag did not end within 30 s of closing its window (screens\4-close-refused.png)'
     }
