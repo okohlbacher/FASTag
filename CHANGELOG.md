@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **GUI: the first window fits small screens.** The window opens at 1200x800 (a frame of 1202x832 on Windows at
+  100 %), and Windows keeps a new window on the screen but not clear of the taskbar, so on small screens the Setup
+  page's footer with "Continue with Generate tags" opened under the taskbar until the window was maximised. Where
+  the screen is less than about 880 px high after scaling (1024x768, 1366x768, or 1920x1080 at 125 % or more), the
+  frame is taller than the work area (the screen without the taskbar): at 1024x768 and 1366x768, 61 px of it lay
+  under the taskbar. At 1440x900 and 1600x900 it fits, but Windows placed it 61 px down, and 41 px lay under the
+  taskbar. A window larger than its monitor's work area is now shrunk to fit, but not below its minimum size of
+  960x600, and moved inside it (to its left edge if it was too wide, to its top edge if it was too tall), on every
+  platform. On Linux, where the window's position is not known yet when it opens, the content is fitted to the work
+  area (a title bar the window manager draws comes on top), and the window usually opens at the work area's top-left
+  corner, also on an axis where it fits, instead of where the window manager would place it. On Windows, a window
+  that fits but sticks out of the work area is moved inside it too. A window inside the work area opens as before.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in
