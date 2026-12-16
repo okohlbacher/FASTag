@@ -12,11 +12,14 @@ import { installMockBridge } from '../testing/mockBridge'
 import { click, flush } from '../testing/render'
 import MassGapChart, {
   MIN_SPAN_DA,
+  barWindow,
   binName,
+  centralTitle,
   columnsOf,
   cutLabels,
   fitDomain,
   gapDomain,
+  groupText,
   panBy,
   pickAt,
   rangeText,
@@ -67,6 +70,11 @@ describe('geometry', () => {
     const [a, b] = gapDomain(far, 'central')
     expect(a).toBeLessThan(-2000)
     expect(b).toBeGreaterThan(1500)
+    // The button's title says which (review of PR 383: it said "within ±650
+    // Da" in this case too).
+    expect(centralTitle(sorted)).toBe('The central 98 % of the shifted spectra (a gap of 0.5 Da or more) within ±650 Da')
+    expect(centralTitle(far)).toBe('The central 98 % of the shifted spectra (a gap of 0.5 Da or more): none lies within ±650 Da, so it is taken over all of them and can be wider')
+    expect(centralTitle([{ gap: 0, key: '0', spectra: 9 }])).toBe('The central 98 % of the spectra: none has a gap of 0.5 Da or more')
   })
 
   it('zoom steps keep the point zoomed about, stay inside every gap, and stop at MIN_SPAN_DA', () => {
@@ -112,12 +120,34 @@ describe('picking: the tallest row within 3 px', () => {
     expect(pickAt(xs, n, 200)).toBeNull()
     // A tie goes to the nearer.
     expect(pickAt([10, 12], [5, 5], 11.8)).toEqual({ top: 1, rows: [0, 1] })
+    // A shift goes before an unshifted row, however tall (the zero bin).
+    expect(pickAt(xs, [973, 150, 90, 5], 100, { shifted: [false, true, true, true] })).toEqual({ top: 1, rows: [0, 1, 2] })
+    expect(pickAt(xs, [973, 150, 90, 5], 100, { shifted: [false, false, true, true] })).toEqual({ top: 2, rows: [0, 1, 2] })
+    // With no shift there, the tallest.
+    expect(pickAt(xs, [973, 150, 90, 5], 100, { shifted: [false, false, false, true] })).toEqual({ top: 0, rows: [0, 1, 2] })
+    // The tolerance in SVG units: 3 screen pixels at 2 units per pixel.
+    expect(pickAt(xs, n, 106.5, { tol: 6 })).toEqual({ top: 1, rows: [1, 2, 3] })
+  })
+
+  it('groupText names the unshifted spectra a shift shown stands beside', () => {
+    expect(groupText({ rows: 9, spectra: 30, unshifted: 0 })).toBe('the tallest of 9 rows here (30 spectra)')
+    expect(groupText({ rows: 100, spectra: 1547, unshifted: 985 })).toBe('the tallest shifted row of 100 rows here (1,547 spectra, 985 of them unshifted)')
   })
 
   it('columnsOf groups the rows within 3 units of the first, shown by the tallest', () => {
     expect(columnsOf([0, 1, 3, 3.5, 10], [1, 5, 2, 9, 1])).toEqual([
       { top: 1, rows: [0, 1, 2] },
       { top: 3, rows: [3] },
+      { top: 4, rows: [4] }
+    ])
+    // A shift before an unshifted row; wider stops at 2 units per pixel.
+    expect(columnsOf([0, 1, 3, 3.5, 10], [1, 5, 2, 9, 1], { shifted: [true, false, true, true, true] })).toEqual([
+      { top: 2, rows: [0, 1, 2] },
+      { top: 3, rows: [3] },
+      { top: 4, rows: [4] }
+    ])
+    expect(columnsOf([0, 1, 3, 3.5, 10], [1, 5, 2, 9, 1], { width: 6 })).toEqual([
+      { top: 3, rows: [0, 1, 2, 3] },
       { top: 4, rows: [4] }
     ])
   })
@@ -139,6 +169,77 @@ describe('picking: the tallest row within 3 px', () => {
     expect(screen.getByRole('tooltip').textContent).toMatch(/^35 spectraat −42\.999 Da/)
     expect(screen.getByRole('tooltip').textContent).toContain('Best name: Methyl@C[-Carbamidomethyl]')
     expect(screen.getByRole('tooltip').textContent).toContain('no known mass (bundled list) within 0.02 Da')
+  })
+
+  it('at ±650 Da the pointer and the keyboard reach deamidation, not the zero bin that shares its pixels', async () => {
+    // Review of PR 383: at +0.985 Da the 973-spectrum zero bin lay within 3
+    // px and always won, so the tallest shift (150 spectra, labelled on the
+    // chart) could be inspected only after a zoom.
+    const { container } = render(<MassGapChart bins={dave()} window={0.02} windowFrom="run" toleranceUnit="ppm" source="S4_93.delta.tsv" />)
+    const svg = sizeSvg(container)
+    await act(async () => void fireEvent.pointerMove(svg, { clientX: xAt(0.985), clientY: 100 }))
+    // The 100 rows within 3 px (python over the file): 1,547 spectra, 985 of them under 0.5 Da.
+    const tip = screen.getByRole('tooltip').textContent ?? ''
+    expect(tip).toMatch(/^150 spectraat \+0\.985 Da/)
+    expect(tip).toContain('the tallest shifted row of 100 rows here (1,547 spectra, 985 of them unshifted)')
+    expect(tip).toContain('Best name: Deamidated@Q/N')
+    // Right on 0 the same rows: still the shift.
+    await act(async () => void fireEvent.pointerMove(svg, { clientX: xAt(0), clientY: 100 }))
+    expect(screen.getByRole('tooltip').textContent).toMatch(/^150 spectraat \+0\.985 Da/)
+    // The keyboard, unzoomed.
+    const plot = screen.getByRole('group', { name: /^Mass-gap chart:/ })
+    expect(plot.getAttribute('aria-label')).toContain('the tallest within 3 pixels, a shift before the zero bin')
+    await act(async () => void fireEvent.keyDown(plot, { key: 'Home' }))
+    for (let i = 0; i < 400 && !/at \+0\.985 Da/.test(screen.getByRole('tooltip').textContent ?? ''); i++)
+      await act(async () => void fireEvent.keyDown(plot, { key: 'ArrowRight' }))
+    expect(screen.getByRole('tooltip').textContent).toMatch(/^150 spectraat \+0\.985 Da/)
+    expect(footnote()).not.toMatch(/zoomed/)
+    const said = document.querySelector('.mg-chart .sr-only[aria-live]')?.textContent ?? ''
+    expect(said).toMatch(/^\+0\.985 Da: 150 spectra; the tallest shifted row of \d+ rows here \(\d[\d,]* spectra, \d[\d,]* of them unshifted\)/)
+  })
+
+  it('a keyboard stop is 3 screen pixels wide, as the pointer pick is, whatever the width the chart is drawn at', async () => {
+    // Three rows 4 SVG units apart (7.1 Da at ±650 Da), then one far off.
+    const d = (4 / 732) * 1300
+    const bins: GapBin[] = [
+      { gap: 100, key: '100', spectra: 5 },
+      { gap: 100 + d, key: 'b', spectra: 9 },
+      { gap: 100 + 2 * d, key: 'c', spectra: 2 },
+      { gap: 300, key: '300', spectra: 3 }
+    ]
+    const stops = async (svgWidth: number | null): Promise<string[]> => {
+      if (svgWidth != null) {
+        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: svgWidth, height: 100, right: svgWidth, bottom: 100, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            constructor(private cb: () => void) {}
+            observe(): void {
+              this.cb()
+            }
+            disconnect(): void {}
+          }
+        )
+      }
+      const { unmount } = render(<MassGapChart bins={bins} window={0.02} source="d" />)
+      await flush()
+      const plot = screen.getByRole('group', { name: /^Mass-gap chart:/ })
+      const out: string[] = []
+      await act(async () => void fireEvent.keyDown(plot, { key: 'Home' }))
+      for (let i = 0; i < 4; i++) {
+        out.push((screen.getByRole('tooltip').textContent ?? '').replace(/spectra.*$/, ''))
+        await act(async () => void fireEvent.keyDown(plot, { key: 'ArrowRight' }))
+      }
+      unmount()
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+      return out
+    }
+    // Unmeasured (or drawn 800 px wide): 3 units, every row its own stop.
+    expect(await stops(null)).toEqual(['5 ', '9 ', '2 ', '3 '])
+    expect(await stops(800)).toEqual(['5 ', '9 ', '2 ', '3 '])
+    // Drawn 400 px wide, 3 pixels are 6 units: the first two rows share a stop.
+    expect(await stops(400)).toEqual(['9 ', '2 ', '3 ', '3 '])
   })
 
   it('the keyboard stops on the tallest row of each stop, and says how many rows it stands for', async () => {
@@ -315,6 +416,25 @@ describe('zoom', () => {
     expect([...document.querySelectorAll('.mg-axis')].map((t) => t.textContent)).toEqual(['−20', '−10', '0', '+10', '+20'])
   })
 
+  it('a range button is announced as a zoom is, and the same words said again are a new announcement', async () => {
+    // Review of PR 383: the range buttons cleared the zoom and left "Zoomed
+    // to −25 to +25 Da" in the live region; the same zoom again changed nothing.
+    render(<MassGapChart bins={dave()} window={0.02} source="S4_93.delta.tsv" />)
+    const said = (): Element => document.querySelector('.mg-zoom-said')!
+    await click(screen.getByRole('button', { name: '±25 Da' }))
+    expect(said().textContent).toBe('Zoomed to −25 to +25 Da')
+    await click(screen.getByRole('button', { name: 'All gaps' }))
+    expect(said().textContent).toBe('All gaps: −3,045 to +3,782 Da')
+    expect(footnote()).toMatch(/shown −3,045 to \+3,782 Da;/)
+    await click(screen.getByRole('button', { name: 'Central 98 %' }))
+    expect(said().textContent).toBe('Central 98 %: −624 to +649 Da')
+    await click(screen.getByRole('button', { name: '±25 Da' }))
+    const first = said().firstElementChild
+    await click(screen.getByRole('button', { name: '±25 Da' }))
+    expect(said().textContent).toBe('Zoomed to −25 to +25 Da')
+    expect(said().firstElementChild).not.toBe(first)
+  })
+
   it('the range bar under the plot is a slider: its arrow keys pan, Home and End go to the ends, and it says the range', async () => {
     render(<MassGapChart bins={dave()} window={0.02} source="S4_93.delta.tsv" />)
     await click(screen.getByRole('button', { name: '±25 Da' }))
@@ -332,6 +452,42 @@ describe('zoom', () => {
     expect(bar.getAttribute('aria-valuetext')).toMatch(/^−3,032 to −3,007 Da, of /)
     await act(async () => void fireEvent.keyDown(bar, { key: '0' }))
     expect(bar.getAttribute('aria-valuetext')).toBe('−650 to +650 Da, of −3,045 to +3,782 Da')
+  })
+
+  it('the range bar stays inside itself when the range shown is wider than every gap, and its arrows pan there', async () => {
+    // Review of PR 383: at ±650 Da over gaps from −20 to +40 Da the window
+    // was drawn at left −1,008 %, width 2,083 %, and ArrowLeft zoomed to the gaps.
+    const bins: GapBin[] = [
+      { gap: -20, key: '-20', spectra: 3 },
+      { gap: 0, key: '0', spectra: 100 },
+      { gap: 15.995, key: '15.995', spectra: 10 },
+      { gap: 40, key: '40', spectra: 4 }
+    ]
+    const { container } = render(<MassGapChart bins={bins} window={0.02} source="d" />)
+    const bar = screen.getByRole('slider', { name: 'Gap range shown' })
+    const win = (): string => (container.querySelector('.mg-nav-win') as HTMLElement).getAttribute('style') ?? ''
+    expect(bar.getAttribute('aria-valuetext')).toBe('−650 to +650 Da, of −650 to +650 Da')
+    expect(win()).toBe('left: 0%; width: 100%;')
+    await act(async () => void fireEvent.keyDown(bar, { key: 'ArrowLeft' }))
+    expect(bar.getAttribute('aria-valuetext')).toBe('−650 to +650 Da, of −650 to +650 Da')
+    await act(async () => void fireEvent.keyDown(bar, { key: '+' }))
+    expect(bar.getAttribute('aria-valuetext')).toBe('−325 to +325 Da, of −650 to +650 Da')
+    await act(async () => void fireEvent.keyDown(bar, { key: 'ArrowLeft' }))
+    expect(bar.getAttribute('aria-valuetext')).toBe('−390 to +260 Da, of −650 to +650 Da')
+    // Zoom out goes back to ±650 Da, no further.
+    await click(screen.getByRole('button', { name: 'Zoom out' }))
+    expect(bar.getAttribute('aria-valuetext')).toBe('−650 to +650 Da, of −650 to +650 Da')
+    expect((screen.getByRole('button', { name: 'Zoom out' }) as HTMLButtonElement).disabled).toBe(true)
+    // All gaps: the bar is every gap.
+    await click(screen.getByRole('button', { name: 'All gaps' }))
+    expect(bar.getAttribute('aria-valuetext')).toBe('−21.2 to +41.2 Da, of −21.2 to +41.2 Da')
+    expect(win()).toBe('left: 0%; width: 100%;')
+    // The window is always inside the bar, at least 0.5 % wide.
+    expect(barWindow(-650, 650, [-21.2, 41.2])).toEqual({ left: 0, width: 100 })
+    const near = barWindow(10, 10.01, [-100, 100])
+    expect(near.left).toBeCloseTo(55, 9)
+    expect(near.width).toBe(0.5)
+    expect(barWindow(99.99, 100, [-100, 100])).toEqual({ left: 99.5, width: 0.5 })
   })
 
   it('persists while the view switches to Bins and back; Bins lists the gaps of the zoom, and its fields zoom the chart', async () => {
@@ -356,6 +512,44 @@ describe('zoom', () => {
     await click(screen.getByRole('button', { name: 'Bins' }))
     expect(screen.getByRole('grid', { name: 'Gap peaks' }).getAttribute('aria-rowcount')).toBe('1382')
     expect((screen.getByRole('spinbutton', { name: 'Gap from (Da)' }) as HTMLInputElement).value).toBe('')
+  })
+
+  it('a range typed in Bins is taken as typed, past the gaps too: Bins lists exactly its rows', async () => {
+    // Review of PR 383: 100 to 5,000 Da was moved inside every gap, to
+    // −1,118 to +3,782 Da, and listed 1,264 rows, 816 of them below 100 Da;
+    // 5,000 to 6,000 Da listed 3 rows.
+    const { container } = render(<MassGapChart bins={dave()} window={0.02} source="S4_93.delta.tsv" />)
+    await click(screen.getByRole('button', { name: 'Bins' }))
+    const from = screen.getByRole('spinbutton', { name: 'Gap from (Da)' }) as HTMLInputElement
+    const to = screen.getByRole('spinbutton', { name: 'to (Da)' }) as HTMLInputElement
+    await act(async () => void fireEvent.change(from, { target: { value: '100' } }))
+    await act(async () => void fireEvent.change(to, { target: { value: '5000' } }))
+    // 448 rows from 100 to 5,000 Da (python over the file).
+    expect(screen.getByRole('grid', { name: 'Gap peaks' }).getAttribute('aria-rowcount')).toBe('449')
+    expect(container.querySelector('.mg-bins-range')?.textContent).toMatch(/^The chart's zoom: \+100 to \+5,000 Da\./)
+    expect([from.value, to.value]).toEqual(['100', '5000'])
+    // Past every gap: none.
+    await act(async () => void fireEvent.change(from, { target: { value: '5000' } }))
+    await act(async () => void fireEvent.change(to, { target: { value: '6000' } }))
+    expect(screen.queryByRole('grid', { name: 'Gap peaks' })).toBeNull()
+    expect(screen.getByText('No gap with a shift from +5,000 to +6,000 Da.')).toBeTruthy()
+    // The chart shows the range typed, empty, and the range bar holds it.
+    await click(screen.getByRole('button', { name: 'Chart' }))
+    expect(footnote()).toMatch(/shown \+5,000 to \+6,000 Da \(zoomed\); 1,394 gap peaks \(4,027 spectra\) lie outside this range/)
+    expect(container.querySelectorAll('.mg-stick').length).toBe(0)
+    const bar = screen.getByRole('slider', { name: 'Gap range shown' })
+    expect(bar.getAttribute('aria-valuetext')).toBe('+5,000 to +6,000 Da, of −3,045 to +6,000 Da')
+    const style = (container.querySelector('.mg-nav-win') as HTMLElement).getAttribute('style') ?? ''
+    const [left, width] = [...style.matchAll(/([\d.]+)%/g)].map((m) => Number(m[1]))
+    expect(left + width).toBeLessThanOrEqual(100 + 1e-9)
+    // Its arrows pan back towards the gaps.
+    await act(async () => void fireEvent.keyDown(bar, { key: 'ArrowLeft' }))
+    expect(bar.getAttribute('aria-valuetext')).toBe('+4,900 to +5,900 Da, of −3,045 to +5,900 Da')
+    // One end left empty: that end of every gap.
+    await click(screen.getByRole('button', { name: 'Bins' }))
+    await act(async () => void fireEvent.change(screen.getByRole('spinbutton', { name: 'Gap from (Da)' }), { target: { value: '' } }))
+    await act(async () => void fireEvent.change(screen.getByRole('spinbutton', { name: 'to (Da)' }), { target: { value: '-600' } }))
+    expect(screen.getByRole('grid', { name: 'Gap peaks' }).getAttribute('aria-rowcount')).toBe(String(dave().filter((b) => b.gap <= -600).length + 1))
   })
 
   it('the Bins table: header tooltips, and the bundled-list column says what it is', async () => {

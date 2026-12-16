@@ -11,9 +11,10 @@
     `+` and `-` zoom about the selected row, Shift with the arrows pans, and a range bar under the axis (a slider:
     arrows, Page Up/Down, Home/End, or drag) moves the window and announces the range shown. A ±25 Da button zooms to
     small shifts. The zoom also applies on the Bins view, which then lists only the rows in the range; two fields
-    there set the range by number.
-  - Central 98 % now takes the 1-99 % quantiles of the shifted spectra (|gap| ≥ 0.5 Da) within ±650 Da, so one far
-    gap no longer widens it past ±650 Da. The y axis scales to the shifted rows, so only the zero bin is cut.
+    there set the range by number, as typed. The range bar spans every gap, or the range chosen when that is wider.
+  - Central 98 % now takes the 1-99 % quantiles of the shifted spectra (|gap| ≥ 0.5 Da) within ±650 Da, so far gaps
+    no longer widen it past ±650 Da; only when no shift lies within ±650 Da does it take every shifted spectrum (its
+    tooltip says so). The y axis scales to the shifted rows, so only the zero bin is cut.
   - The bronze marks are drawn over the gray sticks, and labels of cut sticks no longer print over each other.
   - The legend names what a line is: a known mass (bundled list) within ±W Da of a row with ≥ 2 spectra; a dotted
     line is an isotope error or missed-cleavage residue, not a modification; no line means the mass is not in the
@@ -21,8 +22,9 @@
   - The window comes from the report; without a mass-gap report it comes from the fragment tolerance unit of the run
     shown (0.02 Da for ppm, 0.5 Da for Da), as FASTag sets it. Only a report opened on its own still assumes 0.5 Da,
     and the caption says so.
-  - Hover and the keyboard pick the tallest row within 3 px and say how many rows share that spot. The tooltip
-    shows the best name, Localized and the sites.
+  - Hover and the keyboard pick the tallest row within 3 px, a shift before the zero bin (at ±650 Da deamidation
+    shares its pixels), and say how many rows and unshifted spectra share that spot. The tooltip shows the best name,
+    Localized and the sites. Range buttons are announced to screen readers as the zoom is.
   - Labels use the report's best name, else a reading most spectra of the row share; a minority `sub:` reading never
     labels a stick. Exact isobars are named together (`Dehydrated (S, T) / Glu->pyro-Glu (N-term E)`) on the chart,
     on Bins and in the Mass-shift table.

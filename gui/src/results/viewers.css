@@ -38,7 +38,7 @@
 .mg-brush { fill: var(--primary); fill-opacity: 0.12; stroke: var(--primary); stroke-width: 1; shape-rendering: crispEdges; pointer-events: none; }
 /* The range bar under the plot: every gap, the part shown as a window. Its
    margins are the plot's (52 and 16 of the SVG's 800 units). */
-.mg-nav { position: relative; height: 12px; margin: 0 2% 0 6.5%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); cursor: grab; touch-action: none; }
+.mg-nav { position: relative; overflow: hidden; height: 12px; margin: 0 2% 0 6.5%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); cursor: grab; touch-action: none; }
 .mg-nav:active { cursor: grabbing; }
 .mg-nav:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .mg-nav-win { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--primary-soft); border: 1px solid var(--primary); border-radius: 2px; box-sizing: border-box; }

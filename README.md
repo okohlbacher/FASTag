@@ -303,7 +303,7 @@ background in use), the label counts, a histogram of the mass gaps and the mass-
 common Unimod deltas marked over them (dotted: an isotope error or a missed-cleavage
 residue, not a modification; exact isobars named together) and the CLI's explained peaks
 and best names labelled (hover or the arrow keys for each value, the tallest row within
-3 px, or the same values as a table), zooms (drag across the chart, ±25 Da, + and −, a
+3 px with a shift before the zero bin, or the same values as a table), zooms (drag across the chart, ±25 Da, + and −, a
 range bar that pans; the Bins table follows the zoom), warns when too few spectra are
 placed for any conclusion, and shows the `-recon_out` placements, the gap peaks and an
 mzTab `-recon_id_out` in one keyboard table with filters (kept, with their sort, across tab

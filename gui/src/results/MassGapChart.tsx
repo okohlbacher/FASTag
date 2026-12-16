@@ -14,11 +14,11 @@
 // D. Tabb's report on 1.23.2 (2026-12-16): the marks are drawn over the
 // sticks, so a mark at a tall or cut stick shows; the legend keys every
 // line style; a pointer or the keyboard picks the tallest row within 3 px
-// (at ±650 Da dozens of rows share a pixel); a row is labelled with the
-// CLI's best name, never from a minority reading; and the x axis zooms: drag
-// across the plot, the zoom buttons, + and − on the focused plot, or the
-// range bar under it, whose arrow keys pan. The Bins table lists the gaps of
-// the zoom.
+// (at ±650 Da dozens of rows share a pixel), a shift before the zero bin; a
+// row is labelled with the CLI's best name, never from a minority reading;
+// and the x axis zooms: drag across the plot, the zoom buttons, + and − on
+// the focused plot, or the range bar under it, whose arrow keys pan. The
+// Bins table lists the gaps of the zoom.
 
 import { useEffect, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react'
 import { fmt, type GapPeak } from '../digestReport'
@@ -126,12 +126,22 @@ function quantile(bins: GapBin[], p: number): number {
   return bins[bins.length - 1].gap
 }
 
+/// What Central 98 % is taken over (@p bins sorted by gap): the shifted
+/// spectra (a gap of SHIFT_MIN_DA or more; the zero bin would pull it to 0)
+/// within the modification window ('mods'); when no shift lies there, every
+/// shifted spectrum ('shifted', and then it can be wider than ±650 Da); with
+/// no shift at all, every spectrum ('all').
+export function centralPool(bins: GapBin[]): { pool: GapBin[]; from: 'mods' | 'shifted' | 'all' } {
+  const shifted = bins.filter((b) => Math.abs(b.gap) >= SHIFT_MIN_DA)
+  const inMods = shifted.filter((b) => Math.abs(b.gap) <= MODS_WINDOW_DA)
+  return inMods.length ? { pool: inMods, from: 'mods' } : shifted.length ? { pool: shifted, from: 'shifted' } : { pool: bins, from: 'all' }
+}
+
 /// The x range of @p range over @p bins (sorted by gap): the modification
-/// window, every gap, or the central 98 % of the shifted spectra (a gap of
-/// SHIFT_MIN_DA or more; the zero bin would pull it to 0) within the
-/// modification window, so it is never wider than ±650 Da; of every shifted
-/// spectrum only when none lies there (then ±650 Da shows nothing). 0 is
-/// always in it.
+/// window, every gap, or the central 98 % of centralPool: of the shifted
+/// spectra within the modification window, so then it is never wider than
+/// ±650 Da; of every shifted spectrum only when none lies there (then ±650
+/// Da shows no shift, and the chart opens on it). 0 is always in it.
 export function gapDomain(bins: GapBin[], range: GapRange): [number, number] {
   if (bins.length === 0) return [-1, 1]
   if (range === 'mods') return [-MODS_WINDOW_DA, MODS_WINDOW_DA]
@@ -141,14 +151,24 @@ export function gapDomain(bins: GapBin[], range: GapRange): [number, number] {
     const pad = Math.max(1, (hi - lo) * 0.02)
     return [lo - pad, hi + pad]
   }
-  const shifted = bins.filter((b) => Math.abs(b.gap) >= SHIFT_MIN_DA)
-  const inMods = shifted.filter((b) => Math.abs(b.gap) <= MODS_WINDOW_DA)
-  const pool = inMods.length ? inMods : shifted.length ? shifted : bins
+  const { pool, from } = centralPool(bins)
   const lo = Math.min(0, quantile(pool, 0.01))
   const hi = Math.max(0, quantile(pool, 0.99))
   const pad = Math.max(2, (hi - lo) * 0.04)
   const out: [number, number] = [lo - pad, hi + pad]
-  return pool === inMods ? [Math.max(-MODS_WINDOW_DA, out[0]), Math.min(MODS_WINDOW_DA, out[1])] : out
+  return from === 'mods' ? [Math.max(-MODS_WINDOW_DA, out[0]), Math.min(MODS_WINDOW_DA, out[1])] : out
+}
+
+/// The title of the Central 98 % button over @p bins: what it is taken
+/// over, the fallback included.
+export function centralTitle(bins: GapBin[]): string {
+  const { from } = centralPool(bins)
+  const shift = `a gap of ${SHIFT_MIN_DA} Da or more`
+  return from === 'mods'
+    ? `The central 98 % of the shifted spectra (${shift}) within ±${MODS_WINDOW_DA} Da`
+    : from === 'shifted'
+      ? `The central 98 % of the shifted spectra (${shift}): none lies within ±${MODS_WINDOW_DA} Da, so it is taken over all of them and can be wider`
+      : `The central 98 % of the spectra: none has ${shift}`
 }
 
 /// The range the chart opens at: the modification window, unless no gap
@@ -238,21 +258,40 @@ export function panBy(d: [number, number], shift: number, ext: [number, number])
 
 // Picking a stick.
 
-/// A pointer or the keyboard picks the tallest row within this many pixels.
+/// A pointer or the keyboard picks the tallest row within this many screen
+/// pixels (a shift before the unshifted rows).
 export const PICK_PX = 3
 /// With none that close, the nearest within this many (a lone thin stick).
 const NEAR_PX = 8
 
+/// Whether row @p i goes before row @p j in a pick: a shift (@p shifted;
+/// all rows count as shifts without it) before an unshifted row, then the
+/// more spectra. At ±650 Da the cut zero bin (973 spectra on D. Tabb's run)
+/// shares 3 pixels with deamidation (+0.985 Da, 150), the tallest shift: the
+/// zero bin is the reference, labelled with its count, and the shift is what
+/// a reader looks for.
+function before(spectra: readonly number[], shifted: readonly boolean[] | undefined, i: number, j: number): boolean {
+  const si = shifted?.[i] ?? true
+  const sj = shifted?.[j] ?? true
+  return si !== sj ? si : spectra[i] > spectra[j]
+}
+
 /// The rows a pointer at @p px picks (positions @p xs, counts @p spectra,
-/// both in drawing order): those within @p tol, the tallest first shown
-/// (nearer on a tie); else the nearest within @p near alone; null: none.
-export function pickAt(xs: readonly number[], spectra: readonly number[], px: number, tol = PICK_PX, near = NEAR_PX): { top: number; rows: number[] } | null {
+/// both in drawing order; @p shifted, which are shifts): those within @p tol,
+/// shown by the tallest shift among them, else the tallest (nearer on a
+/// tie); else the nearest within @p near alone; null: none.
+export function pickAt(
+  xs: readonly number[],
+  spectra: readonly number[],
+  px: number,
+  { tol = PICK_PX, near = NEAR_PX, shifted }: { tol?: number; near?: number; shifted?: readonly boolean[] } = {}
+): { top: number; rows: number[] } | null {
   const rows: number[] = []
   let top = -1
   xs.forEach((x, i) => {
     if (Math.abs(x - px) > tol) return
     rows.push(i)
-    if (top < 0 || spectra[i] > spectra[top] || (spectra[i] === spectra[top] && Math.abs(x - px) < Math.abs(xs[top] - px))) top = i
+    if (top < 0 || before(spectra, shifted, i, top) || (!before(spectra, shifted, top, i) && Math.abs(x - px) < Math.abs(xs[top] - px))) top = i
   })
   if (top >= 0) return { top, rows }
   let best = -1
@@ -263,9 +302,14 @@ export function pickAt(xs: readonly number[], spectra: readonly number[], px: nu
 }
 
 /// The keyboard's stops: the rows (in x order) grouped from left to right,
-/// each group the rows within @p width of its first, shown by its tallest
-/// (the first on a tie). Arrow keys step from group to group.
-export function columnsOf(xs: readonly number[], spectra: readonly number[], width = PICK_PX): { top: number; rows: number[] }[] {
+/// each group the rows within @p width (SVG units; the chart passes 3 screen
+/// pixels) of its first, shown as pickAt shows a group (the first on a tie).
+/// Arrow keys step from group to group.
+export function columnsOf(
+  xs: readonly number[],
+  spectra: readonly number[],
+  { width = PICK_PX, shifted }: { width?: number; shifted?: readonly boolean[] } = {}
+): { top: number; rows: number[] }[] {
   const out: { top: number; rows: number[] }[] = []
   let i = 0
   while (i < xs.length) {
@@ -273,12 +317,21 @@ export function columnsOf(xs: readonly number[], spectra: readonly number[], wid
     let top = i
     for (let j = i; j < xs.length && xs[j] - xs[i] <= width; j++) {
       rows.push(j)
-      if (spectra[j] > spectra[top]) top = j
+      if (before(spectra, shifted, j, top)) top = j
     }
     out.push({ top, rows })
     i += rows.length
   }
   return out
+}
+
+/// What a group of rows under the pointer or a keyboard stop says beside
+/// its row: how many rows share the spot and their spectra; when the row
+/// shown is a shift beside unshifted rows, how many spectra those hold.
+export function groupText(g: { rows: number; spectra: number; unshifted: number }): string {
+  return g.unshifted > 0
+    ? `the tallest shifted row of ${fmt(g.rows)} rows here (${fmt(g.spectra)} spectra, ${fmt(g.unshifted)} of them unshifted)`
+    : `the tallest of ${fmt(g.rows)} rows here (${fmt(g.spectra)} spectra)`
 }
 
 interface Drawn {
@@ -351,16 +404,29 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
   const [hover, setHover] = useState<{ top: number; rows: number[] } | null>(null)
   // A drag across the plot (SVG x), until the button is released.
   const [brush, setBrush] = useState<{ from: number; to: number } | null>(null)
-  // What the last zoom change was, for screen readers.
-  const [said, setSaid] = useState('')
+  // What the last range change was, for screen readers; n renews the node,
+  // so the same words said again are announced again.
+  const [said, setSaid] = useState<{ text: string; n: number }>({ text: '', n: 0 })
+  const say = (text: string): void => setSaid((s) => ({ text, n: s.n + 1 }))
   // A zoom from the keyboard keeps its stop: the gap of the row it was on.
   const [keep, setKeep] = useState<number | null>(null)
+  // One screen pixel in SVG units, so a keyboard stop is 3 screen pixels
+  // wide as the pointer's pick is (1 until the SVG is measured).
+  const svgRef = useRef<SVGSVGElement>(null)
+  const unitRef = useRef(1)
+  const [unit, setUnit] = useState(1)
   const id = useId()
 
   const sorted = useMemo(() => [...bins].sort((a, b) => a.gap - b.gap), [bins])
   const extent = useMemo(() => gapDomain(sorted, 'all'), [sorted])
   const base = useMemo(() => gapDomain(sorted, range), [sorted, range])
-  const [lo, hi] = useMemo(() => (zoom ? fitDomain(zoom, extent) : base), [zoom, extent, base])
+  // The zoom as set: the drag, the keys and the buttons keep it within the
+  // whole below; a range typed in Bins is taken as typed, even past the
+  // gaps, so Bins lists exactly the rows asked for.
+  const [lo, hi] = zoom ?? base
+  // Where the zoom and the range bar can go: every gap and the range chosen
+  // (±650 Da is wider than every gap of a small run), and the range shown.
+  const whole: [number, number] = [Math.min(extent[0], base[0], lo), Math.max(extent[1], base[1], hi)]
   const x = (v: number): number => M.l + ((v - lo) / (hi - lo)) * PW
   const daAt = (px: number): number => lo + ((px - M.l) / PW) * (hi - lo)
   const inRange = useMemo(() => sorted.filter((b) => b.gap >= lo && b.gap <= hi), [sorted, lo, hi])
@@ -388,7 +454,22 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
   )
   const xs = useMemo(() => drawn.map((d) => d.x), [drawn])
   const counts = useMemo(() => drawn.map((d) => d.bin.spectra), [drawn])
-  const columns = useMemo(() => columnsOf(xs, counts), [xs, counts])
+  const isShift = useMemo(() => drawn.map((d) => Math.abs(d.bin.gap) >= SHIFT_MIN_DA), [drawn])
+  const columns = useMemo(() => columnsOf(xs, counts, { width: PICK_PX * unit, shifted: isShift }), [xs, counts, unit, isShift])
+  useEffect(() => {
+    const el = svgRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      const w = el.getBoundingClientRect().width
+      if (w <= 0 || Math.abs(W / w - unitRef.current) < 1e-3) return
+      unitRef.current = W / w
+      setUnit(W / w)
+      // The stops change with the width: the keyboard starts again.
+      setActive(null)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [view])
   useEffect(() => {
     if (keep == null) return
     const i = columns.findIndex((c) => c.rows.some((r) => drawn[r].bin.gap === keep))
@@ -440,38 +521,47 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
   // The keyboard's stop, else the rows under the pointer.
   const shown = active != null && columns[active] ? columns[active] : hover
   const cur = shown ? drawn[shown.top] : null
-  const group = shown && shown.rows.length > 1 ? { rows: shown.rows.length, spectra: shown.rows.reduce((n, i) => n + drawn[i].bin.spectra, 0) } : null
+  const group =
+    shown && shown.rows.length > 1
+      ? {
+          rows: shown.rows.length,
+          spectra: shown.rows.reduce((n, i) => n + drawn[i].bin.spectra, 0),
+          // The unshifted spectra a shift shown stands beside (the zero bin at ±650 Da).
+          unshifted: isShift[shown.top] ? shown.rows.reduce((n, i) => n + (isShift[i] ? 0 : drawn[i].bin.spectra), 0) : 0
+        }
+      : null
 
   // The zoom: a new range, said to screen readers; the stop is dropped
-  // (the columns change with the range).
-  function zoomTo(d: [number, number] | null, stay: number | null = null): void {
-    const next = d ? fitDomain(d, extent) : null
+  // (the columns change with the range). @p exact takes @p d as it is (a
+  // range typed in Bins, the ±25 Da button); else it is kept in the whole.
+  function zoomTo(d: [number, number] | null, stay: number | null = null, exact = false): void {
+    const next = d ? (exact ? d : fitDomain(d, whole)) : null
     setZoom(next)
     setActive(null)
     setKeep(stay)
     setHover(null)
     const [a, b] = next ?? base
-    setSaid(next ? `Zoomed to ${rangeText(a, b)}` : `Zoom reset: ${RANGE_LABEL[range]}, ${rangeText(a, b)}`)
+    say(next ? `Zoomed to ${rangeText(a, b)}` : `Zoom reset: ${RANGE_LABEL[range]}, ${rangeText(a, b)}`)
   }
   const zoomed = zoom != null
   const canIn = hi - lo > MIN_SPAN_DA + 1e-9
-  const canOut = hi - lo < extent[1] - extent[0] - 1e-9
+  const canOut = hi - lo < whole[1] - whole[0] - 1e-9
 
   /// The zoom keys, on the plot and on the range bar: + and − (about @p at,
   /// the gap of the keyboard's stop, which it keeps), 0 resets. True when @p e
   /// was one of them.
   function zoomKey(e: KeyboardEvent<HTMLElement>, at?: number): boolean {
-    if (e.key === '+' || e.key === '=') zoomTo(zoomBy([lo, hi], 1 / ZOOM_STEP, extent, at), at ?? null)
-    else if (e.key === '-' || e.key === '_' || e.key === '−') zoomTo(zoomBy([lo, hi], ZOOM_STEP, extent, at), at ?? null)
+    if (e.key === '+' || e.key === '=') zoomTo(zoomBy([lo, hi], 1 / ZOOM_STEP, whole, at), at ?? null)
+    else if (e.key === '-' || e.key === '_' || e.key === '−') zoomTo(zoomBy([lo, hi], ZOOM_STEP, whole, at), at ?? null)
     else if (e.key === '0') zoomTo(null, at ?? null)
     else return false
     e.preventDefault()
     return true
   }
 
-  function describe(d: Drawn, g: { rows: number; spectra: number } | null): string {
+  function describe(d: Drawn, g: { rows: number; spectra: number; unshifted: number } | null): string {
     const parts = [`${da(d.bin.gap)} Da: ${fmt(d.bin.spectra)} spectra`]
-    if (g) parts.push(`the tallest of ${fmt(g.rows)} rows here (${fmt(g.spectra)} spectra)`)
+    if (g) parts.push(groupText(g))
     if (d.bin.best) parts.push(`best name ${d.bin.best}`)
     if (d.bin.localized != null) parts.push(`${fmt(d.bin.localized)} localized${d.bin.sites ? ` (${sitesText(d.bin.sites)})` : ''}`)
     if (d.peak) parts.push(`peak ${d.peak.index}${d.peak.explainedBy !== 'none' ? `, explained by ${d.peak.explainedBy}` : ', not explained'}`)
@@ -489,7 +579,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
     // Shift + arrows pan, as the range bar's arrows do.
     if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault()
-      zoomTo(panBy([lo, hi], (e.key === 'ArrowLeft' ? -1 : 1) * PAN_STEP * (hi - lo), extent))
+      zoomTo(panBy([lo, hi], (e.key === 'ArrowLeft' ? -1 : 1) * PAN_STEP * (hi - lo), whole))
       return
     }
     if (zoomKey(e, active != null && columns[active] ? drawn[columns[active].top].bin.gap : undefined)) return
@@ -539,7 +629,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
       return
     }
     const u = unitPx(e)
-    setHover(pickAt(xs, counts, px, PICK_PX * u, NEAR_PX * u))
+    setHover(pickAt(xs, counts, px, { tol: PICK_PX * u, near: NEAR_PX * u, shifted: isShift }))
   }
 
   function onPointerUp(e: PointerEvent<SVGSVGElement>): void {
@@ -628,13 +718,13 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
 
   const zoomBar = (
     <div className="seg mg-zoom" role="group" aria-label="Zoom">
-      <button type="button" title={`Zoom to small shifts: −${SMALL_SHIFTS_DA} to +${SMALL_SHIFTS_DA} Da`} onClick={() => zoomTo([-SMALL_SHIFTS_DA, SMALL_SHIFTS_DA])}>
+      <button type="button" title={`Zoom to small shifts: −${SMALL_SHIFTS_DA} to +${SMALL_SHIFTS_DA} Da`} onClick={() => zoomTo([-SMALL_SHIFTS_DA, SMALL_SHIFTS_DA], null, true)}>
         ±{SMALL_SHIFTS_DA} Da
       </button>
-      <button type="button" aria-label="Zoom out" title="Zoom out (−)" disabled={!canOut} onClick={() => zoomTo(zoomBy([lo, hi], ZOOM_STEP, extent))}>
+      <button type="button" aria-label="Zoom out" title="Zoom out (−)" disabled={!canOut} onClick={() => zoomTo(zoomBy([lo, hi], ZOOM_STEP, whole))}>
         −
       </button>
-      <button type="button" aria-label="Zoom in" title="Zoom in (+); or drag across the chart" disabled={!canIn} onClick={() => zoomTo(zoomBy([lo, hi], 1 / ZOOM_STEP, extent))}>
+      <button type="button" aria-label="Zoom in" title="Zoom in (+); or drag across the chart" disabled={!canIn} onClick={() => zoomTo(zoomBy([lo, hi], 1 / ZOOM_STEP, whole))}>
         +
       </button>
       <button type="button" title={`Back to ${RANGE_LABEL[range]} (0)`} disabled={!zoomed} onClick={() => zoomTo(null)}>
@@ -673,7 +763,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
                   aria-pressed={range === r && !zoomed}
                   title={
                     r === 'central'
-                      ? `The central 98 % of the shifted spectra (a gap of ${SHIFT_MIN_DA} Da or more) within ±${MODS_WINDOW_DA} Da`
+                      ? centralTitle(sorted)
                       : r === 'mods'
                         ? `−${MODS_WINDOW_DA} to +${MODS_WINDOW_DA} Da, where common modifications and labels lie`
                         : 'Every gap'
@@ -682,6 +772,9 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
                     setRange(r)
                     setZoom(null)
                     setActive(null)
+                    setHover(null)
+                    const [a, b] = gapDomain(sorted, r)
+                    say(`${RANGE_LABEL[r]}: ${rangeText(a, b)}`)
                   }}
                 >
                   {RANGE_LABEL[r]}
@@ -697,7 +790,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
       </div>
       {view === 'table' ? (
         <>
-          <BinsRange zoom={zoom} extent={extent} onZoom={zoomTo} />
+          <BinsRange zoom={zoom} extent={extent} onZoom={(d) => zoomTo(d, null, true)} />
           <DataTable
             label="Gap peaks"
             columns={tableCols}
@@ -734,11 +827,12 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
             className="mg-plot"
             tabIndex={0}
             role="group"
-            aria-label={`Mass-gap chart: ${summary}. Arrow keys step through the gap peaks (the tallest within ${PICK_PX} pixels); plus and minus zoom, Shift with the arrows pans, 0 resets the zoom.`}
+            aria-label={`Mass-gap chart: ${summary}. Arrow keys step through the gap peaks (the tallest within ${PICK_PX} pixels, a shift before the zero bin); plus and minus zoom, Shift with the arrows pans, 0 resets the zoom.`}
             onKeyDown={onKey}
             onBlur={() => setActive(null)}
           >
             <svg
+              ref={svgRef}
               viewBox={`0 0 ${W} ${H}`}
               role="presentation"
               onPointerDown={onPointerDown}
@@ -815,11 +909,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
               >
                 <strong>{fmt(cur.bin.spectra)} spectra</strong>
                 <span>at {da(cur.bin.gap)} Da</span>
-                {group && (
-                  <span className="muted">
-                    the tallest of {fmt(group.rows)} rows here ({fmt(group.spectra)} spectra)
-                  </span>
-                )}
+                {group && <span className="muted">{groupText(group)}</span>}
                 {cur.bin.best && <span>Best name: {cur.bin.best}</span>}
                 {cur.bin.localized != null && (
                   <span>
@@ -843,7 +933,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
               </div>
             )}
           </div>
-          <RangeBar lo={lo} hi={hi} extent={extent} onPan={(d) => zoomTo(d)} onKey={(e) => zoomKey(e)} />
+          <RangeBar lo={lo} hi={hi} whole={whole} onPan={(d) => zoomTo(d)} onKey={(e) => zoomKey(e)} />
           <p className="sr-only" aria-live="polite">
             {active != null && cur ? describe(cur, group) : ''}
           </p>
@@ -853,23 +943,35 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
           </p>
         </>
       )}
-      {/* The zoom, as the last change left it (a stick's description comes first). */}
+      {/* The range, as the last change left it (a stick's description comes
+          first); a new node each time, so a repeat is announced too. */}
       <p className="sr-only mg-zoom-said" aria-live="polite">
-        {said}
+        <span key={said.n}>{said.text}</span>
       </p>
     </figure>
   )
 }
 
-/// The range bar under the chart: the whole gap range, with the part shown
-/// as a window. A slider for the keyboard (arrow keys pan by a tenth of the
-/// range shown, Page Up and Page Down by all of it, Home and End to the
-/// ends; + and − zoom, 0 resets); drag the window to pan.
-function RangeBar({ lo, hi, extent, onPan, onKey }: { lo: number; hi: number; extent: [number, number]; onPan(d: [number, number]): void; onKey(e: KeyboardEvent<HTMLElement>): boolean }): JSX.Element {
-  const drag = useRef<{ x: number; lo: number; width: number } | null>(null)
-  const ext = extent[1] - extent[0]
-  const left = ext > 0 ? ((lo - extent[0]) / ext) * 100 : 0
-  const width = ext > 0 ? Math.max(0.5, ((hi - lo) / ext) * 100) : 100
+/// Where the window of a range bar over @p whole lies for @p lo to @p hi, in
+/// % of the bar: always inside it (at least 0.5 % wide, to be seen).
+export function barWindow(lo: number, hi: number, whole: [number, number]): { left: number; width: number } {
+  const ext = whole[1] - whole[0]
+  if (!(ext > 0)) return { left: 0, width: 100 }
+  const width = Math.min(100, Math.max(0.5, ((hi - lo) / ext) * 100))
+  const left = Math.min(100 - width, Math.max(0, ((lo - whole[0]) / ext) * 100))
+  return { left, width }
+}
+
+/// The range bar under the chart: every gap and the range chosen (the
+/// chart's whole), with the part shown as a window. A slider for the
+/// keyboard (arrow keys pan by a tenth of the range shown, Page Up and Page
+/// Down by all of it, Home and End to the ends; + and − zoom, 0 resets);
+/// drag the window to pan.
+function RangeBar({ lo, hi, whole, onPan, onKey }: { lo: number; hi: number; whole: [number, number]; onPan(d: [number, number]): void; onKey(e: KeyboardEvent<HTMLElement>): boolean }): JSX.Element {
+  // A drag pans over the whole it started on (the whole follows the range shown).
+  const drag = useRef<{ x: number; lo: number; width: number; whole: [number, number] } | null>(null)
+  const ext = whole[1] - whole[0]
+  const { left, width } = barWindow(lo, hi, whole)
   const span = hi - lo
   function key(e: KeyboardEvent<HTMLDivElement>): void {
     if (onKey(e)) return
@@ -878,33 +980,33 @@ function RangeBar({ lo, hi, extent, onPan, onKey }: { lo: number; hi: number; ex
       : e.key === 'ArrowRight' || e.key === 'ArrowUp' ? PAN_STEP * span
       : e.key === 'PageDown' ? -span
       : e.key === 'PageUp' ? span
-      : e.key === 'Home' ? extent[0] - lo
-      : e.key === 'End' ? extent[1] - hi
+      : e.key === 'Home' ? whole[0] - lo
+      : e.key === 'End' ? whole[1] - hi
       : null
     if (shift == null) return
     e.preventDefault()
-    onPan(panBy([lo, hi], shift, extent))
+    onPan(panBy([lo, hi], shift, whole))
   }
   function down(e: PointerEvent<HTMLDivElement>): void {
     if (e.button !== 0) return
     const r = e.currentTarget.getBoundingClientRect()
     if (r.width === 0) return
     e.currentTarget.setPointerCapture?.(e.pointerId)
-    const at = extent[0] + ((e.clientX - r.left) / r.width) * ext
+    const at = whole[0] + ((e.clientX - r.left) / r.width) * ext
     // A press beside the window centres it there; then the drag pans.
-    const [a, b] = at < lo || at > hi ? panBy([lo, hi], at - (lo + hi) / 2, extent) : [lo, hi]
+    const [a, b] = at < lo || at > hi ? panBy([lo, hi], at - (lo + hi) / 2, whole) : [lo, hi]
     if (a !== lo) onPan([a, b])
-    drag.current = { x: e.clientX, lo: a, width: r.width }
+    drag.current = { x: e.clientX, lo: a, width: r.width, whole }
   }
   function move(e: PointerEvent<HTMLDivElement>): void {
     const d = drag.current
     if (!d) return
-    onPan(panBy([d.lo, d.lo + span], ((e.clientX - d.x) / d.width) * ext, extent))
+    onPan(panBy([d.lo, d.lo + span], ((e.clientX - d.x) / d.width) * (d.whole[1] - d.whole[0]), d.whole))
   }
   const up = (): void => {
     drag.current = null
   }
-  const whole = rangeText(extent[0], extent[1])
+  const all = rangeText(whole[0], whole[1])
   return (
     <div
       className="mg-nav"
@@ -912,11 +1014,11 @@ function RangeBar({ lo, hi, extent, onPan, onKey }: { lo: number; hi: number; ex
       tabIndex={0}
       aria-label="Gap range shown"
       aria-orientation="horizontal"
-      aria-valuemin={Math.round(extent[0])}
-      aria-valuemax={Math.round(extent[1])}
+      aria-valuemin={Math.round(whole[0])}
+      aria-valuemax={Math.round(whole[1])}
       aria-valuenow={Math.round((lo + hi) / 2)}
-      aria-valuetext={`${rangeText(lo, hi)}, of ${whole}`}
-      title={`Shown ${rangeText(lo, hi)} of ${whole}: drag to pan; arrow keys pan, + and − zoom, 0 resets`}
+      aria-valuetext={`${rangeText(lo, hi)}, of ${all}`}
+      title={`Shown ${rangeText(lo, hi)} of ${all}: drag to pan; arrow keys pan, + and − zoom, 0 resets`}
       onKeyDown={key}
       onPointerDown={down}
       onPointerMove={move}
@@ -929,7 +1031,9 @@ function RangeBar({ lo, hi, extent, onPan, onKey }: { lo: number; hi: number; ex
 }
 
 /// The Bins table's gap range: the chart's zoom, in Da. Editing it zooms the
-/// chart; clearing both fields resets the zoom.
+/// chart to the range as typed (an empty field: that end of every gap), so
+/// Bins lists exactly its rows, none when it lies past every gap; clearing
+/// both fields resets the zoom.
 function BinsRange({ zoom, extent, onZoom }: { zoom: [number, number] | null; extent: [number, number]; onZoom(d: [number, number] | null): void }): JSX.Element {
   const text = (v: number): string => String(Math.round(v * 1e4) / 1e4)
   const [draft, setDraft] = useState<[string, string]>(() => (zoom ? [text(zoom[0]), text(zoom[1])] : ['', '']))
@@ -954,7 +1058,9 @@ function BinsRange({ zoom, extent, onZoom }: { zoom: [number, number] | null; ex
     const from = a === '' ? extent[0] : Number(a)
     const to = b === '' ? extent[1] : Number(b)
     if (!Number.isFinite(from) || !Number.isFinite(to) || to - from < MIN_SPAN_DA) return
-    const d = fitDomain([from, to], extent)
+    // As typed: moved inside every gap (fitDomain), 100 to 5,000 Da listed
+    // the rows from −1,118 Da on D. Tabb's run.
+    const d: [number, number] = [from, to]
     mine.current = d
     onZoom(d)
   }
