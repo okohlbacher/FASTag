@@ -179,8 +179,9 @@ tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions
    PXD045734 runs as the unenriched role, and the `msms` reader on the real L1 and L2 author tables (§3.1) and the NY
    export (§10). Results in §10.
    **r2 committed here, before any development value existed: "Gives D2's restricted development value and the dev
-   AUROC; thresholds do not move."** r3 dropped that sentence and, after seeing the dry run, proposes moving D2 (0.80
-   → 0.75) and N2 and N3 of PREREG-recon-loc-neutral-loss (§9). That goes against r2's commitment, so it is an owner
+   AUROC; thresholds do not move."** The first r3 text dropped that sentence without saying so (restored after
+   review). After seeing the dry run, r3 proposes moving D2 (0.80 → 0.75) and N2 and N3 of
+   PREREG-recon-loc-neutral-loss (§9). That goes against r2's commitment, so it is an owner
    decision (8.3), not a settled change. If the owner holds r2 to it, the r2 thresholds stand (D2 0.80; N2 ≥ 30 at
    0.80; N3 ≤ 3 %), with pass probabilities 0.88, 0.115 and 0.19 at the development values.
 3. Owner: accept PXD068672/PXD068397 as held-out; L3 depends on a supplement not on PRIDE (without it the claim
