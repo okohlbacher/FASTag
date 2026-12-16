@@ -1,6 +1,7 @@
 # PREREG: variable modifications suggested from the survey's sited families
 
-Status: **DRAFT r1, not frozen, not reviewed** (2026-12-17). No candidate data have been selected, fetched or opened.
+Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial
+review of the freeze checklist is still to come. No candidate data have been selected, fetched or opened.
 No PRIDE description or file listing of a candidate project has been read. Whether reading PRIDE metadata spends a
 PXD is an open owner question (§10 Q1). No candidate code exists yet. Frozen when the tag `prereg/survey-varmods-1`
 names a commit that holds this file, `survey-varmods/` (run.sh, suggest.py, score.py, pool.py,

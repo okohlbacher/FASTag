@@ -1,6 +1,7 @@
 # PREREG: Mass-shift survey on a targets-only index (decoys by affix not indexed; tag floor from target residues)
 
-Status: **DRAFT r1, not frozen, not reviewed** (2026-12-17). No candidate data have been selected, fetched or opened.
+Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial
+review of the freeze checklist is still to come. No candidate data have been selected, fetched or opened.
 No PRIDE description or file listing of a candidate project has been read. Whether reading PRIDE metadata spends a
 PXD is an open owner question (§9 Q1), so the pool is defined by rule only (§3). No candidate code exists yet. Frozen
 when the tag `prereg/survey-targets-only-1` names a commit that holds this file, `survey-targets-only/` (run.sh,
