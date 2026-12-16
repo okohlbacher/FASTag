@@ -32,6 +32,8 @@
         PURPOSE (ReplaceFile.h): rename, delete and replace must be refused
         in every round, and the run must end 0 with the same tags as a run
         without interference. Opening for writing is recorded, not judged.
+    E   recorded, not judged: another program cuts the input to half its
+        length in place 2 s into a run (the share mode lets writers in).
   Writes <Out>\share-lock.json and a job summary table; exits 1 when a case
   misses its expectation.
 #>
@@ -218,6 +220,28 @@ if ($Repeat) {
   $writable = @($rounds | Where-Object { $_.'write-open' -eq 'ALLOWED' }).Count
   Add-Result 'D' 'FASTag reads its input; rename, delete, replace by rename' 'refused in every round; run exit 0 with the quiet run''s tags' ("{0} rounds while running; allowed: {1}; exit {2} after {3} s; tags identical {4}" -f $tried, $(if ($bad.Count) { $bad -join '; ' } else { 'none' }), $r.code, $r.seconds, $same) ($tried -gt 0 -and -not $bad.Count -and $r.code -eq 0 -and $same) ([pscustomobject]@{ rounds = $rounds; tail = (Tail $r.text 4) })
   Add-Result 'D-w' 'FASTag reads its input; another program opens it for writing' 'recorded only (std::ifstream shares write)' ("writer could open the input in {0} of {1} rounds" -f $writable, $tried) $true $null
+
+  # --- E (recorded, not judged): another program cuts the input to half its
+  # length in place while FASTag reads it (what a writer the share mode lets
+  # in can do; the same on POSIX).
+  Copy-Item -Force $pristine $big
+  $tsvE = Join-Path $d 'cut.tags.tsv'
+  $run = Start-Cli @('-in', $big, '-out', $tsvE, '-threads', '1') $d
+  Start-Sleep -Milliseconds 2000
+  $how = 'the run ended first'
+  if (-not $run.p.HasExited) {
+    try {
+      $h = [IO.FileStream]::new($big, [IO.FileMode]::Open, [IO.FileAccess]::Write, [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+      try { $h.SetLength([long]($h.Length / 2)) } finally { $h.Dispose() }
+      $how = "cut to half at $([math]::Round($run.t.Elapsed.TotalSeconds, 1)) s"
+    } catch {
+      $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+      $how = ("the cut was refused 0x{0:X8} ({1})" -f $e.HResult, $e.Message)
+    }
+  }
+  $r = Wait-Cli $run
+  $rowsE = Get-Rows $tsvE
+  Add-Result 'E' 'another program cuts the input in place during the run' 'recorded only' ("{0}; exit {1} after {2} s; {3} tag rows (undisturbed: {4})" -f $how, $r.code, $r.seconds, $rowsE, $quietRows) $true (Tail $r.text 4)
   Remove-Item $big, $pristine, "$big.moved" -ErrorAction SilentlyContinue
 }
 

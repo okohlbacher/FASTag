@@ -134,9 +134,19 @@ public static class FastagWin {
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
   [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
   public static void Aware() { try { SetProcessDPIAware(); } catch { } }
   public static int[] Rect(IntPtr h) { RECT r; if (!GetWindowRect(h, out r)) return new int[] { 0, 0, 0, 0 }; return new int[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top }; }
+  // The visible frame (DWMWA_EXTENDED_FRAME_BOUNDS): GetWindowRect includes
+  // the invisible resize borders.
+  public static int[] Frame(IntPtr h) {
+    RECT r; if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))) != 0) return Rect(h);
+    return new int[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top };
+  }
+  public static uint ForegroundPid() { uint pid; GetWindowThreadProcessId(GetForegroundWindow(), out pid); return pid; }
 }
 '@
 }
@@ -242,6 +252,10 @@ switch ($Phase) {
     $rec.arch = "$env:PROCESSOR_ARCHITECTURE (ARM64 host: $(Test-Arm64))"
     $rec.shell = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { "explorer pid $($_.Id) session $($_.SessionId)" })
     $rec.session = (Get-Process -Id $PID).SessionId
+    # What is on the desktop before FASTag starts (a first-sign-in screen
+    # would cover it).
+    $rec.windows = @(Get-Process | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | ForEach-Object { "$($_.ProcessName): '$($_.MainWindowTitle)'" })
+    Summary "- windows on the desktop before the launch: $(if ($rec.windows.Count) { $rec.windows -join '; ' } else { 'none' })"
     Summary "- host: $($rec.os), $($rec.arch); screens: $($scr -join ', '); desktop shell: $(if ($rec.shell.Count) { $rec.shell -join ', ' } else { 'none' }); this session: $($rec.session)"
     Save-Record 'inspect' $rec
     if ($bad.Count) { foreach ($b in $bad) { Write-Host "::error::$b" }; exit 1 }
@@ -254,6 +268,7 @@ switch ($Phase) {
     if (-not $lnk) { Fail 'no Start-menu shortcut to launch' }
     if ((Get-InstallProcesses $s.dir).Count) { Fail 'FASTag already runs' }
     Initialize-Shots
+    [FastagWin]::Aware()   # physical pixels for every window, screen and UI Automation rectangle below
     $rec = [ordered]@{ shortcut = $lnk }
     # As a double-click: the desktop shell opens the shortcut.
     $t = [Diagnostics.Stopwatch]::StartNew()
@@ -295,10 +310,21 @@ switch ($Phase) {
     $rec.visible = [FastagWin]::IsWindowVisible($h); $rec.minimized = [FastagWin]::IsIconic($h)
     $rec.rect = [FastagWin]::Rect($h)
     try { $rec.windowDpi = [FastagWin]::GetDpiForWindow($h) } catch { $rec.windowDpi = 'n/a' }
-    Summary ("- launch through the Start-menu shortcut ({0}): process after {1} s (parent {2}), window '{3}' after {4} s, visible {5}, at {6} ({7} dpi)" -f $rec.via, $rec.processSeconds, $rec.parent, $rec.title, $rec.windowSeconds, $rec.visible, ($rec.rect -join ','), $rec.windowDpi)
+    # Does the window fit the screen's work area (the screen less the
+    # taskbar)? Physical pixels on both sides (Aware above).
+    $rec.frame = [FastagWin]::Frame($h)
+    $wa = [System.Windows.Forms.Screen]::FromHandle($h).WorkingArea
+    $rec.workArea = @($wa.Left, $wa.Top, $wa.Width, $wa.Height)
+    $below = ($rec.frame[1] + $rec.frame[3]) - $wa.Bottom
+    $right = ($rec.frame[0] + $rec.frame[2]) - $wa.Right
+    $rec.beyondWorkArea = @($right, $below)
+    Summary ("- launch through the Start-menu shortcut ({0}): process after {1} s (parent {2}), window '{3}' after {4} s, visible {5}, frame {6} (x,y,w,h; {7} dpi) in the work area {8}" -f $rec.via, $rec.processSeconds, $rec.parent, $rec.title, $rec.windowSeconds, $rec.visible, ($rec.frame -join ','), $rec.windowDpi, ($rec.workArea -join ','))
+    if ($below -gt 0 -or $right -gt 0) { Summary ("- **the window does not fit the work area**: {0} px beyond its right edge, {1} px below its bottom (under the taskbar)" -f [math]::Max(0, $right), [math]::Max(0, $below)); Write-Host ("::warning::the FASTag window extends {0} px below and {1} px right of the work area ({2})" -f $below, $right, ($rec.workArea -join ',')) }
     if ($rec.title -notmatch 'FASTag') { Write-Host "::error::the main window is titled '$($rec.title)'" }
     [FastagWin]::SetForegroundWindow($h) | Out-Null
     Start-Sleep -Milliseconds 500
+    $fg = Get-Process -Id ([FastagWin]::ForegroundPid()) -ErrorAction SilentlyContinue
+    $rec.foreground = $(if ($fg) { "$($fg.ProcessName) '$($fg.MainWindowTitle)'" } else { '(none)' })
     $rec.desktopShot = Save-Desktop ((Join-Path $Screens '1-window.png'))
     # "FASTag ready": the WebView rendered the app and its CLI probe passed.
     # Chromium builds its UI Automation tree once a client asks.
@@ -313,6 +339,10 @@ switch ($Phase) {
           $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
           $names = @($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
           $ready = $names | Where-Object { $_ -match 'FASTag ready' } | Select-Object -First 1
+          # The Setup page's main action (its footer, bottom right): on
+          # screen above the taskbar, or not.
+          $go = $all | Where-Object { $_.Current.Name -match '^Continue with' } | Select-Object -First 1
+          if ($go) { $b = $go.Current.BoundingRectangle; $rec.action = [ordered]@{ name = $go.Current.Name; rect = @([int]$b.X, [int]$b.Y, [int]$b.Width, [int]$b.Height); offscreen = $go.Current.IsOffscreen } }
         } catch { Write-Host "UI Automation: $($_.Exception.Message)" }
         if (-not $ready) { Start-Sleep -Seconds 2 }
       }
@@ -331,7 +361,13 @@ switch ($Phase) {
     $rec.children = $kids
     $wv = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'de\.openms\.fastag' })
     $rec.webviewProcesses = $wv.Count
-    Summary ("- UI Automation: {0} named elements; 'FASTag ready': {1}; children of the app: {2}; WebView2 processes with the app's profile: {3}" -f $rec.uiaElements, $(if ($ready) { "after $($rec.readySeconds) s ('$ready')" } else { 'NOT SEEN' }), ($kids -join ', '), $wv.Count)
+    Summary ("- UI Automation: {0} named elements; 'FASTag ready': {1}; children of the app: {2}; WebView2 processes with the app's profile: {3}; foreground: {4}" -f $rec.uiaElements, $(if ($ready) { "after $($rec.readySeconds) s ('$ready')" } else { 'NOT SEEN' }), ($kids -join ', '), $wv.Count, $rec.foreground)
+    if ($rec.action) {
+      $hidden = $rec.action.rect[1] + $rec.action.rect[3] -gt $wa.Bottom
+      $rec.action.belowWorkArea = $hidden
+      Summary ("- the Setup page's button '{0}' at {1}: {2}" -f $rec.action.name, ($rec.action.rect -join ','), $(if ($hidden) { '**under the taskbar** (below the work area)' } else { 'within the work area' }))
+      if ($hidden) { Write-Host "::warning::the Setup page's '$($rec.action.name)' button is below the work area (under the taskbar) on this $($wa.Width)x$($wa.Height) work area" }
+    }
     Save-Record 'launch' $rec
     $st = Get-State; $st | Add-Member -Force NoteProperty pid $p.ProcessId; Save-State $st
     if ($rec.title -notmatch 'FASTag') { exit 1 }
@@ -407,7 +443,7 @@ switch ($Phase) {
       }
     }
     foreach ($k in @('HKCU:\Software\openms\FASTag', 'HKLM:\SOFTWARE\openms\FASTag', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FASTag')) {
-      if (Test-Path $k) { $left[$k] = (Get-ItemProperty $k | Out-String).Trim() -replace '\s+', ' ' }
+      if (Test-Path $k) { $left[$k] = "(default) = $((Get-Item $k).GetValue(''))" }
     }
     foreach ($l in (Get-StartShortcuts) + (Get-DesktopShortcuts)) { $left[$l] = 'shortcut' }
     foreach ($tmp in @(Get-ChildItem $env:TEMP -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'fastag' })) { $left[$tmp.FullName] = 'temp' }
