@@ -96,6 +96,12 @@ def main():
         else:
             open(p, "w").write("" if how == "empty" else "# FASTag census (comment only)\n")
 
+    def not_utf8(w, r, f):
+        """An ON output of a job that exited 0 that is not UTF-8: a 0xFF byte at the end of its last line (r3d)."""
+        p = os.path.join(d(w, "ON", r), f)
+        b = open(p, "rb").read().rstrip(b"\n")
+        open(p, "wb").write(b + b"\xff\n")
+
     def raw_row(w, r, fn):
         """fn(fields) edits the raw tab-separated fields of an unchanged ON census row with a res_cover."""
         off = read_tsv(os.path.join(d(w, "OFF", r), "census.tsv"))[1]
@@ -152,6 +158,9 @@ def main():
         ("ON recon, shortlist, summary missing (exit 0)",
          lambda w: [on_file(w, r0, f, "missing") for f in ("recon.tsv", "shortlist.tsv", "census_summary.tsv")], E2),
         ("no-FASTA ON census missing (exit 0)", lambda w: on_file(w, nc, "census.tsv", "missing"), {"NC1"}),
+        ("ON census not UTF-8 (exit 0)", lambda w: not_utf8(w, r0, "census.tsv"), ("atleast", E2)),
+        ("ON summary not UTF-8 (exit 0)", lambda w: not_utf8(w, r0, "census_summary.tsv"), E2),
+        ("no-FASTA ON summary not UTF-8 (exit 0)", lambda w: not_utf8(w, nc, "census_summary.tsv"), {"NC1"}),
         ("ON census row short by one field", lambda w: raw_row(w, r0, lambda x: x[:-1]), E2),
         ("ON census row with an extra field", lambda w: raw_row(w, r0, lambda x: x + ["x"]), E2),
         ("ON counts blanked in a whole stratum", blank_stratum, ("atleast", {"E2", "E3"})),

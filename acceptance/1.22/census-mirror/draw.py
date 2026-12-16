@@ -2,6 +2,7 @@
 """PREREG-census-mirror-check: the draw of runs.tsv (acceptance/1.22), DRAFT. Standard library only; on dax.
 
 usage: draw.py heldout|dev RAW_DIR OUT_DIR
+       draw.py groups        (the pool's project groups, one name prefix per line; run.sh's development guard)
 
 Reads truth tables only (allowed before the freeze); never a FASTag output. Per group: candidates = the group's
 truth tables (Tabb: <run>.psms.tsv.gz with the group's name prefix whose RAW is in the mirror; Ursgal: the title
@@ -62,6 +63,13 @@ DEV = [
 EXCLUDED = set()
 
 
+def pool_groups():
+    """Project groups of the held-out pool (PREREG §3), as run-name prefixes: a PXD000865 sub-project (the first
+    field of a Tabb run name: 0277_ covers R1 and R2) or a PXD037803 series (DT_M2105_, every protease). run.sh
+    refuses a development run of these groups unless CENSUS_MIRROR_DEV_SIBLINGS names it (r3d)."""
+    return sorted({prefix.split("_")[0] + "_" if kind == "tabb" else prefix for _, kind, _, prefix, *_ in HELDOUT})
+
+
 def candidates(kind, loc, prefix, rawdir):
     if kind == "tabb":
         out = []
@@ -82,6 +90,9 @@ def candidates(kind, loc, prefix, rawdir):
 
 
 def main():
+    if sys.argv[1:] == ["groups"]:
+        print("\n".join(pool_groups()))
+        return
     mode, raw_dir, out_dir = sys.argv[1:4]
     groups = HELDOUT if mode == "heldout" else DEV if mode == "dev" else sys.exit("mode: heldout | dev")
     sfx = "" if mode == "heldout" else "-dev"

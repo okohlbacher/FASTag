@@ -1,10 +1,12 @@
 # PREREG: `-census_mirror_check` on held-out labelled, chymotryptic and fresh data (1.21 opt-in)
 
-Status: **DRAFT r3c, not frozen, freeze-ready pending §8 owner questions** (2026-12-16; r2 2026-12-08 after review,
-§9; r3, r3b and r3c changes §10). The draw is done (`census-mirror/runs.tsv`), the scripts ran end to end on
+Status: **DRAFT r3d, not frozen, freeze-ready pending §8 owner questions** (2026-12-16; r2 2026-12-08 after review,
+§9; r3, r3b, r3c and r3d changes §10). The draw is done (`census-mirror/runs.tsv`), the scripts ran end to end on
 development data (§2.2) and were shown to fail on damaged inputs (`selftest.py`, §5.4). No FASTag run with `-fasta`
-and the census exists for any held-out run, no held-out RAW has been fetched, and only truth tables of held-out runs
-were read (for the draw and the truth checks). Frozen when the tag `prereg/census-mirror-1` names a commit that holds
+and the census exists for any drawn or reserve run, no held-out RAW has been fetched, and only truth tables of
+held-out runs were read (for the draw and the truth checks). Three development runs are siblings of held-out runs
+(same project group): PXD037803 DT_M2105_423 and _434 and PXD000865 2520_F1_R1_P55506A06_ITRAQ (§3 Exposure, §8 Q1
+and Q6). Frozen when the tag `prereg/census-mirror-1` names a commit that holds
 this file, `census-mirror/` with `runs.tsv`, `reserves.tsv` and `FROZEN.sha256`, and `optins-common/`. Scored once;
 later changes are dated amendments.
 
@@ -55,10 +57,16 @@ tables and the authors' Ursgal CSVs (`census-mirror/runs-dev.tsv`, drawn by `dra
 sub-projects 0268 and 0299 (3 runs each; outside the held-out pool, see §3), C-dev = PXD000865 FTMS-LysC 00704_E01
 and 00705_E01 (a non-tryptic stand-in: no chymotryptic Tabb truth exists outside the pool), P = the Pandey runs
 Adult_Frontalcortex_bRP_Elite_85_f16 and Adult_Kidney_Gel_Elite_55_f22, F-dev (r3c) = PXD037803 DT_M2105_423 and
-DT_M2105_434, two Glu-C runs of the authors' `gluc__Detroit562_cell__…_accepted.csv` (same series, cell line,
-instrument and Ursgal format as F; Glu-C is outside the pool, §3); 2 no-FASTA controls per stratum.
+DT_M2105_434, two Glu-C runs of the authors' `gluc__Detroit562_cell__…_accepted.csv` (same project, series, cell
+line, instrument and Ursgal format as F; the pool holds only the chymotrypsin and trypsin CSVs, so they are not
+candidates, but they are siblings of the 16 drawn F runs: §3 Exposure, §8 Q6); 2 no-FASTA controls per stratum.
 `CENSUS_MIRROR_DEV=T=6,C=2,P=2,F=2 run.sh` (dry run 5, FASTag 1.23.2) → 40 jobs, all exit 0, `PREREG_DONE`,
-`DEV_PASS`. Its outputs of the 32 jobs of dry runs 2–4 (no F-dev) are byte-identical to theirs (136 files), and so
+`DEV_PASS`. Since r3d the runner refuses these two runs unless they are named:
+`CENSUS_MIRROR_DEV=T=6,C=2,P=2,F=2 CENSUS_MIRROR_DEV_SIBLINGS=DT_M2105_423,DT_M2105_434 run.sh` (dry run 6, r3d, §10;
+15:42-15:44 CET, once with PR #376's `optins-common/` and once with this branch's: the same 40 jobs, `PREREG_DONE`,
+`DEV_PASS`, `result.json` byte-identical to dry run 5; of the 248 output files 208 are byte-identical and the 40
+`run.out` logs differ only in their own paths and the timing line). Without the names the runner refuses both
+manifests (the F-dev runs and the iTRAQ run) before any job. Its outputs of the 32 jobs of dry runs 2–4 (no F-dev) are byte-identical to theirs (136 files), and so
 were those three runs among themselves. Evidence: `output/w1216-prereg-census-mirror/` (`dry-run-r3c/`: result.json,
 STATUS, job times, self-test, the F and iTRAQ path checks; `dry-run-r3b/`: dry run 4).
 
@@ -83,9 +91,11 @@ E3 −0.050, E4 438 / 150 / 37.
 fixed-mod branch). The modifications matter: of the 18 rows with an oxidised M, 5 hold a right tag with them and
 none without. The held-out chymotrypsin and trypsin CSVs carry the same two modifications only (Carbamidomethyl on
 C, Oxidation on M; positions 1-based, checked on every row).
-**iTRAQ path (r3c).** No FTMS-iTRAQ run with Tabb truth exists outside the pool and its reserves: the 46 tables are
-6 drawn runs, 39 reserves and 2520_F1_R1_P55506A06_ITRAQ, which is below the 300-scan floor (215 truth scans; Tabb's
-search had 280 queries for its 4,871 MS2, a poor acquisition). That run went through `run.sh` with the iTRAQ
+**iTRAQ path (r3c).** Every FTMS-iTRAQ run with Tabb truth is a candidate of the pool's 2520 group: the 46 tables
+are 6 drawn runs, 39 reserves and 2520_F1_R1_P55506A06_ITRAQ, which is below the 300-scan floor (215 truth scans;
+Tabb's search had 280 queries for its 4,871 MS2, a poor acquisition), so it is neither drawn nor a reserve, but it is
+a sibling of the six drawn 2520 runs (same sub-project; plate P55506, like the drawn A04 and A14; r3c wrote "outside
+the pool", which was wrong: §3 Exposure, §8 Q6). That run went through `run.sh` with the iTRAQ
 command (`runs-dev-itraq.tsv`, with the T-dev run 0268_F1_R1_P75412E05_TMT8 as the stratum's second run): 8 jobs,
 all exit 0; the scorer stopped it as INVALID at the floor, as designed. With the floor lowered to 200 in a dev-only
 wrapper (not part of the protocol) the join held, E2 and NC1 held for the iTRAQ run, and its 5 identified rows with
@@ -115,7 +125,8 @@ the nine unlabelled 0277 R1 files (0277_F1_R1_P76637B01–B08, B16), the LysC ru
 C-dev) and every label-free or ion-trap set. In PXD037803 the pool is the DT_M2105 runs of the authors' chymotrypsin
 and trypsin accepted CSVs (Detroit 562); the other proteases (elastase, gluc, nonspecific) and series (CAGT_M1910,
 DT_M2101, DT_M2106, LH_*) are not drawn (Glu-C DT_M2105_423 and _434 are this protocol's F-dev). Below the
-300-scan floor, 2520_F1_R1_P55506A06_ITRAQ is neither drawn nor a reserve (this protocol's iTRAQ dev run).
+300-scan floor, 2520_F1_R1_P55506A06_ITRAQ is a 2520 candidate that is neither drawn nor a reserve (this protocol's
+iTRAQ dev run, a sibling of the drawn 2520 runs).
 
 | stratum | source | why | runs | truth |
 |---|---|---|---|---|
@@ -138,14 +149,29 @@ plain peptides; the searches (`extracted-2026-12-08/*/fragger.params`): FTMS-TMT
 chymotrypsin (FLWY, not before P), CAM fixed, M ox and acetyl variable. Ursgal: one row per title, title
 `<run>.<scan>.<scan>.<z>`, Carbamidomethyl on every C (6,640 / 6,640 chymotrypsin, 19,616 / 19,616 trypsin), Oxidation
 only on M, positions 1-based. The 0351 runs are TMT10 (same 229.163 mass).
-**Exposure, stated.** PXD000865: every RAW was tagged in the Kuster benchmark (FASTag 1.19.0, from 2026-12-04;
-labelled RAWs later) with `-census` but **without `-fasta`**, where the check cannot act; no database-oriented
-`res_cover` of these runs exists. The drawn 0270 B03 and B07 were also examined in the 0270/0299 investigation
+**Exposure, stated (r3d; r3c's text was wrong after its own dry run 5).** PXD000865: every RAW was tagged in the
+Kuster benchmark (FASTag 1.19.0, from 2026-12-04; labelled RAWs later) with `-census` but **without `-fasta`**, where
+the check cannot act. The drawn 0270 B03 and B07 were also examined in the 0270/0299 investigation
 (`output/tabb-pepxml/KUSTER-0270-0299.md`: FASTag 1.19 QC, digest and label reports, a Sage search; no census with
 `-fasta`); 0270 carries heavy arginine (Arg10 at 53–56 % of tag ends at R), which Tabb's search did not consider, so
-those spectra are not in the truth and are not scored. PXD037803: label-discovery used LH_P2010_248 only
-(`output/label-discovery/eval2/`); no DT_M2105 run was ever read by FASTag. Both are held-out **for this option**
-under the owner's rule; under the stricter alkdbfree3 blanket rule PXD000865 would not be (§8 Q1).
+those spectra are not in the truth and are not scored. **One run of a pool group now has database-oriented census
+output:** 2520_F1_R1_P55506A06_ITRAQ (sub-project 2520, plate P55506 like the drawn A04 and A14; 215 truth scans,
+below the floor, so never drawn or a reserve) ran through `run.sh` on 2026-12-16 at 14:10 (r3c's iTRAQ check) with
+`-fasta`, the census and `-census_mirror_check` in both arms, and its outputs were scored with a dev-only floor of
+200. PXD037803: label-discovery used LH_P2010_248 only (`output/label-discovery/eval2/`). **Two DT_M2105 runs now
+have census output:** dry run 5 (2026-12-16, 14:09, r3c) ran the Glu-C runs DT_M2105_423 and DT_M2105_434 (same
+project, cell line, instrument and series as the 16 drawn F runs; another protease, so not candidates) with `-fasta`
+in both arms. No drawn or reserve run of either project has a FASTag census with `-fasta`. **Nothing was tuned
+on the three sibling runs:** the scripts that ran them (`score.py`, `draw.py`, `selftest.py`, `truthcheck.py`,
+`make_frozen.sh`, `common.py`, `run_lib.sh`; hashes in each run's `inputs.sha256`) are byte-identical to the r3c commit
+0f0d6c20; `run.sh` differs from that commit by one character of an error message (":" → ","). No threshold, gate,
+modification state or reader changed after their outputs were seen. What changed was text only: the F-dev row and the
+pooled values of §2.2 (414 → 287, E3 −0.051, E4 446 / 153 / 38), the F- and iTRAQ-path paragraphs, the power note on
+F, and the bias counts of §5.2 and Q2 (573 of 637, 263 ended below). r3d then changed code, none of it a threshold,
+gate, modification state or reader of valid output: a runner guard (§4, with `draw.py groups`), an ON output that is
+not UTF-8 scored as an E2 (NC1) failure instead of INVALID (§5.1; every dev output is UTF-8), three self-test cases;
+dry run 6 reproduces dry run 5's `result.json` byte for byte (§2.2). And, here and in §8 Q1 and Q6, this account. Both projects are held-out **for this option** under the owner's rule; under the stricter
+alkdbfree3 blanket rule PXD000865 would not be (§8 Q1).
 **FASTA:** `uniprot-UP000005640-sp.fasta` (as PREREG-delta-shifts), hashed.
 
 ## 4. Pipeline (`census-mirror/run.sh`, `optins-common/run_lib.sh`; frozen)
@@ -166,7 +192,11 @@ under the owner's rule; under the stricter alkdbfree3 blanket rule PXD000865 wou
   manifest, reserves, scripts, every RAW, truth table and FASTA); INVALID on any failure; `PREREG_DONE`. Before any
   job, `run.sh` refuses to start without `FROZEN.sha256` unless `CENSUS_MIRROR_DEV` is set, refuses
   `CENSUS_MIRROR_DEV` beside `FROZEN.sha256`, and refuses a development run whose manifest names a run of
-  `runs.tsv` or `reserves.tsv` (r3c; the scorer refuses the first two cases again).
+  `runs.tsv` or `reserves.tsv` (r3c; the scorer refuses the first two cases again), or a run of a project group of
+the pool (r3d: `draw.py groups`, the run-name prefixes 0223_, 0243_, 0270_, 0277_, 0351_, 2520_, 00782_, 00783_,
+00794_, 00818_ of PXD000865 and DT_M2105_ of PXD037803) unless `CENSUS_MIRROR_DEV_SIBLINGS` names that run; a
+development run exports `OPTINS_DRY_RUN=1`, so it starts with the shared runner of either version (the one of
+PR #376 refuses a run without `FROZEN.sha256` otherwise).
 
 ## 5. Measures and gates (`census-mirror/score.py`, `optins-common/common.py`)
 
@@ -185,7 +215,8 @@ such rows and ≥ 50 % with a right tag; ≤ 5 % of identified rows unscorable (
 U, an unknown modification). Non-empty OFF `tags.tsv`, `recon.tsv` and census; an OFF shortlist with its header;
 every OFF `res_cover` empty or a count; every job of both arms finished with exit 0 (its `rc`). An ON output of a
 finished job that differs from a non-empty OFF one is an E2 failure (NC1 for a no-FASTA run), never INVALID:
-missing, 0 bytes or comment lines only, short or long rows included (r3c).
+missing, 0 bytes or comment lines only, short or long rows included (r3c), and an ON census or summary that is not
+valid UTF-8 (r3d; r3c ended INVALID there).
 
 ### 5.2 Definitions
 
@@ -234,14 +265,16 @@ reads lowered counts only and the summary's fold count is reported.
 
 ### 5.4 Can it fail? (`census-mirror/selftest.py`, dev outputs, 2026-12-16)
 
-28 / 28 cases as expected (r3c, on dry run 5 and on dry run 4): the untouched dry run scores exactly as its saved
-result.json; E2 alone fails for ON `res_cover` above OFF on an unchanged row, ON exact 1 on a lowered row, another
-census column changed, an ON `res_cover` emptied, ON tags changed or empty (exit 0), a `mirror_folded` row with 4
-fields, a `mirror_folded` count below the changed rows, ON recon, shortlist and summary missing (exit 0), an ON census
-row short by one field or with an extra field; E2 (at least) for a census row missing in ON and for an ON census of
-0 bytes, of comment lines only, or missing (exit 0); E2 and E3 (at least) when every ON count of a stratum is blanked
+31 cases as expected (r3d, on dry run 6 and on dry run 4; r3c had 28): the untouched dry run scores exactly
+as its saved result.json; E2 alone fails for ON `res_cover` above OFF on an unchanged row, ON exact 1 on a lowered
+row, another census column changed, an ON `res_cover` emptied, ON tags changed or empty (exit 0), a `mirror_folded`
+row with 4 fields, a `mirror_folded` count below the changed rows, ON recon, shortlist and summary missing (exit 0),
+an ON summary that is not UTF-8 (r3d), an ON census row short by one field or with an extra field; E2 (at least) for
+a census row missing in ON and for an ON census of 0 bytes, of comment lines only, missing (exit 0) or not UTF-8
+(r3d); E2 and E3 (at least) when every ON count of a stratum is blanked
 (E3 undefined there, no crash); NC1 alone for a `mirror_folded` row in both no-FASTA arms (byte identity holds, so
-only the explicit check sees it) and for a missing no-FASTA ON census (exit 0); E1, E2, E4 (at least) for swapped
+only the explicit check sees it), for a missing no-FASTA ON census (exit 0) and for a no-FASTA ON summary that is
+not UTF-8 (r3d); E1, E2, E4 (at least) for swapped
 arms;
 INVALID with the expected reason for empty OFF tags, tags that do not join the census, a missing job directory, a
 manifest one run short, another run's truth file, development mode beside `FROZEN.sha256`, the preregistered mode
@@ -264,7 +297,7 @@ without a freeze, and a copied scorer run with the original's freeze list.
 ## 8. Freeze checklist and owner questions
 
 Freeze checklist (not done; none of it runs FASTag on a held-out run):
-1. Owner answers Q1–Q3 below; amend this file if an answer differs from the recommendation.
+1. Owner answers Q1–Q3 and Q6 below; amend this file if an answer differs from the recommendation.
 2. `draw.py heldout /scratch/kohlbach/prereg-census-mirror-1/raw <dir>`: `runs.tsv`, `reserves.tsv`, `draw.log`
    byte-identical to the committed ones; `truthcheck.py runs.tsv` exit 0.
 3. Fetch and stage the 44 RAWs (§4); unpack the newest linux-x64 release on dax `/scratch`.
@@ -279,9 +312,14 @@ Freeze checklist (not done; none of it runs FASTag on a held-out run):
 
 Owner questions (recommended answer after each):
 - **Q1.** "Accept PXD000865 (sub-projects 0223, 0243, 0270, 0277 R2, 0351, 2520, 00782, 00783, 00794, 00818) and
-  PXD037803 (DT_M2105) as held-out for `-census_mirror_check`, given that every PXD000865 RAW was tagged in the
-  Kuster benchmark without `-fasta` and the drawn 0270 B03 and B07 were examined in the 0270/0299 investigation?"
-  **Recommended: yes.** No database-oriented census of these runs exists and the check is inert without `-fasta`.
+  PXD037803 (DT_M2105) as held-out for `-census_mirror_check`, given their full exposure (§3): every PXD000865 RAW was
+  tagged in the Kuster benchmark without `-fasta`; the drawn 0270 B03 and B07 were examined in the 0270/0299
+  investigation (no census with `-fasta`); and this protocol's own development runs include three siblings of
+  held-out runs, run with `-fasta`, the census and `-census_mirror_check` in both arms on 2026-12-16: PXD037803
+  DT_M2105_423 and DT_M2105_434 (Glu-C; same project, cell line, instrument and series as the 16 drawn F runs) and
+  PXD000865 2520_F1_R1_P55506A06_ITRAQ (a 2520 candidate below the floor, same plate as the drawn A04 and A14)?"
+  **Recommended: yes**, if Q6 is answered yes. No drawn or reserve run has a census with `-fasta`, the check is inert
+  without `-fasta`, and nothing was tuned on the three sibling runs (§3).
 - **Q2.** "Accept E4 as redefined in r3 (of the identified rows whose `res_cover` the check lowered and that hold a
   right tag, more than half move closer to the residues the right tags cover, ties counted against; bootstrap lower
   bound > 0.5) in place of r2's 'share of changed rows holding a mis-oriented tag', which scored 0 of 632 on the dev
@@ -303,6 +341,17 @@ Owner questions (recommended answer after each):
   freezes `run_lib.sh` as it is, including the hazard that its line 29 hashes `optins-common/*` and stops at a
   `__pycache__` directory (an INVALID run, not a wrong result; freeze checklist step 5 guards it). If the shared fixes
   land before the freeze, this protocol takes them; later ones do not reach it.
+- **Q6 (r3d).** "Accept the three sibling development runs (DT_M2105_423, DT_M2105_434, 2520_F1_R1_P55506A06_ITRAQ),
+  or replace what they touch?" What changed after their outputs were seen: no threshold, gate, modification state or
+  reader; in r3c only text (§2.2, §5.2, Q2) and one character of a `run.sh` error message; in r3d the runner guard,
+  the not-UTF-8 rule and three self-test cases, with dry run 6 byte-identical to dry run 5 in `result.json` (§3,
+  Exposure). The alternatives: (a) replace the F stratum's project: a fresh label-free project with per-PSM author
+  truth in a format the scorer reads, a new draw of 16 runs, and its own dev check of that format (the Ursgal path
+  was proven only on DT_M2105); (b) replace the 2520 group: all 46 FTMS-iTRAQ Tabb tables are 2520, so its 6 runs
+  could only become more TMT runs, and the protocol would test no iTRAQ label. **Recommended: accept**, because
+  nothing was tuned on them and the alternatives cost the F path's only proven truth format or T's iTRAQ runs. If not accepted, (a) and (b) are amendments before the freeze, and the
+  dev runs move to projects outside the pool's groups (`run.sh` now refuses such runs unless they are named in
+  `CENSUS_MIRROR_DEV_SIBLINGS`, §4).
 
 ## 9. Review of the draft and changes (2026-12-08)
 
@@ -393,3 +442,20 @@ review"). Verified and changed:
   prefix masses match FASTag's.
 - **Stated:** the truth cover's downward bias, which favours E3 and E4 (§5.2, Q2), and the shared `optins-common/`
   code in the frozen bundle (Q5, freeze checklist step 5).
+
+**r3d (2026-12-16): reconciliation with the other opt-in drafts and a second verification of r3c.** Verified and
+changed:
+- **The exposure statement was false after r3c's own dry run 5** ("no DT_M2105 run was ever read by FASTag"), and
+  Q1 did not tell the owner: dry run 5 ran DT_M2105_423 and _434, and the iTRAQ check ran 2520_F1_R1_P55506A06_ITRAQ,
+  a candidate of the pool's 2520 group that r3c called "outside the pool". §3 (Exposure), §2.2, Q1 and the new Q6
+  now say so, with what changed after their outputs were seen (no threshold, gate, modification state or reader).
+- **The runner's development guard checked only `runs.tsv` and `reserves.tsv`**, so it let those siblings run:
+  `run.sh` now refuses any run of a project group of the pool (`draw.py groups`) unless `CENSUS_MIRROR_DEV_SIBLINGS`
+  names it, and a development run exports `OPTINS_DRY_RUN=1`. The shared runner of PR #376 refuses a run without
+  `FROZEN.sha256` unless that variable is set; r3c's comment "run_lib.sh only notes a missing freeze" was true only
+  of the old runner. Dry run 6 (§2.2) ran with PR #376's `optins-common/` and again with this branch's: both gave
+  dry run 5's `result.json` byte for byte, and its FASTag outputs except the `run.out` logs' paths and run times.
+- **An ON output that is not UTF-8 ended INVALID** (the decode error is a `ValueError`): now an E2 (NC1) failure;
+  3 self-test cases added (§5.4). Self-test on dax: 31 of 31 as expected on dry run 6 and on dry run 4 (15:44-15:53
+  CET); both runners refused the F-dev and the iTRAQ manifests without `CENSUS_MIRROR_DEV_SIBLINGS`
+  (`output/w1216-prereg-census-mirror/dry-run-r3d/`).

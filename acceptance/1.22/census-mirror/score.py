@@ -181,22 +181,32 @@ def same_on(off, on, same=C.same_nonempty):
 
 
 def lines(path, arm="OFF"):
-    """Lines of an output; a missing OFF output is Invalid, a missing ON output (exit 0) has none."""
+    """Lines of an output; a missing OFF output is Invalid, a missing ON output (exit 0) has none, and an ON output
+    that does not decode (not UTF-8) gives None: an E2 (NC1) failure, never Invalid (r3d)."""
     if not os.path.exists(path):
         if arm == "ON":
             return []
         raise C.Invalid(f"missing {path}")
-    with open(path) as f:
-        return f.readlines()
+    try:
+        with open(path) as f:
+            return f.readlines()
+    except UnicodeDecodeError:
+        if arm == "ON":
+            return None
+        raise
 
 
 def on_rows(path):
-    """Data rows of an ON census: none when it is missing, empty or comments only (FASTag exited 0, so E2 fails;
-    the OFF census goes through C.rows, which makes these Invalid)."""
+    """Data rows of an ON census: none when it is missing, empty or comments only, None when it does not decode
+    (not UTF-8, r3d). FASTag exited 0, so each is an E2 failure; the OFF census goes through C.rows, which makes
+    these Invalid."""
     if not os.path.exists(path):
         return []
-    with open(path) as f:
-        ls = [l for l in f if not l.startswith("#")]
+    try:
+        with open(path) as f:
+            ls = [l for l in f if not l.startswith("#")]
+    except UnicodeDecodeError:
+        return None
     return list(csv.DictReader(ls, delimiter="\t")) if ls else []
 
 
@@ -281,7 +291,10 @@ def main():
             for f in ("tags.tsv", "census.tsv", "census_summary.tsv"):
                 if not same_on(P("OFF", r, f), P("ON", r, f)):
                     inv["NC1"].append(f"{run} {f}")
-            if any(l.startswith("census\tmirror_folded\t") for l in lines(P("ON", r, "census_summary.tsv"), "ON")):
+            SB = lines(P("ON", r, "census_summary.tsv"), "ON")
+            if SB is None:
+                inv["NC1"].append(f"{run}: ON census_summary.tsv is not UTF-8")
+            elif any(l.startswith("census\tmirror_folded\t") for l in SB):
                 inv["NC1"].append(f"{run}: mirror_folded row")
             continue
         # -- validity, from the OFF arm alone (an ON arm that misbehaves is an E2 failure, never INVALID) --
@@ -327,6 +340,9 @@ def main():
         if not same_on(P("OFF", r, "shortlist.tsv"), P("ON", r, "shortlist.tsv"), same_bytes):
             inv["E2"].append(f"{run} shortlist.tsv")
         B = on_rows(P("ON", r, "census.tsv"))
+        if B is None:
+            inv["E2"].append(f"{run}: ON census.tsv is not UTF-8")
+            continue
         if not B or list(A[0]) != list(B[0]) or len(A) != len(B) or any(
                 x["spectrum"] != y["spectrum"] for x, y in zip(A, B)):
             # the option changed more than it says: an E2 failure, not an invalid execution (a rerun repeats it)
@@ -342,7 +358,8 @@ def main():
                 bad += a is None or b is None or y["res_cover_exact"] != "0" or b > a
         if cols - {"res_cover", "res_cover_exact"} or bad:
             inv["E2"].append(f"{run}: columns {sorted(map(str, cols))}, {bad} changed rows not folded down")
-        SA, SB = lines(P("OFF", r, "census_summary.tsv")), lines(P("ON", r, "census_summary.tsv"), "ON")
+        SA, SB = lines(P("OFF", r, "census_summary.tsv")), lines(P("ON", r, "census_summary.tsv"), "ON") or []
+        # an ON summary that does not decode (None) reads as no lines: it differs from the OFF one, so E2 fails
         mf = [l for l in SB if l.startswith("census\tmirror_folded\t")]
         f5 = mf[0].rstrip("\n").split("\t") if len(mf) == 1 else []
         if [l for l in SB if l not in mf] != SA or len(f5) != 5 or not f5[2].isdigit() \

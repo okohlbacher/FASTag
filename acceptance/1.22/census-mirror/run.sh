@@ -4,9 +4,12 @@
 #   run.sh <FASTag binary> <runs.tsv> <new work dir> [lanes=8]
 # runs.tsv: run stratum role(heldout|nofasta) raw truth_kind(tabb|ursgal) truth fasta label(none|TMT|iTRAQ)
 # Shared rules: ../optins-common/run_lib.sh
-# Before any job (run_lib.sh only notes a missing freeze): without FROZEN.sha256 beside this file only a development
-# dry run starts (CENSUS_MIRROR_DEV set), and never on a run of the held-out manifest runs.tsv or of reserves.tsv;
-# beside FROZEN.sha256, CENSUS_MIRROR_DEV is refused (the scorer refuses both again).
+# Before any job, whichever run_lib.sh is beside this file (the old one only noted a missing freeze; the one of
+# PR #376 refuses it unless OPTINS_DRY_RUN=1): without FROZEN.sha256 beside this file only a development dry run
+# starts (CENSUS_MIRROR_DEV set; it exports OPTINS_DRY_RUN=1 for run_lib.sh), and never on a run of the held-out
+# manifest runs.tsv or of reserves.tsv, nor on a run of a project group of the pool (draw.py groups: a PXD000865
+# sub-project or the PXD037803 series DT_M2105) unless CENSUS_MIRROR_DEV_SIBLINGS (comma-separated run names)
+# names that run; beside FROZEN.sha256, CENSUS_MIRROR_DEV is refused (the scorer refuses both again).
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 3 ] || { echo "usage: run.sh <FASTag binary> <runs.tsv> <new work dir> [lanes]" >&2; exit 1; }
 if [ -f "$HERE/FROZEN.sha256" ]; then
@@ -21,6 +24,16 @@ else
                      ($c[f, "run"] in h) { print $c[f, "run"] }' "$HERE/runs.tsv" "$HERE/reserves.tsv" "$2" | sort -u)
   [ -z "$held" ] || { echo "development dry run refused, held-out or reserve runs in $2: $(echo $held | head -c 300)" >&2
                       exit 1; }
+  groups=$(python3 -I -B "$HERE/draw.py" groups | tr '\n' ' ') && [ -n "${groups// /}" ] || {
+    echo "development dry run refused: draw.py groups failed" >&2; exit 1; }
+  sib=$(awk -F'\t' -v groups="$groups" -v allow=",${CENSUS_MIRROR_DEV_SIBLINGS:-}," '
+          BEGIN { n = split(groups, g, " ") }
+          FNR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; next }
+          { r = $c["run"]; for (k = 1; k <= n; k++) if (index(r, g[k]) == 1 && index(allow, "," r ",") == 0) print r }
+        ' "$2" | sort -u)
+  [ -z "$sib" ] || { echo "development dry run refused, runs of a project group of the pool in $2 (name each in" \
+    "CENSUS_MIRROR_DEV_SIBLINGS to run it anyway): $(echo $sib | head -c 300)" >&2; exit 1; }
+  export OPTINS_DRY_RUN=1
 fi
 . "$HERE/../optins-common/run_lib.sh"
 jobs() {
