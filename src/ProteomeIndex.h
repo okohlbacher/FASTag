@@ -16,7 +16,12 @@
 // database is split into parts of whole consecutive proteins, each with its
 // own suffix array; ProteomeIndex addresses the concatenation with 64-bit
 // positions. A database that fits is one part, built and queried exactly as
-// before the split existed.
+// before the split existed. Measured on Linux (F2, 2026-12-16), whole runs
+// with the database as read: about 8.7 bytes per text character at the peak
+// (3.39 G characters 29.6 GB in one part, 6.79 G 59.4 GB in two). The
+// prefix masses are one double running sum over the whole text, so their
+// resolution falls with the text before a position: at 6.8 G characters
+// (about 7.5e11 Da) a flank mass is good to about 1 mDa.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -32,7 +37,6 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <limits>
 #include <string>
 #include <vector>
 
@@ -66,7 +70,7 @@ namespace FASTag
 
     /// The most text characters a part holds: 1 plus each protein's
     /// sequence length plus one, what build() checks (4 GiB less one).
-    static constexpr uint64_t TEXT_LIMIT = std::numeric_limits<uint32_t>::max();
+    static constexpr uint64_t TEXT_LIMIT = 0xFFFFFFFFu;  // UINT32_MAX
 
     /// Prefix-mass checkpoint spacing. A lookup re-adds at most this many
     /// residue masses, in the order the build summed them, so every prefix is
