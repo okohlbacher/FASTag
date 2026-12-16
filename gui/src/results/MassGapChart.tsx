@@ -25,9 +25,9 @@ import { fmt, type GapPeak } from '../digestReport'
 import DataTable, { type Column } from './DataTable'
 import { exportName } from './exportRows'
 import { SHIFT_MIN_DA } from './overview'
-import { BEST_NAME_TITLE } from './shiftName'
+import { BEST_NAME_TITLE, NEAREST_MASS_LABEL, SHIFT_SOURCE, nearestMassTitle } from './shiftName'
 import { UnshiftedLine, listedGap } from './unshifted'
-import { markLabel, markNames, marksIn, nearestMark, UNIMOD_MARKS, type Mark } from './unimod'
+import { markLabel, markNames, marksIn, nearestMark, type Mark } from './unimod'
 
 export interface GapBin {
   gap: number
@@ -656,17 +656,17 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
     {
       id: 'gap',
       label: 'Gap (Da)',
-      title: 'Precursor − peptide mass of the row, as FASTag wrote it: its fullest 0.5 mDa bin; the row holds the bins within 0.004 Da of it',
+      title: `Precursor − peptide mass of the row, as FASTag wrote it: its fullest 0.5 mDa bin; the row holds the bins within 0.004 Da of it. ${SHIFT_SOURCE.bins}`,
       num: true,
       text: (i) => sorted[i].key,
       key: (i) => sorted[i].gap
     },
-    ...(hasBest ? [{ id: 'best', label: 'Best name', title: BEST_NAME_TITLE, mono: true, text: (i: number) => sorted[i].best ?? '' }] : []),
-    { id: 'spectra', label: 'Spectra', title: 'Placed spectra in the row, each counted once at its best placement', num: true, text: (i) => fmt(sorted[i].spectra), key: (i) => sorted[i].spectra },
+    ...(hasBest ? [{ id: 'best', label: 'Best name', title: `${BEST_NAME_TITLE}. ${SHIFT_SOURCE.bestName}`, mono: true, text: (i: number) => sorted[i].best ?? '' }] : []),
+    { id: 'spectra', label: 'Spectra', title: `Placed spectra in the row, each counted once at its best placement. ${SHIFT_SOURCE.bins}`, num: true, text: (i) => fmt(sorted[i].spectra), key: (i) => sorted[i].spectra },
     {
       id: 'mark',
-      label: 'Nearest known mass (usual site, not observed)',
-      title: `The nearest of the ${UNIMOD_MARKS.length} masses of the bundled list (common modifications, isotope errors, missed-cleavage residues) within ${windowText}${windowAssumed ? ' (assumed)' : ''}, with the site it usually has: matched on mass alone, the site was not observed. Exact isobars are named together. A hypothesis, not an assignment`,
+      label: NEAREST_MASS_LABEL,
+      title: nearestMassTitle(`${windowText}${windowAssumed ? ' (assumed)' : ''}`),
       text: (i) => {
         const m = nearestMark(sorted[i].gap, window)
         return m ? markLabel(m) : ''
@@ -675,7 +675,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
     {
       id: 'off',
       label: 'Off by (mDa)',
-      title: 'The gap minus the known mass, in mDa',
+      title: `The gap minus the known mass, in mDa. ${SHIFT_SOURCE.list}`,
       num: true,
       text: (i) => {
         const m = nearestMark(sorted[i].gap, window)
@@ -689,7 +689,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
     {
       id: 'peak',
       label: 'Mass-gap report peak',
-      title: `The peak of the mass-gap report within ${windowText}, with what explains it (combinations of the report's modifications, on mass alone); empty without a mass-gap report`,
+      title: `The peak of the mass-gap report within ${windowText}, with what explains it (combinations of up to 3 of the report's modifications); empty without a mass-gap report. ${SHIFT_SOURCE.massgap}`,
       text: (i) => {
         const p = peakNear(peaks, window, sorted[i].gap)
         return p ? `${p.index}: ${p.explainedBy}` : ''
@@ -698,7 +698,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
     {
       id: 'interps',
       label: 'Placement interpretations',
-      title: "What the row's placements could be, with how many spectra each: mod: one of the run's variable modifications, sub: an amino-acid substitution; ? none",
+      title: `What the row's placements could be, with how many spectra each: mod: one of the run's variable modifications, sub: an amino-acid substitution; ? none. ${SHIFT_SOURCE.recon}`,
       text: (i) => (sorted[i].interps ?? []).map((x) => `${x.name} ${x.n}`).join(', ')
     }
   ]

@@ -27,6 +27,8 @@
 // An isotope variant of the CLI (1.21.6 isotope_of, #315) is named after its
 // parent row, "<parent's name> + isotope error +k" (bestShiftNames).
 
+import { UNIMOD_MARKS } from './unimod'
+
 /// One C13-C12 spacing (Da), as the CLI's isotope_error column uses it.
 export const C13_DA = 1.00336
 
@@ -100,8 +102,50 @@ const COMMON_READINGS: readonly number[] = [...COMMON_MODS].flatMap(([mod, m]) =
 
 const isotopeName = (k: number): string => `isotope error +${k}`
 
-/// What a Best name column says it is (the Mass-shift table, Bins).
-export const BEST_NAME_TITLE = 'An isotope error, else the first common modification of the Unimod match, else its first entry, else the first PSI-MOD name; without the mass error'
+/// What a Best name column says it is (the Mass-shift table, Bins), in
+/// bestShiftName's order; its source is SHIFT_SOURCE.bestName.
+export const BEST_NAME_TITLE =
+  'An isotope error, else the first common modification of the Unimod match, else the composition, else the first Unimod entry, else the first PSI-MOD name; without the mass error'
+
+/// Where a column of the Mass-shift table or of Bins comes from (D. Tabb,
+/// 1.23.2: four sources of names, and no header said which column used
+/// which). Each heading's tooltip ends with one of these; Help "Reading the
+/// mass-shift chart and tables" says the same.
+export const SHIFT_SOURCE = {
+  /// The table's own counts.
+  table: 'Source: the mass-shift table’s counts.',
+  /// Bins: the rows of the mass-shift table, or of the mass-gap report's
+  /// histogram when no table is open (the same rows).
+  bins: 'Source: the mass-shift table’s counts, or the mass-gap report’s histogram (the same rows) when no table is open.',
+  /// The survey's localization of each spectrum: every row has these counts.
+  localization: 'Source: the survey’s site localization of each of the row’s spectra.',
+  /// The survey, on the sites of the row's localized spectra (Sites, Unimod
+  /// match, Isobars: '-' on every row without localized spectra).
+  survey: 'Source: the survey, on the sites of the row’s localized spectra; a row without localized spectra has none.',
+  /// The best name: the sites when it has some, else the mass alone. A row
+  /// without localized spectra can have one (S4_93: -18.0020 Glu->pyro-Glu,
+  /// a composition; 1.9805 Deamidated@Q/N + isotope error +1, its parent's).
+  bestName:
+    'Source: the survey. A name with sites (Oxidation@W/M) rests on localized spectra: the row’s own, in Sites beside it, or for a 13C isotope variant (+ isotope error) its parent row’s. A name without sites comes from the mass alone: an isotope error, or a composition of the mass-gap report’s list. So a row without localized spectra can have a name.',
+  /// The survey, from the mass and the side of the gap, no site.
+  surveyMass: 'Source: the survey, from the mass and the side of the gap; no site is read.',
+  /// The placements' interpretation (the run's variable modifications and substitutions).
+  recon: 'Source: the placements’ interpretations: the run’s variable modifications (none by default in the Mass-shift survey) and the amino-acid substitutions that fit the gap, on a residue that could carry them, not a localized site.',
+  /// The app's bundled list of common masses.
+  list: 'Source: the app’s bundled list of common masses, matched on mass alone; the site is the usual one for that modification, not one seen in this run.',
+  /// The mass-gap report's list of modifications.
+  massgap: 'Source: the mass-gap report’s list of 38 modifications (with the run’s label), matched on mass alone; sites are not checked.'
+} as const
+
+/// The heading of the bundled-list column, the same on Bins and in the
+/// Mass-shift table.
+export const NEAREST_MASS_LABEL = 'Nearest known mass (usual site, not observed)'
+
+/// Its tooltip, with the window it matched in ("±0.02 Da", "±0.5 Da
+/// (assumed)").
+export function nearestMassTitle(window: string): string {
+  return `The nearest of the ${UNIMOD_MARKS.length} masses of the bundled list (common modifications, isotope errors, missed-cleavage residues) within ${window}, with the site it usually has; exact isobars are named together. A hypothesis, not an assignment. ${SHIFT_SOURCE.list}`
+}
 
 /// The cells of one mass-shift row the best name reads.
 export interface ShiftCells {

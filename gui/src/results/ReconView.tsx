@@ -23,7 +23,7 @@ import ReportHeader from './ReportHeader'
 import ProductFiles, { type ProductFile } from './ProductFiles'
 import ResidueMatrix from './ResidueMatrix'
 import { UnshiftedLine, listedGap } from './unshifted'
-import { tableShiftNames } from './shiftName'
+import { BEST_NAME_TITLE, NEAREST_MASS_LABEL, SHIFT_SOURCE, nearestMassTitle, tableShiftNames } from './shiftName'
 import { markNames, nearestMark } from './unimod'
 import { EVALUE_TITLE, evalueText } from '../ResultsTable'
 import { exportName } from './exportRows'
@@ -528,31 +528,8 @@ function PlacementTable({ t }: { t: ReconTable }): JSX.Element {
   )
 }
 
-/// Where a column of the mass-shift table comes from (D. Tabb, 1.23.2: four
-/// sources of names, and no header said which column used which). Help
-/// "Reading the mass-shift chart and tables" says the same.
-export const SHIFT_SOURCE = {
-  /// The table's own counts.
-  table: 'Source: the mass-shift table’s counts.',
-  /// The survey's localization of each spectrum: every row has these counts.
-  localization: 'Source: the survey’s site localization of each of the row’s spectra.',
-  /// The survey, on the sites of the row's localized spectra (Sites, Unimod
-  /// match, Isobars: '-' on every row without localized spectra).
-  survey: 'Source: the survey, on the sites of the row’s localized spectra; a row without localized spectra has none.',
-  /// The best name: the sites when it has some, else the mass alone. A row
-  /// without localized spectra can have one (S4_93: -18.0020 Glu->pyro-Glu,
-  /// a composition; 1.9805 Deamidated@Q/N + isotope error +1, its parent's).
-  bestName:
-    'Source: the survey. A name with sites (Oxidation@W/M) rests on localized spectra: the row’s own, in Sites beside it, or for a 13C isotope variant (+ isotope error) its parent row’s. A name without sites comes from the mass alone: an isotope error, or a composition of the mass-gap report’s list. So a row without localized spectra can have a name.',
-  /// The survey, from the mass and the side of the gap, no site.
-  surveyMass: 'Source: the survey, from the mass and the side of the gap; no site is read.',
-  /// The placements' interpretation (the run's variable modifications and substitutions).
-  recon: 'Source: the placements’ interpretations: the run’s variable modifications (none by default in the Mass-shift survey) and the amino-acid substitutions that fit the gap, on a residue that could carry them, not a localized site.',
-  /// The app's bundled list of common masses.
-  list: 'Source: the app’s bundled list of common masses, matched on mass alone; the site is the usual one for that modification, not one seen in this run.',
-  /// The mass-gap report's list of modifications.
-  massgap: 'Source: the mass-gap report’s list of 38 modifications (with the run’s label), matched on mass alone; sites are not checked.'
-} as const
+/// Where a column of the mass-shift table comes from (shiftName.ts).
+export { SHIFT_SOURCE }
 
 /// The survey columns of a mass-shift table, in words (README, -delta_out).
 const DELTA_EXTRA: { id: string; label: string; title: string; num?: true }[] = [
@@ -640,7 +617,7 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
           {
             id: 'best_name',
             label: 'Best name',
-            title: `An isotope error, else the first common modification of the Unimod match, else the composition, else the first Unimod entry, else the first PSI-MOD name; without the mass error. ${SHIFT_SOURCE.bestName}`,
+            title: `${BEST_NAME_TITLE}. ${SHIFT_SOURCE.bestName}`,
             mono: true,
             text: (i: number) => names[i]
           }
@@ -659,8 +636,8 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
     },
     {
       id: 'nearest',
-      label: 'Nearest known mass (usual site, not observed)',
-      title: `The nearest of the common masses the chart marks, within the gap window (±${fmt(window, 3)} Da): a hypothesis, not an assignment. ${SHIFT_SOURCE.list}`,
+      label: NEAREST_MASS_LABEL,
+      title: nearestMassTitle(`the gap window (±${fmt(window, 3)} Da)`),
       mono: true,
       text: (i) => {
         const m = Number.isNaN(t.delta[i]) ? null : nearestMark(t.delta[i], window)
