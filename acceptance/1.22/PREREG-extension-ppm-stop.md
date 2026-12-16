@@ -1,10 +1,11 @@
 # PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
 
-Status: **DRAFT r1, not frozen** (2026-12-16; dev dry run §10). Not reviewed yet. No held-out file of any kind has
-been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the tag
-`prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
-`runs.tsv`, `fixed-exclusions.txt`, `exclusions.tsv`, `eligibility.tsv`, `drawn.tsv`, `FROZEN.sha256`) and
-`optins-common/` (§8). RAWs are fetched only after the freeze. Scored once. Later changes are dated amendments; an
+Status: **DRAFT r1b, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10). Not reviewed yet. No
+held-out file of any kind has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the
+tag `prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
+`runs.tsv`, `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
+`exclusions-report.tsv`, `studies.tsv`, `eligibility.tsv`, `drawn.tsv`, `FROZEN.sha256`; `*.tsv` is gitignored, so
+each is added with `git add -f`) and `optins-common/` (§8). RAWs are fetched only after the freeze. Scored once. Later changes are dated amendments; an
 amendment after any held-out output was opened says so.
 
 Origin: #151 follow-up (BACKLOG Science). The #151 rule was chosen on Da and ppm dev data, but shipped (1.21,
@@ -21,8 +22,10 @@ is a row in `data/cli/removed-options.tsv` in the next minor release).
   the graph's retained edges, or whose peak has no complementary ion: the rule of `-extension_da_stop`, gated by the
   MS2's tolerance unit (`extendPath()`: `stop = tol_ppm ? extension_ppm_stop : extension_da_stop`). The stopped
   walk is a prefix of the greedy one. Da MS2 are never touched, and `-extension_da_stop` does not act on ppm MS2
-  (ctest `extension_ppm_stop_cli_test`, test 25 of `fastag_test`). Without the flag every output is byte-identical
-  to main before the change (26 cases, 107 files, §10).
+  (ctest `extension_ppm_stop_cli_test`; test 25 of `fastag_test` checks the complement rule and, since r1b, the
+  ambiguity rule at ppm). Without the flag every output is byte-identical to main before the change (26 cases, 107
+  files, §10); the parameter files (`-write_ini`, and `-params_out`, which the app writes on every run) and
+  `--helphelp` differ by the new option's entry only.
 - **Claim under test.** On public Orbitrap HCD data that FASTag's development never saw, at the default tolerance and
   `-extension 6`, the flag raises the share of author-identified spectra whose best tag agrees with the authors'
   peptide (P1, primary), keeps chance agreement low (P2), raises any-of-5 agreement (P3), is not worse at the app
@@ -86,9 +89,10 @@ found 26 that pass the pool rule, 25 of them already used; the search of 1,500 p
 | R1, R2 | PXD074273 (Orbitrap Eclipse; human; `msms.txt`), then PXD064460 (Exploris 480; human; `txt.7z`) | | | 8 / 6 | 8 each | 9605 |
 
 Skipped on the way (pool rule or instrument already taken): PXD081865 (Q Exactive, taken by S3), PXD062363 (4 RAWs).
-Check of 2026-12-16 (`output/w1216-prereg-extension/selection/`): the six are in no run record and have no RAW in
-the mirror; besides this draft's own files they occur only in PRIDE listings of the PSM-v2 selection
-(`work/scratch/wave-1216/psm-v2/a5l-search/listing/`), a selection record. Proteomes: UniProt UP000005640 (human),
+Check of 2026-12-16 (`output/w1216-prereg-extension/selection/`), repeated at 14:08 with the §8 step 3 command in the
+freeze-checklist test (18,503 PXDs excluded: 18 fixed, 18,498 in run records, 600 with RAWs in the mirror): the six
+are in no run record and have no RAW in the mirror; besides this draft's own files they occur only in PRIDE listings
+of the PSM-v2 selection (`work/scratch/wave-1216/psm-v2/a5l-search/listing/`), a selection record. Proteomes: UniProt UP000005640 (human),
 UP000000589 (mouse).
 
 **Eligibility, on the author files only, at the freeze** (`optins-common/eligibility.py --analyzer FTMS
@@ -98,12 +102,15 @@ after the frozen reader's filters; (c) PSM FDR ≤ 0.01 (`parameters.txt` "PSM F
 passing PSM maps to a RAW scan through the frozen reader. A study whose files the reader cannot read, or with fewer
 than 3 eligible runs, is replaced by the next reserve.
 
-**Draw** (`optins-common/draw.py`): as PREREG-extension-da-stop §3 (byte order, `n = min(8, N)`, integer rounding,
-≥ 3 runs, wrap-around replacement of an unreadable RAW, recorded). Fewer than 3 usable studies: not decidable,
+**Draw** (`optins-common/draw.py` with `planned.tsv`: S1-S4 8 each, R1, R2 reserves of 8 in that order; then
+`optins-common/runs_tsv.py` writes `runs.tsv` from `studies.tsv`, `drawn.tsv` and `controls.tsv`): as
+PREREG-extension-da-stop §3 (byte order, `n = min(8, N)`, integer rounding, ≥ 3 runs, wrap-around replacement of an
+unreadable RAW, recorded). Fewer than 3 usable studies: not decidable,
 reported to the owner before any RAW is fetched.
 
-**Controls C2 (no staging):** the four PXD000865 0247 ion-trap runs of the dev dry run (0247_F1_R1_P74830B01, B09,
-B17, B25; Tabb truth). Every MS2 must be ITMS (`-qc_out` of i6off), else INVALID.
+**Controls C2 (development data, fixed in `extension-ppm-stop/controls.tsv`):** the first four PXD000865 0247
+ion-trap runs by name, as in the dev dry run (0247_F1_R1_P74830B01, B02, B03, B04; Tabb truth, read from the mirror;
+the RAWs are copied from the mirror in §8 step 8). Every MS2 must be ITMS (`-qc_out` of i6off), else INVALID.
 
 ## 4. Pipeline (`extension-ppm-stop/run.sh`, `optins-common/run_lib.sh`; frozen)
 
@@ -122,7 +129,9 @@ B17, B25; Tabb truth). Every MS2 must be ITMS (`-qc_out` of i6off), else INVALID
 | C2: i6off / i6on | `-extension 6 -max_tags 25` on ion-trap runs (+ `-census_out`, `-qc_out`) |
 
 - **Proteomes:** UniProt reference proteomes of the studies' organisms, fetched before the freeze, hashed.
-- **Execution:** as PREREG-extension-da-stop §4 (preflight, freeze and RAW hashes checked, INVALID, `PREREG_DONE`).
+- **Execution:** as PREREG-extension-da-stop §4 (freeze and RAW hashes checked before the binary first runs,
+  literal path checks, INVALID without FROZEN.sha256 unless `OPTINS_DRY_RUN=1` marks a development dry run,
+  preflight, INVALID, `PREREG_DONE`).
 
 ## 5. Measures and gates (`extension-ppm-stop/score.py`, `optins-common/common.py`)
 
@@ -264,7 +273,11 @@ I=/ceph/ibmi/abi/oliver/opt/fastag-$V
 
 ## 9. Reviews
 
-None yet. The shared harness (`optins-common/`) carries the r2/r3 fixes of PREREG-extension-da-stop §9.
+No review of this draft yet. The shared harness (`optins-common/`) carries the r2/r3/r3b fixes of
+PREREG-extension-da-stop §9. **r1b (2026-12-16), after an adversarial verification of r1:** §8 holds exact commands
+(tested, §10) with `git add -f` for the TSVs and `freeze.py --out` (atomic); C2's runs named as the dry run ran them
+(B01-B04; r1 named B01, B09, B17, B25, the da-stop dry run's 0247 runs); test 25 (d) covers the ambiguity rule at
+ppm; `-params_out` listed among the outputs that differ by the new option.
 
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
@@ -282,7 +295,21 @@ it should be. The `msms` reader needed one fix (a UTF-8 byte-order mark at the s
 (Ecoli_MS2_small, profile_ms2_small, wwa_dda_like, census_edge): the default, `-extension 6` (with and without
 `-uniform_tolerance`), `-extension 3 -extension_da_stop`, the characterize reports, the shortlist recipe at the
 per-analyser and a ppm tolerance, `-out_spectra`: 107 output files, 0 different. `-write_ini` and `--helphelp`
-differ only by the new option. Full ctest (152 tests, -j6): all passed.
+differ only by the new option, and so does the `-params_out` file (checked again 2026-12-16 on Ecoli_MS2_small: one
+added `extension_ppm_stop` item). Full ctest (152
+tests, -j6): all passed; again after r1b (test 25 (d) added; with the ambiguity branch switched off at ppm it fails).
+
+**Rerun after r1b** (`OPTINS_DRY_RUN=1`, 14:09): `result.json` byte-identical to the dry run above.
+
+**Freeze-checklist test (r1b, same day):** every command block of §8, extracted from this file and run unchanged on
+a scratch clone, with the stand-ins of PREREG-extension-da-stop §10 and the branch build as `I` (no release ships the
+flag yet, so the install line was skipped as step 4 allows). Results: step 3 (exclusions) as in §3; step 5: all 12
+runs eligible (3,576-7,069 truth scans per run), all drawn, and `runs.tsv`'s held-out rows equal the dry run's manifest;
+step 6 (dry run on `I`): `result.json` byte-identical; step 7: the first write hashed only 2 bundle files, because
+the development bundle links its share directories and `freeze.py` skipped links; `freeze.py` now follows them
+(same day) and the command wrote 346 hashes; after commit, tag and `git checkout -f` on dax `freeze.py check`
+printed `OK`; step 8: 16 RAW hashes, and the frozen run ended `freeze verified`, `PREREG_DONE`, with a
+`result.json` byte-identical to the dry run's (14:27-14:31).
 
 ## 11. Owner questions (each with a recommendation)
 

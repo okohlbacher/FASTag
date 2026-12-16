@@ -1,11 +1,13 @@
 # PREREG: `-extension_da_stop` on fresh ion-trap data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3, freeze-ready, not frozen** (2026-12-16; r2 2026-12-08, review §9; dev dry run §10). No
-held-out file of any kind has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when
-the tag `prereg/extension-da-stop-1` names a commit that holds this file, `extension-da-stop/` (run.sh, score.py,
-`runs.tsv`, `fixed-exclusions.txt`, `exclusions.tsv`, `eligibility.tsv`, `drawn.tsv`, `FROZEN.sha256`) and
-`optins-common/` (§8). RAWs are fetched only after the freeze. Scored once. Later changes are dated amendments; an
-amendment after any held-out output was opened says so.
+Status: **DRAFT r3b, freeze-ready once §11 is answered, not frozen** (2026-12-16; r2 2026-12-08, review §9; dev dry
+run and freeze-checklist test §10). No held-out file of any kind has been fetched or opened, and no FASTag run of a
+held-out project exists. Frozen when the tag `prereg/extension-da-stop-1` names a commit that holds this file,
+`extension-da-stop/` (run.sh, score.py, `runs.tsv`, `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`,
+`exclusions.tsv`, `exclusions-mirror.tsv`, `exclusions-report.tsv`, `studies.tsv`, `eligibility.tsv`, `drawn.tsv`,
+`FROZEN.sha256`; `*.tsv` is gitignored, so each is added with `git add -f`) and `optins-common/` (§8). RAWs are
+fetched only after the freeze. Scored once. Later changes are dated amendments; an amendment after any held-out output
+was opened says so.
 
 Owner decisions: 2026-12-05 (Q23) and 2026-12-08: each 1.21 opt-in gets a preregistered held-out test; this one
 decides keep or remove only (a later default change needs its own preregistration, Species and shortlist
@@ -67,13 +69,19 @@ hashed): a PXD is excluded when (1) it is in `extension-da-stop/fixed-exclusions
 validation sets of this option, PXD001945, PXD000561, PXD000865; the lowres preregistration's PXDs PXD077995,
 PXD067416, PXD060978, PXD041787, PXD078555, PXD001819, PXD003531; PXD010783 and PXD060724; PREREG-extension-ppm-stop's
 studies, reserves and dev study PXD066863, so the two pools are disjoint); (2) it occurs in a FASTag
-**run record**: any text file under the repository checkout, `output/` or `work/` (outside `work/FASTag` and
-`work/openms-upstream`) that is not a selection record; or (3) the group mirror holds at least one RAW file of it.
+**run record**: any text file under the repository checkout, `output/` or `work/` (all of `work/`, other worktrees
+and clones included, as the §8 step 2 command scans it; r3's text left out `work/FASTag` and `work/openms-upstream`;
+scanning more can only shrink the pool) that is not a selection record; or (3) the group mirror holds at
+least one RAW file of it.
 Selection records are the globs in `exclusions.py` (preregistration drafts, the opt-ins' run lists, eligibility
 and draw records, the drafts' review logs, candidate pools and PRIDE listings, exclusion and mirror lists,
-BACKLOG.md, HANDOFF.md). Author tables fetched for eligibility (no RAW) do not count. Check of 2026-12-16
-(`output/w1216-prereg-extension/`): S1-S4 and both reserves are in no run record and have no RAW in the mirror;
-each is named in 4-5 selection records only.
+BACKLOG.md, HANDOFF.md; in the preregistration agents' trees of a work wave only their report, selection, sizing,
+review, PRIDE-listing, exclusion and mirror files, so a PXD of a development dry run there counts as used). Author
+tables fetched for eligibility (no RAW) do not count. Scan of 2026-12-16, 14:08 (the §8 step 2 command, run in the
+freeze-checklist test, §10): 18,504 PXDs excluded (19 fixed, 18,498 in run records, 600 with RAWs in the mirror). S1-S4
+and R2 are in no run record and have no RAW in the mirror. **R1 PXD059520 is now excluded**: it occurs in a PRIDE
+keyword listing that the PSM-v2 work wrote at 10:35 (`work/scratch/wave-1216/psm-v2/a5l-search/kw/longitudinal.json`,
+metadata only), a path no selection glob names (§11 Q6). The first scan (10:31) predates that file.
 
 **Studies** (PRIDE v3, ion-trap CID MS2 stated in the protocol, author PSM tables mapping to RAW scans; found
 2026-12-08, none in a run record):
@@ -95,18 +103,20 @@ truth scans after the frozen reader's filters; (c) MaxQuant PSM FDR ≤ 0.01 (`p
 through the frozen reader (`msms.txt` "Scan number"; mzid `spectrumID` `scan=`, or `index=` through the run's MGF, or
 the title), else the run is ineligible. A study whose files the readers cannot read is replaced by the next reserve.
 
-**Draw** (`optins-common/draw.py`, output `drawn.tsv`, hashed): per study, the eligible runs sorted by run name as
+**Draw** (`optins-common/draw.py` with `planned.tsv` (S1 8, S2 6, S3 8, S4 8; R1, R2 reserves of 8 in that order),
+output `drawn.tsv`, hashed; `optins-common/runs_tsv.py` then writes `runs.tsv` from `studies.tsv`, `drawn.tsv` and
+`controls.tsv`): per study, the eligible runs sorted by run name as
 UTF-8 bytes; `n = min(planned, N)`; `n < 3`: the study is not usable and the next reserve takes its place; positions
 round(k·(N−1)/(n−1)), k = 0..n−1, halves rounded up, computed in integers as (2k(N−1) + (n−1)) div (2(n−1)) (n = 1:
 position 0), distinct by construction. An unreadable RAW is replaced by the next eligible run after it in name order
 that is not drawn (wrapping; `draw.py --replace`), recorded in the RESULT. Fewer than 3 usable studies: not
 decidable, reported to the owner before any RAW is fetched.
 
-**Controls (no staging).** C1: the first four PXD000865 FTMS label-free runs by name in
-`psms-2026-12-08/FTMS-labelfree` outside the 00644 and 0247 series, never run with the flag (Tabb truth):
-00576_A01_P004283_B0A_A00_R1, 00576_A02_P004283_B0I_A00_R1, 00576_A03_P004284_B00E_A00_R1,
-00576_A04_P004285_B0A_A00_R1. Every MS2 of a C1 run must be FTMS (`-qc_out` of p6off) before its identity check is
-read; otherwise INVALID.
+**Controls (development data, fixed in `extension-da-stop/controls.tsv`).** C1: the first four PXD000865 FTMS
+label-free runs by name in `psms-2026-12-08/FTMS-labelfree` outside the 00644 and 0247 series, never run with the flag
+(Tabb truth, read from the mirror; the RAWs are copied from the mirror in §8 step 7): 00576_A01_P004283_B0A_A00_R1,
+00576_A02_P004283_B0I_A00_R1, 00576_A03_P004284_B00E_A00_R1, 00576_A04_P004285_B0A_A00_R1. Every MS2 of a C1 run must
+be FTMS (`-qc_out` of p6off) before its identity check is read; otherwise INVALID.
 
 ## 4. Pipeline (`extension-da-stop/run.sh`, `optins-common/run_lib.sh`; frozen)
 
@@ -127,10 +137,12 @@ read; otherwise INVALID.
 
 - **Proteomes:** UniProt reference proteomes (human UP000005640, mouse UP000000589, *P. falciparum* 3D7 UP000001450
   + human, *B. burgdorferi* UP000001807), fetched before the freeze, hashed.
-- **Execution.** `run.sh <FASTag> runs.tsv <new dir>` from the frozen checkout: absolute paths; a preflight (every
-  RAW and FASTA present) before any job; `sha256sum -c FROZEN.sha256` and `FROZEN-RAW.sha256`; any FASTag exit other
-  than 0, launcher error or scorer error is STATUS `INVALID` (rerun from scratch, not a gate result); `PREREG_DONE`
-  only after `result.json`.
+- **Execution.** `run.sh <FASTag> runs.tsv <new dir>` from the frozen checkout: absolute paths; `sha256sum -c
+  FROZEN.sha256` and `FROZEN-RAW.sha256` before the binary first runs, the manifest and binary paths compared
+  literally with FROZEN.sha256's; without FROZEN.sha256 the run is INVALID unless `OPTINS_DRY_RUN=1` marks a
+  development dry run; a preflight (every RAW and FASTA present) before any job; any FASTag exit other than 0,
+  launcher error or scorer error is STATUS `INVALID` (rerun from scratch, not a gate result); `PREREG_DONE` only
+  after `result.json`.
 
 ## 5. Measures and gates (`extension-da-stop/score.py`, `optins-common/common.py`)
 
@@ -175,7 +187,7 @@ miss. Pooled = summed over runs. Bootstrap: runs resampled within each study, 2,
 
 ### 5.4 Reported without a verdict
 
-e0 vs e6on; best length; agreement at E ≤ 0.01; per-study tables; C1 d6on − d6off (a Da tolerance on HCD, an explicit
+e0 vs e6on (dry run: 50.2 vs 47.0 %, §11 Q7); best length; agreement at E ≤ 0.01; per-study tables; C1 d6on − d6off (a Da tolerance on HCD, an explicit
 override outside the claim; PXD000865 is development data); per-spectrum longest tag on vs off (scans tagged in both
 arms with a longer tag under the stop; scans tagged in one arm only); runs dropped by the analyzer rule.
 
@@ -212,7 +224,7 @@ V=1.23.2                                # the release (§4, §11 Q2)
 I=/ceph/ibmi/abi/oliver/opt/fastag-$V
 ```
 
-1. Owner: OK to read the candidates' author files (§11 Q1); answers to Q5 and Q6.
+1. Owner: OK to read the candidates' author files (§11 Q1); answers to Q5, Q6 and Q7.
 2. Exclusions (laptop). A study with `excluded` = 1 in `exclusions-report.tsv` is left out of `studies.tsv` in step
    4; the draw then takes the next reserve.
    ```
@@ -315,12 +327,34 @@ uniform re-search (independent of FASTag; the gates are paired on/off).
 - **FROZEN.sha256 had no tool; species index not hashed** (codex 10): `freeze.py` hashes the whole bundle, the
   scripts, truth files, MGFs and proteomes; RAWs in `FROZEN-RAW.sha256`, checked by the runner too.
 - **Power from aggregate numbers only** (codex 7): the dry run gives per-run values and a bootstrap width (§2, §10).
+  Codex 7's other point is **not resolved** and goes to the owner (§11 Q7): G1 and G3 compare the flag with greedy
+  extension only, so they pass if the flag merely brings back three-residue seeds (dry run: e0 50.2 % against e6on
+  47.0 %, best length at e6on 3.37).
 - **The rehearsal could not pass the manifest check** (codex 9: one study, four runs): the dry run uses three
   development studies.
 - **Found by the dry run, fixed:** MaxQuant's `msms.txt` starts with a UTF-8 byte-order mark (every MaxQuant study
   would have been INVALID: "no column Raw file"); `python3 -I` wrote `__pycache__` into `optins-common/`, which the
   runner's input hashing would have read as a directory on a second run (INVALID); a missing FASTA failed 22 jobs
   after the rest had run (now a preflight before any job); D2 re-read the shortlist once per protein group (minutes).
+
+**r3b (2026-12-16): fixes after an adversarial verification of r3** (no threshold, gate or study changed):
+- **The freeze command did not run as written** (relative paths; `freeze.py` did not make `--extra` absolute, and the
+  shell redirect left a partial FROZEN.sha256 on failure): `freeze.py --out` now writes through a temporary file and
+  a rename after every hash is computed, refuses an existing file and makes every argument absolute; §8 holds exact
+  commands, tested end to end on a scratch copy (§10).
+- **`exclusions.tsv`, `eligibility.tsv` and `drawn.tsv` are gitignored** (`*.tsv`): §8 adds them with `git add -f`,
+  like `runs.tsv` in r2.
+- **A one-file mzid was not bound to its run** (the reader checked SpectraData only when there were several): now
+  every mzid must hold a SpectraData whose file stem is the run (Windows paths, as in PXD060978's export, read), or
+  the run is INVALID (ineligible at §8 step 4).
+- **Dry-run records in the wave's preregistration trees counted as selection records**: only report, selection,
+  sizing, review, PRIDE-listing, exclusion and mirror files there are; dry runs count as use.
+- **Q5 was stale**: the rescan excludes R1 (§3, §11 Q6). **Codex 7** is an owner question (Q7).
+- **Shared runner** (proposals of the census-mirror and localization agents): the binary runs only after the freeze
+  check; literal whole-path checks (`grep -qxF`); a run without FROZEN.sha256 is INVALID unless `OPTINS_DRY_RUN=1`
+  marks a development dry run; `fold` drops bracketed annotations (`X[Name]`); `same_nonempty` documents that only
+  its first (reference) argument must hold rows.
+- **§10's eligibility line** covered 2 of the 4 CPTAC runs; the freeze-checklist test covers all 11 runs.
 
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
@@ -329,16 +363,30 @@ thresholds. Binary: FASTag 1.23.2 linux-x64 release. Runs drawn by `draw.py` fro
 (`output/w1216-prereg-extension/dry-run-a/`): PXD001945 (CPTAC, 4 of the 30 runs with author mzid.gz in the
 mirror; truth `mzid`), PXD060978 (yeast, used up by the lowres held-out test; its 3 mirrored runs; truth: the authors'
 mzid + MGF, the S4 format), PXD000865 0247 (4 of 25; Tabb `tabb`); C1 as §3. 148 jobs, `PREREG_DONE`, scorer
-verdict PASS (development data: no evidential value). Eligibility tool on the same author files: all runs eligible
-(3,999-5,660 truth scans per CPTAC run, 3,509-5,186 per PXD060978 run). The `msms` reader is proven end to end by the
-ppm dry run (PXD066863 MaxQuant `msms.txt`, PREREG-extension-ppm-stop §10). A first attempt ended INVALID (missing
-FASTA): the INVALID path works as specified.
+verdict PASS (development data: no evidential value). Eligibility tool on the same author files (freeze-checklist
+test below): all 11 runs eligible (3,999-5,660 truth scans per CPTAC run, 3,509-5,186 per PXD060978 run, 630-1,455
+per 0247 run); a first check had covered 2 of the 4 CPTAC runs and the 3 PXD060978 runs. The `msms` reader is proven
+end to end by the ppm dry run (PXD066863 MaxQuant `msms.txt`, PREREG-extension-ppm-stop §10). A first attempt ended
+INVALID (missing FASTA): the INVALID path works as specified. Rerun after the r3b fixes (`OPTINS_DRY_RUN=1`, 14:05):
+`result.json` byte-identical; without `OPTINS_DRY_RUN` the runner stops at once with `INVALID: no FROZEN.sha256`.
 
 **Frozen-path rehearsal (same day, same runs):** `freeze.py write` on a copy of the harness (489 hashes: 460
 bundle files, the scripts, `runs.tsv`, 15 truth files and MGFs, 2 proteomes) and `freeze.py raws`
 (`FROZEN-RAW.sha256`, 15 RAWs); `run.sh` with a copy of the manifest at another path stopped at once with
 `INVALID: ... is not the frozen manifest`; with the frozen manifest STATUS `freeze verified`, `PREREG_DONE`,
 `result.json` identical to the unfrozen run.
+
+**Freeze-checklist test (r3b, same day):** every command block of §8, extracted from this file and run unchanged on
+a scratch clone of the branch (laptop) and a scratch directory on dax, with these stand-ins: `L`, `P` and `I` in
+scratch; a scratch bare repository on dax in place of GitHub for the pushes and the clone; a scratch tag in place of
+the owner's; the development studies of the dry run in `studies.tsv` and `planned.tsv`, and the scratch `P` in
+`controls.tsv`. Results: step 2 (exclusions) as in §3; step 3 installed the 1.23.2 release from GitHub and fetched
+the four proteomes; step 4 found all 11 runs eligible, drew all of them, and `runs.tsv`'s held-out rows equal the
+dry run's manifest; step 5 (dry run on the installed release) gave a byte-identical `result.json`; step 6 wrote 499
+hashes, and after commit, tag and `git checkout -f` on dax `freeze.py check` printed `OK` (`freeze.py` now also
+follows symbolic links in the bundle, found by the ppm test: the same command then writes 547 hashes, the release's
+48 library links added, and `check` prints `OK`); step 7 copied the C1
+RAWs, wrote 15 RAW hashes and the frozen run ended `freeze verified`, `PREREG_DONE`, with a `result.json` byte-identical to the dry run's (14:19-14:23).
 
 ## 11. Owner questions (each with a recommendation)
 
@@ -356,6 +404,21 @@ bundle files, the scripts, `runs.tsv`, 15 truth files and MGFs, 2 proteomes) and
 - **Q4. D1 and D2 will very likely fail (dev dry run: no right species call with the flag; shortlists ~65 % smaller,
   recall −0.10).** They do not decide keep/remove. **Recommended: keep them as specified; they document why the flag
   must not become the default for Species and the recipe.**
-- **Q5. The exclusion scan counts any unlisted file that names a PXD as a run record (about 18,450 PXDs on 2026-12-16,
-  most from listings outside the selection globs).** Conservative: it can only shrink the pool. **Recommended: keep it
-  conservative; S1-S4 and both reserves pass.**
+- **Q5. The exclusion scan counts any unlisted file that names a PXD as a run record (18,498 PXDs in the 14:08 scan
+  of 2026-12-16, most from listings outside the selection globs).** Conservative: it can only shrink the pool.
+  **Recommended: keep it conservative.** In that scan S1-S4 and R2 pass; R1 does not (Q6).
+- **Q6. Does a metadata-only listing spend a PXD?** R1 PXD059520 now occurs in a PRIDE keyword listing written by the
+  PSM-v2 work at 10:35 (`work/scratch/wave-1216/psm-v2/a5l-search/kw/longitudinal.json`: titles, instruments,
+  file names; no file of the project was fetched or read). No selection glob names that path, so the rescan of §8
+  step 2 excludes R1, as the 14:08 scan did: S1-S4 stay, R2 PXD060631 becomes the only reserve. The PSM-v2 item asks
+  the same question (its A5-L Q2); one answer should cover both. **Recommended: no, a listing of PRIDE metadata does
+  not spend a PXD** (the rule for selection records already names PRIDE listings); then one glob for such keyword
+  listings (`*/a5l-search/kw/*`) is added to `exclusions.py` before the freeze and R1 stays the first reserve. If
+  yes, nothing changes and R1 is out.
+- **Q7. G1 and G3 compare the flag only with greedy extension (codex finding 7, open since r2).** They pass if the
+  flag merely brings back three-residue seeds: in the dry run `-extension 0` agreed more often than the stopped walk
+  (best tag @1 e0 50.2 % against e6on 47.0 %; best length at e6on 3.37). The option's purpose is an extension that
+  does not run into wrong residues, not beating `-extension 0`, and the alternative (no extension) is already an
+  option. **Recommended: keep G1 and G3 as they are and keep e0 vs e6on reported (§5.4), as PREREG-extension-ppm-stop
+  Q1 does;** a gate against `-extension 0` would test whether extension is worth having on ion-trap data at all,
+  which is a question about `-extension`, not about this flag.
