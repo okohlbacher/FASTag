@@ -575,7 +575,9 @@ The rules are format 4's (above) with two changes, each a response to the v5 hel
   (`<L>.pairs_shift_median`) within 2 mDa of the label's exact mass (`<L>.shift_check` = `pass` or `fail`; no check
   without a measured shift). For Arg6 the heavy-proline pairs (`Arg6.pro6`) are left out of that median, as they are
   of `Arg6.pairs`; `Arg6.shift_median` keeps format 3's median of the whole Arg6 window, which format 4's
-  `pro_conversion` guard reads, so the guard still makes an Arg6 call next to heavy proline not assessable (until the
+  `pro_conversion` guard reads (in format 5 its row counts those window pairs, `Arg6.pairs` + `Arg6.pro6`, in its n
+  and says so; `Arg6.pairs_shift_median` names the heavy-proline pairs it leaves out; format 4's rows are
+  unchanged), so the guard still makes an Arg6 call next to heavy proline not assessable (until the
   review of 2026-12-16 the check read the window median: it failed such calls before the guard was reached, and a
   true Arg6 next to much heavy proline could fail it). On the
   development data the truth-present pairs lie within 1 mDa of the label but one (PXD066763 R01_A, Lys8, -4.1 mDa;

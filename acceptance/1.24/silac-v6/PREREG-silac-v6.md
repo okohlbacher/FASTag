@@ -93,25 +93,32 @@ combined modifications; v5-b a search that names no label), with one change:
   `unseen` (not scored, as ambiguous) **when the project's PRIDE metadata names it**: title, project description,
   sample and data processing protocols and identified PTM names, read from the frozen screen listing. A label is
   named by a **strong** form, an isotope label by itself (e.g. "13C6 15N2 lysine", "Lys-d4", "4,4,5,5-D4", "2H(4)",
-  "8.0142", "10.0083", "K8R10"), or by a **weak** form ("Lys8", "K8", "R10", "arginine 6", "10.008") only with SILAC
-  context near it: within 60 characters "SILAC", "heavy", "13C", "15N", "label"/"labelled"/"labeled", "isotope",
-  "multiplicity", "Da" or "medium lysine/arginine", or a label token of the other residue within 15 characters
-  ("lys4/arg6", "arg10 and lys8", "K0/R0"). Known other uses next to a token never name a label, strong or weak:
-  keratin K8 (K8/K18), the R6/2 mouse line, H3 lysine 4, sample names ("replicate R10", "patient K4"), a unit after
-  the number ("10.008 mm"), R10 for RPMI medium, mTRAQ's 13C(6)15N(2). The rule is `design_matches()` of
-  `dev/truth_v6.py`; `dev/test_truth_v6.py` pins it on the review's false matches (2026-12-16), true names and the
-  34 development PXDs (one change against the first patterns: "lysine (+8.0141)" names Lys8 in PXD087571, whose
-  search saw Lys8, so no truth changes). A label the metadata does not name stays absent, which keeps the
-  cross-label absent pairs (Arg6 in an Arg10 design). The design is recomputed: a run with an `unseen` label is not
-  light-only. Made from the v5 result: PXD066402's protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10)
-  medium; its search looked for Lys4/Arg6 only, so v5 scored its four Lys8+Arg10 calls as false (4 of the 5 false
-  SILAC calls).
+  "8.0142", "10.0083", "K8R10"), or by a **weak** form ("Lys8", "K8", "R10", "arginine 6", "10.008") only with
+  SILAC-specific context near it: within 60 characters "SILAC" (or "stable isotope labelling by amino acids in cell
+  culture"), 13C/15N next to lysine/arginine ("arginine 6 [13C6]"), heavy/medium lysine or arginine ("heavy lysine",
+  "heavy (K8, R10)", "medium (Lys4/Arg6)"), or lysine/arginine next to a mass shift ("lysine (+8.0141)", "+10.008 Da
+  on arginine"); or a label token of the other residue within 15 characters ("lys4/arg6", "arg10 and lys8",
+  "K0/R0"). Generic words alone are not context: "heavy" (heavy chain), "labelled" (TMT-labelled), "isotope",
+  "multiplicity" (of infection), "Da", or 13C/15N without lysine/arginine (TMT reagents). Known other uses next to a
+  token never name a label, strong or weak: keratin K8 (K8/K18), the R6/2 mouse line, H3 lysine 4, sample names
+  ("replicate R10", "patient K4"), a unit after the number ("10.008 mm"), mTRAQ's 13C(6)15N(2), and a bare R10 that
+  names RPMI medium ("R10 (RPMI ...)", "R10 medium", "kept in R10", "complete medium (R10)", RPMI shortly before)
+  unless a lysine/K token or an arginine word is next to it ("heavy arginine (R10)", "(R10, K8)"). The rule is
+  `design_matches()` of `dev/truth_v6.py`; `dev/test_truth_v6.py` pins it on the review's false matches (2026-12-16,
+  both rounds), true names and the 34 development PXDs (one change against the first patterns: "lysine (+8.0141)"
+  names Lys8 in PXD087571, whose search saw Lys8, so no truth changes; the second round changed no named label). A
+  label the metadata does not name stays absent, which keeps the cross-label absent pairs (Arg6 in an Arg10 design).
+  The design is recomputed: a run with an `unseen` label is not light-only. Made from the v5 result: PXD066402's
+  protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10) medium; its search looked for Lys4/Arg6 only, so v5
+  scored its four Lys8+Arg10 calls as false (4 of the 5 false SILAC calls).
 - **Every v6-c exclusion is recorded** in `v6c-exclusions.tsv` with the matched text, its kind and context and a
   snippet, and frozen with the truth record; the result lists them.
 - **Missing metadata is a state, not a fallback:** a T1 run that needs the metadata (a label its search could not
-  see is truth-absent) while the frozen listing holds no readable metadata for its project is **invalid**: tier
-  `no_meta`, every label `invalid`, not scored, listed in `v6c-exclusions.tsv` and counted in the result. The
-  freeze checks that the listing holds the metadata of every listed PXD, so none is expected.
+  see is truth-absent) while the frozen listing holds no usable metadata for its project (none, unreadable, not a
+  JSON object, or a JSON with none of title, project description and the sample and data processing protocols, such
+  as an error reply) is **invalid**: tier `no_meta`, every label `invalid`, not scored, listed in
+  `v6c-exclusions.tsv` and counted in the result. The freeze checks that the listing holds the metadata of every
+  listed PXD, so none is expected.
 - Reported alongside (secondary; decide nothing): the endpoints under the v5 rule (no v6-c) and under v6-c-strict
   (every label a search could not see `unseen`, named or not).
 
@@ -158,11 +165,12 @@ v5 could not read were not fetched), refetched on 2026-12-16 into a private pxd 
 (`dev/fetch_dev.sh`; the run list `tiers.tsv` is in the project folder with the results). **No new PXD was read** for v6; the fresh pool of section 3 is untouched.
 Truth: each set's frozen table brought to the v5 rule (v4 set: v5-b from its `labels seen` column, PXD073468's labels
 ambiguous for v5-a, `dev/patch_v4.txt`), then v6-c (`dev/truth_v6.py`, PRIDE metadata of the 34 development SILAC
-PXDs in `dev/pride_meta/`; after the review's hardening the truth tables are byte-identical to the first patterns',
-12 v6-c exclusions, all PXD066402's Lys8 and Arg10 by strong forms, none invalid). Every variant ran on one build of
-the branch after the review fixes (dax, OpenMS efc03828), next to the frozen v5 binary for format 4. Runner
-`dev/eval_all.sh` (`dev/run_v6.sh`, `dev/chain2.sh`), scorer `dev/score_silac_v6.py` via `dev/eval_v6.py`; results
-in the project folder `output/w1216-silac-next/` (REPORT.md, `dev-eval-2/`; the first evaluation in `dev-eval/`).
+PXDs in `dev/pride_meta/`; after the review's hardening (both rounds) the truth tables are byte-identical to the
+first patterns', 12 v6-c exclusions, all PXD066402's Lys8 and Arg10 by strong forms, none invalid). Every variant
+ran on one build of the branch after the review fixes (dax, OpenMS efc03828), next to the frozen v5 binary for
+format 4. Runner `dev/eval_all.sh` (`dev/run_v6.sh`, `dev/chain2.sh`), scorer `dev/score_silac_v6.py` via
+`dev/eval_v6.py`; results in the project folder `output/w1216-silac-next/` (REPORT.md, `dev-eval-2/`; the first
+evaluation in `dev-eval/`).
 
 - The frozen v5 binary reproduces the v5 held-out Orbitrap result exactly on the refetched runs (E1 35/44, E2 10/527,
   E3 17/19 vs 3/19 and 5/124 vs 0/124). Format 4's rules in the branch build (all v6 changes off) give the same call
