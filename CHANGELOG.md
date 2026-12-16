@@ -12,7 +12,8 @@
   under the taskbar. At 1440x900 and 1600x900 it fits, but Windows placed it 61 px down, and 41 px lay under the
   taskbar. A window larger than its monitor's work area is now shrunk to fit, but not below its minimum size of
   960x600, and moved inside it (to its left edge if it was too wide, to its top edge if it was too tall), on every
-  platform. On Windows, a window that fits but sticks out of the work area is moved inside it too. A window inside
+  platform; on Linux the content is fitted, and a title bar the window manager draws comes on top. On Windows, a
+  window that fits but sticks out of the work area is moved inside it too. A window inside
   the work area opens as before.
 
 ## 1.23.2 (2026-12-15)

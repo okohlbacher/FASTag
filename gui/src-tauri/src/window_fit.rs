@@ -17,6 +17,12 @@
 //! visible part, nor on Linux, where the frame's position is not known yet
 //! right after the build (tao reports it from the first configure event on).
 //! A window inside the work area is left as the system placed it.
+//!
+//! On Linux a frame too large for the work area is still fitted, from what
+//! tao reports before the first configure event: the window's position then
+//! (usually 0,0, so the move is to the work area's origin on a shrunk axis)
+//! and no frame (fit() counts it as 0), so the content shrinks to the work
+//! area and a title bar the window manager draws comes on top of that.
 
 use tauri::{PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
 
@@ -74,7 +80,7 @@ pub fn fit(outer: Rect, inner: (u32, u32), work: Rect, min: (u32, u32), move_ins
         || outer.y < work.y
         || end(outer.x, ow) > end(work.x, work.w)
         || end(outer.y, oh) > end(work.y, work.h);
-    if !too_big && !(move_inside && outside) {
+    if !(too_big || (move_inside && outside)) {
         return None;
     }
     let (iw, x) = axis(outer.x, ow, inner.0, min.0, work.x, work.w);
@@ -82,12 +88,16 @@ pub fn fit(outer: Rect, inner: (u32, u32), work: Rect, min: (u32, u32), move_ins
     Some(Fit { inner: (iw, ih), pos: (x, y) })
 }
 
+/// What apply() reads from the system: the frame, the content size, the work
+/// area and the scale factor.
+type Geometry = (Rect, (u32, u32), Rect, f64);
+
 /// Fits @p window to its monitor's work area (fit()). @p min_logical is the
 /// window's minimum inner size from tauri.conf.json, in logical pixels.
 /// Best effort: when the system reports no monitor or no geometry, the window
 /// stays as built.
 pub fn apply<R: Runtime>(window: &WebviewWindow<R>, min_logical: (Option<f64>, Option<f64>)) {
-    let geometry = || -> tauri::Result<Option<(Rect, (u32, u32), Rect, f64)>> {
+    let geometry = || -> tauri::Result<Option<Geometry>> {
         let Some(monitor) = window.current_monitor()? else {
             return Ok(None);
         };
