@@ -575,8 +575,10 @@ fixtures are `src/fixtures/probe/`):
 - Reads metadata only, through FASTag's own mzML, mzPeak and MGF readers;
   writes no file and needs no `-in` or `-out`.
 - Exit 0 whenever the file could be read, whatever it holds (raw DIA too:
-  the probe never refuses); an unreadable file exits as a run would (3, 4 or
-  5) with the reason on stderr.
+  the probe never refuses); an unreadable file exits as a run would (1 to 4,
+  or 6 for a format it refuses) with the reason on stderr. The app shows
+  exit 5 (cannot write) as "Not checked before the run", not as an
+  unreadable file.
 - stdout is JSON lines only, one object per line with a `record` key, first
   `{"record":"probe","format":1,...}`, last `{"record":"end"}`:
 

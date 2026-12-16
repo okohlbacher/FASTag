@@ -381,9 +381,12 @@ export const NOT_CHECKED_VENDOR =
 /// ("-probe_input does not read Thermo .raw files yet; tag the run directly
 /// with -in ..."); 1.24 says "not_probed" instead. The same meaning.
 const VENDOR_NOT_YET = /^exit code 6: -probe_input does not read (Thermo \.raw files|Bruker timsTOF runs)[^;]* yet\b/
-/// A build that cannot read the vendor input at all (the Linux AppImage has
-/// no Thermo reader; a bundle whose openms_thermo_bridge/managed folder was
-/// deleted): exit 6, "this build cannot read ...". A run stops the same way.
+/// A build that cannot read the vendor input at all (built without the
+/// Thermo or Bruker reader: the Linux AppImage has no Thermo reader): exit 6,
+/// "this build cannot read ...". A run stops the same way. Whether an
+/// install's Thermo reader starts (.NET, its openms_thermo_bridge/managed
+/// folder) the probe does not find out: it says not_probed, and the run
+/// reports it.
 const CANNOT_READ_HERE = /^exit code 6: (?:[^:]*: )?this build cannot read\b/i
 
 /// The checks before a run of @p input with @p values. @p probe: the probe's
@@ -479,7 +482,7 @@ export function preStartChecks(o: {
     return { checks, detected: null, notChecked: null, pending: false }
   } else if (o.probeError && UNREADABLE.test(o.probeError)) {
     // The probe reads the file as a run does and exits as a run would (1 to
-    // 6: not found, not readable, not a spectra file): a red flag, so Run
+    // 4 and 6: not found, not readable, not a spectra file): a red flag, so Run
     // waits for the fix or Run anyway (A-4 of the 1.16.5 UI test; the issue
     // review: a probe failure the run would not hit must not stop it).
     checks.push({
