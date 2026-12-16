@@ -779,7 +779,7 @@ const GROUPS: [string, RegExp][] = [
   ['Resolution', /^resolution_/],
   ['Precursor charge', /^precursor_charge_/],
   ['Reporter ions', /^reporter_/],
-  ['Tags', /^(ms2_tagged|tag_yield$)/],
+  ['Tags', /^(ms2_tagged|tag_yield$|best_tag_length_|tag_end_kr_share$)/],
   ['Redundancy', /^redundancy_/],
   ['Ion current', /^(tic_area|base_peak_intensity_max|half_tic_median_)/],
   ['Run', /^(run_duration|ms2_rate|empty_ms2|peak_density_|injection_time_|cycle_time_)/]

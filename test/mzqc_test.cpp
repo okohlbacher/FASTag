@@ -708,14 +708,16 @@ namespace
     // MS2 half-TIC 1, 2/3 and 1 (the MS2 without a time counts here): median 1.
     CHECK(ic.half_tic_median_ms1 == 1.0 / 3 && ic.half_tic_median_ms2 == 1, "half-TIC medians %g %g",
           ic.half_tic_median_ms1, ic.half_tic_median_ms2);
-    // The TSV rows: the ion current (qc_version 4), then the run-level rows (5) at the end of the report.
+    // The TSV rows: the ion current (qc_version 4), then the run-level rows (5), then the four tag
+    // descriptors (6) at the end of the report.
     const auto rows = c.rows(false);
-    CHECK(rows.size() >= 13 && rows[rows.size() - 13].key == "tic_area_ms1" && rows[rows.size() - 13].value == "4000" &&
-              rows[rows.size() - 8].key == "half_tic_median_ms2" && rows[rows.size() - 7].key == "run_duration" &&
-              rows[rows.size() - 1].key == "cycle_time_median_ms1" && rows[0].value == "5",
-          "qc_version 5 rows");
+    CHECK(rows.size() >= 17 && rows[rows.size() - 17].key == "tic_area_ms1" && rows[rows.size() - 17].value == "4000" &&
+              rows[rows.size() - 12].key == "half_tic_median_ms2" && rows[rows.size() - 11].key == "run_duration" &&
+              rows[rows.size() - 5].key == "cycle_time_median_ms1" && rows[rows.size() - 4].key == "best_tag_length_q1" &&
+              rows[rows.size() - 1].key == "tag_end_kr_share" && rows[0].value == "6",
+          "qc_version 6 rows");
     const auto srows = c.rows(true);
-    CHECK(srows[srows.size() - 11].value == "n/a" && srows[srows.size() - 11].description.find("subsampled") != std::string::npos,
+    CHECK(srows[srows.size() - 15].value == "n/a" && srows[srows.size() - 15].description.find("subsampled") != std::string::npos,
           "subsampled: n/a");
     {
       const auto get = [](const std::vector<Row>& rs, const std::string& k) -> const Row* {

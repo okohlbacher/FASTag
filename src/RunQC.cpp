@@ -74,6 +74,45 @@ namespace FASTag::RunQC
       return (lo + hi) / 2.0;
     }
 
+    /// The residues of a tag sequence: its letters outside [modification] annotations (the tag TSV's length).
+    std::size_t residues(std::string_view seq)
+    {
+      std::size_t n = 0;
+      int depth = 0;
+      for (const char c : seq)
+      {
+        if (c == '[') ++depth;
+        else if (c == ']') { if (depth > 0) --depth; }
+        else if (depth == 0) ++n;
+      }
+      return n;
+    }
+
+    /**
+      The @p p quantile of the values a histogram holds (hist[v] = how often v occurs): linear
+      interpolation between order statistics (R type 7, numpy's default; the median is the true median).
+      NaN when it holds none.
+    */
+    double histQuantile(const std::vector<std::uint64_t>& hist, double p)
+    {
+      const std::uint64_t n = std::accumulate(hist.begin(), hist.end(), std::uint64_t{0});
+      if (n == 0) return std::numeric_limits<double>::quiet_NaN();
+      // The k-th smallest value (0-based).
+      const auto at = [&](std::uint64_t k) {
+        std::uint64_t seen = 0;
+        for (std::size_t v = 0; v < hist.size(); ++v)
+        {
+          seen += hist[v];
+          if (k < seen) return static_cast<double>(v);
+        }
+        return static_cast<double>(hist.size() - 1);
+      };
+      const double h = static_cast<double>(n - 1) * p;
+      const auto lo = static_cast<std::uint64_t>(std::floor(h));
+      const double a = at(lo);
+      return lo + 1 < n ? a + (h - static_cast<double>(lo)) * (at(lo + 1) - a) : a;
+    }
+
     /// A share with four decimals; "" when the denominator is 0.
     std::string share(std::uint64_t a, std::uint64_t b)
     {
@@ -576,6 +615,19 @@ namespace FASTag::RunQC
       ev.passed[l] = std::find(c.labels.begin(), c.labels.end(), keys[l].name) != c.labels.end();
       ev.names[l] = Digest::labelCallName(l, s);
     }
+    return ev;
+  }
+
+  CleavageEvidence cleavageEvidence(const Digest::TerminusCounter& tc, const Digest::DigestSettings& s)
+  {
+    CleavageEvidence ev;
+    ev.counted = true;
+    ev.tags = tc.tags;
+    ev.ends = tc.tot();
+    const Digest::DigestSettings rs = Digest::reportSettings(s, tc);  // the -digest_out no-call rule
+    ev.low_resolution = rs.low_resolution;
+    ev.da_tagged = rs.da_tagged;
+    if (ev.ends > 0) ev.kr_share = Digest::krShare(tc);
     return ev;
   }
 
@@ -1237,7 +1289,14 @@ namespace FASTag::RunQC
     }
     ++t.ms2_read;
     const bool tagged = best_evalue <= TAG_EVALUE;
-    if (tagged) ++t.ms2_tagged;
+    if (tagged)
+    {
+      ++t.ms2_tagged;
+      // qc_version 6: the best tag's length in residues, as the tag TSV gives it.
+      const std::size_t len = residues(best_tag);
+      if (len >= t.tag_length.size()) t.tag_length.resize(len + 1, 0);
+      ++t.tag_length[len];
+    }
     if (index < psm_peaks_.size())
     {
       // -qc_psm_estimate v2: the peak count as the census counts it (Census::signal(): a finite m/z and a
@@ -1457,6 +1516,8 @@ namespace FASTag::RunQC
       reporters_.merge(t.reporters);
       ms2_read_ += t.ms2_read;
       ms2_tagged_ += t.ms2_tagged;
+      if (t.tag_length.size() > tag_length_.size()) tag_length_.resize(t.tag_length.size(), 0);
+      for (std::size_t k = 0; k < t.tag_length.size(); ++k) tag_length_[k] += t.tag_length[k];
       for (auto& r : t.records) records_.push_back(std::move(r));
       selected_keys_.insert(selected_keys_.end(), t.selected_keys.begin(), t.selected_keys.end());
       t = Thread{};
@@ -1931,6 +1992,41 @@ namespace FASTag::RunQC
       for (std::size_t k = 1; k < ms1_rt.size(); ++k) gaps.push_back(ms1_rt[k] - ms1_rt[k - 1]);  // input order
       row("cycle_time_median_ms1", !gaps.empty(), median(gaps), gaps.size(),
           "The median time between consecutive MS1 (s; MS:4000192)", subsampled ? SUB : "fewer than two MS1 with a time");
+    }
+
+    // ---- tag descriptors (qc_version 6): TSV only, no PSI-MS term yet (never an ID-based one) ----
+    {
+      static const char* const QUART[3][2] = {{"best_tag_length_q1", "The first quartile"},
+                                              {"best_tag_length_median", "The median"},
+                                              {"best_tag_length_q3", "The third quartile"}};
+      const double p[3] = {0.25, 0.5, 0.75};
+      for (int k = 0; k < 3; ++k)
+      {
+        const double v = histQuantile(tag_length_, p[k]);
+        const std::string what = std::string(QUART[k][1]) +
+                                 " of the length (residues) of the best tag of the MS2 with a tag at E <= 0.01 "
+                                 "(ms2_tagged_e001; linear interpolation between order statistics)";
+        // At the defaults (-extension 0, one -tag_length) every tag has the seed length, and so do these rows.
+        if (std::isfinite(v))
+          r.push_back({sec, QUART[k][0], num(v), num(ms2_tagged_),
+                       what + "; with -extension 0 and one -tag_length every tag has the seed length."});
+        else r.push_back({sec, QUART[k][0], "n/a", num(ms2_tagged_), what + " is not given: no MS2 has a tag at E <= 0.01."});
+      }
+      const CleavageEvidence& ce = cleavage_ev_;
+      const std::string what =
+          "The share of the tag ends matching a residue that are K or R (labelled K and Arg10 included; tags ungapped "
+          "with E <= 1; the -digest_out share.kr)";
+      std::string why;
+      if (!ce.counted) why = "no tag ends were counted";
+      else if (ce.da_tagged)
+        why = "most tags come from MS2 tagged at a Da tolerance (ion-trap MS2 are, unless -uniform_tolerance is given), "
+              "so the 0.008 Da residue windows do not hold";
+      else if (ce.low_resolution) why = "the fragment tolerance is in Da, so the 0.008 Da residue windows do not hold";
+      else if (ce.ends == 0 || !std::isfinite(ce.kr_share)) why = "no tag end matches a residue";
+      if (why.empty())
+        r.push_back({sec, "tag_end_kr_share", num(ce.kr_share), num(ce.ends),
+                     what + ": a tag-based cleavage specificity (about 0.11 when the ends fall on random residues)."});
+      else r.push_back({sec, "tag_end_kr_share", "n/a", ce.counted ? num(ce.ends) : "-", what + " is not given: " + why + "."});
     }
 
     // ---- PSM estimate (-qc_psm_estimate only; these rows are optional, so qc_version does not count them) ----

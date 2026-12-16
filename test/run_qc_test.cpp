@@ -740,7 +740,7 @@ namespace
     CHECK(one.find("resolution_source_FTMS_ms1\tmeasured") != std::string::npos, "MS1 resolution measured");
     CHECK(one.find("resolution_measured_FTMS_ms2\tn/a") != std::string::npos, "MS2 centroids: n/a");
     CHECK(one.find("ms2_tagged_e001\t24\t30") != std::string::npos, "tag yield count");
-    CHECK(one.find("qc_version\t5\t-\ninstrument_model\tn/a\t-\ninstrument_serial_number\tn/a\t-\n"
+    CHECK(one.find("qc_version\t6\t-\ninstrument_model\tn/a\t-\ninstrument_serial_number\tn/a\t-\n"
                    "start_timestamp\tn/a\t-\nspectra_input\t") != std::string::npos,
           "run metadata rows follow qc_version, n/a when not set");
     if (failures) std::printf("%s", one.c_str());
@@ -916,6 +916,132 @@ void runInfo()
   }
 }
 
+// qc_version 6: the best tag's length quartiles and the tag-end K/R share.
+void tagDescriptors()
+{
+  namespace D = FASTag::Digest;
+  std::vector<MSSpectrum> run;
+  for (int k = 0; k < 6; ++k)
+  {
+    MSSpectrum s;
+    for (int j = 0; j < 20; ++j) s.emplace_back(200.0 + 37.0 * j, 1000.0 + j);
+    s.setMSLevel(2);
+    s.setRT(10.0 + k);
+    Precursor pc;
+    pc.setMZ(600.0 + k);
+    pc.setCharge(2);
+    s.setPrecursors({pc});
+    run.push_back(s);
+  }
+  // Best tags of 3, 4, 5 (one annotated C), 7 and 4 residues at E <= 0.01; one MS2 at E 0.5 (not counted).
+  const std::vector<std::pair<double, std::string>> best = {
+      {1e-4, "AEF"}, {1e-3, "AEFV"}, {1e-5, "C[Carbamidomethyl]EFVK"}, {0.01, "PEPTIDE"}, {2e-3, "LLKR"}, {0.5, "LONGTAGSEQ"}};
+  const auto rows = [&](std::size_t threads, const Q::CleavageEvidence* ce) {
+    Q::Collector c(run.size(), Q::InstrumentMap{}, threads, 0.02, false);
+    for (std::size_t i = 0; i < run.size(); ++i)
+    {
+      c.scan(i % threads, i, run[i]);
+      c.ms2(i % threads, i, run[i], best[i].first, best[i].second);
+    }
+    c.finish();
+    if (ce) c.setCleavageEvidence(*ce);
+    std::vector<std::pair<std::string, std::pair<std::string, std::string>>> got;
+    for (const auto& r : c.rows(false)) got.push_back({r.key, {r.value, r.n}});
+    return got;
+  };
+  const auto get = [](const auto& got, const std::string& k) -> std::pair<std::string, std::string> {
+    for (const auto& g : got)
+      if (g.first == k) return g.second;
+    return {"<missing>", ""};
+  };
+  const auto one = rows(1, nullptr);
+  // Lengths 3, 4, 4, 5, 7: R type 7 quartiles 4, 4, 5.
+  CHECK(get(one, "best_tag_length_q1") == std::make_pair(std::string("4"), std::string("5")), "q1 %s n %s",
+        get(one, "best_tag_length_q1").first.c_str(), get(one, "best_tag_length_q1").second.c_str());
+  CHECK(get(one, "best_tag_length_median").first == "4", "median %s", get(one, "best_tag_length_median").first.c_str());
+  CHECK(get(one, "best_tag_length_q3").first == "5", "q3 %s", get(one, "best_tag_length_q3").first.c_str());
+  CHECK(one == rows(3, nullptr), "tag descriptors do not depend on the threads");
+  // The four rows end the report, in this order, after the qc_version 5 rows.
+  const std::size_t n = one.size();
+  CHECK(n >= 5 && one[n - 5].first == "cycle_time_median_ms1" && one[n - 4].first == "best_tag_length_q1" &&
+            one[n - 3].first == "best_tag_length_median" && one[n - 2].first == "best_tag_length_q3" &&
+            one[n - 1].first == "tag_end_kr_share",
+        "qc_version 6 rows at the end");
+  CHECK(one.front().first == "qc_version" && one.front().second.first == "6", "qc_version 6");
+  // Without evidence: n/a.
+  CHECK(get(one, "tag_end_kr_share") == std::make_pair(std::string("n/a"), std::string("-")), "no evidence: n/a");
+
+  // Two lengths 3 and 6: quartiles interpolate (3.75, 4.5, 5.25).
+  {
+    std::vector<MSSpectrum> two(run.begin(), run.begin() + 2);
+    Q::Collector c(two.size(), Q::InstrumentMap{}, 1, 0.02, false);
+    c.scan(0, 0, two[0]);
+    c.ms2(0, 0, two[0], 1e-4, "AEF");
+    c.scan(0, 1, two[1]);
+    c.ms2(0, 1, two[1], 1e-4, "S[Phospho]EFVKR");
+    c.finish();
+    std::map<std::string, std::string> g;
+    for (const auto& r : c.rows(false)) g[r.key] = r.value;
+    CHECK(g["best_tag_length_q1"] == "3.75" && g["best_tag_length_median"] == "4.5" && g["best_tag_length_q3"] == "5.25",
+          "interpolated quartiles %s %s %s", g["best_tag_length_q1"].c_str(), g["best_tag_length_median"].c_str(),
+          g["best_tag_length_q3"].c_str());
+  }
+  // No tagged MS2: n/a, n 0.
+  {
+    Q::Collector c(1, Q::InstrumentMap{}, 1, 0.02, false);
+    c.scan(0, 0, run[0]);
+    c.ms2(0, 0, run[0], 0.5, "AEF");
+    c.finish();
+    for (const auto& r : c.rows(false))
+      if (r.key.rfind("best_tag_length_", 0) == 0)
+        CHECK(r.value == "n/a" && r.n == "0" && r.description.find("no MS2 has a tag") != std::string::npos,
+              "%s untagged: %s", r.key.c_str(), r.value.c_str());
+  }
+
+  // The K/R share: C-terminal flanks at K, R+10 and G (2 of 3 are K/R), and one end matching nothing.
+  const auto& keys = D::residueKeys();
+  const auto massOf = [&](const char* name) {
+    for (const auto& k : keys)
+      if (std::string(k.name) == name) return k.mass;
+    return 0.0;
+  };
+  D::DigestSettings s;
+  D::TerminusCounter tc(s.window);
+  tc.add(1000.0, massOf("K"), "AEF");
+  tc.add(1000.0, massOf("R+10"), "AEF");
+  tc.add(1000.0, massOf("G"), "AEF");
+  tc.add(1000.0, 300.0, "AEF");
+  tc.tags_da = 1;  // a minority of Da-tagged tags does not matter
+  const Q::CleavageEvidence ce = Q::cleavageEvidence(tc, s);
+  CHECK(ce.counted && !ce.low_resolution && ce.tags == 4 && ce.ends == 3, "evidence tags %llu ends %llu",
+        static_cast<unsigned long long>(ce.tags), static_cast<unsigned long long>(ce.ends));
+  CHECK(std::abs(ce.kr_share - 2.0 / 3.0) < 1e-12 && ce.kr_share == D::krShare(tc), "kr share %g", ce.kr_share);
+  const auto with = rows(1, &ce);
+  CHECK(get(with, "tag_end_kr_share").first == FASTag::Digest::num(D::krShare(tc)) && get(with, "tag_end_kr_share").second == "3",
+        "kr row %s n %s", get(with, "tag_end_kr_share").first.c_str(), get(with, "tag_end_kr_share").second.c_str());
+  // Most tags Da-tagged, or a Da tolerance: n/a with the reason (the -digest_out no-call rule).
+  tc.tags_da = 3;
+  const Q::CleavageEvidence ce_tagged_da = Q::cleavageEvidence(tc, s);
+  CHECK(ce_tagged_da.low_resolution && ce_tagged_da.da_tagged, "Da-tagged evidence");
+  const auto da = rows(1, &ce_tagged_da);
+  CHECK(get(da, "tag_end_kr_share") == std::make_pair(std::string("n/a"), std::string("3")), "Da-tagged: n/a");
+  tc.tags_da = 0;
+  D::DigestSettings sda = s;
+  sda.low_resolution = true;
+  const Q::CleavageEvidence ce_da = Q::cleavageEvidence(tc, sda);
+  CHECK(ce_da.low_resolution && !ce_da.da_tagged, "Da tolerance");
+  for (const auto& r : [&] { Q::Collector c(1, Q::InstrumentMap{}, 1, 0.02, false); c.finish(); c.setCleavageEvidence(ce_da); return c.rows(false); }())
+    if (r.key == "tag_end_kr_share")
+      CHECK(r.value == "n/a" && r.description.find("fragment tolerance is in Da") != std::string::npos, "Da run: %s",
+            r.description.c_str());
+  // No end matches a residue: n/a.
+  D::TerminusCounter none(s.window);
+  none.add(1000.0, 300.0, "AEF");
+  const Q::CleavageEvidence ce0 = Q::cleavageEvidence(none, s);
+  CHECK(ce0.ends == 0 && std::isnan(ce0.kr_share), "no ends");
+  CHECK(get(rows(1, &ce0), "tag_end_kr_share") == std::make_pair(std::string("n/a"), std::string("0")), "no ends: n/a");
+}
+
 int main(int argc, char** argv)
 {
   if (argc == 3 && std::strcmp(argv[1], "--write-mzml") == 0)
@@ -935,6 +1061,7 @@ int main(int argc, char** argv)
   collector();
   channelCounts();
   runInfo();
+  tagDescriptors();
   if (failures)
   {
     std::printf("%d check(s) failed\n", failures);

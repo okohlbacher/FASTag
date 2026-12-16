@@ -4293,6 +4293,15 @@
    ]
   },
   {
+   "id": "CLI-OUT-45",
+   "title": "-qc_out qc_version 6 tag descriptors (best_tag_length_q1/_median/_q3, tag_end_kr_share; TSV only, no PSI-MS term) [quartiles = R type 7 over the census best_len of the MS2 with best_evalue <= 0.01; tag_end_kr_share = -digest_out share.kr, n/a on a Da tolerance and when most tags are Da-tagged; thread independent; the earlier rows unchanged]",
+   "tests": [
+    "ctest:run_qc_test",
+    "ctest:run_qc_cli_test",
+    "ctest:mzqc_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [

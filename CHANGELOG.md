@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Run QC qc_version 6: tag descriptors in the TSV** (`-qc_out <name>.tsv`; owner decision pending: the QC report
+  gains rows). After the run-level rows come four rows that need no database. `best_tag_length_q1`,
+  `best_tag_length_median` and `best_tag_length_q3` are the quartiles of the length (residues) of the best tag of each
+  MS2 with a tag at E <= 0.01 (n = `ms2_tagged_e001`); they vary only with `-extension` or several `-tag_length`
+  values, since at the defaults every tag has the seed length. `tag_end_kr_share` is the share of the tag ends
+  matching a residue that are K or R (the `-digest_out` `share.kr` of the same run), a tag-based cleavage
+  specificity: 0.89-0.97 on 22 tryptic PXD000561 runs, about 0.11 for ends at random residues; `n/a` on a Da fragment
+  tolerance and when most tags come from MS2 tagged at a Da tolerance (ion trap). No PSI-MS term exists for these
+  rows, so the mzQC file holds the same metrics as before (its description names qc_version 6). None of the rows is
+  an identification metric, and none was tested against identification rates. The earlier rows, the tags and every
+  other output are unchanged; the GUI lists the rows under Run QC, All values, Tags.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in

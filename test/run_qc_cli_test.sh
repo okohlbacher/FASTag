@@ -30,6 +30,10 @@
 #       census and a list of "identified" scans: the rates are those of the
 #       list, the estimate follows them; refusals (no match, too few spectra)
 #       (skipped without python3)
+#   (m) qc_version 6, the tag descriptors: best_tag_length_q1/_median/_q3 are the
+#       R type 7 quartiles of the census best_len over the MS2 with best_evalue
+#       <= 0.01; tag_end_kr_share is the -digest_out share.kr of the same run
+#       (ppm), n/a on a Da run and when most tags are Da-tagged (ion trap)
 #   (h) run metadata: the fixture's instrument model, serial number
 #       (MS:1000529) and run startTimeStamp; MGF: all three n/a
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -66,7 +70,7 @@ tags.tsv" ] || fail "(a) a run without -qc_out wrote $(ls "$TMP/off" | tr '\n' '
 awk -F'\t' 'NF != 5 { bad = 1 } END { exit bad }' "$TMP/on/qc.tsv" || fail "(g) a line without five fields"
 first=$(awk -F'\t' 'NR == 2 { print $1 }' "$TMP/on/qc.tsv")
 [ "$first" = "run" ] || fail "(g) the first section is '$first', not run"
-[ "$(qcv "$TMP/on/qc.tsv" qc_version)" = "5" ] || fail "(g) qc_version"
+[ "$(qcv "$TMP/on/qc.tsv" qc_version)" = "6" ] || fail "(g) qc_version"
 
 # ---- (h) run metadata ---------------------------------------------------------------
 serial=$(grep -m1 -o 'accession="MS:1000529" name="instrument serial number" value="[^"]*"' "$IN" | sed 's/.*value="//; s/"$//')
@@ -132,6 +136,48 @@ run "$TMP/sp" -in "$SYN" -out "$TMP/sp.tsv" -fragment_tolerance 10 -fragment_tol
 [ "$(qcv "$TMP/sqcp.tsv" reporter_family_evidence)" = "reporters_only" ] || fail "(i) ppm run evidence"
 qcd "$TMP/sqcp.tsv" reporter_family_evidence | grep -q "too few tag ends" \
   || fail "(i) ppm run: $(qcd "$TMP/sqcp.tsv" reporter_family_evidence)"
+
+# ---- (m) qc_version 6: the tag descriptors ------------------------------------------
+# The quartiles of the census best_len (MS2 with best_evalue <= 0.01), R type 7, from the census of (d).
+read -r q1 q2 q3 nt < <(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "best_evalue") e = i; if ($i == "best_len") l = i }; next }
+  { sub(/\r$/, "") } $e != "" && $e + 0 <= 0.01 { v[++n] = $l + 0 }
+  function q(p,   h, lo) { h = (n - 1) * p; lo = int(h); return lo + 1 < n ? v[lo + 1] + (h - lo) * (v[lo + 2] - v[lo + 1]) : v[lo + 1] }
+  END { for (i = 2; i <= n; ++i) { x = v[i]; for (j = i - 1; j >= 1 && v[j] > x; --j) v[j + 1] = v[j]; v[j + 1] = x }
+        printf "%.10g %.10g %.10g %d\n", q(0.25), q(0.5), q(0.75), n }' "$TMP/on/c.census.tsv")
+[ "$nt" -gt 3 ] || fail "(m) too few tagged MS2 in the census ($nt)"
+for kq in "best_tag_length_q1 $q1" "best_tag_length_median $q2" "best_tag_length_q3 $q3"; do
+  set -- $kq
+  awk -v g="$(qcv "$TMP/on/qc.tsv" "$1")" -v w="$2" 'BEGIN { exit !(g != "n/a" && g + 0 == w + 0) }' \
+    || fail "(m) $1 $(qcv "$TMP/on/qc.tsv" "$1") != census $2"
+done
+[ "$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "best_tag_length_median" { print $4 }' "$TMP/on/qc.tsv")" = "$nt" ] \
+  || fail "(m) best_tag_length_median n is not the tagged MS2 ($nt)"
+# The last four rows, in order.
+[ "$(tail -n 4 "$TMP/on/qc.tsv" | tr -d '\r' | cut -f2 | tr '\n' ' ')" = "best_tag_length_q1 best_tag_length_median best_tag_length_q3 tag_end_kr_share " ] \
+  || fail "(m) the qc_version 6 rows do not end the report"
+# K/R share: n/a on the Da run, with the reason.
+[ "$(qcv "$TMP/on/qc.tsv" tag_end_kr_share)" = "n/a" ] && qcd "$TMP/on/qc.tsv" tag_end_kr_share | grep -q "fragment tolerance is in Da" \
+  || fail "(m) Da run: tag_end_kr_share $(qcv "$TMP/on/qc.tsv" tag_end_kr_share)"
+# ppm with the ion-trap MS2 tagged at 0.5 Da (-tolerance_by_analyzer, the default): most tags Da-tagged, n/a.
+run "$TMP/on/kd" -in "$IN" -out "$TMP/on/kd.tsv" -threads 2 -qc_out "$TMP/on/qckd.tsv"
+qcd "$TMP/on/qckd.tsv" tag_end_kr_share | grep -q "tagged at a Da tolerance" \
+  || fail "(m) ion trap: $(qcv "$TMP/on/qckd.tsv" tag_end_kr_share) $(qcd "$TMP/on/qckd.tsv" tag_end_kr_share)"
+# ppm on every MS2 (-uniform_tolerance): the value and n are -digest_out's share.kr, and the report adds nothing else.
+for k in "fix -uniform_tolerance" "syn"; do
+  set -- $k
+  if [ "$1" = fix ]; then src="$IN"; else src="$SYN"; fi
+  run "$TMP/on/k$1" -in "$src" -out "$TMP/on/k$1.tsv" -fragment_tolerance 10 -fragment_tolerance_unit ppm ${2:-} -threads 2 \
+    -qc_out "$TMP/on/qck$1.tsv" -digest_out "$TMP/on/dk$1.tsv"
+  dv=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "share" && $2 == "kr" { print $3 "|" $4 }' "$TMP/on/dk$1.tsv")
+  qv="$(qcv "$TMP/on/qck$1.tsv" tag_end_kr_share)|$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "tag_end_kr_share" { print $4 }' "$TMP/on/qck$1.tsv")"
+  if [ "${dv%%|*}" = "-" ]; then
+    [ "$qv" = "n/a|0" ] || fail "(m) $1: no tag end matches, but tag_end_kr_share $qv"
+  else
+    [ "$qv" = "$dv" ] || fail "(m) $1: tag_end_kr_share $qv != -digest_out share.kr $dv"
+    kr_seen=1
+  fi
+done
+[ "${kr_seen:-0}" = 1 ] || fail "(m) no ppm run gave a K/R share to compare"
 
 # ---- (f) MGF ------------------------------------------------------------------------
 run "$TMP/m" -in "$MGF" -out "$TMP/m.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/mqc.tsv"
