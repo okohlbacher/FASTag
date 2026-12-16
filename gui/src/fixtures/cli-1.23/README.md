@@ -18,8 +18,8 @@ files (same md5).
 
 | file | md5 | rows | spectra |
 |---|---|---|---|
-| pxd045734-s4-93/S4_93.delta.tsv | d821e52f38f40a3925b1edcebdc1f1e7 | 1394 | 4027 |
-| pxd045734-s4-93/S4_93.delta_counts.tsv | f578935c08bba99d4db3315c386640bb | | |
+| pxd045734-s4_93-survey/S4_93.delta.tsv | d821e52f38f40a3925b1edcebdc1f1e7 | 1394 | 4027 |
+| pxd045734-s4_93-survey/S4_93.delta_counts.tsv | f578935c08bba99d4db3315c386640bb | | |
 
 Its log line: "Delta counts: 4166 MS2 placed of 22233 tagged; 4027 samples (969
 exact, 2924 gapped, 134 terminal gaps); gaps 259 fragment-localized, 167

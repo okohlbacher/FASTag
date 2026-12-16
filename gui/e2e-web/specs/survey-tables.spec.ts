@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, goTo, openApp } from './fixtures'
 
-const DIR = new URL('../../src/fixtures/cli-1.23/pxd045734-s4-93/', import.meta.url)
+const DIR = new URL('../../src/fixtures/cli-1.23/pxd045734-s4_93-survey/', import.meta.url)
 const DELTA = readFileSync(new URL('S4_93.delta.tsv', DIR), 'utf8')
 const COUNTS = readFileSync(new URL('S4_93.delta_counts.tsv', DIR), 'utf8')
 const PATH = '/data/S4_93.delta.tsv'

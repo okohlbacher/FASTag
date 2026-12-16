@@ -18,8 +18,8 @@ import OverviewPanel from './OverviewPanel'
 import ReconView, { SHIFT_SOURCE, reconRerun } from './ReconView'
 import { parseDelta } from './tables'
 import { countsBeside, poolTables, sourceOf, surveyFunnel } from './shiftMatrix'
-import s493Delta from '../fixtures/cli-1.23/pxd045734-s4-93/S4_93.delta.tsv?raw'
-import s493Counts from '../fixtures/cli-1.23/pxd045734-s4-93/S4_93.delta_counts.tsv?raw'
+import s493Delta from '../fixtures/cli-1.23/pxd045734-s4_93-survey/S4_93.delta.tsv?raw'
+import s493Counts from '../fixtures/cli-1.23/pxd045734-s4_93-survey/S4_93.delta_counts.tsv?raw'
 import pxd1Delta from '../fixtures/cli-1.16/pxd000001-survey/run.delta.tsv?raw'
 
 const model = (c: CliCase) =>
