@@ -690,7 +690,13 @@ as annotated, 10 not, 61 no call. With every correction above: 122 runs (99
 CAM, 17 none, 5 NEM, 1 Methylthio), 61 called, 58 as labelled, 3 not (the
 PXD006939 HLA runs called none, PXD041573 called Propionamide); 57 and 4 if
 the disputed PXD062749 keeps its annotation. The first rule: 3 called, 3 as
-labelled (2 with PXD062749 as annotated). The held-out result below is
+labelled (2 with PXD062749 as annotated). The new labels of PXD000900
+(Nethylmaleimide) and PXD062749 (Carbamidomethyl) rest partly on FASTag's own
+readings (the placement call and the tag readings), so scoring FASTag's call
+against them is partly circular; with both kept as annotated and the other
+corrections applied: 122 runs, 61 called, 52 as labelled, 9 not (first rule:
+2 and 1). The two changes the open searches settle alone (PXD003531,
+PXD020401) leave the called runs as scored. The held-out result below is
 unaffected: none of these PXDs is in its manifest.
 
 Limits: of the 17 runs annotated none, 1 is called none and 15 get no call
