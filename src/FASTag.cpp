@@ -39,6 +39,8 @@ namespace
   double g_t_probe = 0, g_t_tables = 0; ///< tolerance probe, null tables
   /// When main_() finished a file run; what follows it is teardown.
   std::chrono::steady_clock::time_point g_t_main_end;
+  /// The mzPeak input read by index, once main_() is done with it: kept to the end of the process (see main_()).
+  FASTag::MzPeakInput* g_mzpeak_kept_to_exit = nullptr;
   /// FASTAG_TIMING: the named steps before and after the tagging loop, in
   /// the order they ran (one clock read each, so recorded always); printed
   /// as one FASTAG_TIMING_STEPS line when main_() ends.
@@ -2723,6 +2725,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // up to 9.3 % longer. FASTAG_MZPEAK_PATH=stream|random forces a path.
   constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index
   std::unique_ptr<FASTag::MzPeakInput> mzs;
+  // The reader by index is not destroyed when main_() returns: it is kept to the end of the process, which follows
+  // at once (main() commits the outputs and returns). Destroying it frees its metadata map, the readers of every
+  // thread and the decoded row groups, block by block on one thread, after every output was written and before
+  // main() commits them: 0.7-1.2 s on PXD047793's 3.1 M spectra and 0.05-0.16 s on PXD064064's 166,697 (kim,
+  // 1.23.1, FASTAG_TIMING teardown, against 0.02-0.13 s on the same run's mzML). The system takes the memory back
+  // when the process ends. Only the reader by index: it has no thread of its own (the stream's reader thread is
+  // joined by its destructor), and nothing in main() uses it.
+  struct KeepToExit
+  {
+    std::unique_ptr<FASTag::MzPeakInput>& in;
+    ~KeepToExit()
+    {
+      if (in && std::strcmp(in->name(), "random") == 0) g_mzpeak_kept_to_exit = in.release();
+    }
+  } keep_mzs_to_exit{mzs};
   bool mzpeak_random = false;
   if (mzpeak_in)
   {
