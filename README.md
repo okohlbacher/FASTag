@@ -299,8 +299,8 @@ shows the `-digest_out`, `-label_out` and `-massgap_out` reports: the protease
 call or no-call with its reason, sequence logos P4..P1 | P1'..P4' of the
 observed tag ends and of the called and runner-up models (in bits against the
 background in use), the label counts, a histogram of the mass gaps and the mass-gap peaks. A
-**Mass shifts** tab draws the `-delta_out` (or `-massgap_out`) gap peaks with about 60
-common Unimod deltas marked over them (dotted: an isotope error or a missed-cleavage
+**Mass shifts** tab draws the `-delta_out` (or `-massgap_out`) gap peaks with the 68 known
+masses of a bundled list (the mass-gap report's 38 modifications and 30 more common deltas) marked over them (dotted: an isotope error or a missed-cleavage
 residue, not a modification; exact isobars named together) and the CLI's explained peaks
 and best names labelled (hover or the arrow keys for each value, the tallest row within
 3 px with a shift before the zero bin, or the same values as a table), zooms (drag across the chart, ±25 Da, + and −, a
