@@ -46,7 +46,7 @@ import { publicExport } from '../feedback/publicExport'
 import { issueUrl } from '../feedback/issueUrl'
 import pkg from '../../package.json'
 import { mapRemoved, removedSummary } from '../setup/removedOptions'
-import { AUTO_SUFFIX } from '../app/paths'
+import { AUTO_SUFFIX, notSpectraInput } from '../app/paths'
 import type { FeedbackPlatform, FeedbackReport, Include, NativeCapture, ReportStatus, RunInfo } from '../feedback/types'
 
 /// A UUID v4 for the mock's reports (the backend makes them in feedback.rs).
@@ -104,8 +104,9 @@ export interface MockBridge extends FastagApi {
   nextPickResults: string | null
   nextPickReport: string | null
   nextPickFolder: string | null
-  // folder -> the spectra files folderSpectra lists; a folder not named
-  // here is not a folder.
+  // folder -> the files folderSpectra lists: the spectra, and those
+  // compressed in a way FASTag does not read (app/paths.ts
+  // notSpectraInput) apart; a folder not named here is not a folder.
   folderFiles: Record<string, string[]>
   folderSpectraCalls: string[]
   // writeSummary() calls; summaryWriteError: the next writes reject.
@@ -707,7 +708,10 @@ export function installMockBridge(): MockBridge {
     folderSpectra: (dir) => {
       mock.folderSpectraCalls.push(dir)
       const f = mock.folderFiles[dir]
-      return f ? Promise.resolve(f.slice()) : Promise.reject(new Error(`${dir} is not a folder`))
+      if (!f) return Promise.reject(new Error(`${dir} is not a folder`))
+      // As drop.rs: compressed spectra (Kind::Compressed) apart, another archive not listed.
+      const packed = (p: string): boolean => /\.(mzml|mgf|mzpeak|raw)\.(gz|bz2|zip|xz|7z|zst)$/i.test(p) && !!notSpectraInput(p)
+      return Promise.resolve({ spectra: f.filter((p) => !notSpectraInput(p)), compressed: f.filter(packed) })
     },
     writeSummary: (dest, text, protect) => {
       mock.summaryProtect.push(protect)

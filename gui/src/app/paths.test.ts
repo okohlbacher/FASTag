@@ -4,7 +4,7 @@
 // tests that pick an input and read the Output field.
 
 import { describe, expect, it } from 'vitest'
-import { defaultOut, defaultSpeciesOut, dirName, notSpectraInput, stripExt } from './paths'
+import { defaultOut, defaultSpeciesOut, dirName, notSpectraInput, notSpectraNote, stripExt } from './paths'
 
 describe('output paths', () => {
   it('stripExt keeps dotted directories intact on both slash flavors', () => {
@@ -35,13 +35,28 @@ describe('compressed inputs', () => {
     expect(defaultOut('/d/run.d.zip')).toBe('/d/run.tags.tsv')
   })
 
-  it('says why a picked or dropped file is no input', () => {
+  it('says why a picked or dropped file is not an input', () => {
     for (const ok of ['/d/a.mzML', '/d/a.mzML.gz', '/d/a.mgf.GZ', '/d/run.d.zip', '/d/a.raw', '/d/run.d/']) expect(notSpectraInput(ok)).toBeNull()
     expect(notSpectraInput('/d/a.mzML.bz2')).toBe('a.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.')
     expect(notSpectraInput('/d/a.mzpeak.gz')).toMatch(/^a\.mzpeak\.gz is gzip-compressed;/)
     expect(notSpectraInput('/d/a.raw.zip')).toMatch(/^a\.raw\.zip is zip-compressed;/)
     expect(notSpectraInput('/d/a.mzML.zst')).toMatch(/^a\.mzML\.zst is zstd-compressed;/)
     expect(notSpectraInput('/d/data.zip')).toBe('data.zip is not a timsTOF .d.zip archive: of the .zip files, FASTag reads only those.')
-    expect(notSpectraInput('/d/human.fasta.gz')).toBe('human.fasta.gz is no spectra file: of the .gz files, FASTag reads .mzML.gz and .mgf.gz.')
+    expect(notSpectraInput('/d/human.fasta.gz')).toBe('human.fasta.gz is not a spectra file: of the .gz files, FASTag reads .mzML.gz and .mgf.gz.')
+  })
+
+  // Review of PR 384: a folder of compressed files is one note, not a
+  // sentence per file.
+  it('says it once for many files: a sentence per reason, naming the files', () => {
+    expect(notSpectraNote([])).toBeNull()
+    expect(notSpectraNote(['/d/a.mzML', '/d/b.mgf.gz'])).toBeNull()
+    expect(notSpectraNote(['/d/a.mzML', '/d/b.mzML.bz2'])).toBe(notSpectraInput('/d/b.mzML.bz2'))
+    expect(notSpectraNote(['/d/a.mzML.bz2', '/d/b.mgf.bz2', '/d/c.mzML.zip', '/d/x.zip', '/d/y.zip', '/d/h.fasta.gz'])).toBe(
+      'a.mzML.bz2 and b.mgf.bz2 are bzip2-compressed, c.mzML.zip is zip-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress them first. ' +
+        'x.zip and y.zip are not timsTOF .d.zip archives: of the .zip files, FASTag reads only those. ' +
+        'h.fasta.gz is not a spectra file: of the .gz files, FASTag reads .mzML.gz and .mgf.gz.'
+    )
+    const many = Array.from({ length: 7 }, (_, i) => `C:\\runs\\r${i}.mzML.xz`)
+    expect(notSpectraNote(many)).toBe('r0.mzML.xz, r1.mzML.xz, r2.mzML.xz, r3.mzML.xz and 3 more are xz-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress them first.')
   })
 })

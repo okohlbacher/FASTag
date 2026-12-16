@@ -245,6 +245,28 @@ describe('folder input and the output folder', () => {
     expect(screen.getByText('No batch yet')).toBeDefined()
   })
 
+  // Review of PR 384: Add folder… names the compressed spectra it does not
+  // add, as a dropped folder does.
+  it('a folder with compressed spectra names them: alone, and beside spectra it adds', async () => {
+    const mock = installMockBridge()
+    await renderColdApp(mock)
+    await goTo('batch')
+    mock.nextPickFolder = '/packed'
+    mock.folderFiles['/packed'] = ['/packed/a.mzML.bz2', '/packed/b.mgf.zip']
+    await click(screen.getByRole('button', { name: 'Add folder…' }))
+    expect(
+      await screen.findByText(
+        'No spectra files (mzML, MGF, mzML.gz, mgf.gz, mzPeak, .raw, timsTOF .d) directly in /packed. ' +
+          'a.mzML.bz2 is bzip2-compressed, b.mgf.zip is zip-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress them first.'
+      )
+    ).toBeDefined()
+    expect(screen.getByText('No batch yet')).toBeDefined()
+    mock.folderFiles['/packed'] = ['/packed/a.mzML.bz2', '/packed/c.mzML']
+    await click(screen.getByRole('button', { name: 'Add folder…' }))
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    expect(await screen.findByText('a.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.')).toBeDefined()
+  })
+
   it('an output folder takes every output of the batch; Beside inputs puts them back', async () => {
     const mock = installMockBridge()
     await renderCharacterizeApp(mock)

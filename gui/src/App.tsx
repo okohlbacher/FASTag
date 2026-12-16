@@ -24,7 +24,7 @@ import { useSpectrumSupport } from './spectrum/support'
 import FailureBanner from './results/FailureBanner'
 import { createViewStore, useView } from './app/viewStore'
 import { createExportJobs, ExportJobsContext } from './results/exportJobs'
-import { defaultOut, notSpectraInput, rebaseOutputs } from './app/paths'
+import { defaultOut, notSpectraInput, notSpectraNote, rebaseOutputs } from './app/paths'
 import { focusLater, focusLost } from './app/focus'
 import { useTheme, type Theme } from './app/theme'
 import TopBar from './shell/TopBar'
@@ -472,7 +472,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     if (running || batchRunning) return
     const p = await window.fastag.pickInput()
     // The picker offers .zip for a timsTOF .d.zip and .gz for a gzip-compressed
-    // mzML or MGF; another archive is no input.
+    // mzML or MGF; another archive is not an input.
     const no = p ? notSpectraInput(p) : null
     if (no) {
       setFolderNote({ text: no, from: 'setup' })
@@ -488,7 +488,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     setFolderNote(null)
     try {
       const r = await run.addBatchFolder()
-      if (r && r.files === 0) setFolderNote({ text: `No spectra files (mzML, MGF, mzML.gz, mgf.gz, mzPeak, .raw, timsTOF .d) directly in ${r.dir}.`, from })
+      // Spectra compressed in a way FASTag does not read are named, as a
+      // dropped folder's are (drop.rs route).
+      const packed = r ? notSpectraNote(r.compressed) : null
+      const none = r && r.files === 0 ? `No spectra files (mzML, MGF, mzML.gz, mgf.gz, mzPeak, .raw, timsTOF .d) directly in ${r.dir}.` : null
+      if (none || packed) setFolderNote({ text: [none, packed].filter(Boolean).join(' '), from })
     } catch (e) {
       setFolderNote({ text: `Cannot read the folder: ${e instanceof Error ? e.message : String(e)}`, from })
     }
@@ -496,7 +500,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // Add files… for a batch: a picked file FASTag does not read is named.
   async function addFiles(from: 'setup' | 'batch'): Promise<void> {
     const no = await run.addBatchFiles()
-    setFolderNote(no.length ? { text: no.join(' '), from } : null)
+    setFolderNote(no ? { text: no, from } : null)
   }
   // The folder note's live region at @p from: always mounted, empty there
   // unless the note was asked from there.

@@ -461,9 +461,10 @@ export interface FastagApi extends FeedbackApi {
   // A folder (the Batch view's Add folder… and output folder).
   pickFolder: () => Promise<string | null>
   // The spectra files directly inside folder @p dir, sorted by name, as a
-  // dropped folder adds them (drop.rs folder_spectra_list). Rejects when
-  // @p dir is not a folder.
-  folderSpectra: (dir: string) => Promise<string[]>
+  // dropped folder adds them, and the spectra compressed in a way FASTag
+  // does not read (.mzML.bz2, .mgf.zip), which a dropped folder names
+  // (drop.rs folder_spectra_list). Rejects when @p dir is not a folder.
+  folderSpectra: (dir: string) => Promise<{ spectra: string[]; compressed: string[] }>
   // Write the batch summary TSV to @p dest (report.rs summary_write, via a
   // .part file). Rejects with the reason.
   // protect: files the write must never replace (the loaded SDRF); the

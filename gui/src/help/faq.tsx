@@ -424,7 +424,7 @@ export const FAQ: FaqEntry[] = [
     causes: [
       <>The file was moved, renamed or deleted after it was chosen (&quot;File not found&quot;, exit code 1).</>,
       <>The file is not mzML, mzPeak, MGF, Thermo .raw or a Bruker timsTOF .d folder or .d.zip archive. A .raw needs a FASTag build with Thermo support (every download but the Linux AppImage); other vendor formats need conversion to mzML first.</>,
-      <>The mzML or MGF file is compressed other than with gzip (.bz2, .zip), or a .gz file is no gzip file; FASTag reads .mzML.gz and .mgf.gz, and every other format uncompressed.</>,
+      <>The mzML or MGF file is compressed other than with gzip (.bz2, .zip), or a .gz file is not really gzip-compressed (a renamed file); FASTag reads .mzML.gz and .mgf.gz, and every other format uncompressed.</>,
       <>The MGF file is cut short, or holds no BEGIN IONS block.</>,
       <>The mzPeak file uses an encoding OpenMS cannot decode.</>
     ],

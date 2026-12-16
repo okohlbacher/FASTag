@@ -114,7 +114,7 @@ const api: FastagApi = {
     const r = await open({ directory: true, multiple: false })
     return typeof r === 'string' ? r : null
   },
-  folderSpectra: (dir: string) => invoke<string[]>('folder_spectra_list', { dir }),
+  folderSpectra: (dir: string) => invoke<{ spectra: string[]; compressed: string[] }>('folder_spectra_list', { dir }),
   writeSummary: (dest: string, text: string, protect?: string[]) => invoke<void>('summary_write', { dest, text, protect: protect ?? null }),
   pickSdrf: () => openOne([{ name: 'SDRF (TSV)', extensions: ['tsv', 'txt', 'sdrf'] }]),
   // sdrf_read answers with the raw bytes (an ArrayBuffer, not JSON).

@@ -100,15 +100,18 @@ describe('planDrop', () => {
     expect(p.notes[0]).toMatch(/while FASTag runs/)
   })
 
-  // D. Tabb, 2026-12-16: a .bz2 or zipped spectra file is no "Not a file
-  // FASTag opens": the note says how it is compressed and what to do.
-  it('compressed spectra FASTag does not read get a note to decompress them', () => {
-    const p = planDrop(route({ spectra: ['/d/a.mzML.gz'], compressed: ['/d/b.mzML.bz2', 'C:\\d\\c.mgf.zip'], ignored: ['/d/x.txt'] }), { busy: false })
+  // D. Tabb, 2026-12-16: a .bz2 or zipped spectra file is not "Not a file
+  // FASTag opens": the note says how it is compressed and what to do, once
+  // for all of them (review of PR 384).
+  it('compressed spectra FASTag does not read get one note to decompress them', () => {
+    const p = planDrop(route({ spectra: ['/d/a.mzML.gz'], compressed: ['/d/b.mzML.bz2', 'C:\\d\\c.mgf.zip', '/d/e.mzML.bz2'], ignored: ['/d/x.txt'] }), { busy: false })
     expect(p.input).toBe('/d/a.mzML.gz')
     expect(p.notes).toEqual([
-      'b.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.',
-      'c.mgf.zip is zip-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.',
+      'b.mzML.bz2 and e.mzML.bz2 are bzip2-compressed, c.mgf.zip is zip-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress them first.',
       'Not a file FASTag opens: x.txt.'
+    ])
+    expect(planDrop(route({ compressed: ['/d/b.mzML.bz2'] }), { busy: false }).notes).toEqual([
+      'b.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.'
     ])
   })
 

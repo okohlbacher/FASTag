@@ -144,15 +144,15 @@ describe('useRun', () => {
     const mock = installMockBridge()
     const { result } = hook(mock)
     mock.nextPickInputs = ['/d/a.mzML.gz', '/d/b.mzML.bz2', '/d/run.d.zip', '/d/other.zip']
-    let notes: string[] = []
+    let note: string | null = null
     await act(async () => {
-      notes = await result.current.addBatchFiles()
+      note = await result.current.addBatchFiles()
     })
     expect(result.current.jobs.map((j) => j.input)).toEqual(['/d/a.mzML.gz', '/d/run.d.zip'])
-    expect(notes).toEqual([
-      'b.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.',
-      'other.zip is not a timsTOF .d.zip archive: of the .zip files, FASTag reads only those.'
-    ])
+    expect(note).toBe(
+      'b.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first. ' +
+        'other.zip is not a timsTOF .d.zip archive: of the .zip files, FASTag reads only those.'
+    )
   })
 
   it('appendLog keeps a bounded tail with a marker of what it dropped', () => {

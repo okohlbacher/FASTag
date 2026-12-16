@@ -35,18 +35,60 @@ export function defaultOut(input: string): string {
 export const GZ_SPECTRA = /\.(mzml|mgf)\.gz$/i
 const COMPRESSION: Record<string, string> = { gz: 'gzip', bz2: 'bzip2', zip: 'zip', xz: 'xz', '7z': '7z', zst: 'zstd' }
 
+const COMPRESSED = /\.(mzml|mgf|mzpeak|raw)\.(gz|bz2|zip|xz|7z|zst)$/i
+
+/// Why FASTag does not take @p p as spectra: 'gzip', 'bzip2', … for spectra
+/// compressed in a way it does not read, 'zip' / 'gz' for another archive,
+/// null when it takes it (or it is not an archive).
+function refusedArchive(p: string): { kind: 'compressed'; how: string } | { kind: 'zip' | 'gz' } | null {
+  const s = p.trim()
+  if (GZ_SPECTRA.test(s) || /\.d\.zip$/i.test(s)) return null
+  const c = COMPRESSED.exec(s)
+  if (c) return { kind: 'compressed', how: COMPRESSION[c[2].toLowerCase()] }
+  if (/\.zip$/i.test(s)) return { kind: 'zip' }
+  if (/\.gz$/i.test(s)) return { kind: 'gz' }
+  return null
+}
+
+const baseOf = (p: string): string => p.trim().slice(lastSep(p.trim()) + 1)
+const is = (n: number): string => (n === 1 ? 'is' : 'are')
+
+/// @p names as one list: "a", "a and b", "a, b and c", at most five shown.
+function nameList(names: readonly string[]): string {
+  const shown = names.length > 5 ? [...names.slice(0, 4), `${names.length - 4} more`] : [...names]
+  return shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
+}
+
 /// Why FASTag does not take the picked or dropped file @p p as its spectra
 /// input, in the app's words; null when it does. drop.rs routes the same
 /// compressed spectra (Kind::Compressed) to DropRoute.compressed.
 export function notSpectraInput(p: string): string | null {
-  const s = p.trim()
-  const name = s.slice(lastSep(s) + 1)
-  if (GZ_SPECTRA.test(s) || /\.d\.zip$/i.test(s)) return null
-  const c = /\.(mzml|mgf|mzpeak|raw)\.(gz|bz2|zip|xz|7z|zst)$/i.exec(s)
-  if (c) return `${name} is ${COMPRESSION[c[2].toLowerCase()]}-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.`
-  if (/\.zip$/i.test(s)) return `${name} is not a timsTOF .d.zip archive: of the .zip files, FASTag reads only those.`
-  if (/\.gz$/i.test(s)) return `${name} is no spectra file: of the .gz files, FASTag reads .mzML.gz and .mgf.gz.`
-  return null
+  return notSpectraNote([p])
+}
+
+/// One note for the files of a pick, a drop or a folder that FASTag does not
+/// take as spectra (notSpectraInput): a sentence per reason naming its
+/// files, not a sentence per file. Null when it takes them all.
+export function notSpectraNote(paths: readonly string[]): string | null {
+  const by = { compressed: new Map<string, string[]>(), zip: [] as string[], gz: [] as string[] }
+  for (const p of paths) {
+    const r = refusedArchive(p)
+    if (!r) continue
+    if (r.kind === 'compressed') by.compressed.set(r.how, [...(by.compressed.get(r.how) ?? []), baseOf(p)])
+    else by[r.kind].push(baseOf(p))
+  }
+  const out: string[] = []
+  const packed = [...by.compressed]
+  if (packed.length) {
+    const n = packed.reduce((a, [, names]) => a + names.length, 0)
+    const what = packed.map(([how, names]) => `${nameList(names)} ${is(names.length)} ${how}-compressed`).join(', ')
+    out.push(`${what}; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress ${n === 1 ? 'it' : 'them'} first.`)
+  }
+  if (by.zip.length)
+    out.push(`${nameList(by.zip)} ${is(by.zip.length)} not ${by.zip.length === 1 ? 'a timsTOF .d.zip archive' : 'timsTOF .d.zip archives'}: of the .zip files, FASTag reads only those.`)
+  if (by.gz.length)
+    out.push(`${nameList(by.gz)} ${is(by.gz.length)} not ${by.gz.length === 1 ? 'a spectra file' : 'spectra files'}: of the .gz files, FASTag reads .mzML.gz and .mgf.gz.`)
+  return out.length ? out.join(' ') : null
 }
 
 // The folder part of a path, separator kept.

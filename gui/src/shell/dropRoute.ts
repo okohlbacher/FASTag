@@ -13,7 +13,7 @@
 // Nothing is taken while FASTag runs (the Open buttons are disabled then).
 
 import type { View } from '../setup/shortcuts'
-import { notSpectraInput } from '../app/paths'
+import { notSpectraNote } from '../app/paths'
 import type { DropRoute } from '../types'
 
 export type { DropRoute }
@@ -102,7 +102,9 @@ export function planDrop(r: DropRoute, ctx: { busy: boolean; queued?: boolean })
     plan.settings = r.settings
     land('setup')
   }
-  for (const p of r.compressed ?? []) plan.notes.push(notSpectraInput(p) ?? `Not a file FASTag opens: ${base(p)}.`)
+  // One note for them all, a sentence per kind of compression.
+  const packed = notSpectraNote(r.compressed ?? [])
+  if (packed) plan.notes.push(packed)
   if (r.ignored.length) plan.notes.push(`Not a file FASTag opens: ${names(r.ignored)}.`)
   if (view) plan.view = view
   return plan

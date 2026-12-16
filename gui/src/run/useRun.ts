@@ -15,7 +15,7 @@ import { conflicts, inertBecause, isChanged, isInputPath, PARAM_BY_NAME, RENDERE
 import { cliText } from '../app/format'
 import type { ParamValue } from '../ParamField'
 import { baseName, value, type Report } from '../digestReport'
-import { dirName, notSpectraInput, perJobOutputs, rebaseOutputs, REPORT_PARAMS, stripExt } from '../app/paths'
+import { dirName, notSpectraInput, notSpectraNote, perJobOutputs, rebaseOutputs, REPORT_PARAMS, stripExt } from '../app/paths'
 import { deadClick } from '../feedback/consoleRing'
 import { cleanupLines, failText } from '../app/format'
 import type { Tab, ViewStore } from '../app/viewStore'
@@ -381,12 +381,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   }
 
   // Files picked for the batch join the queue; resolves with why the others
-  // did not (the picker offers .zip for a timsTOF .d.zip and .gz for a
-  // gzip-compressed mzML or MGF: another archive is no input).
-  async function addBatchFiles(): Promise<string[]> {
+  // did not, in one note, or null (the picker offers .zip for a timsTOF
+  // .d.zip and .gz for a gzip-compressed mzML or MGF: another archive is not
+  // an input).
+  async function addBatchFiles(): Promise<string | null> {
     const picked = await window.fastag.pickInputs()
     addBatchPaths(picked.filter((p) => !notSpectraInput(p)))
-    return picked.map(notSpectraInput).filter((n): n is string => !!n)
+    return notSpectraNote(picked)
   }
 
   // Files added to the queue by a pick or a drop (shell/dropRoute.ts).
@@ -396,14 +397,16 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   }
 
   // The spectra files of a folder, picked (the Batch view's Add folder…), to
-  // the queue. Resolves with the folder and how many files it held; null
-  // when no folder was picked. Rejects when the folder cannot be listed.
-  async function addBatchFolder(): Promise<{ dir: string; files: number } | null> {
+  // the queue. Resolves with the folder, how many files it held and the
+  // spectra in it compressed in a way FASTag does not read (named, as a
+  // dropped folder's are); null when no folder was picked. Rejects when the
+  // folder cannot be listed.
+  async function addBatchFolder(): Promise<{ dir: string; files: number; compressed: string[] } | null> {
     const dir = await window.fastag.pickFolder()
     if (!dir) return null
-    const files = await window.fastag.folderSpectra(dir)
-    addBatchPaths(files)
-    return { dir, files: files.length }
+    const { spectra, compressed } = await window.fastag.folderSpectra(dir)
+    addBatchPaths(spectra)
+    return { dir, files: spectra.length, compressed }
   }
 
   // The batch's output folder (null: beside each input); the jobs not run

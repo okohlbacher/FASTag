@@ -164,19 +164,37 @@ fn folder_spectra(dir: &Path) -> Vec<PathBuf> {
     folder_entries(dir, |p| (p.is_file() && classify(p) == Kind::Spectra) || is_bruker_dir(p))
 }
 
+/// The spectra compressed in a way FASTag does not read directly inside
+/// folder @p dir, sorted by name (a dropped folder names them).
+fn folder_compressed(dir: &Path) -> Vec<PathBuf> {
+    folder_entries(dir, |f| f.is_file() && classify(f) == Kind::Compressed)
+}
+
+/// What "Add folder…" finds in a folder: the spectra, and the spectra
+/// compressed in a way FASTag does not read, which the renderer names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct FolderSpectra {
+    pub spectra: Vec<String>,
+    pub compressed: Vec<String>,
+}
+
 /// The spectra directly inside folder @p dir, sorted by name: the Batch
-/// view's "Add folder…" adds them as a dropped folder would. A folder without
-/// spectra gives none; a path that is not a folder is refused.
-pub(crate) fn folder_spectra_cmd(dir: String) -> Result<Vec<String>, String> {
+/// view's "Add folder…" adds them as a dropped folder would, and names the
+/// compressed ones it does not add as a dropped folder does. A folder
+/// without spectra gives none; a path that is not a folder is refused.
+pub(crate) fn folder_spectra_cmd(dir: String) -> Result<FolderSpectra, String> {
     let p = Path::new(&dir);
     if !p.is_dir() {
         return Err(format!("{dir} is not a folder"));
     }
-    Ok(folder_spectra(p).iter().map(|f| text(f)).collect())
+    Ok(FolderSpectra {
+        spectra: folder_spectra(p).iter().map(|f| text(f)).collect(),
+        compressed: folder_compressed(p).iter().map(|f| text(f)).collect(),
+    })
 }
 
 #[tauri::command]
-pub fn folder_spectra_list(dir: String) -> Result<Vec<String>, String> {
+pub fn folder_spectra_list(dir: String) -> Result<FolderSpectra, String> {
     folder_spectra_cmd(dir)
 }
 
@@ -246,7 +264,7 @@ pub fn route(paths: &[PathBuf]) -> DropRoute {
         }
         if p.is_dir() {
             let found = folder_spectra(p);
-            let packed = folder_entries(p, |f| f.is_file() && classify(f) == Kind::Compressed);
+            let packed = folder_compressed(p);
             r.compressed.extend(packed.iter().map(|f| text(f)));
             if found.is_empty() {
                 if packed.is_empty() {
@@ -477,7 +495,13 @@ mod tests {
         assert_eq!(r.spectra, vec![text(&both.join("a.mgf.gz")), text(&both.join("b.mzML"))]);
         assert_eq!(r.compressed, vec![text(&both.join("c.mzML.bz2")), text(&packed.join("d.mzML.zip"))]);
         assert!(r.ignored.is_empty(), "{:?}", r.ignored);
-        assert_eq!(folder_spectra_cmd(text(&both)).unwrap(), vec![text(&both.join("a.mgf.gz")), text(&both.join("b.mzML"))]);
+        // Add folder… finds the same: the spectra, and the compressed ones apart.
+        let got = folder_spectra_cmd(text(&both)).unwrap();
+        assert_eq!(got.spectra, vec![text(&both.join("a.mgf.gz")), text(&both.join("b.mzML"))]);
+        assert_eq!(got.compressed, vec![text(&both.join("c.mzML.bz2"))]);
+        let got = folder_spectra_cmd(text(&packed)).unwrap();
+        assert!(got.spectra.is_empty());
+        assert_eq!(got.compressed, vec![text(&packed.join("d.mzML.zip"))]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -496,12 +520,13 @@ mod tests {
         std::fs::create_dir_all(dir.join("e.mzML")).unwrap();
         std::fs::create_dir_all(dir.join("f.d")).unwrap();
         let got = folder_spectra_cmd(text(&dir)).unwrap();
-        assert_eq!(got, vec![text(&dir.join("a.mzML")), text(&dir.join("b.MGF")), text(&dir.join("c.mzpeak")), text(&dir.join("f.d"))]);
+        assert_eq!(got.spectra, vec![text(&dir.join("a.mzML")), text(&dir.join("b.MGF")), text(&dir.join("c.mzpeak")), text(&dir.join("f.d"))]);
+        assert!(got.compressed.is_empty());
         // A folder without spectra: none, not an error.
-        assert!(folder_spectra_cmd(text(&dir.join("sub").join(".."))).unwrap().len() == 4);
+        assert!(folder_spectra_cmd(text(&dir.join("sub").join(".."))).unwrap().spectra.len() == 4);
         let empty = dir.join("empty");
         std::fs::create_dir_all(&empty).unwrap();
-        assert!(folder_spectra_cmd(text(&empty)).unwrap().is_empty());
+        assert_eq!(folder_spectra_cmd(text(&empty)).unwrap(), FolderSpectra::default());
         // A file or a missing path is refused, with the path named.
         let e = folder_spectra_cmd(text(&dir.join("a.mzML"))).unwrap_err();
         assert!(e.contains("a.mzML") && e.contains("not a folder"), "{e}");
