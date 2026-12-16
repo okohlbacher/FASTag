@@ -119,6 +119,17 @@ jobs:
         env:
           VERSION: ${{ steps.rel.outputs.version }}
         run: ./tools/windows_desktop_smoke.ps1 -Phase inspect -Out $env:OUT -Version $env:VERSION
+      # The Windows 11 image shows its first-sign-in privacy screen
+      # ("Choose privacy settings for your device", WWAHost) over the whole
+      # desktop and takes the foreground from the app: closed on the runner
+      # only, so the desktop screenshot shows FASTag.
+      - name: Close the runner's first-sign-in screen
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $w = @(Get-Process WWAHost -ErrorAction SilentlyContinue)
+          Write-Host "WWAHost processes: $($w.Count) $(($w | ForEach-Object { "$($_.Id) '$($_.MainWindowTitle)'" }) -join ', ')"
+          $w | Stop-Process -Force -ErrorAction SilentlyContinue
       # Windows PowerShell 5.1 (UI Automation from the .NET Framework, as on
       # any Windows desktop); the other phases need PowerShell 7.
       - name: Launch from the Start menu, wait for the window, screenshots
