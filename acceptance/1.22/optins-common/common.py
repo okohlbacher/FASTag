@@ -7,6 +7,9 @@ Imported by ../<option>/score.py; hashed with them at the freeze. Rules every sc
 - A run's truth must join the run's MS2: >= JOIN_SHARE of the truth scans appear in the run's census (one row per
   MS2 read). A failed join is Invalid (an invalid execution), never a gate result.
 - Identity checks compare non-empty outputs; an empty output is Invalid.
+- Analyzer checks read FASTag's -qc_out (count_ms2_<class>): decided before any agreement is computed, from the
+  RAW's metadata only (outcome-blind). A run that fails its study's analyzer rule is dropped and recorded, never
+  replaced after FASTag ran.
 """
 import csv, gzip, math, os, random, re
 import xml.etree.ElementTree as ET
@@ -30,7 +33,8 @@ def hit(t, p):
 
 
 def opn(p):
-    return gzip.open(p, "rt") if p.endswith(".gz") else open(p)
+    """Text, UTF-8; a byte-order mark is dropped (MaxQuant writes one before 'Raw file': found by the dev dry run)."""
+    return gzip.open(p, "rt", encoding="utf-8-sig") if p.endswith(".gz") else open(p, encoding="utf-8-sig")
 
 
 def acc_of(s):
@@ -256,6 +260,56 @@ def join_check(run, T, ms2, floor):
         raise Invalid(f"{run}: only {share:.3f} of the truth scans are MS2 of the run (scan mapping)")
 
 
+def qc_values(path):
+    """FASTag -qc_out: section 'qc' rows key -> value (float)."""
+    out = {}
+    for r in rows(path):
+        if r.get("section") == "qc":
+            try:
+                out[r["key"]] = float(r["value"])
+            except ValueError:
+                pass
+    return out
+
+
+def ms2_analyzers(path):
+    """MS2 counts by analyser class (ITMS, FTMS, ...) from -qc_out's count_ms2_<class> rows."""
+    q = qc_values(path)
+    return {k[len("count_ms2_"):]: int(v) for k, v in q.items() if k.startswith("count_ms2_")}
+
+
+def analyzer_share(path, cls):
+    a = ms2_analyzers(path)
+    n = sum(a.values())
+    if n == 0:
+        raise Invalid(f"{path}: no MS2 counted by analyser")
+    return a.get(cls, 0) / n
+
+
+def study_floor(studies, min_runs):
+    """Every study keeps >= min_runs scored runs (the draw fixes >= 3; an analyzer drop can lower it)."""
+    thin = {s: len(v) for s, v in studies.items() if len(v) < min_runs}
+    if thin:
+        raise Invalid(f"studies below {min_runs} scored runs: {thin}")
+
+
+def maxquant_psm_fdr(txt_dir):
+    """PSM FDR of a MaxQuant search: parameters.txt ('PSM FDR') or mqpar.xml (<psmFdr>); None when neither says."""
+    p = os.path.join(txt_dir, "parameters.txt")
+    if os.path.exists(p):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                k, _, v = line.rstrip("\n").partition("\t")
+                if k.strip().lower() == "psm fdr":
+                    return float(v)
+    p = os.path.join(txt_dir, "mqpar.xml")
+    if os.path.exists(p):
+        m = re.search(r"<psmFdr>\s*([0-9.eE+-]+)\s*</psmFdr>", open(p, encoding="utf-8", errors="replace").read())
+        if m:
+            return float(m.group(1))
+    return None
+
+
 def same_nonempty(a, b):
     """Byte identity of two outputs, each with at least one data line."""
     for p in (a, b):
@@ -265,6 +319,68 @@ def same_nonempty(a, b):
     if sum(1 for l in da.splitlines() if l and not l.startswith(b"#")) < 2:
         raise Invalid(f"{a} has no data rows: an identity check on it would be vacuous")
     return da == db
+
+
+# ---- agreement, species, shortlist (as output/ext151/score151.py; shared by the extension preregistrations) ----
+def tags(path, keep=25):
+    """scan -> first `keep` rows (tag, evalue, length); scan -> longest length over all rows."""
+    first, longest = {}, {}
+    for r in rows(path):
+        s = scan_of(r["spectrum"])
+        if s is None:
+            raise Invalid(f"{path}: spectrum without scan {r['spectrum']}")
+        L = int(r["length"])
+        longest[s] = max(longest.get(s, 0), L)
+        lst = first.setdefault(s, [])
+        if len(lst) < keep:
+            lst.append((fold(r["tag"]), float(r["evalue"]), L))
+    return first, longest
+
+
+def agree(T, ids):
+    sc = sorted(ids); k = len(sc) // 2; o = Counter()
+    for i, s in enumerate(sc):
+        r = T.get(s, []); pep = ids[s][0]; other = ids[sc[(i + k) % len(sc)]][0] if len(sc) > 1 else ""
+        o["n"] += 1; o["tagged"] += bool(r)
+        o["a1"] += any(hit(x[0], pep) for x in r[:1])
+        o["a5"] += any(hit(x[0], pep) for x in r[:5])
+        o["c1"] += any(hit(x[0], other) for x in r[:1])
+        if r:
+            o["len1"] += r[0][2]
+        if r and r[0][1] <= 0.01:
+            o["e"] += 1; o["e1"] += hit(r[0][0], pep)
+    return o
+
+
+def species_call(path, taxids):
+    """Top call = the report's first row (FASTag orders the rows by observed tags), when its qvalue <= 0.01; right
+    when its taxid is one of the study's (genus level: the report's default rank)."""
+    rs = rows(path) if os.path.getsize(path) else []
+    if not rs or float(rs[0]["qvalue"]) > 0.01:
+        return "none"
+    return "right" if rs[0]["taxid"] in taxids else "wrong"
+
+
+def shortlist_kept(path):
+    out = set()
+    for r in rows(path):
+        if r.get("kept", "1") == "1":
+            out.add(acc_of(r["accession"]))
+    return out - {None}
+
+
+_FA = {}
+
+
+def fasta_accs(path):
+    if path not in _FA:
+        with opn(path) as f:
+            _FA[path] = {acc_of(l) for l in f if l.startswith(">")} - {None}
+    return _FA[path]
+
+
+def frac(c, k):
+    return c[k] / c["n"] if c["n"] else float("nan")
 
 
 # ---- statistics ----

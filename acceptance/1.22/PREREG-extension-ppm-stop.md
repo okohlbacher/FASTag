@@ -1,0 +1,233 @@
+# PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
+
+Status: **DRAFT r1, not frozen** (2026-12-16; dev dry run §10). Not reviewed yet. No held-out file of any kind has
+been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the tag
+`prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
+`runs.tsv`, `fixed-exclusions.txt`, `exclusions.tsv`, `eligibility.tsv`, `drawn.tsv`, `FROZEN.sha256`) and
+`optins-common/` (§8). RAWs are fetched only after the freeze. Scored once. Later changes are dated amendments; an
+amendment after any held-out output was opened says so.
+
+Origin: #151 follow-up (BACKLOG Science). The #151 rule was chosen on Da and ppm dev data, but shipped (1.21,
+`-extension_da_stop`) for Da MS2 only; at ppm it raised Pandey dev best-tag agreement 65.5 → 81.6 %. Owner
+decisions that apply: 2026-12-05/08 (each opt-in gets a preregistered held-out test; a default change needs its own
+preregistration, Species and shortlist included), 2026-12-09 (options may be added or removed at any time; a removal
+is a row in `data/cli/removed-options.tsv` in the next minor release).
+
+## 1. The option and the claim
+
+- **Option (new, opt-in, default off; branch `prereg/optins-freeze-ready-ext`, for the next minor release).**
+  `-extension_ppm_stop`. With `-extension > 0`, on MS2 tagged at a ppm fragment tolerance (Orbitrap and TOF under
+  the default per-analyser tolerance, 20 ppm), extension stops at a step where more than one residue mass fits among
+  the graph's retained edges, or whose peak has no complementary ion: the rule of `-extension_da_stop`, gated by the
+  MS2's tolerance unit (`extendPath()`: `stop = tol_ppm ? extension_ppm_stop : extension_da_stop`). The stopped
+  walk is a prefix of the greedy one. Da MS2 are never touched, and `-extension_da_stop` does not act on ppm MS2
+  (ctest `extension_ppm_stop_cli_test`, test 25 of `fastag_test`). Without the flag every output is byte-identical
+  to main before the change (26 cases, 107 files, §10).
+- **Claim under test.** On public Orbitrap HCD data that FASTag's development never saw, at the default tolerance and
+  `-extension 6`, the flag raises the share of author-identified spectra whose best tag agrees with the authors'
+  peptide (P1, primary), keeps chance agreement low (P2), raises any-of-5 agreement (P3), is not worse at the app
+  presets' `-extension 2` and `3` (P4), and is a no-op where it claims to be one (I1, I2).
+- **Not claimed.** That the flag should be the default: the shortlist recipe, Species and Characterize are
+  **default conditions** (§5.3) that only decide whether a default change may be proposed (owner's call). That
+  extension beats no extension: in the dev data `-extension 0` agrees slightly more often than the stopped walk
+  (83.1 vs 81.6 %), with tags of 3 residues instead of ~4 (reported, §5.4).
+
+## 2. Development evidence (why these thresholds)
+
+#151 dev runs (8 Pandey PXD000561 Orbitrap runs, `output/ext151/`; truth: D. Tabb's MSFragger re-search, q ≤ 0.01),
+`-extension 6 -max_tags 25`, the #151 dev build with the rule switched on at ppm:
+
+| arm | best tag @1 | any of 5 | chance @1 | best length |
+|---|---|---|---|---|
+| greedy (1.23 default) | 65.5 % | 82.4 % | 0.11 % | 8.07 |
+| stop at ppm | 81.6 % | 93.3 % | 0.53 % | 4.28 |
+| no extension (`-extension 0`) | 83.1 % | | | 3 |
+
+**Dev dry run with the branch build (2026-12-16, §10; 12 runs of 3 development studies, one with the authors' own
+MaxQuant `msms.txt`):** P1 +16.9 pp pooled (study-stratified bootstrap 2.5-97.5 %: +15.9 to +18.0 pp), per study
++14.2 to +20.2 pp, per run +10.8 to +22.5 pp; chance @1 0.58 % (greedy 0.15 %); any of 5 +11.7 pp; P4 at
+`-extension 2` +7.3 pp, at `-extension 3` +10.5 pp (every study ≥ +6.3 pp).
+
+**Thresholds.** P1 asks for half the dev effect pooled (+8 pp), a bootstrap lower bound of +4 pp and +2 pp in every
+study: the smallest dev run gained +10.8 pp, so a study below +2 pp means the rule does not carry over to it. P2's
+1 % ceiling is above the dev value (0.5-0.6 %) and equals what tags of 3 residues give (dry run e0: 1.0 %). P3 +5 pp
+is less than half the dev gain. P4 is non-inferiority (−1 pp pooled, −3 pp per study), as in PREREG-extension-da-stop.
+
+**Power.** At 6-8 runs per study and ≥ 300 truth scans per run, the bootstrap half-width at 12 runs was ~1 pp; the
+dev effect is twice P1's pooled margin. What can fail P1 is a real difference between Orbitrap studies (instrument
+generation, acquisition, search), which is the question.
+
+## 3. Held-out data (public; selection fixed before the freeze)
+
+**Pool rule.** PRIDE Archive v3 projects (metadata only: titles, instruments, organisms, protocols, file names and
+sizes; `extension-ppm-stop/pride_search.py <dir> 15`, 2026-12-16) with: every instrument an Orbitrap with HCD MS2
+(Q Exactive family, Exploris 240/480, Fusion Lumos, Eclipse); one organism among human, mouse, rat, yeast,
+*E. coli*, *Arabidopsis*, fly, zebrafish; MaxQuant named in the metadata; no labelling (TMT, iTRAQ, SILAC), PTM
+(phospho, glyco, ubiquitin, acetylome), cross-linking, DIA, single-cell or immunopeptidomics term in it; a MaxQuant
+`msms.txt` or txt archive in the file list; 6-60 RAW files, ≤ 60 GB. Sorted by publication date, newest first.
+
+**Exclusions** (never eligible; `optins-common/exclusions.py`, its output `exclusions.tsv` hashed), as
+PREREG-extension-da-stop §3: (1) `extension-ppm-stop/fixed-exclusions.txt`: the #151 sets (PXD000561, PXD001945,
+PXD000865), this draft's dev studies (PXD066863), PREREG-extension-da-stop's S1-S4 and reserves and its fixed list,
+and PXD085156 (phosphotyrosine enrichment by file name); (2) any PXD in a FASTag run record; (3) any PXD with a RAW in
+the group mirror. The two pools are disjoint by construction (ion trap here is a control only; each fixed list names
+the other's studies).
+
+**Studies** (newest first, the first four of the pool after exclusions with distinct instrument models; reserves:
+the next two after the fourth by date, in that order. A first search of the 400 newest projects per instrument term
+found 26 that pass the pool rule, 25 of them already used; the search of 1,500 per term found 64 unused):
+
+| study | PXD (published) | instrument, organism | truth (author) | RAWs | runs planned | genus taxid |
+|---|---|---|---|---|---|---|
+| S1 | PXD064112 (2026-12-11) | Q Exactive HF; human | MaxQuant `txt.zip` | 21, 46.3 GB | 8 | 9605 |
+| S2 | PXD076516 (2026-12-10) | Orbitrap Exploris 480; human (HEK interactome) | MaxQuant `msms.txt` | 12, 4.2 GB | 8 | 9605 |
+| S3 | PXD076514 (2026-12-10) | Q Exactive; mouse | MaxQuant `msms.txt` | 18, 29.9 GB | 8 | 10088 |
+| S4 | PXD064734 (2026-10-21) | Orbitrap Fusion Lumos; mouse liver pull-down | MaxQuant `msms.txt` | 7, 8.7 GB | 8 (n = 7) | 10088 |
+| R1, R2 | PXD074273 (Orbitrap Eclipse; human; `msms.txt`), then PXD064460 (Exploris 480; human; `txt.7z`) | | | 8 / 6 | 8 each | 9605 |
+
+Skipped on the way (pool rule or instrument already taken): PXD081865 (Q Exactive, taken by S3), PXD062363 (4 RAWs).
+Check of 2026-12-16 (`output/w1216-prereg-extension/selection/`): the six are in no run record and have no RAW in
+the mirror; besides this draft's own files they occur only in PRIDE listings of the PSM-v2 selection
+(`work/scratch/wave-1216/psm-v2/a5l-search/listing/`), a selection record. Proteomes: UniProt UP000005640 (human),
+UP000000589 (mouse).
+
+**Eligibility, on the author files only, at the freeze** (`optins-common/eligibility.py --analyzer FTMS
+--fragmentation any`, output `eligibility.tsv`, hashed; MaxQuant labels HCD on some Orbitraps as "CID", so the
+fragmentation column is not used): (a) ≥ 90 % of the run's PSMs have "Mass analyzer" = FTMS; (b) ≥ 300 truth scans
+after the frozen reader's filters; (c) PSM FDR ≤ 0.01 (`parameters.txt` "PSM FDR" or `mqpar.xml` `psmFdr`); (d) every
+passing PSM maps to a RAW scan through the frozen reader. A study whose files the reader cannot read, or with fewer
+than 3 eligible runs, is replaced by the next reserve.
+
+**Draw** (`optins-common/draw.py`): as PREREG-extension-da-stop §3 (byte order, `n = min(8, N)`, integer rounding,
+≥ 3 runs, wrap-around replacement of an unreadable RAW, recorded). Fewer than 3 usable studies: not decidable,
+reported to the owner before any RAW is fetched.
+
+**Controls C2 (no staging):** the four PXD000865 0247 ion-trap runs of the dev dry run (0247_F1_R1_P74830B01, B09,
+B17, B25; Tabb truth). Every MS2 must be ITMS (`-qc_out` of i6off), else INVALID.
+
+## 4. Pipeline (`extension-ppm-stop/run.sh`, `optins-common/run_lib.sh`; frozen)
+
+- **Binary.** The first FASTag linux-x64 release that ships `-extension_ppm_stop` (the next minor release), installed
+  read-only under `/ceph/ibmi/abi/oliver/opt/fastag-<ver>`; every file of the bundle in `FROZEN.sha256`.
+- **Arms** (each run in its own directory; `-threads 16 -no_progress`; `*on` adds `-extension_ppm_stop`):
+
+| arm | options |
+|---|---|
+| e6off / e6on | `-extension 6 -max_tags 25` (+ `-census_out`, `-qc_out`: join check, analyzer rule) |
+| e3off / e3on, e2off / e2on | `-extension 3` / `2` `-max_tags 25` |
+| e0 / e0on | `-max_tags 25` |
+| spoff / spon | `-preset species -species_out species.tsv` |
+| sloff / slon | `-preset db_reduction -recon_fasta <proteome> -shortlist_out shortlist.tsv` |
+| choff / chon | `-preset characterize -digest_out -label_out -alkylation_out` |
+| C2: i6off / i6on | `-extension 6 -max_tags 25` on ion-trap runs (+ `-census_out`, `-qc_out`) |
+
+- **Proteomes:** UniProt reference proteomes of the studies' organisms, fetched before the freeze, hashed.
+- **Execution:** as PREREG-extension-da-stop §4 (preflight, freeze and RAW hashes checked, INVALID, `PREREG_DONE`).
+
+## 5. Measures and gates (`extension-ppm-stop/score.py`, `optins-common/common.py`)
+
+**Analyzer rule (before any agreement, outcome-blind).** A held-out run with < 90 % FTMS MS2 by `-qc_out` of e6off
+is dropped and recorded, never replaced; every study keeps ≥ 3 scored runs and ≥ 3 studies remain, else INVALID.
+**Truth, join, unit, bootstrap:** as PREREG-extension-da-stop §5 (`msms.txt` rows of the run, `Reverse` ≠ `+`;
+≥ 300 truth scans, ≥ 95 % of them MS2 of the run; first 25 tag rows; I = L; either direction; 2,000 study-stratified
+resamples, seed 20261208).
+
+### 5.1 Keep/remove gates (all must hold)
+
+| gate | measure | threshold | dev value (#151 / dry run) |
+|---|---|---|---|
+| P1 primary | best @1, e6on − e6off | pooled ≥ +8 pp, bootstrap 2.5 % ≥ +4 pp, every study ≥ +2 pp | +16.1 pp; +16.9 pp (14.2-20.2 per study) |
+| P2 chance | chance @1 of e6on | pooled ≤ 1 % | 0.53 %; 0.58 % |
+| P3 any of 5 | any of 5, e6on − e6off | pooled ≥ +5 pp | +10.9 pp; +11.7 pp |
+| P4 presets | best @1, e2on − e2off and e3on − e3off | pooled ≥ −1 pp and every study ≥ −3 pp, each | +7.3 / +10.5 pp |
+
+### 5.2 Integrity (all must hold)
+
+- I1: e0 and e0on `tags.tsv` byte-identical on every run (no extension, no effect); each with tag rows.
+- I2: C2 i6off and i6on byte-identical (Da MS2 untouched); each with tag rows; all MS2 ITMS.
+
+### 5.3 Default conditions (no keep/remove verdict)
+
+- S1 shortlist recipe (`-preset db_reduction`, which extends by 6): author protein groups with ≥ 2 PSMs holding a
+  proteome accession, recalled when a member is a kept row; median over runs of slon − sloff ≥ −0.02 with ≥ 3 runs.
+  Shortlist sizes reported.
+- S2 Species: as PREREG-extension-da-stop D1 (first row, q ≤ 0.01, genus taxid; spon ≥ spoff right calls, no more
+  wrong calls, right calls in ≥ half the runs).
+- S3 Characterize: the digest call (status, protease), the label call (status, label, SILAC) and the alkylation call
+  (status, reagent) identical between choff and chon on every run.
+- All three hold → a default change may be proposed (a new negative flag; presets cannot set a flag). Any fails → the
+  option stays opt-in. Dev dry run: S1 fails (median −0.089; shortlists about half the size), S2 holds (12 of 12 runs
+  right in both arms), S3 fails (the alkylation call is lost in 2 of 4 PXD000865 runs).
+
+### 5.4 Reported without a verdict
+
+e0 vs e6on (dry run: 82.0 vs 80.2 %); best length (dry run 7.19 → 4.01); agreement at E ≤ 0.01; per-study tables;
+per-spectrum longest tag on vs off; runs dropped by the analyzer rule.
+
+## 6. Outcome
+
+- **All of 5.1 and 5.2 pass:** the option stays (opt-in); its help and README say "validated by
+  PREREG-extension-ppm-stop"; §5.3 goes to the owner.
+- **Any fails:** reported as failed; the option is removed in the next minor release (owner's OK). No retuning on
+  these runs.
+- **INVALID** is rerun from scratch after the cause is fixed and recorded as an amendment.
+
+## 7. Cost and staging
+
+Author tables and proteomes at the freeze; RAWs after it (`pxd get`, `--dry-run` first, `pxd stage` to dax
+`/scratch`). 8 RAWs per study: ~18 GB (S1), ~3 GB (S2), ~13 GB (S3), ~9 GB (S4), **~43 GB** in all. Node time: the dry run's 176 jobs (12 runs × 14 arms + 4 × 2 controls) took ~1 min of
+FASTag and ~3 min of scoring on dax.
+
+## 8. Freeze checklist (in this order; nothing after step 1 without the owner's OK of step 1)
+
+1. Owner OK of this draft after a review (codex, kimi), and to read the candidates' author files for eligibility.
+2. A FASTag release with `-extension_ppm_stop` exists and is installed read-only on Ceph.
+3. `exclusions.py ... --fixed extension-ppm-stop/fixed-exclusions.txt --out extension-ppm-stop/exclusions.tsv`.
+4. `pxd get` the author files (no RAW), `pxd stage`; `eligibility.py studies.tsv extension-ppm-stop/eligibility.tsv
+   --analyzer FTMS --fragmentation any`.
+5. `draw.py`, `runs.tsv` (absolute dax paths, taxids, proteomes).
+6. The dev dry run again with the release binary and the scripts to be frozen (`runs/b-runs.tsv` of §10).
+7. `freeze.py write extension-ppm-stop runs.tsv <bundle> --extra exclusions.tsv eligibility.tsv drawn.tsv >
+   extension-ppm-stop/FROZEN.sha256`; commit; the owner tags `prereg/extension-ppm-stop-1`.
+8. After the tag: fetch and stage the drawn RAWs; `freeze.py raws runs.tsv > FROZEN-RAW.sha256`; `run.sh`; RESULT.
+
+## 9. Reviews
+
+None yet. The shared harness (`optins-common/`) carries the r2/r3 fixes of PREREG-extension-da-stop §9.
+
+## 10. Development dry run (2026-12-16, dax, development data only)
+
+Binary: the branch build (`prereg/optins-freeze-ready-ext`, FASTag 1.23.2 + `-extension_ppm_stop`, built on dax
+against the OpenMS develop build of 2026-12-08; the release uses that of 2026-12-14) with the 1.23.2 release's
+species index, digest models and .NET; every arm, off and on, ran on this one binary. Runs drawn by `draw.py` from development candidates
+(`output/w1216-prereg-extension/dry-run-b/`): PXD000561 (4 of the 8 #151 Pandey dev runs; Tabb truth), PXD000865
+FTMS label-free (4 of 667; Tabb truth), PXD066863 (4 of 6 mirrored runs; used up by the SILAC held-out test; truth:
+the authors' MaxQuant `msms.txt`, PSM FDR 0.01, the held-out format); C2 as §3. 176 jobs, `PREREG_DONE`, scorer verdict
+PASS (development data: no evidential value). Eligibility tool on PXD066863's `msms.txt`: 32 of 32 runs eligible
+(3,312-8,074 truth scans, 100 % FTMS); with the ion-trap rule (`--analyzer ITMS --fragmentation CID`) 0 of 32, as
+it should be. The `msms` reader needed one fix (a UTF-8 byte-order mark at the start of MaxQuant's tables).
+
+**Default identity (Mac, branch build vs a build of main df4d7b47, after 1.23.2):** 26 cases on four test inputs
+(Ecoli_MS2_small, profile_ms2_small, wwa_dda_like, census_edge): the default, `-extension 6` (with and without
+`-uniform_tolerance`), `-extension 3 -extension_da_stop`, the characterize reports, the shortlist recipe at the
+per-analyser and a ppm tolerance, `-out_spectra`: 107 output files, 0 different. `-write_ini` and `--helphelp`
+differ only by the new option. Full ctest (152 tests, -j6): all passed.
+
+## 11. Owner questions (each with a recommendation)
+
+- **Q1. Primary measure: best tag @1 at `-extension 6`, although no extension agrees slightly more often (dev 83.1 vs
+  81.6 %)?** The option's purpose is longer correct tags for database search (4 vs 3 residues), not beating
+  `-extension 0`. **Recommended: keep P1 as is; e0 vs e6on reported.**
+- **Q2. Binary: the flag is not in a release yet.** **Recommended: ship it opt-in in the next minor release (1.24.0),
+  freeze this draft on that release; PREREG-extension-da-stop may use the same release.**
+- **Q3. Read the candidates' author tables for eligibility before the freeze?** Same as PREREG-extension-da-stop Q1.
+  **Recommended: yes, only through `eligibility.py`.**
+- **Q4. S1 and S3 will probably fail (dry run).** **Recommended: keep them; the option stays opt-in either way; a
+  default change would need the shortlist recipe and Characterize carved out, which is the owner's call later.**
+- **Q5. Pool thinness:** most recent Orbitrap MaxQuant studies on PRIDE are already used or excluded by other
+  selections (alkylation, SILAC, PSM v2): 25 of the first 26 candidates. **Recommended: accept the four studies of §3;
+  if eligibility removes two, widen the pool rule to mzIdentML studies by amendment before the freeze.**
+- **Q6. Overlap with other selections in flight:** the six studies occur in PRIDE listings of the PSM-v2 selection (a
+  selection record, not a use). **Recommended: the first preregistration frozen keeps a shared study; the other
+  replaces it by its next reserve before its own freeze, through a line in its `fixed-exclusions.txt` (run lists of
+  the 1.22 preregistrations are selection records, so the scan alone does not catch them).**

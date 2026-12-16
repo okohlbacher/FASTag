@@ -1,0 +1,19 @@
+# PREREG-extension-ppm-stop: PXDs never eligible whatever exclusions.py finds (§3). One per line.
+PXD000561  # Pandey draft human proteome: #151 dev (8 runs, 65.5 -> 81.6 %) and validation; this prereg's dev dry run
+PXD001945  # CPTAC colon: #151 rule development and validation
+PXD000865  # Kuster ProteomicsDB: #151 validation; this prereg's dev dry run and C2 controls
+PXD066863  # SILAC held-out pool (used up); this prereg's dev dry run (2026-12-16)
+PXD071827  # PREREG-extension-da-stop S1
+PXD059094  # PREREG-extension-da-stop S2
+PXD068462  # PREREG-extension-da-stop S3
+PXD054592  # PREREG-extension-da-stop S4
+PXD059520  # PREREG-extension-da-stop R1
+PXD060631  # PREREG-extension-da-stop R2
+PXD060978  # lowres held-out (used up); PREREG-extension-da-stop dev dry run
+PXD077995  # lowres prereg held-out (used up)
+PXD067416  # lowres prereg held-out (used up)
+PXD041787  # lowres prereg candidate
+PXD078555  # lowres prereg selection
+PXD001819  # lowres development
+PXD003531  # lowres development
+PXD085156  # PRIDE screen 2026-12-16: phosphotyrosine enrichment (file Robbins-pY-TXT.zip), outside the claim
