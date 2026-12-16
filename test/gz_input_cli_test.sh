@@ -7,15 +7,18 @@
 #   file's (tags, digest, label, alkylation, QC TSV, mzQC with the file name
 #   masked, recon and delta with a FASTA, census), at 1 and 4 threads; also on
 #   ddapasef_empty and census_edge, where FASTag's mzML reader and OpenMS's
-#   read some precursors differently; a multi-member gzip reads the same;
+#   read some precursors differently; a multi-member gzip (as cat, pigz and
+#   bgzip write it) reads the same; -out_spectra writes the plain file's mzML;
 # - the run name drops .gz (USI, mzQC label, log line); the log line comes
-#   after the read, and says how it was read (into memory, or by OpenMS with
-#   -out_spectra);
+#   after the index pass, and says the file is streamed through zlib, never
+#   held whole;
 # - a truncated and a damaged .gz fail with exit 3 and a clear message, and
 #   leave no output; bzip2, zip, a misnamed .gz and .mzpeak.gz are refused
 #   (exit 6) with the reason;
 # - -probe_input and -dump_spectrum read .gz as the plain file, the probe
-#   record adding "compression":"gzip";
+#   record adding "compression":"gzip"; a probe that needs fewer spectra
+#   than the file has stops early: "whole_file":false, the spectra read,
+#   ms1/ms2 null, the index "not_checked";
 # - -recon_fasta with decoys and no hand-off: one WARN with the decoy count
 #   and the derived floor with and without them (log text only).
 set -u
@@ -102,8 +105,17 @@ half=$(( $(wc -c < "$M") / 2 ))
 { head -c "$half" "$M" | gzip -c; tail -c +$((half + 1)) "$M" | gzip -c; } > "$TMP/in/multi.mzML.gz"
 { head -c $(( $(wc -c < "$M") - 1000 )) "$M" | gzip -c; tail -c 1000 "$M" | gzip -c; } > "$TMP/in/short_last.mzML.gz"
 { gzip -c "$M"; head -c 4096 /dev/zero; } > "$TMP/in/padded.mzML.gz"
+# bgzip's layout: members of 64 KiB at most, then an empty member.
+python3 -I - "$M" "$TMP/in/bgzf.mzML.gz" <<'EOF' 2> /dev/null || cp "$TMP/in/multi.mzML.gz" "$TMP/in/bgzf.mzML.gz"
+import gzip, sys
+b = open(sys.argv[1], "rb").read()
+with open(sys.argv[2], "wb") as o:
+    for i in range(0, len(b), 65280):
+        o.write(gzip.compress(b[i:i + 65280]))
+    o.write(gzip.compress(b""))
+EOF
 "$BIN" -in "$M" -out "$TMP/multi_plain.tsv" -tag_length 4 -threads 1 < /dev/null > /dev/null 2>&1
-for f in multi short_last padded; do
+for f in multi short_last padded bgzf; do
   "$BIN" -in "$TMP/in/$f.mzML.gz" -out "$TMP/$f.tsv" -tag_length 4 -threads 1 < /dev/null > /dev/null 2>&1
   ck "$f gzip: exit 0" "$?" "0"
   ck "$f gzip: the plain file's tags" "$(cmp -s "$TMP/$f.tsv" "$TMP/multi_plain.tsv" && echo same)" "same"
@@ -114,15 +126,36 @@ g="$TMP/o/Ecoli_MS2_small.mzML t1/gz.err"
 has "log names the run without .gz" "The run is named 'Ecoli_MS2_small.mzML'." "$g"
 has "log line says gzip input once" "gzip input: '" "$g"
 ck "gzip input said once" "$(grep -c '^gzip input: ' "$g")" "1"
-has "log line: decompressed into memory, with the size" "was decompressed into memory (" "$g"
-# With -out_spectra OpenMS loads a .mzML.gz whole, and the log says that instead.
-"$BIN" -in "$TMP/in/Ecoli_MS2_small.mzML.gz" -out "$TMP/os.tsv" -out_spectra "$TMP/os.mzML" -tag_length 4 \
-  < /dev/null > /dev/null 2> "$TMP/os.err"
-ck "-out_spectra .mzML.gz: exit 0" "$?" "0"
-has "-out_spectra .mzML.gz: the log says OpenMS loaded it" "was loaded whole by OpenMS, which decompresses it as it parses (-out_spectra)" "$TMP/os.err"
-"$BIN" -in "$TMP/in/Ecoli_MS2_small.mzML" -out "$TMP/os_plain.tsv" -out_spectra "$TMP/os_plain.mzML" -tag_length 4 \
-  < /dev/null > /dev/null 2>&1
-ck "-out_spectra .mzML.gz: the plain file's tags" "$(cmp -s "$TMP/os.tsv" "$TMP/os_plain.tsv" && echo same)" "same"
+has "log line: streamed, never held whole" "is streamed through zlib (" "$g"
+has "log line: the access points" "access points, one every" "$g"
+grep -q "into memory" "$g" && bad "log line: still says into memory"
+# -out_spectra: an OnDiscMSExperiment equivalent reads the .mzML.gz through
+# the access points; the spectra it writes are the plain file's. Masked:
+# what names the input itself (the -in parameter; an MGF's source file name
+# and SHA-1, of the .gz), and the index offsets these lengths shift.
+mask_mzml() { sed -E -e 's/\.(mzML|mgf)\.gz"/.\1"/g' -e 's/name="SHA-1" value="[0-9a-f]*"/SHA-1/' \
+  -e '/<offset |<indexListOffset>|<fileChecksum>/d' "$1"; }
+os_pair() {  # os_pair <label> <file> <threads>
+  local v src
+  for v in plain gz; do
+    mkdir -p "$TMP/os/$1/$v"; src="$TMP/in/$2"; [ $v = gz ] && src="$src.gz"
+    (cd "$TMP/os/$1/$v" && "$BIN" -in "$src" -out r.tsv -out_spectra r.mzML -tag_length 4 -threads "$3" \
+      < /dev/null > /dev/null 2> r.err)
+    ck "-out_spectra $1 $v: exit 0" "$?" "0"
+  done
+  ck "-out_spectra $1: the plain file's tags" "$(cmp -s "$TMP/os/$1/plain/r.tsv" "$TMP/os/$1/gz/r.tsv" && echo same)" "same"
+  ck "-out_spectra $1: the plain file's spectra mzML (input name masked)" \
+     "$(cmp -s <(mask_mzml "$TMP/os/$1/plain/r.mzML") <(mask_mzml "$TMP/os/$1/gz/r.mzML") && echo same)" "same"
+  ck "-out_spectra $1: the spectrumList byte for byte" \
+     "$(cmp -s <(sed -n '/<spectrumList/,/<\/spectrumList>/p' "$TMP/os/$1/plain/r.mzML") \
+               <(sed -n '/<spectrumList/,/<\/spectrumList>/p' "$TMP/os/$1/gz/r.mzML") && echo same)" "same"
+}
+for t in 1 4; do
+  os_pair "mzML t$t" Ecoli_MS2_small.mzML $t
+  has "-out_spectra .mzML.gz: the log says how" "and read by an OnDiscMSExperiment equivalent (-out_spectra)" \
+    "$TMP/os/mzML t$t/gz/r.err"
+done
+os_pair "MGF t4" Ecoli_MS2_small.mgf 4
 grep -q '"label": *"Ecoli_MS2_small"' "$TMP/o/Ecoli_MS2_small.mzML t4/gz/r.qc.mzQC" && ok "mzQC label without .mzML.gz" \
   || bad "mzQC label: $(grep -o '"label": *"[^"]*"' "$TMP/o/Ecoli_MS2_small.mzML t4/gz/r.qc.mzQC" | head -1)"
 grep -q '"name": *"Ecoli_MS2_small.mzML.gz"' "$TMP/o/Ecoli_MS2_small.mzML t4/gz/r.qc.mzQC" && ok "mzQC inputFile is the real file" \
@@ -198,6 +231,40 @@ ck "-dump_spectrum .mzML.gz: the plain file's spectrum" "$(cmp -s "$TMP/d.plain"
 ck "-probe_input truncated .gz: nonzero exit" "$([ $? -ne 0 ] && echo nonzero)" "nonzero"
 ck "-probe_input truncated .gz: no records" "$(wc -c < "$TMP/p_cut.out" | tr -d ' ')" "0"
 has "-probe_input truncated .gz: message" "the gzip stream ends early" "$TMP/p_cut.err"
+# A probe that needs fewer spectra than the file has stops early. MGF: 10 x
+# -acquisition_probe_spectra blocks; mzML: at least 5000 spectra (the
+# fixture's spectra 40 times over, without an index).
+probe_partial() {  # probe_partial <label> <plain> <gz> <spectra read>
+  "$BIN" -probe_input "$2" -acquisition_probe_spectra 1 < /dev/null > "$TMP/pp.plain" 2> /dev/null
+  "$BIN" -probe_input "$3" -acquisition_probe_spectra 1 < /dev/null > "$TMP/pp.gz" 2> "$TMP/pp.err"
+  ck "$1: exit 0" "$?" "0"
+  has "$1: stopped early" "\"whole_file\":false,\"spectra_read\":$4" "$TMP/pp.gz"
+  has "$1: no spectrum counts" '"ms1":null,"ms2":null' "$TMP/pp.gz"
+  # The records the probed spectra give are the plain file's.
+  for r in instrument activation acquisition; do
+    ck "$1: record $r as the plain file's" \
+       "$(grep "\"record\":\"$r\"" "$TMP/pp.gz")" "$(grep "\"record\":\"$r\"" "$TMP/pp.plain")"
+  done
+}
+probe_partial "-probe_input .mgf.gz, early stop" "$TMP/in/Ecoli_MS2_small.mgf" "$TMP/in/Ecoli_MS2_small.mgf.gz" 10
+python3 -I - "$TMP/in/noindex.mzML" "$TMP/in/many.mzML" <<'EOF'
+import re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+a = t.index("<spectrum ", t.index("<spectrumList"))
+b = t.index("</spectrumList>")
+body, k = [], 0
+for rep in range(40):
+    for m in re.finditer(r"<spectrum .*?</spectrum>\s*", t[a:b], re.S):
+        s = re.sub(r' index="\d+"', f' index="{k}"', m.group(0), count=1)
+        s = re.sub(r' id="([^"]*)"', lambda x: f' id="{x.group(1)} rep={rep}"', s, count=1)
+        body.append(s)
+        k += 1
+head = re.sub(r'<spectrumList count="\d+"', f'<spectrumList count="{k}"', t[:a], count=1)
+open(sys.argv[2], "w", encoding="utf-8").write(head + "".join(body) + t[b:])
+EOF
+gzip -c "$TMP/in/many.mzML" > "$TMP/in/many.mzML.gz"
+probe_partial "-probe_input .mzML.gz, early stop" "$TMP/in/many.mzML" "$TMP/in/many.mzML.gz" 5000
+has "-probe_input .mzML.gz, early stop: index not checked" '"record":"index","state":"not_checked"' "$TMP/pp.gz"
 
 # ---- -recon_fasta with decoys: a WARN, nothing else
 # The fixture FASTA and its reversed sequences as REV_ decoys.

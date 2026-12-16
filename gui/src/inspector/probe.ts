@@ -41,11 +41,15 @@
 //                    ms2_filter_itms, ms2_filter_ftms (1.16.4: of the
 //                    probed MS2, those whose Thermo filter string names
 //                    ITMS / FTMS; absent from older probes)
-//       spectra      ms1, ms2 (whole file), ms2_probed, ms2_centroid,
-//                    ms2_profile, ms2_type_unknown (of the probed MS2)
+//       spectra      ms1, ms2 (whole file; null when a .gz probe stopped
+//                    early, 1.24), ms2_probed, ms2_centroid, ms2_profile,
+//                    ms2_type_unknown (of the probed MS2); whole_file
+//                    (false) and spectra_read only when it stopped early
 //       activation   of, collisional, electron, hybrid, unknown (of the
 //                    probed MS2; the classes of the RunMeta activation rows)
 //       index        state: ok | stale | absent | not_applicable
+//                    (1.24: not_checked when a .gz probe stopped early; an
+//                    unknown state leaves the index check "not checked")
 //       acquisition  mode (Acquisition::modeName), why (the reason of the
 //                    "Acquisition check:" line), warn, refuse (true exactly
 //                    when -acquisition_check refuse would exit 11), windows,

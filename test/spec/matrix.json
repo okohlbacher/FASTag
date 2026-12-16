@@ -1698,7 +1698,7 @@
    "expect": {
     "exit": 0,
     "stderr": [
-     "^gzip input: .* was decompressed into memory"
+     "^gzip input: .* is streamed through zlib"
     ]
    },
    "same_as": {

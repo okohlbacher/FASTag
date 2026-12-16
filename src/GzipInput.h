@@ -1,17 +1,31 @@
 // gzip-compressed spectra input (1.24): x.mzML.gz and x.mgf.gz.
 //
-// A gzip stream cannot be read by index, so a compressed run is decompressed
-// front to back through zlib (readAll below) into memory, held for the run;
-// nothing is written to disk.
-// IndexedMzMLReader or MgfReader then reads that text as it reads the plain
-// file, by the file's own index (src/MemoryStream.h), so the outputs are the
-// plain file's. OpenMS's XML layer, which decompresses gzip as it parses,
-// loads a .mzML.gz only with -out_spectra (as a plain mzML is loaded then)
-// and when IndexedMzMLReader cannot read the text. The run is named as the
-// file without ".gz" (plainName), so its outputs carry the names and labels
-// the plain file gives.
+// STREAMED, NEVER HELD. A gzip file is decompressed through zlib into small
+// buffers; neither the whole decompressed text nor a temporary uncompressed
+// file is ever made. A gzip stream cannot be entered in the middle, so the
+// run first decompresses the file front to back once (Index::build): that
+// pass checks every member (CRC and length: a truncated or damaged file fails
+// here, before any output is opened) and keeps an ACCESS POINT about every
+// span() decompressed bytes -- the compressed position, and the 32 KiB of
+// text before it, all a deflate stream needs to go on from there (the method
+// of zlib's examples/zran.c). At most MAX_POINTS points are kept (64 MiB of
+// windows; the span doubles when a file needs more).
 //
-// bzip2, zip and the other compressions are not read: the run refuses them.
+// Each reader copy then reads through a Cursor of its own: from the access
+// point before the bytes it wants, or on from where it stopped when that is
+// closer, decompressing into a ring of the last HISTORY bytes it read (so a
+// short step back is served from there). The readers (IndexedMzMLReader,
+// MgfReader, the OpenMS-style mzML reader of src/GzipMzML.h) read the
+// decompressed bytes at the offsets a plain file has, by the same code, so
+// every output is the plain file's. Memory: the windows, plus one ring, a
+// zlib state and a read buffer per reader copy.
+//
+// -probe_input stops early instead (Index::build with a Consumer): the pass
+// ends once the probe has the heads it needs, and the index reaches that far.
+//
+// The run is named as the file without ".gz" (plainName), so its outputs
+// carry the names and labels the plain file gives. bzip2, zip and the other
+// compressions are not read: the run refuses them.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -19,12 +33,16 @@
 // $Authors: Oliver Kohlbacher $
 #pragma once
 
-#include "MemoryStream.h"
-
 #include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <istream>
+#include <limits>
 #include <memory>
+#include <streambuf>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace FASTag::Gzip
 {
@@ -117,23 +135,153 @@ namespace FASTag::Gzip
   };
 
   /**
-    @brief The whole decompressed content of the gzip file @p path, in memory.
+    @brief Where the decompressed content of a gzip file can be entered (access points).
 
-    Memory grows by the uncompressed size and no more: the content is
-    written, once, into address space reserved up front (16 times the
-    compressed size, or the size the gzip trailer states when that is
-    larger), whose pages are used only as they are written; the rest is
-    given back. Content that shrank more than 16 times and whose trailer
-    understates its size (several members, 4 GiB and more) is decompressed
-    twice: measured, then read into space of that size.
-
-    @param[in] path the gzip file
-    @param[out] passes when not null: how often the file was decompressed (1 or 2)
-    @return the content
-    @throw OpenMS::Exception::FileNotReadable when it cannot be opened
-    @throw OpenMS::Exception::BaseException as Reader::read(); when the content does not fit in memory; when the file changes between two passes
+    Built by one pass front to back (build()); shared, read-only, by every
+    Cursor. See the file comment.
   */
-  std::shared_ptr<const MemoryText> readAll(const std::string& path, int* passes = nullptr);
+  class Index
+  {
+  public:
+    /// One access point: decompression can start at @c out from here.
+    struct Point
+    {
+      std::uint64_t out = 0;  ///< the decompressed offset
+      std::uint64_t in = 0;   ///< the compressed offset of the first byte not yet used
+      int bits = 0;           ///< unused bits of the byte before @c in (0-7)
+      std::vector<unsigned char> window;  ///< the text before @c out (up to 32 KiB; empty at a member's start)
+    };
+
+    /// The first access point span, in decompressed bytes; it doubles when a file needs more than MAX_POINTS.
+    static constexpr std::uint64_t FIRST_SPAN = std::uint64_t{1} << 20;
+    /// At most this many access points are kept (64 MiB of windows).
+    static constexpr std::size_t MAX_POINTS = 2048;
+    /// A Consumer's answer that does not stop the pass.
+    static constexpr std::uint64_t NO_CUT = std::numeric_limits<std::uint64_t>::max();
+    /**
+      @brief Sees the decompressed content of a pass, a piece at a time, in order.
+
+      @p piece starts at decompressed offset @p at. Return NO_CUT to go on, or
+      an offset in [@p at, @p at + piece.size()] to end the content there (the
+      pass stops; the index reaches that offset).
+    */
+    using Consumer = std::function<std::uint64_t(std::string_view piece, std::uint64_t at)>;
+
+    /**
+      @brief Decompresses the gzip file @p path front to back and keeps its access points.
+
+      Every member is read and checked (CRC, length), as Reader reads them.
+
+      @param[in] path the gzip file
+      @param[in] consumer when given, sees the content and may end the pass early (see Consumer)
+      @param[in] first_span the first span (tests use a small one to reach MAX_POINTS)
+      @return the index
+      @throw OpenMS::Exception::FileNotReadable when the file cannot be opened
+      @throw OpenMS::Exception::BaseException as Reader::read() for a truncated or damaged stream (only the part
+        the pass reads is checked when @p consumer ends it early)
+    */
+    static std::shared_ptr<const Index> build(const std::string& path, const Consumer& consumer = nullptr,
+                                              std::uint64_t first_span = FIRST_SPAN);
+
+    const std::string& path() const { return path_; }  ///< the gzip file
+    /// @brief The decompressed bytes the index reaches: the whole content, or up to a Consumer's cut.
+    std::uint64_t size() const { return size_; }
+    /// @brief Whether the pass read the content to its end (no Consumer cut it short).
+    bool whole() const { return whole_; }
+    std::uint64_t compressedSize() const { return file_size_; }  ///< the gzip file's size
+    std::uint64_t span() const { return span_; }  ///< the decompressed bytes between access points
+    std::size_t members() const { return members_; }  ///< gzip members read
+    const std::vector<Point>& points() const { return points_; }  ///< the access points, ascending
+    std::size_t windowBytes() const;  ///< memory the windows take
+    /// @brief The last access point at or before decompressed offset @p out.
+    const Point& pointBefore(std::uint64_t out) const;
+
+  private:
+    std::string path_;
+    std::uint64_t size_ = 0;
+    std::uint64_t file_size_ = 0;
+    std::uint64_t span_ = FIRST_SPAN;
+    std::size_t members_ = 0;
+    bool whole_ = false;
+    std::vector<Point> points_;
+  };
+
+  /**
+    @brief Reads decompressed bytes at any offset, through an Index.
+
+    One per reader copy (not thread-safe). Decompresses from the access point
+    before the bytes, or on from where it stopped when that is closer; the
+    last HISTORY bytes it decompressed are kept and served again.
+  */
+  class Cursor
+  {
+  public:
+    /// The decompressed bytes a cursor keeps to serve again (a ring).
+    static constexpr std::size_t HISTORY = std::size_t{1} << 20;
+
+    /**
+      @brief A cursor over @p index's file, opened on its first read.
+      @param[in] index the access points
+    */
+    explicit Cursor(std::shared_ptr<const Index> index);
+    ~Cursor();
+    Cursor(const Cursor&) = delete;
+    Cursor& operator=(const Cursor&) = delete;
+
+    /**
+      @brief Exactly @p n decompressed bytes at @p offset into @p dst.
+      @param[in] offset the decompressed offset
+      @param[out] dst where the bytes go
+      @param[in] n the number of bytes
+      @return false on an error (error() says which) or when the bytes run past size()
+    */
+    bool read(std::uint64_t offset, char* dst, std::size_t n);
+    /// @brief Why the last read() failed.
+    const std::string& error() const;
+    /// @brief The decompressed size the index reaches.
+    std::uint64_t size() const;
+    /// @brief Decompressed bytes this cursor produced (statistics).
+    std::uint64_t inflated() const;
+    /// @brief Times it started from an access point (statistics).
+    std::uint64_t jumps() const;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+  };
+
+  /// @brief The stream buffer of Stream: a seekable get area over a Cursor.
+  class StreamBuf : public std::streambuf
+  {
+  public:
+    /// @brief Reads @p index through a cursor of its own.
+    explicit StreamBuf(std::shared_ptr<const Index> index);
+    /// @brief Whether a read failed (an error, not the end).
+    bool failed() const { return failed_; }
+
+  protected:
+    int_type underflow() override;
+    std::streamsize xsgetn(char* s, std::streamsize n) override;
+    pos_type seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode which) override;
+    pos_type seekpos(pos_type pos, std::ios_base::openmode which) override;
+
+  private:
+    Cursor cursor_;
+    std::vector<char> buf_;
+    std::uint64_t next_ = 0;  ///< the decompressed offset of the byte after egptr()
+    bool failed_ = false;
+  };
+
+  /// @brief A read-only, seekable std::istream over the decompressed content of a gzip file (an Index).
+  class Stream : public std::istream
+  {
+  public:
+    /// @brief Reads @p index through a cursor of its own.
+    explicit Stream(std::shared_ptr<const Index> index) : std::istream(nullptr), buf_(std::move(index)) { rdbuf(&buf_); }
+
+  private:
+    StreamBuf buf_;
+  };
 
   /**
     @brief The decompressed content of @p path before the first @p stop, read no further than that.

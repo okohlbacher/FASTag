@@ -451,7 +451,7 @@ cases:
     tier: fast
     in: ecoli-mzml-gz
     args: [-columns, res_conf, -extension, "3"]
-    expect: {exit: 0, stderr: ['^gzip input: .* was decompressed into memory']}
+    expect: {exit: 0, stderr: ['^gzip input: .* is streamed through zlib']}
     same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
   - id: cli.in.mgf-gz
     covers: [CLI-IN-08]

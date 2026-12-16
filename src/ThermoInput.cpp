@@ -18,10 +18,12 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -218,6 +220,122 @@ namespace FASTag::Thermo
     s.setMSLevel(reader.getSpectrumMSLevel(index));
     s.setRT(reader.getSpectrumRT(index));
     return s;
+  }
+
+#ifdef WITH_THERMO_RAW
+  namespace
+  {
+    namespace fs = std::filesystem;
+
+    fs::path envPath(const char* name)
+    {
+      const char* v = std::getenv(name);
+      return v != nullptr && *v != '\0' ? fs::path(v) : fs::path();
+    }
+
+    /// The two files OpenMS checks before it hands a directory to the bridge.
+    bool managedIn(const fs::path& dir)
+    {
+      std::error_code ec;
+      return !dir.empty() && fs::is_regular_file(dir / "ThermoWrapperManaged.dll", ec)
+             && fs::is_regular_file(dir / "ThermoWrapperManaged.runtimeconfig.json", ec);
+    }
+
+    /// A .NET root the reader can start: hostfxr (host/fxr/<version>/) and
+    /// Microsoft.NETCore.App 8 or newer (the managed half asks for 8.0, rollForward Major).
+    bool runtimeIn(const fs::path& root)
+    {
+      if (root.empty()) return false;
+      bool fxr = false, app = false;
+      std::error_code ec;
+      for (fs::directory_iterator it(root / "host" / "fxr", ec), end; !ec && it != end; it.increment(ec))
+        fxr = true;
+      for (fs::directory_iterator it(root / "shared" / "Microsoft.NETCore.App", ec), end; !ec && it != end; it.increment(ec))
+        app = app || std::atoi(it->path().filename().string().c_str()) >= 8;
+      return fxr && app;
+    }
+
+    /// Where the .NET host (nethost) looks for the runtime: DOTNET_ROOT_<ARCH>
+    /// or DOTNET_ROOT when set (then nowhere else), else the registered and
+    /// the default install locations.
+    // ponytail: the Windows registry's install location is not read (only
+    // %ProgramFiles%\dotnet); a runtime registered elsewhere needs DOTNET_ROOT.
+    std::vector<fs::path> runtimeRoots()
+    {
+#if defined(__aarch64__) || defined(_M_ARM64)
+      const char* arch = "arm64";
+      const char* arch_env = "DOTNET_ROOT_ARM64";
+#else
+      const char* arch = "x64";
+      const char* arch_env = "DOTNET_ROOT_X64";
+#endif
+      for (const char* name : {arch_env, "DOTNET_ROOT"})
+        if (fs::path p = envPath(name); !p.empty()) return {p};
+      std::vector<fs::path> roots;
+#ifdef _WIN32
+      static_cast<void>(arch);
+      if (fs::path p = envPath("ProgramFiles"); !p.empty()) roots.push_back(p / "dotnet");
+#else
+      for (const std::string f : {"/etc/dotnet/install_location_" + std::string(arch), std::string("/etc/dotnet/install_location")})
+      {
+        std::ifstream in(f);
+        std::string line;
+        if (std::getline(in, line))
+        {
+          while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
+          if (!line.empty()) roots.emplace_back(line);
+        }
+      }
+#ifdef __APPLE__
+      roots.emplace_back("/usr/local/share/dotnet");
+      if (std::string(arch) == "x64") roots.emplace_back("/usr/local/share/dotnet/x64");
+#else
+      for (const char* d : {"/usr/share/dotnet", "/usr/lib/dotnet", "/usr/lib64/dotnet"}) roots.emplace_back(d);
+#endif
+#endif
+      return roots;
+    }
+  }
+#endif
+
+  std::string readerMissing()
+  {
+#ifdef WITH_THERMO_RAW
+    const std::string head = "this build cannot read Thermo .raw files: ";
+    const std::string convert = " Or convert the file to mzML first (ThermoRawFileParser).";
+    // Where OpenMS and the bridge look for the managed half: OPENMS_THERMO_MANAGED_DIR,
+    // OpenMS's share directory, then 'managed' beside the bridge library.
+    // ponytail: the bridge library's directory is guessed from the
+    // executable's (beside it, lib/, ../lib); OpenMS's share copy covers the rest.
+    fs::path share;
+    try
+    {
+      share = fs::path(std::string(File::getOpenMSDataPath())) / "openms_thermo_bridge" / "managed";
+    }
+    catch (...)
+    {
+    }
+    const fs::path exe{std::string(File::getExecutablePath())};
+    bool managed = managedIn(envPath("OPENMS_THERMO_MANAGED_DIR")) || managedIn(share);
+    for (const fs::path& lib : {exe, exe / "lib", exe / ".." / "lib"})
+      managed = managed || managedIn(lib / "managed") || managedIn(lib / "openms_thermo_bridge" / "managed");
+    if (!managed)
+      return head + "the Thermo reader's managed files (ThermoWrapperManaged.dll and its runtimeconfig.json) are "
+             "missing (looked in " + (share.empty() ? std::string("OpenMS's share directory") : share.string()) +
+             " and OPENMS_THERMO_MANAGED_DIR). Install a FASTag bundle that carries the Thermo reader, or set "
+             "OPENMS_THERMO_MANAGED_DIR to the directory with those files." + convert;
+    std::string looked;
+    for (const fs::path& root : runtimeRoots())
+    {
+      if (runtimeIn(root)) return {};
+      looked += (looked.empty() ? "" : ", ") + root.string();
+    }
+    return head + "no .NET 8 (or newer) runtime was found (looked in " + (looked.empty() ? std::string("none") : looked) +
+           "). The release bundles carry one (dotnet/ beside the executable); otherwise install it, or set "
+           "DOTNET_ROOT to where it is." + convert;
+#else
+    return {};
+#endif
   }
 
   std::string runtimeHint(const std::string& error)

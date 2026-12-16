@@ -11,7 +11,11 @@
 #     message; -dump_spectrum refuses .raw; -probe_input answers a .raw
 #     with status "not_probed" and exit 0 when it starts with the Thermo RAW
 #     header, and exits 3 for a file that does not or a Waters .raw folder
-#     (1.24; a build without the reader exits 6, "this build cannot read").
+#     (1.24; a build without the reader exits 6, "this build cannot read");
+#     a build whose reader finds no .NET runtime (DOTNET_ROOT names an empty
+#     folder) or no managed files (OPENMS_DATA_PATH without them) exits 6
+#     with "this build cannot read Thermo .raw files: ...", for -probe_input
+#     and for a run alike.
 # With FASTAG_THERMO_RAW=<run.raw> (a DDA run with MS2):
 #   - tags it; Thermo native IDs "controllerType=0 controllerNumber=1 scan=N";
 #     1 and 3 threads give byte-identical tags, -qc_out reports and probe
@@ -86,6 +90,34 @@ mkdir -p "$W/waters.raw"; : > "$W/waters.raw/_FUNC001.DAT"
 "$BIN" -probe_input "$W/waters.raw" > /dev/null 2> "$W/pw.err"
 ck "-probe_input on a Waters .raw folder: exit 3" "$?" "3"
 has "-probe_input on a Waters .raw folder: the reason" "is a directory, not a Thermo .raw file" "$W/pw.err"
+
+# 1.24: the reader's .NET runtime or managed files missing: exit 6, the same
+# message for the probe and the run, no record, no output.
+missing() {  # missing <label> <env...>
+  local label="$1"; shift
+  env -u DOTNET_ROOT_X64 -u DOTNET_ROOT_ARM64 -u OPENMS_THERMO_MANAGED_DIR "$@" \
+    "$BIN" -probe_input "$W/head.raw" > "$W/mp.out" 2> "$W/mp.err"
+  ck "$label: -probe_input exits 6" "$?" "6"
+  ck "$label: -probe_input message starts 'this build cannot read Thermo .raw files'" \
+     "$(grep -c '^this build cannot read Thermo .raw files: ' "$W/mp.err")" "1"
+  ck "$label: -probe_input writes no record" "$(wc -c < "$W/mp.out" | tr -d ' ')" "0"
+  env -u DOTNET_ROOT_X64 -u DOTNET_ROOT_ARM64 -u OPENMS_THERMO_MANAGED_DIR "$@" \
+    "$BIN" -in "$W/head.raw" -out "$W/mr.tsv" -threads 1 > /dev/null 2> "$W/mr.err"
+  ck "$label: the run exits 6" "$?" "6"
+  ck "$label: the run gives the probe's message" \
+     "$(grep '^this build cannot read Thermo' "$W/mr.err")" "$(grep '^this build cannot read Thermo' "$W/mp.err")"
+  ck "$label: the run leaves no tag file" "$([ -e "$W/mr.tsv" ] && echo exists)" ""
+}
+mkdir -p "$W/no-dotnet"
+missing "no .NET runtime" DOTNET_ROOT="$W/no-dotnet"
+has "no .NET runtime: says so" "no .NET 8 (or newer) runtime was found" "$W/mp.err"
+SHARE="${OPENMS_DATA_PATH:-}"
+if [ -n "$SHARE" ] && [ -d "$SHARE/openms_thermo_bridge" ] && [ "$(uname -s | cut -c1-5)" != MINGW ]; then
+  mkdir -p "$W/share"
+  for e in "$SHARE"/*; do [ "$(basename "$e")" = openms_thermo_bridge ] || ln -s "$e" "$W/share/"; done
+  missing "no managed files" OPENMS_DATA_PATH="$W/share"
+  has "no managed files: says so" "the Thermo reader's managed files (ThermoWrapperManaged.dll" "$W/mp.err"
+fi
 
 RAW="${FASTAG_THERMO_RAW:-}"
 if [ -z "$RAW" ] || [ ! -f "$RAW" ]; then

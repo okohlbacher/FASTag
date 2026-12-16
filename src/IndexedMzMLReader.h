@@ -99,7 +99,7 @@
 
 namespace FASTag
 {
-  class MemoryText;  // bytes in memory read as a file's (src/MemoryStream.h)
+  namespace Gzip { class Index; }  // access points into a gzip file's content (src/GzipInput.h)
 
   /**
     @brief Random access over an indexed mzML that also fills spectrum metadata.
@@ -126,17 +126,32 @@ namespace FASTag
     */
     explicit IndexedMzMLReader(const std::string& path);
     /**
-      @brief Reads an mzML held in memory instead of the file (1.24).
+      @brief Reads a gzip-compressed mzML (1.24).
 
-      For a gzip-compressed mzML: @p text is the decompressed file, and the
-      reader treats it exactly as it treats the bytes of a plain file (the
-      file's own index points into it). Every per-thread copy shares @p text.
-      When @p text is null this is the constructor above.
+      @p gz gives the decompressed content, which the reader reads exactly as
+      it reads the bytes of a plain file (the file's own index points into
+      it), streamed through zlib: every per-thread copy reads through a
+      cursor of its own (src/GzipInput.h). When @p gz is null this is the
+      constructor above.
 
       @param[in] path The file's path: used only in messages.
-      @param[in] text The file's content.
+      @param[in] gz The access points into the decompressed content.
     */
-    IndexedMzMLReader(const std::string& path, std::shared_ptr<const MemoryText> text);
+    IndexedMzMLReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz);
+    /**
+      @brief Reads the spectra at @p offsets of a gzip-compressed mzML, without its index (1.24, -probe_input).
+
+      For a probe that reads the first spectra of a .mzML.gz only: @p offsets
+      are where the first spectra start, ascending, and the end of the last
+      one, as a scan finds them (scanSpectrumOffsets). Nothing past them is
+      read; indexRebuilt() is false.
+
+      @param[in] path The file's path: used only in messages.
+      @param[in] gz The access points into the decompressed content (as far as the probe read).
+      @param[in] offsets The spectrum offsets and the end of the last one.
+    */
+    IndexedMzMLReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz,
+                      std::vector<std::uint64_t> offsets);
     /**
       @brief A per-thread reader over the same file.
 
@@ -349,9 +364,9 @@ namespace FASTag
 
   private:
     OpenMS::MSSpectrum read_(OpenMS::Size i, bool want_peaks, unsigned fields, bool any_level = false);
-    /// scanSpectrumOffsets over @p text when it is given, else over the file.
+    /// scanSpectrumOffsets over @p gz's decompressed content when it is given, else over the file.
     static std::vector<std::uint64_t> scanOffsets_(const std::string& path,
-                                                   const std::shared_ptr<const MemoryText>& text,
+                                                   const std::shared_ptr<const Gzip::Index>& gz,
                                                    std::size_t chunk_bytes);
 
     struct Impl;

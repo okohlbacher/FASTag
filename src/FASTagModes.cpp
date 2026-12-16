@@ -63,9 +63,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::probeInputMode_()
   // by the layout alone, as the run would find it: a .raw must start with
   // the Thermo RAW header (a Waters .raw directory does not), a .d or .d.zip
   // must hold an analysis.tdf (an Agilent .d does not); otherwise exit 3
-  // (INPUT_FILE_CORRUPT) with the run's reason. Whether the .NET runtime of
-  // the Thermo reader is there, and whether the file is complete, is found
-  // out by the run, not here.
+  // (INPUT_FILE_CORRUPT) with the run's reason. A build whose Thermo reader
+  // lacks its managed files or a .NET runtime cannot read .raw either (exit 6,
+  // the message the run gives; Thermo::readerMissing). Whether the file is
+  // complete is found out by the run, not here.
   const bool bruker = FASTag::Bruker::isBrukerPath(file), thermo = !bruker && FASTag::Thermo::isThermoPath(file);
   if (bruker || thermo)
   {
@@ -79,6 +80,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::probeInputMode_()
     {
       OPENMS_LOG_ERROR << "this build cannot read Thermo .raw files: the OpenMS it uses was built without "
                           "WITH_THERMO_RAW. Convert the file to mzML first (ThermoRawFileParser)." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    if (const std::string missing = thermo ? FASTag::Thermo::readerMissing() : std::string(); !missing.empty())
+    {
+      OPENMS_LOG_ERROR << missing << std::endl;
       return ILLEGAL_PARAMETERS;
     }
     const std::string bad = thermo ? FASTag::Thermo::layoutError(file) : FASTag::Bruker::layoutError(file);

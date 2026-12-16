@@ -633,8 +633,8 @@ gets there. That can be after the reports are open; the partial `-out`,
 only after the loop). With several such blocks, which one is named can depend
 on the thread timing. Blocks that `-subsample` skips are not parsed.
 
-**A gzip-compressed MGF** (`.mgf.gz`) is read from 1.24 (see Compressed
-input, below); `.bz2` and `.zip` are refused: decompress them first.
+**A gzip-compressed MGF** (`.mgf.gz`) is read from 1.24, streamed (see
+Compressed input, below); `.bz2` and `.zip` are refused: decompress them first.
 
 **An MGF carries less than an mzML.** No MS1, no instrument, no scan window, no
 activation, no ion mobility (no MGF key for it is common; AlphaTims writes
@@ -684,21 +684,47 @@ MGF→mzML direction is exact.
 
 From 1.24, `-in` reads gzip-compressed mzML and MGF directly (`.mzML.gz`,
 `.mgf.gz`, as `gzip`, `pigz` or `bgzip` writes them; a file of several gzip
-members is one stream). A compressed file cannot be read by index, so it is
-decompressed front to back into memory (no temporary file is written), and
-that text is then read as the plain file is: the same reader and the file's
-own index. Every output is the same as for the decompressed file, byte for
-byte, at any `-threads`, except where the file's own name or path is recorded
-(Names, below); the log says once, on stderr, that the file was read this
-way, with its decompressed size.
-Memory grows by the uncompressed size of the file, and no more (a plain mzML
-is read with a fixed buffer): the text goes into memory reserved once, whose
-pages are used only as they are filled, so it is never copied, also above
-4 GiB. Decompress a very large file first when memory is short. A file whose
-content shrank more than 16 times under gzip and whose gzip trailer
-understates its size (several members, or 4 GiB and more) is decompressed
-twice, once to measure it; mzML and MGF shrink 2 to 6 times.
+members is one stream). The file is **streamed through zlib, never held
+whole**: neither the decompressed text nor an uncompressed copy is made.
+Every output is the same as for the decompressed file, byte for byte, at any
+`-threads`, except where the file's own name or path is recorded (Names,
+below); the log says once, on stderr, that the file was read this way, with
+its decompressed size and access points.
 
+- **How.** A gzip stream cannot be entered in the middle, so FASTag first
+  decompresses the file once, front to back, in one thread (the index pass).
+  That pass checks every member (CRC and length) and keeps an access point
+  about every MiB of decompressed text: the compressed position and the
+  32 KiB of text before it, all zlib needs to go on from there (the method of
+  zlib's `examples/zran.c`). Then the readers read the decompressed text at
+  the offsets a plain file has, by the same code as for the plain file (the
+  mzML reader with the file's own index, the MGF reader, OpenMS's spectrum
+  decoder for `-out_spectra`): each read decompresses from the access point
+  before it, or goes on from where that reader stopped.
+- **Memory.** The plain file's, plus the access points' windows (at most
+  2,048 points, 64 MiB; a file whose text exceeds 2 GiB gets one point every
+  2, 4, 8 ... MiB), plus about 1.2 MiB per reader copy, one per thread and
+  one per probe (a 1 MiB ring of the text it decompressed last, which serves
+  short reads backwards, zlib's state and a read buffer). On PXD047793 (one diaTracer mzML of 24.7 GB with
+  3,086,644 MS2, 8.57 GB as `.mzML.gz`; kim, AMD EPYC 9654, 64 threads, 2
+  runs each) the plain file peaked at 579 MiB and took 15.6 s, the
+  `.mzML.gz` peaked at 734 MiB (1,473 access points, one every 16 MiB) and
+  took 66.6 s, most of it the single-threaded index pass; the tags were
+  identical. A file above 4 GiB decompressed is read as any other (the gzip
+  trailer states the size modulo 4 GiB; FASTag does not use it).
+- **What reads it again.** Everything that reads spectra by index works on
+  the stream through the access points: the tagging loop and its threads,
+  the acquisition, tolerance and complement probes, the MS1 reads of
+  `-check_header_charge`, the profile samples of `-qc_out`, `-dump_spectrum`
+  and `-out_spectra` (the spectra are read again by index to write them). Three
+  cases decompress the whole text once more, in parallel through the access
+  points, as the plain file is read once more: an MGF (its blocks are found
+  by a parallel scan before tagging), an mzML with no index or a stale one
+  (its spectrum offsets are rebuilt by the same scan), and the run-level
+  metadata `-out_spectra` needs (OpenMS parses the file once, streaming it
+  through its own gzip reader, as it parses a plain file). An mzML that
+  FASTag's reader cannot read and whose index OpenMS cannot use either is
+  loaded whole by OpenMS, as such a plain file is.
 - **Detection.** By the gzip bytes at the start of the file and the name: a
   `.gz` name whose content is not gzip is refused (exit 6), and a gzip file
   named `.mzML` or `.mgf` is read as well, with the outputs of the
@@ -710,19 +736,26 @@ twice, once to measure it; mzML and MGF shrink 2 to 6 times.
   find the file it stays the `.gz` file: the mzQC `inputFiles` entry,
   `-recon_id_out`'s spectra data, the recorded parameters and, for MGF input,
   the source file (name and SHA-1) that `-out_spectra` records.
-- **Errors.** A truncated or damaged file fails before any output is opened,
-  with exit code 3 (INPUT_FILE_CORRUPT): "Cannot read '<file>': the gzip
-  stream ends early: the file is truncated (an incomplete download or copy?).
-  No output was written." or "... the gzip data are damaged (zlib: ...)".
-- **`-out_spectra`** with a `.mzML.gz`: OpenMS loads the file whole (it
-  decompresses as it parses), as `-out_spectra` reads a plain mzML through
-  OpenMS too.
+- **Errors.** A truncated or damaged file fails in the index pass, before any
+  output is opened, with exit code 3 (INPUT_FILE_CORRUPT): "Cannot read
+  '<file>': the gzip stream ends early: the file is truncated (an incomplete
+  download or copy?). No output was written." or "... the gzip data are
+  damaged (zlib: ...)". Bytes after the last member that start no member are
+  ignored, as `gzip -d` ignores them. A file that changes after the index pass
+  fails the read that finds it.
+- **`-probe_input`** decompresses only as far as the spectra it reads: the
+  acquisition probe's (10 x `-acquisition_probe_spectra`) and, for mzML, at
+  least the first 5,000. When the file has more, the probe stops there and
+  says so: `spectra` has `"ms1":null,"ms2":null` (not counted),
+  `"whole_file":false` and `"spectra_read"`, and `index` is `"not_checked"`;
+  its other records are those of the plain file. On the PXD047793
+  `.mzML.gz` it took 1.5 s and 122 MiB (the plain probe, which counts all
+  3.1 million spectra, 20.6 s and 260 MiB). A smaller file is read to its
+  end and probed as the plain file. `-dump_spectrum` runs the index pass and
+  reads its one spectrum.
 - **Not read:** `.bz2` and `.zip` of mzML or MGF, and a compressed mzPeak
   (`.mzpeak.gz`; an mzPeak is already a compressed archive), each refused
-  with exit 6 and "Decompress it first". `-probe_input` and `-dump_spectrum`
-  read `.mzML.gz` and `.mgf.gz` as `-in` does (the probe also decompresses
-  the whole file into memory: it counts every spectrum). The desktop app does
-  not offer compressed files yet: decompress them, or run the CLI.
+  with exit 6 and "Decompress it first".
 
 ### Bruker timsTOF (.d, .d.zip)
 
@@ -799,8 +832,14 @@ message; convert it with
   it is not where .NET installs itself. The bridge's managed
   files (`ThermoWrapperManaged.dll`, Thermo's CommonCore assemblies) are found
   in OpenMS's `share/OpenMS/openms_thermo_bridge/managed`, or where
-  `OPENMS_THERMO_MANAGED_DIR` points. A missing runtime ends the run before any
-  output is opened, with a hint.
+  `OPENMS_THERMO_MANAGED_DIR` points. When the managed files or a .NET 8 (or
+  newer) runtime are missing (1.24: looked for where OpenMS and the .NET host
+  look: `DOTNET_ROOT` when set, else the install locations), the run and
+  `-probe_input` exit 6 (ILLEGAL_PARAMETERS) before any output is opened, with
+  one message that starts "this build cannot read Thermo .raw files:" and says
+  what is missing and where it was looked for (the Linux AppImage, which
+  carries no Thermo reader, says it this way). A runtime that is there but
+  fails to start ends the run with exit 3 and a hint.
 - **Runtime settings (1.16.6, 1.16.7).** FASTag starts the runtime with tiered
   PGO off (`DOTNET_TieredPGO=0`) and, from 16 threads on, the server GC with 4
   heaps whose threads are not pinned to cores (`DOTNET_gcServer=1`,
@@ -874,7 +913,7 @@ vendored.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (mzML and MGF also gzip-compressed, `.mzML.gz`, `.mgf.gz`), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
+| `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (mzML and MGF also gzip-compressed, `.mzML.gz`, `.mgf.gz`, streamed), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
 | `-out <file>` | — | Tag list, tab-separated |
 | `-preset <name>` | none | The settings of an app workflow, for each option the run does not give: `export_tags` (`-extension 3 -columns res_conf`), `species` (`-extension 2`), `mass_shift` (`-extension 3`), `characterize` (`-extension 2`), `db_reduction` (the shortlist recipe: `-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2`; doc/SHORTLIST.md). An option on the command line wins, and one in an `-ini` file when its value is not the default. The outputs stay to be named. `data/cli/presets.tsv` holds them; the app's workflows read the same file |
 | `-fasta <file>` | none | Report only tags occurring in these sequences |
@@ -988,7 +1027,7 @@ vendored.
 | `-precursor_isotope_errors <k> ...` | 0 | Precursor isotope offsets (-1..3) to consider, for every precursor: the neutral mass is lowered by k x 1.00336 Da, and each charge is tagged at the offset its complement pairs support best. Needs a fragment tolerance below 0.05 Da (or the ppm equivalent at m/z 1000); refused otherwise (advanced) |
 | `-check_header_charge <off\|warn\|both>` | off | 1.13, experimental (held-out test passed, about one flag in three wrong; see Validation). Check every precursor charge the file gives. The evidence is the isotope spacing of the precursor in the preceding MS1 scan (mzML only) and, where that gives no charge, the complement pairs (the charge-inference call over `-charge_min`..`-charge_max` plus the header charge, with 1+/(z-1)+ pairs for z >= 3). `warn` counts and reports agreements and disagreements and tags as before (every other output unchanged); `both` tags a disagreeing spectrum under its header charge and under the charge the check found (TSV `charge_src` `check_call`, with the four hypothesis columns; the header charge stays the selected one, and the E-values of such a spectrum are doubled). A disagreement needs evidence against the header: the MS1 spacing gives another charge and the header's own isotope peak is missing, the call's complement-pair excess beats the header's by 6 (fixed since 1.21), or the 1+ test. One summary line per run; the census summary gains `check_header_charge` and `header_charge_*` run rows. Not with `-stream` (see doc/HEADER-CHARGE-CHECK.md) |
 | `-check_header_out <file>` | (none) | With `-check_header_charge`: one row per header-charged MS2 spectrum (header charge, call, evidence, verdict, the charge tagged) |
-| `-probe_input <file>` | (none) | Print the metadata of a spectra file (or a FASTA alone) as JSON lines and exit; writes no file, needs no `-in`/`-out`; a Thermo `.raw` or timsTOF `.d` is answered `"status":"not_probed"`, one that is no such run exits 3 (advanced; see Probe and spectrum dump) |
+| `-probe_input <file>` | (none) | Print the metadata of a spectra file (or a FASTA alone) as JSON lines and exit; writes no file, needs no `-in`/`-out`; a `.mzML.gz` or `.mgf.gz` is decompressed only as far as the spectra it reads; a Thermo `.raw` or timsTOF `.d` is answered `"status":"not_probed"`, one that is no such run exits 3, one this build cannot read exits 6 (advanced; see Probe and spectrum dump) |
 | `-dump_spectrum <nativeId>` | (none) | Print the peaks FASTag tags of one spectrum of `-in` as JSON lines and exit; writes no file (advanced; see Probe and spectrum dump) |
 | `-data_paths` | off | Print the folders this FASTag reads its shipped data from, the shipped proteomes present and what `-alkylation_proteome auto` reads without a database, as one JSON line, and exit; needs no `-in`/`-out` (advanced; the desktop app's capability check; see Probe and spectrum dump) |
 
@@ -1035,10 +1074,10 @@ CHANGELOG's "Removed" sections list the same names.
 |---|---|---|
 | 0 | EXECUTION_OK | Success |
 | 2 | INPUT_FILE_NOT_READABLE | The input cannot be opened or read |
-| 3 | INPUT_FILE_CORRUPT | The input cannot be decoded (a `.raw` also when no .NET 8 runtime is found; a truncated or damaged `.mzML.gz` or `.mgf.gz`; for `-probe_input`, a `.raw` or `.d` that is no Thermo or timsTOF run), the `-digest_models` table or a shipped digest table is invalid, or the species index or taxonomy cannot be loaded |
+| 3 | INPUT_FILE_CORRUPT | The input cannot be decoded (a `.raw` also when the .NET runtime fails to start; a truncated or damaged `.mzML.gz` or `.mgf.gz`; for `-probe_input`, a `.raw` or `.d` that is no Thermo or timsTOF run), the `-digest_models` table or a shipped digest table is invalid, or the species index or taxonomy cannot be loaded |
 | 4 | INPUT_FILE_EMPTY | The `-fasta` or `-entrapment_fasta` file has no usable sequence, or an MGF input has no `BEGIN IONS` block |
 | 5 | CANNOT_WRITE_OUTPUT_FILE | An output cannot be written, for example because the disk is full |
-| 6 | ILLEGAL_PARAMETERS | A removed option or value is given (see Removed options), options conflict, a value is out of range, or the input is not mzML, mzPeak or MGF (or is compressed other than as `.mzML.gz` or `.mgf.gz`), or is a `.raw` and the build has no Thermo support; `-probe_input` on a `.raw` or `.d` the build cannot read |
+| 6 | ILLEGAL_PARAMETERS | A removed option or value is given (see Removed options), options conflict, a value is out of range, or the input is not mzML, mzPeak or MGF (or is compressed other than as `.mzML.gz` or `.mgf.gz`), or is a `.raw` and the build has no Thermo support, or (1.24) its Thermo reader's managed files or .NET runtime are missing ("this build cannot read Thermo .raw files: ..."); `-probe_input` on a `.raw` or `.d` the build cannot read |
 | 11 | INCOMPATIBLE_INPUT_DATA | The input is raw DIA (see Raw DIA input is refused; stderr carries a `FASTAG_REFUSED` line); `-out_spectra` is `.mzpeak` but the MS2 spectra carry ion mobility per peak (write `.mzML` instead); or the `-census_ids` file cannot be joined to the run (see below) |
 | 13 | UNEXPECTED_RESULT | See below |
 
@@ -1797,14 +1836,17 @@ is detectable. Readers ignore records and fields they do not know. Both are
 listed in `--helphelp`, which is how the GUI detects them.
 
 - `-probe_input <file>` reads metadata only (mzML, mzPeak or MGF, also
-  gzip-compressed `.mzML.gz` and `.mgf.gz`, which it decompresses whole into
-  memory first) and prints the
+  gzip-compressed `.mzML.gz` and `.mgf.gz`, which it decompresses only as far
+  as the spectra it reads; see Compressed input) and prints the
   records `probe` (format, version, input, file_format, and `"compression":"gzip"`
   for a compressed file), `instrument` (name,
   model, ms2_analyzer, ms2_analyzer_from, ion_mobility, and (1.16.4) ms2_filter_itms and ms2_filter_ftms, the probed MS2 whose filter string names ITMS or FTMS), `spectra` (MS1 and MS2 counts, the
   centroid/profile verdict of the probed MS2 and `will_pick`, whether
-  `-pick_profile` as given would centroid them), `activation` (collisional,
-  electron, hybrid, unknown), `index` (ok, stale, absent, not_applicable) and
+  `-pick_profile` as given would centroid them; for a `.gz` probe that stopped
+  early, 1.24, the counts are null, with `"whole_file":false` and
+  `"spectra_read"`), `activation` (collisional,
+  electron, hybrid, unknown), `index` (ok, stale, absent, not_applicable; 1.24:
+  not_checked, a `.gz` probe that stopped early) and
   `acquisition` (the raw-DIA check's call and whether `-acquisition_check` as
   given would refuse the run). With `-fasta` it adds a `fasta` record (proteins,
   decoys by `-shortlist_decoy_affix`). A FASTA file (`.fasta`, `.fa`, `.faa`,
@@ -1821,10 +1863,11 @@ listed in `--helphelp`, which is how the GUI detects them.
   and a `reason`, then `fasta` (with `-fasta`) and `end`, and the run's own
   reports give the instrument, the spectra and the acquisition check; if it
   does not, it exits 3 (INPUT_FILE_CORRUPT) with the reason on stderr, as the
-  run would. Whether the file is complete, and whether the .NET runtime the
-  Thermo reader needs is there, the run finds out. A build that cannot read
-  the format exits 6 (ILLEGAL_PARAMETERS) with a message on stderr that starts
-  "this build cannot read", and nothing on stdout. Before 1.24 every `.raw`
+  run would. Whether the file is complete, the run finds out. A build that
+  cannot read the format (no Thermo reader or no timsTOF support; 1.24: the
+  Thermo reader's managed files or its .NET runtime missing) exits 6
+  (ILLEGAL_PARAMETERS) with a message on stderr that starts "this build
+  cannot read", the run's message, and nothing on stdout. Before 1.24 every `.raw`
   and `.d` exited 6.
 - `-dump_spectrum <nativeId>` prints one `spectrum` record for the spectrum of
   `-in` with that native ID (MGF: `index=<i>`): `mz` and `int`, the peaks
@@ -3049,8 +3092,8 @@ tags fill the slots (hence the small change in total recall):
 - **Terminal modifications are not annotated.** A modification at either
   terminus shifts the whole precursor and is absorbed into the reported flanking
   masses; only residue-specific modifications appear in the tag.
-- **MGF limits.** Of compressed MGF only gzip (`.mgf.gz`) is read, into
-  memory. No ion mobility, instrument,
+- **MGF limits.** Of compressed MGF only gzip (`.mgf.gz`) is read
+  (streamed). No ion mobility, instrument,
   scan-window or activation metadata is read, because MGF has none (or no
   common key for it); `-digest_out` withholds its call on ion-count
   intensities instead (`ion_counts`). Every run starts with one read of the whole file to find

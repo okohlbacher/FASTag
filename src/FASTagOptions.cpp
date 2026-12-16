@@ -38,7 +38,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
 {
   // No setValidFormats_ on the two spectrum files: main_ decides by type
   // and refuses an unsupported one with its own message.
-  registerInputFile_("in", "<file>", "", "Input spectra (mzML, mzpeak, MGF; mzML and MGF also gzip-compressed, .mzML.gz and .mgf.gz, decompressed into memory; Thermo .raw or a Bruker timsTOF .d directory or .d.zip in a build with that vendor's support)", /*required=*/false);
+  registerInputFile_("in", "<file>", "", "Input spectra (mzML, mzpeak, MGF; mzML and MGF also gzip-compressed, .mzML.gz and .mgf.gz, streamed through zlib, never held whole; Thermo .raw or a Bruker timsTOF .d directory or .d.zip in a build with that vendor's support)", /*required=*/false);
   registerOutputFile_("out", "<file>", "", "Tag list (tab-separated)", /*required=*/false);
   setValidFormats_("out", ListUtils::create<std::string>("tsv"));
 
@@ -882,8 +882,11 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "centroid/profile, mzML index state, the acquisition check's call and, with "
                      "-fasta, its protein and decoy counts. A FASTA file (.fasta, .fa, .faa, .fas) alone gives "
                      "only those counts. A Thermo .raw or Bruker .d / .d.zip this build reads is not probed: status "
-                     "not_probed, exit 0 (exit 3 when it is no such run: no Thermo header, no analysis.tdf). "
-                     "Reads metadata only (a .mzML.gz or .mgf.gz is decompressed whole, into memory); needs no -in or -out",
+                     "not_probed, exit 0 (exit 3 when it is no such run: no Thermo header, no analysis.tdf; exit 6 when this "
+                     "build cannot read it: no Thermo reader, or its managed files or .NET runtime missing). "
+                     "Reads metadata only (a .mzML.gz or .mgf.gz is decompressed only as far as the spectra it reads; "
+                     "when that stops before the end, the spectrum counts are null, whole_file false and the "
+                     "index not_checked); needs no -in or -out",
                      false, true);
   registerStringOption_("dump_spectrum", "<nativeId>", "",
                         "Print the peaks FASTag tags of the spectrum of -in with this native ID (after "

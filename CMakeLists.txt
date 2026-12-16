@@ -150,8 +150,8 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # ---- 1.16: core sources ----
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
-# 1.24: gzip-compressed spectra input (.mzML.gz, .mgf.gz), read front to back through zlib.
-set(FASTAG_CORE_SOURCES_124 src/GzipInput.cpp)
+# 1.24: gzip-compressed spectra input (.mzML.gz, .mgf.gz), streamed through zlib (access points).
+set(FASTAG_CORE_SOURCES_124 src/GzipInput.cpp src/GzipMzML.cpp)
 # ---- 1.16 QC: core sources ----
 set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
@@ -1422,17 +1422,21 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
   set_tests_properties(mgf_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
-  # 1.24: the gzip layer alone: names and verdicts, readAll on every layout a
-  # .gz can have (one pass unless the content shrank > 16x and the trailer
-  # understates it), truncated and damaged files, readUntil, MemoryStream.
+  # 1.24: the gzip layer alone: names and verdicts; the access-point index,
+  # cursors and streams on every layout a .gz can have (members, bgzip blocks,
+  # bytes after the last member, more points than MAX_POINTS), read front to
+  # back and at random offsets; truncated, damaged and changed files; a
+  # Consumer that ends the pass; readUntil.
   add_executable(gzip_input_test test/gzip_input_test.cpp)
   target_link_libraries(gzip_input_test PRIVATE fastag_core ZLIB::ZLIB)
   target_include_directories(gzip_input_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   add_test(NAME gzip_input_test COMMAND gzip_input_test)
 
-  # 1.24: .mzML.gz and .mgf.gz (gzipped at test time) give the plain file's
-  # outputs byte for byte; a truncated or damaged .gz fails with no output;
-  # other compression refused; -probe_input/-dump_spectrum; the decoy WARN.
+  # 1.24: .mzML.gz and .mgf.gz (gzipped at test time, also multi-member and
+  # bgzip) give the plain file's outputs byte for byte, -out_spectra included;
+  # a truncated or damaged .gz fails with no output; other compression
+  # refused; -probe_input (whole, and stopped early) and -dump_spectrum; the
+  # decoy WARN.
   add_test(NAME gz_input_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gz_input_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures

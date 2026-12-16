@@ -20,17 +20,18 @@
 #  endif
 #  include <windows.h>
 #else
-#  include <sys/mman.h>
+#  include <cerrno>
+#  include <fcntl.h>
+#  include <sys/stat.h>
 #  include <unistd.h>
 #endif
 
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
-#include <initializer_list>
 #include <limits>
-#include <new>
 #include <vector>
 
 using namespace OpenMS;
@@ -198,238 +199,516 @@ namespace FASTag::Gzip
 
   namespace
   {
-    /// The file's size, and the uncompressed size its last 4 bytes state
-    /// (gzip's ISIZE: that of the last member, modulo 2^32) when that can be
-    /// the size of mzML or MGF text: not below the compressed size (text
-    /// shrinks) nor above 1032 times it (deflate's limit); 0 otherwise. The
-    /// stated size is exact for a file of one member below 4 GiB; too small
-    /// for several members (bgzip ends with an empty one) and for 4 GiB and
-    /// more; any value when bytes that are no gzip member follow the last.
-    std::uint64_t sizeHint(const std::string& path, std::uint64_t& file_size)
+    /// deflate's window: the most a back-reference reaches.
+    constexpr std::size_t WINDOW = std::size_t{1} << 15;
+
+    /// A file read at explicit offsets (pread, or ReadFile with an offset), by
+    /// the index pass and by each cursor through a handle of its own.
+    class RawFile
     {
-      file_size = 0;
-      std::ifstream f(path, std::ios::binary | std::ios::ate);
-      const std::streamoff n = f ? static_cast<std::streamoff>(f.tellg()) : 0;
-      if (n <= 0) return 0;
-      file_size = static_cast<std::uint64_t>(n);
-      if (n < 18) return 0;
-      unsigned char b[4] = {0, 0, 0, 0};
-      f.seekg(n - 4);
-      f.read(reinterpret_cast<char*>(b), 4);
-      if (!f) return 0;
-      const std::uint64_t isize = b[0] | (b[1] << 8) | (b[2] << 16) | (std::uint64_t{b[3]} << 24);
-      return isize >= file_size && isize <= 1032 * file_size ? isize : 0;
+    public:
+      RawFile() = default;
+      RawFile(const RawFile&) = delete;
+      RawFile& operator=(const RawFile&) = delete;
+      ~RawFile()
+      {
+#ifdef _WIN32
+        if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
+#else
+        if (fd_ >= 0) ::close(fd_);
+#endif
+      }
+
+      bool open(const std::string& path)
+      {
+#ifdef _WIN32
+        // CreateFileA, as std::ifstream opens a narrow path: under FASTag's UTF-8 code page manifest both take UTF-8.
+        h_ = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                         FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h_ == INVALID_HANDLE_VALUE) return false;
+        LARGE_INTEGER sz{};
+        if (!GetFileSizeEx(h_, &sz)) return false;
+        size_ = static_cast<std::uint64_t>(sz.QuadPart);
+        return true;
+#else
+        fd_ = ::open(path.c_str(), O_RDONLY);
+        if (fd_ < 0) return false;
+        struct stat st{};
+        if (::fstat(fd_, &st) != 0 || S_ISDIR(st.st_mode)) return false;
+        size_ = static_cast<std::uint64_t>(st.st_size);
+        return true;
+#endif
+      }
+
+      std::uint64_t size() const { return size_; }
+
+      /// Up to @p n bytes at @p offset; the number read (0 at the end), or -1 on an error.
+      long long readAt(std::uint64_t offset, unsigned char* dst, std::size_t n)
+      {
+        n = std::min<std::size_t>(n, std::size_t{1} << 30);
+#ifdef _WIN32
+        OVERLAPPED ov{};
+        ov.Offset = static_cast<DWORD>(offset & 0xffffffffu);
+        ov.OffsetHigh = static_cast<DWORD>(offset >> 32);
+        DWORD got = 0;
+        if (!ReadFile(h_, dst, static_cast<DWORD>(n), &got, &ov))
+          return GetLastError() == ERROR_HANDLE_EOF ? 0 : -1;
+        return static_cast<long long>(got);
+#else
+        while (true)
+        {
+          const ssize_t got = ::pread(fd_, dst, n, static_cast<off_t>(offset));
+          if (got < 0 && errno == EINTR) continue;
+          return got < 0 ? -1 : static_cast<long long>(got);
+        }
+#endif
+      }
+
+    private:
+#ifdef _WIN32
+      HANDLE h_ = INVALID_HANDLE_VALUE;
+#else
+      int fd_ = -1;
+#endif
+      std::uint64_t size_ = 0;
+    };
+
+    [[noreturn]] void gzipError(const std::string& path, const std::string& why)
+    {
+      throw Exception::BaseException(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, "GzipError",
+                                     "Cannot read '" + path + "': " + why + ".");
     }
 
-    constexpr std::size_t STEP = std::size_t{1} << 20;  ///< bytes per read into the buffer
+    const char* const TRUNCATED = "the gzip stream ends early: the file is truncated (an incomplete download or copy?)";
 
-    /**
-      Address space reserved up front, whose pages are used only as they are
-      written: a buffer that never moves, so it fills to the decompressed
-      size without a second copy, and whose memory goes back to the system
-      the moment it is released (munmap, VirtualFree). A freed malloc block
-      is not given back at once everywhere: macOS's allocator keeps large
-      ones resident for reuse.
-    */
-    class Pages
+    std::string damaged(const z_stream& zs, int rc)
     {
-    public:
-      /// Reserves @p cap bytes (at least 1) of address space; std::bad_alloc when it cannot.
-      explicit Pages(std::size_t cap) : cap_(std::max<std::size_t>(cap, 1))
-      {
-#ifdef _WIN32
-        base_ = static_cast<char*>(VirtualAlloc(nullptr, cap_, MEM_RESERVE, PAGE_NOACCESS));
-        if (base_ == nullptr) throw std::bad_alloc();
-#else
-        void* p = mmap(nullptr, cap_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | NORESERVE, -1, 0);
-        if (p == MAP_FAILED) throw std::bad_alloc();
-        base_ = static_cast<char*>(p);
-#endif
-      }
-      ~Pages()
-      {
-#ifdef _WIN32
-        VirtualFree(base_, 0, MEM_RELEASE);
-#else
-        munmap(base_, cap_);
-#endif
-      }
-      Pages(const Pages&) = delete;
-      Pages& operator=(const Pages&) = delete;
+      return std::string("the gzip data are damaged (zlib: ") + (zs.msg ? zs.msg : "error " + std::to_string(rc)) + ")";
+    }
 
-      char* data() const { return base_; }
-      std::size_t capacity() const { return cap_; }
+    /// Closes a zlib inflate state on every way out.
+    struct InflateGuard
+    {
+      z_stream& zs;
+      ~InflateGuard() { inflateEnd(&zs); }
+    };
+  }
 
-      /// Makes the first @p n bytes writable: committed on Windows, 16 MiB at
-      /// a time; elsewhere a page is there when it is first written.
-      void use(std::size_t n)
+  std::size_t Index::windowBytes() const
+  {
+    std::size_t n = 0;
+    for (const Point& p : points_) n += p.window.capacity();
+    return n;
+  }
+
+  const Index::Point& Index::pointBefore(std::uint64_t out) const
+  {
+    static const Point NONE;
+    if (points_.empty()) return NONE;
+    // The last point whose out is <= out.
+    auto it = std::upper_bound(points_.begin(), points_.end(), out,
+                               [](std::uint64_t v, const Point& p) { return v < p.out; });
+    return it == points_.begin() ? points_.front() : *(it - 1);
+  }
+
+  std::shared_ptr<const Index> Index::build(const std::string& path, const Consumer& consumer, std::uint64_t first_span)
+  {
+    auto ix = std::make_shared<Index>();
+    ix->path_ = path;
+    ix->span_ = std::max<std::uint64_t>(1, first_span);
+    RawFile f;
+    if (!f.open(path)) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
+    ix->file_size_ = f.size();
+
+    z_stream zs{};
+    // 16 + MAX_WBITS: a gzip header and trailer, the CRC and length checked.
+    if (inflateInit2(&zs, 16 + MAX_WBITS) != Z_OK) gzipError(path, "zlib could not be initialised");
+    InflateGuard guard{zs};
+    std::vector<unsigned char> in(std::size_t{1} << 18);
+    // The output, kept only for the window of the next access point: a ring
+    // of the last RING bytes (at least deflate's window).
+    constexpr std::size_t RING = std::size_t{1} << 18;
+    static_assert(RING >= WINDOW, "the ring holds a window");
+    std::vector<unsigned char> ring(RING);
+    std::uint64_t file_pos = 0;    // the next file byte to read
+    bool in_eof = false;
+    std::uint64_t total = 0;       // decompressed bytes so far
+    std::uint64_t member_beg = 0;  // where the current member's text begins (its window starts empty)
+    std::uint64_t last_point = 0;
+
+    // More input when none is left; false at the end of the file.
+    const auto fill = [&](std::size_t keep) -> bool {
+      if (zs.avail_in > keep) return true;
+      if (in_eof) return zs.avail_in > 0;
+      // What is left (fewer than keep + 1 bytes) moves to the front.
+      const std::size_t have = zs.avail_in;
+      if (have > 0) std::memmove(in.data(), zs.next_in, have);
+      const long long got = f.readAt(file_pos, in.data() + have, in.size() - have);
+      if (got < 0) gzipError(path, "the file could not be read");
+      if (got == 0) in_eof = true;
+      file_pos += static_cast<std::uint64_t>(std::max(0LL, got));
+      zs.next_in = in.data();
+      zs.avail_in = static_cast<uInt>(have + static_cast<std::size_t>(std::max(0LL, got)));
+      return zs.avail_in > keep;
+    };
+    const auto add_point = [&]() {
+      Point p;
+      p.out = total;
+      p.in = file_pos - zs.avail_in;
+      p.bits = zs.data_type & 7;
+      const std::size_t dict = static_cast<std::size_t>(std::min<std::uint64_t>(WINDOW, total - member_beg));
+      p.window.resize(dict);
+      // The last dict bytes of output, which end at total in the ring.
+      const std::size_t end = static_cast<std::size_t>(total % RING);
+      const std::size_t first = dict <= end ? dict : end;  // the part just before end
+      const std::size_t wrapped = dict - first;             // the part at the ring's end
+      if (wrapped > 0) std::memcpy(p.window.data(), ring.data() + RING - wrapped, wrapped);
+      if (first > 0) std::memcpy(p.window.data() + wrapped, ring.data() + end - first, first);
+      ix->points_.push_back(std::move(p));
+      last_point = total;
+      if (ix->points_.size() > MAX_POINTS)
       {
-#ifdef _WIN32
-        if (n <= committed_) return;
-        constexpr std::size_t COMMIT = std::size_t{16} << 20;
-        const std::size_t to = std::min(cap_, (n + COMMIT - 1) / COMMIT * COMMIT);
-        if (VirtualAlloc(base_ + committed_, to - committed_, MEM_COMMIT, PAGE_READWRITE) == nullptr)
-          throw std::bad_alloc();
-        committed_ = to;
-#else
-        static_cast<void>(n);
-#endif
+        // Too many: twice the span, every point at least that far from the one kept before it.
+        ix->span_ *= 2;
+        std::vector<Point> kept;
+        kept.reserve(ix->points_.size() / 2 + 1);
+        for (Point& q : ix->points_)
+          if (kept.empty() || q.out - kept.back().out >= ix->span_) kept.push_back(std::move(q));
+        ix->points_ = std::move(kept);
+        last_point = ix->points_.back().out;
       }
-
-      /// Gives back the address space after the first @p n bytes (POSIX; on
-      /// Windows the pages after them were never committed).
-      void trim(std::size_t n)
-      {
-#ifndef _WIN32
-        const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
-        const std::size_t keep = (std::max<std::size_t>(n, 1) + page - 1) / page * page;
-        if (keep < cap_ && munmap(base_ + keep, cap_ - keep) == 0) cap_ = keep;
-#else
-        static_cast<void>(n);
-#endif
-      }
-
-    private:
-#ifndef _WIN32
-#  ifdef MAP_NORESERVE
-      static constexpr int NORESERVE = MAP_NORESERVE;  // Linux: no swap is set aside for pages never written
-#  else
-      static constexpr int NORESERVE = 0;
-#  endif
-#endif
-      char* base_ = nullptr;
-      std::size_t cap_ = 0;
-#ifdef _WIN32
-      std::size_t committed_ = 0;
-#endif
     };
 
-    /// The decompressed text, in its pages.
-    class PagedText final : public MemoryText
+    bool done = false;
+    while (!done)
     {
-    public:
-      PagedText(std::unique_ptr<Pages> pages, std::size_t n) : pages_(std::move(pages))
+      if (!fill(0)) gzipError(path, TRUNCATED);
+      const std::size_t w = static_cast<std::size_t>(total % RING);
+      zs.next_out = ring.data() + w;
+      zs.avail_out = static_cast<uInt>(RING - w);
+      const uInt before = zs.avail_out;
+      // Z_BLOCK: inflate stops at the end of a header and of every deflate
+      // block, the places a point can be (zran.c).
+      const int rc = inflate(&zs, Z_BLOCK);
+      const std::size_t produced = before - zs.avail_out;
+      if (produced > 0)
       {
-        data_ = pages_->data();
-        size_ = n;
+        if (consumer)
+        {
+          const std::uint64_t cut =
+              consumer(std::string_view(reinterpret_cast<const char*>(ring.data() + w), produced), total);
+          if (cut != NO_CUT)
+          {
+            ix->size_ = std::min(cut, total + produced);
+            ix->members_ = ix->members_ + 1;
+            return ix;
+          }
+        }
+        total += produced;
       }
+      if (rc == Z_STREAM_END)
+      {
+        // A member ends. Another may follow (gzip -d reads them all); bytes
+        // that start no member are ignored, as gzip -d and gzread ignore them.
+        ++ix->members_;
+        fill(1);
+        if (zs.avail_in >= 2 && zs.next_in[0] == 0x1F && zs.next_in[1] == 0x8B)
+        {
+          if (inflateReset(&zs) != Z_OK) gzipError(path, "zlib could not be reset");
+          member_beg = total;
+          continue;
+        }
+        done = true;
+        break;
+      }
+      if (rc == Z_BUF_ERROR) continue;  // no progress without more input: fill() brings it, or reports the end
+      if (rc != Z_OK) gzipError(path, damaged(zs, rc));
+      // At the end of a header or of a block that is not the member's last.
+      if ((zs.data_type & 0xc0) == 0x80 && (ix->points_.empty() || total - last_point >= ix->span_)) add_point();
+    }
+    ix->size_ = total;
+    ix->whole_ = true;
+    return ix;
+  }
 
-    private:
-      std::unique_ptr<Pages> pages_;
-    };
+  /****************************************************************************/
+  struct Cursor::Impl
+  {
+    std::shared_ptr<const Index> ix;
+    RawFile file;
+    bool opened = false;
+    z_stream zs{};
+    bool zs_ready = false;
+    std::vector<unsigned char> in = std::vector<unsigned char>(std::size_t{1} << 16);
+    std::uint64_t in_pos = 0;  ///< the file offset of the next byte to load
+    std::vector<char> ring;    ///< the last HISTORY bytes decompressed (made on first use)
+    std::uint64_t pos = 0;     ///< the decompressed offset of the next byte the stream gives
+    std::uint64_t have = 0;    ///< bytes before pos held in the ring
+    bool active = false;       ///< zs is decompressing at pos
+    std::string error;
+    std::uint64_t inflated = 0, jumps = 0;
 
-    /// Reads @p r into @p p from its start, a STEP at a time; @p have the bytes
-    /// read. False when the space ran out before the stream ended.
-    bool readInto(Reader& r, Pages& p, std::size_t& have)
+    ~Impl()
     {
-      have = 0;
-      while (have < p.capacity())
-      {
-        const std::size_t room = std::min(STEP, p.capacity() - have);
-        p.use(have + room);
-        const std::size_t got = r.read(p.data() + have, room);
-        if (got == 0) return true;
-        have += got;
-      }
+      if (zs_ready) inflateEnd(&zs);
+    }
+
+    bool fail(const std::string& why)
+    {
+      error = why;
+      active = false;  // the next read starts from an access point
       return false;
     }
 
-    /// Decompresses what is left of @p r without keeping it; the number of bytes.
-    std::uint64_t measureRest(Reader& r)
+    /// More compressed bytes when none are left; false at the end of the file or on an error.
+    bool load()
     {
-      std::vector<char> sink(STEP);
-      std::uint64_t n = 0;
-      for (std::size_t got; (got = r.read(sink.data(), sink.size())) > 0;) n += got;
-      return n;
+      if (zs.avail_in > 0) return true;
+      const long long got = file.readAt(in_pos, in.data(), in.size());
+      if (got < 0) return fail("a read error in the gzip file");
+      if (got == 0) return fail(TRUNCATED);
+      in_pos += static_cast<std::uint64_t>(got);
+      zs.next_in = in.data();
+      zs.avail_in = static_cast<uInt>(got);
+      return true;
     }
 
-    /// The content does not fit in memory: @p bytes of it, or more when @p more.
-    [[noreturn]] void tooLarge(const std::string& path, std::uint64_t bytes, bool more = false)
+    /// Starts decompressing at access point @p p.
+    bool jump(const Index::Point& p)
     {
-      throw Exception::BaseException(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, "GzipError",
-                                     "Cannot read '" + path + "': its " + std::to_string(bytes) +
-                                         (more ? " or more" : "") +
-                                         " bytes, decompressed, do not fit in memory. Decompress it first.");
+      if (!opened)
+      {
+        if (!file.open(ix->path())) return fail("the gzip file could not be opened");
+        if (file.size() != ix->compressedSize()) return fail("the gzip file changed after it was indexed");
+        opened = true;
+      }
+      if (ring.empty()) ring.resize(HISTORY);
+      if (!zs_ready)
+      {
+        if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return fail("zlib could not be initialised");
+        zs_ready = true;
+      }
+      else if (inflateReset2(&zs, -MAX_WBITS) != Z_OK) return fail("zlib could not be reset");
+      zs.avail_in = 0;
+      zs.next_in = in.data();
+      in_pos = p.in;
+      if (p.bits > 0)
+      {
+        unsigned char b = 0;
+        if (file.readAt(p.in - 1, &b, 1) != 1) return fail("a read error in the gzip file");
+        if (inflatePrime(&zs, p.bits, b >> (8 - p.bits)) != Z_OK) return fail("zlib could not be primed");
+      }
+      if (!p.window.empty() &&
+          inflateSetDictionary(&zs, p.window.data(), static_cast<uInt>(p.window.size())) != Z_OK)
+        return fail("zlib took no window");
+      // The window is the text just before the point: history to serve.
+      const std::size_t dict = p.window.size();
+      for (std::size_t j = 0; j < dict; ++j)
+        ring[static_cast<std::size_t>((p.out - dict + j) % HISTORY)] = static_cast<char>(p.window[j]);
+      pos = p.out;
+      have = dict;
+      active = true;
+      ++jumps;
+      return true;
     }
+
+    /// Skips @p k compressed bytes (a member's trailer).
+    bool skip(std::size_t k)
+    {
+      while (k > 0)
+      {
+        if (!load()) return false;
+        const std::size_t s = std::min<std::size_t>(k, zs.avail_in);
+        zs.next_in += s;
+        zs.avail_in -= static_cast<uInt>(s);
+        k -= s;
+      }
+      return true;
+    }
+
+    /// Decompresses the next bytes into the ring.
+    bool produce()
+    {
+      if (!load()) return false;
+      const std::size_t w = static_cast<std::size_t>(pos % HISTORY);
+      zs.next_out = reinterpret_cast<Bytef*>(ring.data() + w);
+      zs.avail_out = static_cast<uInt>(HISTORY - w);
+      const uInt before = zs.avail_out;
+      const int rc = inflate(&zs, Z_NO_FLUSH);
+      const std::size_t produced = before - zs.avail_out;
+      pos += produced;
+      have = std::min<std::uint64_t>(HISTORY, have + produced);
+      inflated += produced;
+      if (rc == Z_STREAM_END)
+      {
+        // A member's deflate data end (the pass found more text after them,
+        // or the reader would not ask): its trailer, then the next member's
+        // header, which gzip mode reads and Z_BLOCK stops after.
+        if (pos >= ix->size()) return true;
+        if (!skip(8)) return false;
+        if (inflateReset2(&zs, 16 + MAX_WBITS) != Z_OK) return fail("zlib could not be reset");
+        char discard[64];
+        int hr = Z_OK;
+        do
+        {
+          if (!load()) return false;
+          zs.next_out = reinterpret_cast<Bytef*>(discard);
+          zs.avail_out = sizeof discard;
+          hr = inflate(&zs, Z_BLOCK);
+        } while ((hr == Z_OK || hr == Z_BUF_ERROR) && (zs.data_type & 0x80) == 0);
+        if (hr != Z_OK && hr != Z_BUF_ERROR) return fail(damaged(zs, hr));
+        if (inflateReset2(&zs, -MAX_WBITS) != Z_OK) return fail("zlib could not be reset");
+        return true;
+      }
+      if (rc == Z_BUF_ERROR || rc == Z_OK) return true;  // more input next time (load reports its end)
+      return fail(damaged(zs, rc));
+    }
+  };
+
+  Cursor::Cursor(std::shared_ptr<const Index> index) : impl_(std::make_unique<Impl>())
+  {
+    impl_->ix = std::move(index);
   }
 
-  std::shared_ptr<const MemoryText> readAll(const std::string& path, int* passes)
+  Cursor::~Cursor() = default;
+
+  const std::string& Cursor::error() const { return impl_->error; }
+  std::uint64_t Cursor::size() const { return impl_->ix->size(); }
+  std::uint64_t Cursor::inflated() const { return impl_->inflated; }
+  std::uint64_t Cursor::jumps() const { return impl_->jumps; }
+
+  bool Cursor::read(std::uint64_t offset, char* dst, std::size_t n)
   {
-    // The text is held for the whole run, so it is decompressed once into
-    // one buffer that does not move (Pages): memory grows by the
-    // uncompressed size and no more. A buffer grown by doubling would hold
-    // the old and the new copy at each step, up to three times the size.
-    // The space reserved is 16 times the compressed size (mzML and MGF
-    // shrink 2 to 6 times under gzip), or the size the trailer states when
-    // that is larger; pages are used only as they are written. Text that
-    // shrank more than that and whose trailer understates it (several
-    // members, 4 GiB and more) is measured to its end and read again into
-    // space of that size: twice the decompression, the first space given
-    // back before the second is used.
-    if (passes) *passes = 1;
-    std::uint64_t file_size = 0;
-    const std::uint64_t hint = sizeHint(path, file_size);
-    constexpr std::uint64_t RATIO = 16;
-    const std::uint64_t want = std::max(hint, RATIO * file_size) + 1;  // + 1: the end is seen without overflow
-    std::uint64_t total = 0;
+    Impl& s = *impl_;
+    if (offset > s.ix->size() || n > s.ix->size() - offset)
     {
-      Reader r(path);
-      std::unique_ptr<Pages> pages;
-      // The space wanted, or, when the system does not give that much
-      // address space (a limit on it), the size the trailer states.
-      for (const std::uint64_t cap : {want, hint > 0 && hint + 1 < want ? hint + 1 : 0})
+      s.error = "a short read (end of file)";
+      return false;
+    }
+    bool decided = false;  // forward or from a point: chosen once per read
+    while (n > 0)
+    {
+      if (s.active && offset < s.pos)
       {
-        if (cap == 0 || cap > std::numeric_limits<std::size_t>::max()) continue;
-        try
+        if (s.pos - offset <= s.have)
         {
-          pages = std::make_unique<Pages>(static_cast<std::size_t>(cap));
+          // Held in the ring: copied, in up to two pieces.
+          const std::size_t k = static_cast<std::size_t>(std::min<std::uint64_t>(n, s.pos - offset));
+          const std::size_t r = static_cast<std::size_t>(offset % HISTORY);
+          const std::size_t a = std::min(k, HISTORY - r);
+          std::memcpy(dst, s.ring.data() + r, a);
+          if (k > a) std::memcpy(dst + a, s.ring.data(), k - a);
+          dst += k;
+          offset += k;
+          n -= k;
+          continue;
+        }
+        if (!s.jump(s.ix->pointBefore(offset))) return false;
+        decided = true;
+        continue;
+      }
+      if (!s.active)
+      {
+        if (!s.jump(s.ix->pointBefore(offset))) return false;
+        decided = true;
+        continue;
+      }
+      if (!decided)
+      {
+        // On from here, unless an access point lies between here and there.
+        decided = true;
+        const Index::Point& p = s.ix->pointBefore(offset);
+        if (p.out > s.pos)
+        {
+          if (!s.jump(p)) return false;
+          continue;
+        }
+      }
+      if (!s.produce()) return false;
+    }
+    return true;
+  }
+
+  /****************************************************************************/
+  StreamBuf::StreamBuf(std::shared_ptr<const Index> index) : cursor_(std::move(index)), buf_(std::size_t{1} << 16)
+  {
+    setg(buf_.data(), buf_.data(), buf_.data());
+  }
+
+  StreamBuf::int_type StreamBuf::underflow()
+  {
+    if (gptr() < egptr()) return traits_type::to_int_type(*gptr());
+    const std::uint64_t size = cursor_.size();
+    if (next_ >= size) return traits_type::eof();
+    const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(buf_.size(), size - next_));
+    if (!cursor_.read(next_, buf_.data(), n))
+    {
+      failed_ = true;
+      return traits_type::eof();
+    }
+    setg(buf_.data(), buf_.data(), buf_.data() + n);
+    next_ += n;
+    return traits_type::to_int_type(*gptr());
+  }
+
+  std::streamsize StreamBuf::xsgetn(char* s, std::streamsize n)
+  {
+    std::streamsize total = 0;
+    while (total < n)
+    {
+      const std::streamsize avail = egptr() - gptr();
+      if (avail > 0)
+      {
+        const std::streamsize k = std::min(avail, n - total);
+        std::memcpy(s + total, gptr(), static_cast<std::size_t>(k));
+        gbump(static_cast<int>(k));
+        total += k;
+        continue;
+      }
+      const std::uint64_t rest = static_cast<std::uint64_t>(n - total);
+      if (rest >= buf_.size())
+      {
+        // A large read goes straight to the caller's memory.
+        const std::uint64_t size = cursor_.size();
+        if (next_ >= size) break;
+        const std::size_t k = static_cast<std::size_t>(std::min<std::uint64_t>(rest, size - next_));
+        if (!cursor_.read(next_, s + total, k))
+        {
+          failed_ = true;
           break;
         }
-        catch (const std::bad_alloc&)
-        {
-          // neither: measured below
-        }
+        next_ += k;
+        total += static_cast<std::streamsize>(k);
+        setg(buf_.data(), buf_.data(), buf_.data());
+        continue;
       }
-      std::size_t have = 0;
-      try
-      {
-        if (pages && readInto(r, *pages, have))
-        {
-          pages->trim(have);
-          return std::make_shared<const PagedText>(std::move(pages), have);
-        }
-      }
-      catch (const std::bad_alloc&)
-      {
-        tooLarge(path, have, true);  // Windows: the pages written so far could not be committed
-      }
-      total = have + measureRest(r);
-    }  // the first space is given back here, before the second is taken
-    if (passes) *passes = 2;
-    if (total >= std::numeric_limits<std::size_t>::max()) tooLarge(path, total);
-    std::unique_ptr<Pages> pages;
-    try
-    {
-      pages = std::make_unique<Pages>(static_cast<std::size_t>(total) + 1);
+      if (traits_type::eq_int_type(underflow(), traits_type::eof())) break;
     }
-    catch (const std::bad_alloc&)
+    return total;
+  }
+
+  StreamBuf::pos_type StreamBuf::seekoff(off_type off, std::ios_base::seekdir dir, std::ios_base::openmode which)
+  {
+    if (!(which & std::ios_base::in)) return pos_type(off_type(-1));
+    const auto size = static_cast<off_type>(cursor_.size());
+    const auto next = static_cast<off_type>(next_);
+    const off_type cur = next - (egptr() - gptr());
+    const off_type base = dir == std::ios_base::beg ? 0 : dir == std::ios_base::cur ? cur : size;
+    const off_type to = base + off;
+    if (to < 0 || to > size) return pos_type(off_type(-1));
+    const off_type buf_start = next - (egptr() - eback());
+    if (to >= buf_start && to <= next) setg(eback(), eback() + (to - buf_start), egptr());
+    else
     {
-      tooLarge(path, total);
+      setg(buf_.data(), buf_.data(), buf_.data());
+      next_ = static_cast<std::uint64_t>(to);
     }
-    Reader r(path);
-    std::size_t have = 0;
-    try
-    {
-      if (!readInto(r, *pages, have) || have != total)
-        throw Exception::BaseException(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, "GzipError",
-                                       "Cannot read '" + path + "': the file changed while it was read.");
-    }
-    catch (const std::bad_alloc&)
-    {
-      tooLarge(path, total);
-    }
-    pages->trim(have);
-    return std::make_shared<const PagedText>(std::move(pages), have);
+    return pos_type(to);
+  }
+
+  StreamBuf::pos_type StreamBuf::seekpos(pos_type pos, std::ios_base::openmode which)
+  {
+    return seekoff(off_type(pos), std::ios_base::beg, which);
   }
 
   std::string readUntil(const std::string& path, std::string_view stop, std::size_t max)

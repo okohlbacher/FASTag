@@ -1,37 +1,41 @@
 // gzip input (1.24, src/GzipInput.h) without the binary:
 //
 //  1. names: hasGzSuffix, plainName, isGzip, classify (read, refused, or no verdict);
-//  2. readAll on every layout a .gz can have: one member, several (as cat and
-//     pigz write them), many small ones ending in an empty one (as bgzip
-//     writes them), bytes after the last member (zeros, other bytes), an
-//     empty member; the content equals what was compressed, read once (one
-//     pass) whenever the content shrank less than 16 times, and twice only
-//     when it shrank more and the trailer understates its size;
-//  3. a truncated and a damaged file throw, naming the file and the reason;
-//  4. readUntil and MemoryStream (seek and read, as a file stream).
+//  2. Index, Cursor and Stream on every layout a .gz can have: one member,
+//     several (as cat and pigz write them), many small ones ending in an
+//     empty one (as bgzip writes them), bytes after the last member (zeros,
+//     other bytes), an empty member, content that shrank 1000 times; the
+//     content read front to back and at random offsets (forward, backward,
+//     across access points and members) equals what was compressed; more
+//     candidate points than MAX_POINTS thin to at most that many;
+//  3. a truncated, a damaged and a wrong-CRC file fail when indexed, naming
+//     the file and the reason; a file that changed after indexing fails to read;
+//  4. a Consumer ends the pass early; readUntil.
 //
 //   gzip_input_test                    the checks above
 //   gzip_input_test --big <dir> <GiB>  by hand only: writes <dir>/big.txt.gz
 //                                      of <GiB> GiB of text that shrinks
-//                                      about 3 times, reads it with readAll,
-//                                      prints its size, the passes and the
-//                                      peak memory, and removes the file
+//                                      about 3 times, indexes it and reads
+//                                      it through a Stream, prints the size,
+//                                      the access points and the peak
+//                                      memory, and removes the file
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
 #include "GzipInput.h"
-#include "MemoryStream.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 
 #include <zlib.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <random>
 #include <string>
 #include <vector>
@@ -101,16 +105,53 @@ namespace
     return std::string(std::istreambuf_iterator<char>(f), {});
   }
 
-  /// readAll(@p path) against @p want, and the passes it took.
-  void reads_as(const std::string& label, const std::string& path, const std::string& want, int want_passes)
+  /// The index of @p path against @p want: its size, its members, the
+  /// content through a Stream, and random reads through one Cursor.
+  void reads_as(const std::string& label, const std::string& path, const std::string& want, std::size_t want_members,
+                std::uint64_t first_span = G::Index::FIRST_SPAN)
   {
     try
     {
-      int passes = 0;
-      const std::shared_ptr<const FASTag::MemoryText> t = G::readAll(path, &passes);
-      check(t->size() == want.size(), label + ": size " + std::to_string(t->size()) + ", want " + std::to_string(want.size()));
-      check(t->view() == want, label + ": the content that was compressed");
-      check(passes == want_passes, label + ": " + std::to_string(passes) + " pass(es), want " + std::to_string(want_passes));
+      const auto ix = G::Index::build(path, nullptr, first_span);
+      check(ix->whole(), label + ": read to the end");
+      check(ix->size() == want.size(), label + ": size " + std::to_string(ix->size()) + ", want " + std::to_string(want.size()));
+      check(ix->members() == want_members,
+            label + ": " + std::to_string(ix->members()) + " member(s), want " + std::to_string(want_members));
+      check(ix->points().size() <= G::Index::MAX_POINTS, label + ": at most MAX_POINTS access points");
+      {
+        G::Stream in(ix);
+        const std::string got{std::istreambuf_iterator<char>(in), {}};
+        check(got == want, label + ": the content that was compressed, front to back");
+      }
+      G::Cursor c(ix);
+      std::mt19937_64 rng(want.size());
+      std::string buf;
+      for (int i = 0; i < 300 && !want.empty(); ++i)
+      {
+        const std::uint64_t off = rng() % want.size();
+        // Mostly short reads, some long ones (across points and members).
+        const std::size_t n = static_cast<std::size_t>(
+            std::min<std::uint64_t>(want.size() - off, i % 10 == 0 ? rng() % (std::size_t{3} << 20) : rng() % 70000));
+        buf.assign(n, '\0');
+        if (!c.read(off, buf.data(), n))
+        {
+          check(false, label + ": read " + std::to_string(n) + " at " + std::to_string(off) + ": " + c.error());
+          break;
+        }
+        if (buf != want.substr(off, n))
+        {
+          check(false, label + ": read " + std::to_string(n) + " at " + std::to_string(off) + " differs");
+          break;
+        }
+        // A step back within the cursor's history.
+        if (off >= 1000 && n > 0)
+        {
+          buf.assign(10, '\0');
+          check(c.read(off - 1000, buf.data(), 10) && buf == want.substr(off - 1000, 10), label + ": a step back");
+        }
+      }
+      char x = 0;
+      check(!c.read(want.size(), &x, 1), label + ": a read past the end fails");
     }
     catch (const std::exception& e)
     {
@@ -122,7 +163,7 @@ namespace
   {
     try
     {
-      G::readAll(path);
+      G::Index::build(path);
     }
     catch (const OpenMS::Exception::BaseException& e)
     {
@@ -164,12 +205,16 @@ namespace
     }
     std::cout << "written: " << std::filesystem::file_size(path) << " bytes compressed, " << bytes
               << " uncompressed; peak before reading " << peak_mib() << " MiB" << std::endl;
-    int passes = 0;
-    std::size_t size = 0;
+    std::uint64_t size = 0;
     {
-      const auto t = G::readAll(path, &passes);
-      size = t->size();
-      std::cout << "read: " << size << " bytes, " << passes << " pass(es), peak " << peak_mib() << " MiB" << std::endl;
+      const auto ix = G::Index::build(path);
+      std::cout << "indexed: " << ix->size() << " bytes, " << ix->points().size() << " access points, span "
+                << ix->span() << ", windows " << ix->windowBytes() << " bytes; peak " << peak_mib() << " MiB" << std::endl;
+      G::Stream in(ix);
+      std::vector<char> chunk(std::size_t{1} << 20);
+      while (in.read(chunk.data(), static_cast<std::streamsize>(chunk.size())) || in.gcount() > 0)
+        size += static_cast<std::uint64_t>(in.gcount());
+      std::cout << "read: " << size << " bytes through a Stream; peak " << peak_mib() << " MiB" << std::endl;
     }
     std::filesystem::remove(path);
     return size == bytes ? 0 : 1;
@@ -232,28 +277,43 @@ int main(int argc, char** argv)
     check(!v.gzip && v.refusal.empty(), "classify: an mzPeak archive (a zip) is no compressed input");
   }
 
-  // ---- 2. readAll, every layout
+  // ---- 2. Index, Cursor, Stream: every layout
   const std::string big_text = text(std::size_t{3} << 20, 2);  // shrinks about 3 times
   member(at("one.gz"), big_text, "wb");
   reads_as("one member", at("one.gz"), big_text, 1);
+  reads_as("one member, an access point at every block", at("one.gz"), big_text, 1, 1);
   reads_as("small file", at("run.mzML.gz"), small, 1);
   reads_as("gzip content, plain name", at("disguised.mzML"), small, 1);
 
   member(at("halves.gz"), big_text.substr(0, big_text.size() / 2), "wb");
   member(at("halves.gz"), big_text.substr(big_text.size() / 2));
-  reads_as("two members (cat a.gz b.gz)", at("halves.gz"), big_text, 1);
+  reads_as("two members (cat a.gz b.gz)", at("halves.gz"), big_text, 2);
+  reads_as("two members, an access point at every block", at("halves.gz"), big_text, 2, 1);
 
   member(at("tail.gz"), big_text.substr(0, big_text.size() - 1000), "wb");
   member(at("tail.gz"), big_text.substr(big_text.size() - 1000));
-  reads_as("two members, a short last one", at("tail.gz"), big_text, 1);
+  reads_as("two members, a short last one", at("tail.gz"), big_text, 2);
 
   {
     // bgzip's layout: members of at most 64 KiB, then an empty one.
     const std::string p = at("bgzf.gz");
     std::filesystem::remove(p);
-    for (std::size_t i = 0; i < big_text.size(); i += 65280) member(p, big_text.substr(i, 65280));
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < big_text.size(); i += 65280, ++n) member(p, big_text.substr(i, 65280));
     member(p, "");
-    reads_as("many members ending in an empty one (bgzip)", p, big_text, 1);
+    reads_as("many members ending in an empty one (bgzip)", p, big_text, n + 1);
+    reads_as("bgzip, an access point at every member", p, big_text, n + 1, 1);
+  }
+  {
+    // More candidate points than MAX_POINTS: the span doubles until they fit.
+    const std::string p = at("tiny.gz");
+    std::filesystem::remove(p);
+    const std::string t = big_text.substr(0, 3000 * 700);
+    for (std::size_t i = 0; i < t.size(); i += 700) member(p, t.substr(i, 700));
+    reads_as("3000 members, span 1 (thinned to MAX_POINTS)", p, t, 3000, 1);
+    const auto ix = G::Index::build(p, nullptr, 1);
+    check(ix->span() >= 1024 && ix->points().size() <= G::Index::MAX_POINTS && ix->points().size() >= 1000,
+          "thinned: span " + std::to_string(ix->span()) + ", " + std::to_string(ix->points().size()) + " points");
   }
 
   std::filesystem::copy_file(at("one.gz"), at("zeros.gz"));
@@ -269,10 +329,10 @@ int main(int argc, char** argv)
   // Content that shrinks far more than 16 times (zeros, about 1000 times).
   const std::string zeros(std::size_t{8} << 20, '\0');
   member(at("z1.gz"), zeros, "wb");
-  reads_as("shrank > 16x, one member (the trailer states the size)", at("z1.gz"), zeros, 1);
+  reads_as("shrank 1000x, one member", at("z1.gz"), zeros, 1);
   member(at("z2.gz"), zeros.substr(0, zeros.size() / 2), "wb");
   member(at("z2.gz"), zeros.substr(zeros.size() / 2));
-  reads_as("shrank > 16x, two members (the trailer understates it): measured, read again", at("z2.gz"), zeros, 2);
+  reads_as("shrank 1000x, two members", at("z2.gz"), zeros, 2);
 
   // ---- 3. errors
   {
@@ -294,31 +354,45 @@ int main(int argc, char** argv)
   }
   try
   {
-    G::readAll(at("missing.gz"));
+    G::Index::build(at("missing.gz"));
     check(false, "a missing file throws");
   }
   catch (const OpenMS::Exception::FileNotReadable&)
   {
   }
+  {
+    // The file changes after it was indexed: reads fail, they give no other text.
+    std::filesystem::copy_file(at("one.gz"), at("moved.gz"));
+    const auto ix = G::Index::build(at("moved.gz"));
+    raw_append(at("moved.gz"), std::string(100, '\0'));
+    G::Cursor c(ix);
+    char b[16];
+    check(!c.read(0, b, sizeof b) && has(c.error(), "changed after it was indexed"), "a file changed after indexing: " + c.error());
+  }
 
-  // ---- 4. readUntil and MemoryStream
+  // ---- 4. a Consumer ends the pass; readUntil
+  {
+    std::uint64_t seen = 0;
+    const std::uint64_t at_cut = 1234567;
+    const auto ix = G::Index::build(at("halves.gz"), [&](std::string_view piece, std::uint64_t pos) {
+      check(pos == seen, "Consumer: pieces in order");
+      seen = pos + piece.size();
+      return seen > at_cut ? at_cut : G::Index::NO_CUT;
+    });
+    check(!ix->whole() && ix->size() == at_cut, "Consumer: the index ends at the cut");
+    check(seen < big_text.size(), "Consumer: the pass stopped");
+    G::Stream in(ix);
+    const std::string got{std::istreambuf_iterator<char>(in), {}};
+    check(got == big_text.substr(0, at_cut), "Consumer: the content up to the cut");
+    // A cut file is no error when the cut comes before the damage.
+    const std::string whole = slurp(at("one.gz"));
+    std::ofstream(at("cut3.gz"), std::ios::binary) << whole.substr(0, whole.size() / 2);
+    const auto early = G::Index::build(at("cut3.gz"), [](std::string_view, std::uint64_t pos) { return pos > 1000 ? pos : G::Index::NO_CUT; });
+    check(!early->whole() && early->size() > 1000, "Consumer: a truncated file read only at its head");
+  }
   check(G::readUntil(at("one.gz"), "<binary>", 1u << 20) == big_text.substr(0, big_text.find("<binary>")), "readUntil: up to the text");
   check(G::readUntil(at("one.gz"), "no such text", 5000) == big_text.substr(0, 5000), "readUntil: at most max");
   check(G::readUntil(at("missing.gz"), "x", 100).empty(), "readUntil: an unreadable file gives nothing");
-  {
-    const auto t = FASTag::MemoryText::of("0123456789");
-    FASTag::MemoryStream m(t->data(), t->size());
-    char c[4] = {};
-    m.seekg(3);
-    m.read(c, 3);
-    check(m.gcount() == 3 && std::string(c, 3) == "345", "MemoryStream: seek and read");
-    m.seekg(-2, std::ios::end);
-    m.read(c, 4);
-    check(m.gcount() == 2 && std::string(c, 2) == "89", "MemoryStream: a short read at the end");
-    m.clear();
-    m.seekg(0, std::ios::end);
-    check(static_cast<long long>(m.tellg()) == 10, "MemoryStream: the size by seeking to the end");
-  }
 
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);

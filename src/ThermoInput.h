@@ -118,6 +118,18 @@ namespace FASTag::Thermo
   OpenMS::MSSpectrum ms2Metadata(OpenMS::IMSExperimentRandomAccess& reader, OpenMS::Size index);
 
   /**
+    @brief Why this build cannot start the Thermo reader, as the message to print
+    ("this build cannot read Thermo .raw files: ..."), or empty when it can as far
+    as the files show: the bridge's managed files (ThermoWrapperManaged.dll and
+    its runtimeconfig.json) where OpenMS and the bridge look for them, and a
+    .NET 8 (or newer) runtime (hostfxr and Microsoft.NETCore.App) where the .NET
+    host looks for one (DOTNET_ROOT when set, else the install locations). Starts
+    nothing. Empty in a build without Thermo support (supported() says that).
+    Call after useBundledRuntime().
+  */
+  std::string readerMissing();
+
+  /**
     @brief A one-line hint for a failed open(): the .NET runtime and managed-file
     environment variables to check. Empty when the error does not look like one.
   */

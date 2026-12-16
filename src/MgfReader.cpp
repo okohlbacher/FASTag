@@ -4,7 +4,7 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "MgfReader.h"
-#include "MemoryStream.h"
+#include "GzipInput.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/DATASTRUCTURES/StringUtils.h>
@@ -242,17 +242,17 @@ namespace FASTag
     };
   }
 
-  /// Where the MGF's bytes are: the file, or its decompressed content in
-  /// memory (a .mgf.gz, src/GzipInput.h). Either way read through a stream
-  /// of each reader's own, the same reads.
+  /// Where the MGF's bytes are: the file, or the decompressed content of a
+  /// .mgf.gz, streamed through zlib (src/GzipInput.h). Either way read
+  /// through a stream of each reader's own, the same reads.
   struct MgfReader::Source
   {
     std::string path;  ///< the file, also the name in messages
-    std::shared_ptr<const MemoryText> text;  ///< the content, when it is held in memory
+    std::shared_ptr<const Gzip::Index> gz;  ///< a gzip file's access points, when it is one
 
     std::unique_ptr<std::istream> open() const
     {
-      if (text) return std::make_unique<MemoryStream>(text->data(), text->size());
+      if (gz) return std::make_unique<Gzip::Stream>(gz);
       return std::make_unique<std::ifstream>(path, std::ios::binary);
     }
   };
@@ -278,17 +278,17 @@ namespace FASTag
     return scan_(Source{path, nullptr}, chunk_bytes, max_block);
   }
 
-  MgfReader::Blocks MgfReader::scanBlocks(const std::string& path, const std::shared_ptr<const MemoryText>& text,
+  MgfReader::Blocks MgfReader::scanBlocks(const std::string& path, const std::shared_ptr<const Gzip::Index>& gz,
                                           std::size_t chunk_bytes, std::uint64_t max_block)
   {
-    return scan_(Source{path, text}, chunk_bytes, max_block);
+    return scan_(Source{path, gz}, chunk_bytes, max_block);
   }
 
   MgfReader::Blocks MgfReader::scan_(const Source& src, std::size_t chunk_bytes, std::uint64_t max_block)
   {
     const std::string& path = src.path;
     std::uint64_t size = 0;
-    if (src.text) size = src.text->size();
+    if (src.gz) size = src.gz->size();
     else
     {
       std::ifstream f(path, std::ios::binary | std::ios::ate);
@@ -666,11 +666,11 @@ namespace FASTag
   {
   }
 
-  MgfReader::MgfReader(const std::string& path, std::shared_ptr<const MemoryText> text, std::size_t chunk_bytes,
+  MgfReader::MgfReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz, std::size_t chunk_bytes,
                        std::uint64_t max_block)
     : impl_(std::make_unique<Impl>())
   {
-    impl_->src = Source{path, std::move(text)};
+    impl_->src = Source{path, std::move(gz)};
     impl_->blocks = std::make_shared<const Blocks>(scan_(impl_->src, chunk_bytes, max_block));
     // The text before the first block, at most HEADER_SCAN bytes of it: a
     // file-level CHARGE= there is a Mascot default this reader does not apply.

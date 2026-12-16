@@ -202,6 +202,7 @@ describe('help: troubleshooting', () => {
       ["Input 'run.mzML.gz' ends in .gz but is not gzip-compressed (it does not start with the gzip bytes 1F 8B). Name it without .gz, or compress it with gzip.", 'faq-input'],
       ["Cannot read 'run.mzML.gz': the gzip stream ends early: the file is truncated (an incomplete download or copy?). No output was written.", 'faq-input'],
       ["this build cannot read Thermo .raw files: the OpenMS it uses was built without WITH_THERMO_RAW. Convert the file to mzML first (ThermoRawFileParser).", 'faq-input'],
+      ["this build cannot read Thermo .raw files: no .NET 8 (or newer) runtime was found (looked in /usr/share/dotnet). The release bundles carry one (dotnet/ beside the executable); otherwise install it, or set DOTNET_ROOT to where it is. Or convert the file to mzML first (ThermoRawFileParser).", 'faq-input'],
       ["-probe_input: 'run.raw' is a directory, not a Thermo .raw file (a Waters .raw run is a directory; FASTag does not read it). Convert it to mzML first.", 'faq-input'],
       ["-probe_input: 'run.raw' does not start as a Thermo .raw file does (01 A1 \"Finnigan\"): it is no Thermo .raw file, or a damaged one. Convert the run to mzML first.", 'faq-input'],
       ["-probe_input: 'run.d' has no analysis.tdf: not a timsTOF .d directory.", 'faq-input'],
