@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Acceptance
+
+- **Preregistration drafts for three survey changes** (`acceptance/1.24/`; not frozen, not reviewed, no data
+  selected): a targets-only placement index for the Mass-shift survey (decoys by affix not placed, tag floor from
+  target residues), −18.011 localized on Ser/Thr read as Dehydrated rather than a water loss, and variable
+  modifications suggested from the survey's sited families. The third states that the similar `-search_shifts`
+  failed two held-out tests, and it keeps the entrapment-FDP criterion that failed as its primary safety endpoint.
+  No output or default changes.
+- **Pro+16 development note** (`acceptance/1.24/PRO16-DEV.md`, development data only). Why the survey localized
+  none of a closed search's proline oxidations on the aged-lens run: most of those sites are not proline. A wider
+  closed search with Tyr, Phe and His oxidation moves about half of them off proline, and the placed tags often
+  contradict the proline site. For the rest, the fragments do not tell proline from its neighbours. No
+  proline-specific change is proposed, and no preregistration.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in
