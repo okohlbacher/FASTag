@@ -164,6 +164,15 @@ target_include_directories(fastag_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(fastag_core PUBLIC OpenMS)
+# The Thermo bridge OpenMS loads, linked here too so that the reader check
+# (Thermo::readerMissing) asks it where it looks for its managed half.
+if(TARGET OpenMS::openms_thermo_bridge)
+  get_target_property(FASTAG_THERMO_BRIDGE_TYPE OpenMS::openms_thermo_bridge TYPE)
+  if(FASTAG_THERMO_BRIDGE_TYPE STREQUAL "SHARED_LIBRARY")
+    target_link_libraries(fastag_core PRIVATE OpenMS::openms_thermo_bridge)
+    target_compile_definitions(fastag_core PRIVATE FASTAG_THERMO_BRIDGE=1)
+  endif()
+endif()
 # Boost.Math (header-only) for the scoring tails. Named here rather than
 # taken through OpenMS's target, which carries no Boost include path on
 # Windows.

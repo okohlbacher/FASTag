@@ -13,9 +13,10 @@
 #     header, and exits 3 for a file that does not or a Waters .raw folder
 #     (1.24; a build without the reader exits 6, "this build cannot read");
 #     a build whose reader finds no .NET runtime (DOTNET_ROOT names an empty
-#     folder) or no managed files (OPENMS_DATA_PATH without them) exits 6
-#     with "this build cannot read Thermo .raw files: ...", for -probe_input
-#     and for a run alike.
+#     folder) or no managed files (OpenMS's share and the bridge library's
+#     folder without them; skipped where OpenMS uses a compiled-in share)
+#     exits 6 with "this build cannot read Thermo .raw files: ...", for
+#     -probe_input and for a run alike.
 # With FASTAG_THERMO_RAW=<run.raw> (a DDA run with MS2):
 #   - tags it; Thermo native IDs "controllerType=0 controllerNumber=1 scan=N";
 #     1 and 3 threads give byte-identical tags, -qc_out reports and probe
@@ -111,11 +112,32 @@ missing() {  # missing <label> <env...>
 mkdir -p "$W/no-dotnet"
 missing "no .NET runtime" DOTNET_ROOT="$W/no-dotnet"
 has "no .NET runtime: says so" "no .NET 8 (or newer) runtime was found" "$W/mp.err"
+# No managed files: every place the reader looks must be hidden. OpenMS's
+# share is a copy without openms_thermo_bridge/ (OPENMS_DATA_PATH; OpenMS
+# prefers a compiled-in share that exists, so then the case is skipped), and
+# the bridge library is loaded from a copy in $W/lib (LD_ or DYLD_LIBRARY_PATH),
+# so the managed/ folder beside the original is not seen.
 SHARE="${OPENMS_DATA_PATH:-}"
-if [ -n "$SHARE" ] && [ -d "$SHARE/openms_thermo_bridge" ] && [ "$(uname -s | cut -c1-5)" != MINGW ]; then
-  mkdir -p "$W/share"
+case "$(uname -s)" in
+  Darwin) LIBVAR=DYLD_LIBRARY_PATH
+          BRIDGE=$(DYLD_PRINT_LIBRARIES=1 "$BIN" --version 2>&1 >/dev/null | grep -o '/.*libopenms_thermo_bridge[^ ]*' | head -1) ;;
+  Linux)  LIBVAR=LD_LIBRARY_PATH
+          BRIDGE=$(ldd "$BIN" 2>/dev/null | awk '/libopenms_thermo_bridge/ {print $3; exit}') ;;
+  *)      LIBVAR=; BRIDGE= ;;
+esac
+why=
+if [ -z "$SHARE" ] || [ ! -d "$SHARE/openms_thermo_bridge" ]; then why="OPENMS_DATA_PATH has no openms_thermo_bridge/"
+elif [ -z "$BRIDGE" ] || [ ! -f "$BRIDGE" ]; then why="the bridge library was not found"
+elif OPENMS_DATA_PATH="$W/nowhere" "$BIN" --help > /dev/null 2>&1; then why="OpenMS uses a compiled-in share"
+elif [ -e "$(dirname "$BIN")/managed" ]; then why="managed/ beside the executable"
+fi
+if [ -n "$why" ]; then
+  echo "  skip no managed files: $why"
+else
+  mkdir -p "$W/share" "$W/lib"
   for e in "$SHARE"/*; do [ "$(basename "$e")" = openms_thermo_bridge ] || ln -s "$e" "$W/share/"; done
-  missing "no managed files" OPENMS_DATA_PATH="$W/share"
+  cp "$BRIDGE" "$W/lib/"
+  missing "no managed files" OPENMS_DATA_PATH="$W/share" "$LIBVAR=$W/lib${!LIBVAR:+:${!LIBVAR}}"
   has "no managed files: says so" "the Thermo reader's managed files (ThermoWrapperManaged.dll" "$W/mp.err"
 fi
 

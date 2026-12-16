@@ -13,6 +13,9 @@
 #ifdef WITH_THERMO_RAW
 #include <OpenMS/FORMAT/OnDiscThermoRawExperiment.h>
 #endif
+#ifdef FASTAG_THERMO_BRIDGE
+#include <openms_thermo_bridge/thermo_bridge.hpp>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -304,9 +307,8 @@ namespace FASTag::Thermo
     const std::string head = "this build cannot read Thermo .raw files: ";
     const std::string convert = " Or convert the file to mzML first (ThermoRawFileParser).";
     // Where OpenMS and the bridge look for the managed half: OPENMS_THERMO_MANAGED_DIR,
-    // OpenMS's share directory, then 'managed' beside the bridge library.
-    // ponytail: the bridge library's directory is guessed from the
-    // executable's (beside it, lib/, ../lib); OpenMS's share copy covers the rest.
+    // OpenMS's share directory, then the bridge's own default (beside the
+    // executable or the bridge library).
     fs::path share;
     try
     {
@@ -315,10 +317,22 @@ namespace FASTag::Thermo
     catch (...)
     {
     }
-    const fs::path exe{std::string(File::getExecutablePath())};
     bool managed = managedIn(envPath("OPENMS_THERMO_MANAGED_DIR")) || managedIn(share);
+#ifdef FASTAG_THERMO_BRIDGE
+    try
+    {
+      managed = managed || managedIn(openms::thermo_bridge::default_managed_directory());
+    }
+    catch (...)
+    {
+    }
+#else
+    // ponytail: no bridge target to ask; its folder is guessed from the
+    // executable's (beside it, lib/, ../lib).
+    const fs::path exe{std::string(File::getExecutablePath())};
     for (const fs::path& lib : {exe, exe / "lib", exe / ".." / "lib"})
       managed = managed || managedIn(lib / "managed") || managedIn(lib / "openms_thermo_bridge" / "managed");
+#endif
     if (!managed)
       return head + "the Thermo reader's managed files (ThermoWrapperManaged.dll and its runtimeconfig.json) are "
              "missing (looked in " + (share.empty() ? std::string("OpenMS's share directory") : share.string()) +

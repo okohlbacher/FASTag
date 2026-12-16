@@ -837,8 +837,9 @@ message; convert it with
   build needs a .NET 8 (or newer) runtime installed, with `DOTNET_ROOT` set if
   it is not where .NET installs itself. The bridge's managed
   files (`ThermoWrapperManaged.dll`, Thermo's CommonCore assemblies) are found
-  in OpenMS's `share/OpenMS/openms_thermo_bridge/managed`, or where
-  `OPENMS_THERMO_MANAGED_DIR` points. When the managed files or a .NET 8 (or
+  where `OPENMS_THERMO_MANAGED_DIR` points, in OpenMS's
+  `share/OpenMS/openms_thermo_bridge/managed`, or in `managed/` beside the
+  executable or the bridge library. When the managed files or a .NET 8 (or
   newer) runtime are missing (1.24: looked for where OpenMS and the .NET host
   look: `DOTNET_ROOT` when set, else the install locations), the run and
   `-probe_input` exit 6 (ILLEGAL_PARAMETERS) before any output is opened, with
