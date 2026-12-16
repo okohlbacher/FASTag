@@ -30,8 +30,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # windows.yml gui_dry_run on fix/window-fit-work-area at 7c87e226
-  INSTALLER_RUN_DEFAULT: '49802409283'
+  # windows.yml gui_dry_run on fix/window-fit-work-area at b8209b3e (the
+  # move-inside rule); runs 49805233435 and 49808064938 tested 7c87e226's
+  # run 49802409283
+  INSTALLER_RUN_DEFAULT: '49809943241'
 
 jobs:
   smoke:
@@ -39,17 +41,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Run 49805233435: the release run's legs (1024x768 x64 and ARM64,
-        # 1920x1080). Then: a 1366x768 laptop (shrunk), and 1440x900 and
-        # 1600x900, where the frame fits in size and the question is where
-        # Windows places it.
+        # b8209b3e: every size measured on 7c87e226 on x64 (runs 49805233435,
+        # 49808064938).
         include:
+          - os: windows-2025
+            screen: ''
           - os: windows-2025
             screen: 1366x768
           - os: windows-2025
             screen: 1440x900
           - os: windows-2025
             screen: 1600x900
+          - os: windows-2025
+            screen: 1920x1080
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
