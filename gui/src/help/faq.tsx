@@ -275,6 +275,7 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>A list of checks under the input on the Setup screen, or over the results after a run.</>,
     causes: [
       <>Before a run, FASTag reads the metadata of the file (instrument, MS2 count, centroid or profile, the index, the acquisition) and the app checks the settings against them. A FASTag without this probe (<C>probe_input</C>, from FASTag 1.12) cannot check a file before the run: the app then says "Not checked" and makes no guess.</>,
+      <>The probe does not read Thermo .raw files or timsTOF .d folders and .d.zip archives yet. For them the app says "Not checked before the run" and holds nothing: the run reads them, and the checks after the run come from its reports. Only a FASTag that cannot read the file at all (the Linux AppImage has no Thermo reader) gives a red flag, with FASTag&apos;s reason.</>,
       <>After a run, the app reads the instrument from the digest report and FASTag's own warnings from the log.</>
     ],
     fixes: [

@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest'
 import { parseReport } from '../digestReport'
 import { parseProbe } from './probe'
-import { NOT_CHECKED_NO_PROBE, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
+import { failureReason } from '../testing/mockBridge'
+import { NOT_CHECKED_NO_PROBE, NOT_CHECKED_VENDOR, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
 import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
 import orbitrapProbe from '../fixtures/probe/orbitrap.probe.jsonl?raw'
 import diaRawProbe from '../fixtures/probe/dia_raw.probe.jsonl?raw'
@@ -253,10 +254,15 @@ describe('preStartChecks (from the probe)', () => {
     expect(pre(truncatedProbe).checks).toEqual([])
     // A probe that exits as a run on an unreadable file would (A-4 of the
     // 1.16.5 UI test): a block, since the run would stop the same way.
-    const failed = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'exit code 5' })
+    const failed = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'exit code 3' })
     expect(failed.notChecked).toBeNull()
     // A red flag with Run anyway (the issue review), not a block.
     expect(failed.checks.map((c) => `${c.level}:${c.id}`)).toEqual(['flag:unreadable-input'])
+    // Exit 5 (CANNOT_WRITE_OUTPUT_FILE: the probe's own stdout) says
+    // nothing of the file: "not checked", nothing held (Dave's report).
+    const five = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'exit code 5: -probe_input: cannot write to stdout.' })
+    expect(five.checks).toEqual([])
+    expect(five.notChecked).toBe('Not checked before the run: the input check failed (exit code 5: -probe_input: cannot write to stdout.).')
     const timedOut = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'timed out' })
     expect(timedOut.notChecked).toMatch(/input check failed \(timed out\)/)
   })
@@ -265,6 +271,77 @@ describe('preStartChecks (from the probe)', () => {
     expect(pseudoPath('/d/run.mzML')).toBe('/d/run.pseudo.mzML')
     expect(pseudoPath('/d.v2/run')).toBe('/d.v2/run.pseudo.mzML')
     expect(pseudoPath('C:\\d\\run.mzML')).toBe('C:\\d\\run.pseudo.mzML')
+  })
+})
+
+// The real stderr of FASTag 1.23.2's -probe_input refusals (the fixtures'
+// README), read as the app reads them: the exit code, and the reason
+// inspect.rs failure_reason takes (never TOPP's timing line), as
+// preRun.ts whyFailed joins them.
+const REFUSALS = import.meta.glob('../fixtures/probe/stderr-1.23.2/*.{stderr,rc}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const refusal = (name: string): string => {
+  const at = (ext: string): string => REFUSALS[`../fixtures/probe/stderr-1.23.2/${name}.${ext}`]
+  return `exit code ${at('rc').trim()}: ${failureReason(at('stderr'))}`
+}
+const checkOf = (input: string, probeError: string | null, probe: string | null = null) =>
+  preStartChecks({ input, values: ppm, supported: true, probe: probe == null ? null : parseProbe(probe), probeError })
+
+describe('vendor, compressed and broken inputs (Dave Tabb, 2026-12-16)', () => {
+  it('the reason is FASTag\'s, never the timing line', () => {
+    expect(refusal('raw')).toBe('exit code 6: -probe_input does not read Thermo .raw files yet; tag the run directly with -in, or convert it to mzML first.')
+    for (const n of ['raw', 'bruker_d', 'mzml_gz', 'mgf_gz', 'mzml_bz2', 'corrupt_mzml', 'missing']) expect(refusal(n)).not.toMatch(/took|Peak Memory/)
+  })
+
+  it('a .raw or .d the 1.23 probe refused is "not checked", with no red flag and nothing held', () => {
+    for (const [input, name] of [['/d/run01.raw', 'raw'], ['/d/run01.RAW', 'raw'], ['/d/run01.d', 'bruker_d'], ['/d/run01.d.zip', 'bruker_d']]) {
+      const r = checkOf(input, refusal(name))
+      expect(r.checks).toEqual([])
+      expect(r.pending).toBe(false)
+      expect(r.notChecked).toBe(NOT_CHECKED_VENDOR)
+    }
+    expect(NOT_CHECKED_VENDOR).toBe(
+      'Not checked before the run: the input check does not read Thermo .raw / timsTOF files yet; the run reads them and the checks come from its reports afterwards.'
+    )
+  })
+
+  it('1.24: a vendor input the probe calls not_probed (exit 0) is "not checked" too', () => {
+    const notProbed = (input: string) =>
+      `{"record":"probe","format":1,"version":"1.24.0","input":"${input}","status":"not_probed","reason":"-probe_input does not read Thermo .raw files yet; the run reads them."}\n{"record":"end"}\n`
+    const raw = checkOf('/d/run01.raw', null, notProbed('/d/run01.raw'))
+    expect(raw).toEqual({ checks: [], detected: null, notChecked: NOT_CHECKED_VENDOR, pending: false })
+    // A record without "end", or the status on a record of its own: the same.
+    expect(checkOf('/d/run01.d', null, '{"record":"not_probed","status":"not_probed","reason":"timsTOF"}\n').notChecked).toBe(NOT_CHECKED_VENDOR)
+    expect(parseProbe(notProbed('/d/run01.raw'))).toMatchObject({ status: 'not_probed', notProbed: '-probe_input does not read Thermo .raw files yet; the run reads them.' })
+    // Another file the probe did not read: its reason.
+    expect(checkOf('/d/run01.mzML.gz', null, '{"record":"probe","format":1,"status":"not_probed","reason":"compressed input is read in the run only"}\n{"record":"end"}\n').notChecked).toBe(
+      "Not checked before the run: the input check did not read this file (compressed input is read in the run only); the checks come from the run's reports afterwards."
+    )
+  })
+
+  it('a build that cannot read the vendor input keeps a red flag, with its reason', () => {
+    const r = checkOf('/d/run01.raw', 'exit code 6: this build cannot read Thermo .raw files: it has no Thermo reader. Convert the run to mzML first.')
+    expect(ids(r.checks)).toEqual(['flag:vendor-unreadable'])
+    expect(r.checks[0].title).toBe('This FASTag cannot read this file')
+    expect(r.checks[0].detail).toMatch(/^The input check says: this build cannot read Thermo \.raw files: it has no Thermo reader\. Convert the run to mzML first\. A run with this FASTag stops with the same error\./)
+    expect(r.checks[0].detail).toContain('every download but the Linux AppImage reads Thermo .raw')
+    expect(r.notChecked).toBeNull()
+    // With FASTag's prefix too.
+    expect(ids(checkOf('/d/run01.raw', 'exit code 6: -probe_input: this build cannot read Thermo .raw files.').checks)).toEqual(['flag:vendor-unreadable'])
+  })
+
+  it('compressed, corrupt or missing spectra stay a red flag that names FASTag\'s reason', () => {
+    for (const [input, name, why] of [
+      ['/d/run01.mzML.gz', 'mzml_gz', "Input 'run01.mzML.gz' is compressed"],
+      ['/d/run01.mgf.gz', 'mgf_gz', "Input 'run01.mgf.gz' is compressed"],
+      ['/d/run01.mzML.bz2', 'mzml_bz2', "Input 'run01.mzML.bz2' is compressed"],
+      ['/d/run01.mzML', 'corrupt_mzml', "Couldn't find end of Start Tag cv("],
+      ['/data/gone.mzML', 'missing', 'Error: File not found']
+    ]) {
+      const r = checkOf(input, refusal(name))
+      expect(ids(r.checks)).toEqual(['flag:unreadable-input'])
+      expect(r.checks[0].detail).toContain(why)
+      expect(r.checks[0].detail).not.toMatch(/took|Peak Memory/)
+    }
   })
 })
 

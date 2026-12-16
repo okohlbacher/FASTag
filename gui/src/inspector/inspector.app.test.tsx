@@ -349,10 +349,57 @@ describe('inspector before a run', () => {
     await pickSingle(mock, IN)
     await flush()
     const li = document.querySelector<HTMLElement>('li.check[data-check="unreadable-input"]')!
-    expect(li.textContent).toMatch(/FASTag could not read this file.*exit code 5: Error: cannot read/)
+    expect(li.textContent).toMatch(/FASTag could not read this file.*exit code 1: Error: File not found \(the file '\/data\/run01\.mzML' could not be found\)/)
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
     await click(within(li).getByRole('button', { name: 'Run anyway' }))
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  // Dave Tabb's report (1.23.2, Windows): a Thermo .raw got the red flag
+  // "FASTag could not read this file", with TOPP's timing line as the
+  // reason. The run reads it: the probe's refusal is "not checked".
+  const RAW = '/data/S4_93.raw'
+  const TOOK = 'FASTag took 0.00 s (wall), 0.00 s (CPU), 0.00 s (system), 0.00 s (user); Peak Memory Usage: 42 MB.\n'
+  for (const [what, setUp] of [
+    [
+      'as 1.23 refused it (exit 6)',
+      (mock: MockBridge) =>
+        (mock.probeFailures[RAW] = { code: 6, stderr: `-probe_input does not read Thermo .raw files yet; tag the run directly with -in, or convert it to mzML first.\n${TOOK}` })
+    ],
+    [
+      'as 1.24 answers (not_probed, exit 0)',
+      (mock: MockBridge) =>
+        (mock.probeOutputs[RAW] = `{"record":"probe","format":1,"version":"1.24.0","input":"${RAW}","status":"not_probed","reason":"-probe_input does not read Thermo .raw files yet; the run reads them."}\n{"record":"end"}\n`)
+    ]
+  ] as const) {
+    it(`a Thermo .raw the input check does not read, ${what}: "not checked", and Run starts at once`, async () => {
+      const mock = installMockBridge()
+      withProbe(mock, iontrapProbe, '/elsewhere.mzML')
+      setUp(mock)
+      await renderApp(mock)
+      await pickSingle(mock, RAW)
+      await flush()
+      expect(document.querySelector('li.check')).toBeNull()
+      notChecked(/^Not checked before the run: the input check does not read Thermo \.raw \/ timsTOF files yet; the run reads them and the checks come from its reports afterwards\.$/)
+      expect(document.body.textContent).not.toMatch(/could not read|FASTag took/)
+      expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+      await click(runButton())
+      expect(mock.runCalls).toHaveLength(1)
+      expect(mock.runCalls[0].in).toBe(RAW)
+    })
+  }
+
+  it('a build that cannot read the .raw keeps the red flag, with FASTag\'s reason', async () => {
+    const mock = installMockBridge()
+    withProbe(mock, iontrapProbe, '/elsewhere.mzML')
+    mock.probeFailures[RAW] = { code: 6, stderr: `this build cannot read Thermo .raw files: its openms_thermo_bridge/managed folder is missing.\n${TOOK}` }
+    await renderApp(mock)
+    await pickSingle(mock, RAW)
+    await flush()
+    const li = document.querySelector<HTMLElement>('li.check[data-check="vendor-unreadable"]')!
+    expect(li.textContent).toMatch(/This FASTag cannot read this file.*The input check says: this build cannot read Thermo \.raw files: its openms_thermo_bridge\/managed folder is missing\./)
+    expect(li.textContent).not.toContain('FASTag took')
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
   })
 
   it('a probe that times out says so and holds nothing', async () => {

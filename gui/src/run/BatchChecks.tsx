@@ -10,6 +10,9 @@ import { filesText, type BatchChecks as State } from './useBatchChecks'
 export default function BatchChecks({ state, onFix }: { state: State; onFix(fix: CheckFix): void }): JSX.Element | null {
   if (state.of === 0) return null
   const pending = state.probed < state.of && !state.unsupported
+  // Read by the input check but not checked (vendor input): not "nothing to fix".
+  const unchecked = state.notChecked.reduce((n, x) => n + x.files.length, 0)
+  const checked = `${state.of} ${state.of === 1 ? 'file' : 'files'} checked`
   return (
     <section className="batch-checks" aria-labelledby="batch-checks-h">
       <h3 id="batch-checks-h" className="section-label">
@@ -20,10 +23,18 @@ export default function BatchChecks({ state, onFix }: { state: State; onFix(fix:
           ? 'Not checked before the run: this FASTag program cannot read the files before a run; the checks come from the reports after each file.'
           : pending
             ? `Checking the files with FASTag: ${state.probed} of ${state.of} read…`
-            : state.checks.length === 0
-              ? `All ${state.of} ${state.of === 1 ? 'file' : 'files'} checked: nothing to fix.`
-              : `${state.of} ${state.of === 1 ? 'file' : 'files'} checked.`}
+            : unchecked > 0
+              ? `${state.of - unchecked} of ${state.of} ${state.of === 1 ? 'file' : 'files'} checked${state.checks.length === 0 ? ': nothing to fix' : ''}.`
+              : state.checks.length === 0
+                ? `All ${checked}: nothing to fix.`
+                : `${checked}.`}
       </p>
+      {!state.unsupported &&
+        state.notChecked.map((x) => (
+          <p key={x.text} className="hint not-checked">
+            {filesText(x.files)}: {x.text}
+          </p>
+        ))}
       {state.checks.length > 0 && (
         <ul className="checks">
           {state.checks.map(({ check, files }) => (

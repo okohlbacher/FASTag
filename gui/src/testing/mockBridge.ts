@@ -173,8 +173,12 @@ export interface MockBridge extends FastagApi {
   // one that cannot answer lists nothing).
   cliOptions: CliOptions
   // input path -> the probe's stdout (the CLI has -probe_input only when
-  // cliOptions lists it); a path without one fails as the CLI does (exit 5).
+  // cliOptions lists it); a path without one fails (probeFailures).
   probeOutputs: Record<string, string>
+  // input -> how its probe fails: the exit code and the CLI's whole stderr
+  // (the reason is taken from it as inspect.rs failure_reason does). An
+  // input with neither an output nor a failure is "not found", as TOPP says.
+  probeFailures: Record<string, { code: number; stderr: string }>
   probeCalls: { input: string; fasta?: string | null }[]
   // Held probes answer only when releaseProbes() is called.
   holdProbes: boolean
@@ -295,6 +299,18 @@ export const RUN_STARTED_FIXTURE: RunStarted = runStartedFixture
 export const OUTPUT_KEYS = (manifest.params as { name: string; type: string }[])
   .filter((p) => p.type === 'output-file')
   .map((p) => p.name) as (keyof ResolvedOutputs)[]
+
+/// Why a CLI mode failed, from its whole stderr, as inspect.rs
+/// failure_reason takes it: the last line that is not empty and not TOPP's
+/// timing epilogue, at most 300 characters.
+export function failureReason(stderr: string): string | null {
+  const last = stderr
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('FASTag took'))
+    .pop()
+  return last ? [...last].slice(0, 300).join('') : null
+}
 
 const isAbs = (p: string): boolean => p.startsWith('/')
 const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/') + 1)
@@ -469,6 +485,7 @@ export function installMockBridge(): MockBridge {
     dataStatusCalls: 0,
     cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_fasta', 'gaps'], ok: true, detail: '7 options' },
     probeOutputs: {},
+    probeFailures: {},
     probeCalls: [],
     holdProbes: false,
     releaseProbes: () => {
@@ -633,11 +650,15 @@ export function installMockBridge(): MockBridge {
       mock.probeCalls.push({ input, fasta })
       const supported = mock.cliOptions.options.includes('probe_input')
       const out = mock.probeOutputs[input]
+      const fail = mock.probeFailures[input] ?? {
+        code: 1,
+        stderr: `Cannot read input file given from parameter '-probe_input'!\nError: File not found (the file '${input}' could not be found)\n`
+      }
       const reply: ProbeRun = !supported
         ? { supported: false, ok: false, code: null, timed_out: false, stdout: '', reason: 'this FASTag has no -probe_input' }
         : out != null
           ? { supported: true, ok: true, code: 0, timed_out: false, stdout: out, reason: null }
-          : { supported: true, ok: false, code: 5, timed_out: false, stdout: '', reason: `Error: cannot read ${input}` }
+          : { supported: true, ok: false, code: fail.code, timed_out: false, stdout: '', reason: failureReason(fail.stderr) }
       if (!mock.holdProbes) return Promise.resolve(reply)
       return new Promise((resolve) => heldProbes.push(() => resolve(reply)))
     },

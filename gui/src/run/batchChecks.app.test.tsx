@@ -55,6 +55,27 @@ describe('checks before a batch', () => {
     expect(queueRun().disabled).toBe(false)
   })
 
+  // Dave Tabb's report: a .raw or .d is read by the run, not by the input
+  // check; it holds nothing in a batch either, and is named as not checked.
+  it('a .raw and a .d the input check does not read hold nothing and are named as not checked', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/b.mzML': orbitrapProbe })
+    const took = 'FASTag took 0.00 s (wall), 0.00 s (CPU), 0.00 s (system), 0.00 s (user); Peak Memory Usage: 42 MB.'
+    mock.probeFailures['/d/a.raw'] = { code: 6, stderr: `-probe_input does not read Thermo .raw files yet; tag the run directly with -in, or convert it to mzML first.\n${took}\n` }
+    mock.probeOutputs['/d/c.d'] = '{"record":"probe","format":1,"input":"/d/c.d","status":"not_probed","reason":"-probe_input does not read Bruker timsTOF runs (.d, .d.zip) yet; the run reads them."}\n{"record":"end"}\n'
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.raw', '/d/b.mzML', '/d/c.d'])
+    // b.mzML's index warning is its only check.
+    await waitFor(() => expect(within(section()).getByText('1 of 3 files checked.')).toBeDefined())
+    expect([...section().querySelectorAll('li.check')].map((li) => li.getAttribute('data-check'))).toEqual(['stale-index'])
+    expect(section().querySelector('p.not-checked')!.textContent).toBe(
+      'a.raw and c.d: Not checked before the run: the input check does not read Thermo .raw / timsTOF files yet; the run reads them and the checks come from its reports afterwards.'
+    )
+    expect(queueRun().disabled).toBe(false)
+    await click(queueRun())
+    expect(mock.runCalls.map((c) => c.in)).toEqual(['/d/a.raw'])
+  })
+
   it('Run anyway answers the flag for the whole batch, and can be taken back', async () => {
     const mock = installMockBridge()
     withProbes(mock, { '/d/a.mzML': iontrapProbe, '/d/b.mzML': iontrapProbe })

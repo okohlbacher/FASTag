@@ -37,6 +37,10 @@ export interface BatchChecks {
   /// The checks that need an answer or a fix (block, flag) and the warnings,
   /// most severe first, each once with the files it holds.
   checks: BatchCheck[]
+  /// The files the input check read but could not check (a Thermo .raw or
+  /// a timsTOF .d: the run reads them), by the sentence that says why; they
+  /// hold nothing (Dave's report, 2026-12-16).
+  notChecked: { text: string; files: string[] }[]
   /// Files probed so far, of how many.
   probed: number
   of: number
@@ -283,24 +287,29 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     }
   }, [active, caps?.probeInput, next, retry])
 
-  const checks = useMemo(() => {
+  const { checks, notChecked } = useMemo(() => {
     // The settings' own checks, once (they name no file), also with a CLI
     // that cannot read the files first (review round 2).
     const own = (o.settings ?? []).filter((c) => c.level !== 'info').map((c) => ({ check: c, files: [] as string[] }))
-    if (!caps?.probeInput) return own
+    if (!caps?.probeInput) return { checks: own, notChecked: [] }
     const perFile = inputs
       .filter((p) => probes[p])
       .map((p) => ({
         input: p,
-        checks: preStartChecks({
+        ...preStartChecks({
           input: p,
           values,
           supported: true,
           probe: probes[p].report ?? null,
           probeError: probes[p].error ?? null
-        }).checks
+        })
       }))
-    return [...own.filter((x) => x.check.level === 'block'), ...mergeChecks(perFile), ...own.filter((x) => x.check.level !== 'block')]
+    const why = new Map<string, string[]>()
+    for (const f of perFile) if (f.notChecked) why.set(f.notChecked, [...(why.get(f.notChecked) ?? []), f.input])
+    return {
+      checks: [...own.filter((x) => x.check.level === 'block'), ...mergeChecks(perFile), ...own.filter((x) => x.check.level !== 'block')],
+      notChecked: [...why].map(([text, files]) => ({ text, files }))
+    }
   }, [inputs, probes, values, caps, o.settings])
 
   // A file read before the window was left counts as not read yet: Run
@@ -342,6 +351,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       return r && r.status === 'ok' ? r : null
     },
     checks,
+    notChecked,
     probed,
     of: inputs.length,
     unsupported: caps !== null && !caps.probeInput,

@@ -15,7 +15,13 @@
 //   - reads metadata only, writes no file, needs no -in or -out;
 //   - exit 0 whenever the file could be read, whatever it holds (raw DIA
 //     too: the probe never refuses); a file that cannot be read exits as a
-//     run would (3, 4 or 5) with the reason on stderr;
+//     run would (1 to 4, or 6 for a format it refuses) with the reason on
+//     stderr;
+//   - 1.24: a vendor input this build reads but the probe does not (Thermo
+//     .raw, Bruker .d / .d.zip) exits 0 with a record whose "status" is
+//     "not_probed" and whose "reason" says why; a build that cannot read it
+//     at all (no Thermo reader) exits 6, its message starting "this build
+//     cannot read";
 //   - stdout holds JSON lines only, one object per line, each with a
 //     "record" key. The first is {"record":"probe","format":1,...}, the last
 //     {"record":"end"}. Records:
@@ -98,8 +104,11 @@ export interface ProbeFasta {
 export interface ProbeReport {
   // ok: usable. newer: a format this GUI does not read. incomplete: no end
   // record (the probe was killed, or its output cut). unreadable: no probe
-  // record at all.
-  status: 'ok' | 'newer' | 'incomplete' | 'unreadable'
+  // record at all. not_probed (1.24): the CLI reads the file in a run but
+  // the probe does not (vendor input); notProbed says why.
+  status: 'ok' | 'newer' | 'incomplete' | 'unreadable' | 'not_probed'
+  // The CLI's reason for not_probed.
+  notProbed?: string
   format: number | null
   version: string | null
   input: string | null
@@ -125,6 +134,8 @@ const INDEX: readonly IndexState[] = ['ok', 'stale', 'absent', 'not_applicable']
 export function parseProbe(stdout: string): ProbeReport {
   const r: ProbeReport = { status: 'unreadable', format: null, version: null, input: null, fileFormat: null }
   let ended = false
+  // Any record may say "not_probed" (the contract names no record for it).
+  let notProbed: string | null = null
   for (const line of stdout.split(/\r?\n/)) {
     const t = line.trim()
     if (!t.startsWith('{')) continue
@@ -136,6 +147,7 @@ export function parseProbe(stdout: string): ProbeReport {
     } catch {
       continue
     }
+    if (o.status === 'not_probed') notProbed = str(o, 'reason') ?? ''
     switch (o.record) {
       case 'probe':
         r.format = int(o, 'format')
@@ -202,6 +214,7 @@ export function parseProbe(stdout: string): ProbeReport {
         break
     }
   }
+  if (notProbed != null) return { ...r, status: 'not_probed', notProbed }
   if (r.format == null) return { ...r, status: 'unreadable' }
   if (r.format > PROBE_FORMAT) return { ...r, status: 'newer' }
   return { ...r, status: ended ? 'ok' : 'incomplete' }

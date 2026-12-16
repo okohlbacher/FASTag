@@ -733,9 +733,11 @@ FASTag -in run.d.zip -out tags.tsv -fragment_tolerance 20 -fragment_tolerance_un
   without `.d` / `.d.zip`, and the index is `index:<i>`, the spectrum's
   position among the run's MS2 spectra as FASTag reads them, since a spectrum
   merged from several windows has no PSI native ID of its own.
-- **Not yet:** the desktop app's input probe and `-dump_spectrum` do not read
-  `.d` (they say so); timsTOF data without ion mobility (`analysis.tsf`) and
-  QTOF `.baf` data are refused.
+- **Not yet:** `-probe_input` (the desktop app's check before a run) and
+  `-dump_spectrum` do not read `.d`. The app says "Not checked before the run"
+  for a `.d` or `.d.zip`, holds nothing and runs it; the checks come from the
+  run's reports. timsTOF data without ion mobility (`analysis.tsf`) and QTOF
+  `.baf` data are refused.
 
 ### Thermo .raw
 
@@ -801,7 +803,8 @@ message; convert it with
   ThermoRawFileParser); a precursor without a charge stays charge 0, tagged per
   `-unknown_charge` and counted with its charge source like any other input.
 - **Not yet:** `-probe_input` and `-dump_spectrum` (the desktop app's modes)
-  refuse `.raw`; a zipped `.raw.zip` is refused as compressed.
+  do not read `.raw`; the app says "Not checked before the run" for a `.raw`,
+  holds nothing and runs it. A zipped `.raw.zip` is refused as compressed.
 - **Licence.** RawFileReader is Thermo Fisher Scientific's, under its own
   licence (`share/OpenMS/LICENSES/ThermoRawFileReader-License.doc` of the
   OpenMS install), not FASTag's MIT licence. A build that reads `.raw` prints
@@ -827,7 +830,7 @@ vendored.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (uncompressed), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
+| `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (uncompressed), a Thermo `.raw` file (builds with the Thermo reader: every release bundle but the Linux AppImage, see Thermo .raw), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
 | `-out <file>` | — | Tag list, tab-separated |
 | `-preset <name>` | none | The settings of an app workflow, for each option the run does not give: `export_tags` (`-extension 3 -columns res_conf`), `species` (`-extension 2`), `mass_shift` (`-extension 3`), `characterize` (`-extension 2`), `db_reduction` (the shortlist recipe: `-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2`; doc/SHORTLIST.md). An option on the command line wins, and one in an `-ini` file when its value is not the default. The outputs stay to be named. `data/cli/presets.tsv` holds them; the app's workflows read the same file |
 | `-fasta <file>` | none | Report only tags occurring in these sequences |

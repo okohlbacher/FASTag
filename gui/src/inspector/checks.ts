@@ -290,8 +290,30 @@ function etdAdvice(input: string, hybrid: boolean): string {
 }
 
 /// A probe that ended with the exit code of a file a run cannot read
-/// (useInspector whyFailed: "exit code 3: …").
-const UNREADABLE = /^exit code [1-6]\b/
+/// (useInspector whyFailed: "exit code 3: …"): 1 to 4 (TOPP's
+/// INPUT_FILE_NOT_FOUND, _NOT_READABLE, _CORRUPT, _EMPTY) and 6 (a format
+/// FASTag refuses: compressed, not a spectra file). Not 5
+/// (CANNOT_WRITE_OUTPUT_FILE: the probe could not write its own stdout,
+/// which says nothing of the file).
+const UNREADABLE = /^exit code [1-46]\b/
+
+/// A vendor input: a Thermo .raw file, a Bruker timsTOF .d folder or .d.zip.
+export const isVendorInput = (p: string): boolean => /\.(raw|d|d\.zip)[\\/]?$/i.test(p.trim())
+
+/// Why a vendor input was not checked before the run (Dave's report,
+/// 2026-12-16: the .raw red flag "could not read this file" was false; the
+/// run reads it).
+export const NOT_CHECKED_VENDOR =
+  'Not checked before the run: the input check does not read Thermo .raw / timsTOF files yet; the run reads them and the checks come from its reports afterwards.'
+
+/// FASTag 1.16.6 to 1.23 refused a vendor input in the probe with exit 6
+/// ("-probe_input does not read Thermo .raw files yet; tag the run directly
+/// with -in ..."); 1.24 says "not_probed" instead. The same meaning.
+const VENDOR_NOT_YET = /^exit code 6: -probe_input does not read (Thermo \.raw files|Bruker timsTOF runs)[^;]* yet\b/
+/// A build that cannot read the vendor input at all (the Linux AppImage has
+/// no Thermo reader; a bundle whose openms_thermo_bridge/managed folder was
+/// deleted): exit 6, "this build cannot read ...". A run stops the same way.
+const CANNOT_READ_HERE = /^exit code 6: (?:[^:]*: )?this build cannot read\b/i
 
 /// The checks before a run of @p input with @p values. @p probe: the probe's
 /// output, null when there is none (no -probe_input, or not run yet);
@@ -366,7 +388,25 @@ export function preStartChecks(o: {
 
   let notChecked: string | null = null
   if (!o.supported) notChecked = NOT_CHECKED_NO_PROBE
-  else if (o.probeError && UNREADABLE.test(o.probeError)) {
+  else if (probe?.status === 'not_probed')
+    // The run reads it; nothing holds Run (a vendor input, 1.24 contract).
+    notChecked =
+      isVendorInput(o.input) || !probe.notProbed
+        ? NOT_CHECKED_VENDOR
+        : `Not checked before the run: the input check did not read this file (${probe.notProbed}); the checks come from the run's reports afterwards.`
+  else if (o.probeError && VENDOR_NOT_YET.test(o.probeError)) notChecked = NOT_CHECKED_VENDOR
+  else if (o.probeError && CANNOT_READ_HERE.test(o.probeError)) {
+    const why = o.probeError.replace(/^exit code \d+: /, '')
+    checks.push({
+      id: 'vendor-unreadable',
+      level: 'flag',
+      title: 'This FASTag cannot read this file',
+      detail: `The input check says: ${why.replace(/\.$/, '')}. A run with this FASTag stops with the same error. Convert the run to mzML first (for example with msconvert or ThermoRawFileParser), or use a FASTag download that reads it: every download but the Linux AppImage reads Thermo .raw, and every one reads timsTOF .d.`,
+      faq: 'faq-input',
+      source: 'the input check'
+    })
+    return { checks, detected: null, notChecked: null, pending: false }
+  } else if (o.probeError && UNREADABLE.test(o.probeError)) {
     // The probe reads the file as a run does and exits as a run would (1 to
     // 6: not found, not readable, not a spectra file): a red flag, so Run
     // waits for the fix or Run anyway (A-4 of the 1.16.5 UI test; the issue

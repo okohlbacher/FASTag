@@ -1461,6 +1461,12 @@ export const FILES: HelpPage = {
             spectra in an mzML file are tagged without centroiding, which finds fewer tags.
           </p>
           <p>
+            The check before the run (<L to="faq-inspector">what the checks mean</L>) does not read .raw or .d files yet. For
+            them Inputs says &quot;Not checked before the run&quot;, nothing holds Run, and the checks come from the
+            run&apos;s reports afterwards. A FASTag that cannot read the file at all (the AppImage and a .raw) says so
+            with a red flag instead.
+          </p>
+          <p>
             The usual input is <G to="gloss-acquisition">DDA</G>, where a precursor is selected for fragmentation.
             Raw DIA combines many precursors in each isolation window and is refused when detected. Exported
             pseudo-DDA spectra can be used; renaming a raw DIA file does not separate its precursors.
