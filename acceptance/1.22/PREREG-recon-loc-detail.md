@@ -64,13 +64,17 @@ would have excluded it, and the file is hashed in `FROZEN.sha256`.
 
 **Exclusion audit (2026-12-16).** The shared tool (#376's `exclusions.py`, r3c; scan of the repository checkouts,
 `output/` and `work/` at 15:27 CET, `work/scratch/wave-1216/prereg-trio/exclusions-r3c-*`) finds L1, L2, NU and NY in
-0 run records and none with a RAW in the mirror: they pass. PXD007058 (L3) is in 55 run records, copies of four files
-of the 1.13 hybrid tag test (`doc/HYBRID-IONS.md`, `acceptance/archive/acc113r/hybrid/1.13/PREREG-hybrid.md`, its
-`results/verdict.log`, `output/backlog-1.13/hybrid/RESULT-heldout.md`): excluded. #376's r3d tool (PRIDE file listings
-also selection records; `--allow`) gives the same at 16:48 CET, run with this branch's comments-only
-`allow-exclusions.txt` (`work/scratch/wave-1216/prereg-trio/exclusions-r4/r4-c-report.tsv`); none of the five is in a
-reclassified file listing. A rescan at 17:08 CET gave the same list, with PXD007058 in 67 run records: four worktrees
-created at 17:05-17:06 hold three more copies each of the same hybrid tag-test files. The tool counts PRIDE project records (r3c) and file records (r3d) as selection records;
+0 run records and none with a RAW in the mirror: they pass. PXD007058 (L3) is in 52 run-record files, copies of four
+files of the 1.13 hybrid tag test (`doc/HYBRID-IONS.md`, `acceptance/archive/acc113r/hybrid/1.13/PREREG-hybrid.md`,
+its `results/verdict.log`, three in each of 17 checkouts, and `output/backlog-1.13/hybrid/RESULT-heldout.md`):
+excluded. (The tool reported 55: the scan's roots overlap, this checkout lying under `work/`, and r3c-r3d counted its
+three copies twice; #376's r3e tool counts each file once, by real path.) #376's r3d tool (PRIDE file listings also
+selection records; `--allow`) gives the same at 16:48 CET (52 files; reported 55), run with this branch's
+comments-only `allow-exclusions.txt` (`work/scratch/wave-1216/prereg-trio/exclusions-r4/r4-c-report.tsv`); none of
+the five is in a reclassified file listing. A rescan at 17:08 CET gave the same list, with PXD007058 in 64 files
+(reported 67): four worktrees created at 17:05-17:06 hold three more copies each of the same hybrid tag-test files.
+The r3e tool (17:27 CET, Mac, same roots and mirror dump, `exclusions-r5/`) reports 64 and excludes the same PXDs as
+the r3d tool on the same tree. The tool counts PRIDE project records (r3c) and file records (r3d) as selection records;
 if the owner answers PREREG-extension-da-stop's Q6 "yes" (PRIDE metadata spends a PXD), L1, L2 and NU leave with it
 (the PRIDE records among the alkylation inputs below). By hand, over every branch
 of the repo (the remote ones and the local-only ones): no FASTag run, staged or selected list, or result names L1, L2,
