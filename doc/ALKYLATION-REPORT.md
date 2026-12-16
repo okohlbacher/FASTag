@@ -675,14 +675,14 @@ does not show the annotation wrong. How much of it is wrong is not known
 *Label corrections (2026-12-02; status revised 2026-12-16).* Later evidence
 questions some of these labels; the numbers above are kept as scored. The
 label table (acceptance/alkylation-label-corrections.tsv, columns `status`
-and `evidence_source`) corrects two of the runs here: PXD020401 is NEM
+and `evidence_source`) corrects three: PXD020401 (not annotated here) is NEM
 blocking followed by iodoacetamide (independent of FASTag: open Sage
-searches), and PXD040230 is not alkylated (its protocol has a DTT step and no
-alkylating step; partly FASTag). It marks four as disputed between FASTag's
-readings and the record. PXD000900 reads as Nethylmaleimide (the NEM
-immonium ion in 0.77 to 0.94 of its NEM readings), but its record names no
-alkylating step and its PRIDE PTM list names an iodoacetamide-derivatized
-residue. PXD062749 (annotated none; its record names no reduction or
+searches), PXD040230 is not alkylated (its protocol has a DTT step and no
+alkylating step; partly FASTag), and PXD003531 (below). It marks four as
+disputed between FASTag's readings and the record. PXD000900 reads as
+Nethylmaleimide (the NEM immonium ion in 0.77 to 0.94 of its NEM readings),
+but its record names no alkylating step and its PRIDE PTM list names an
+iodoacetamide-derivatized residue. PXD062749 (annotated none; its record names no reduction or
 alkylation step) and the two "iodoacetic acid" projects PXD022290 and
 PXD024031 read as Carbamidomethyl; PXD022290's record contradicts itself
 (its own search fixed carbamidomethyl). No independent search of these four
