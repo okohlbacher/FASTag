@@ -184,7 +184,9 @@ public static class FastagWin {
   }
   // The first of them whose title contains @p title (ordinal: "FASTag" does
   // not match the single-instance plugin's helper "de.openms.fastag-siw").
-  public static IntPtr Main(uint pid, string title) {
+  // Not named Main: Windows PowerShell 5.1's compiler warns that a Main
+  // has the wrong signature for an entry point, and Add-Type fails on it.
+  public static IntPtr FindMain(uint pid, string title) {
     foreach (var h in Windows(pid)) if (Title(h).IndexOf(title, StringComparison.Ordinal) >= 0) return h;
     return IntPtr.Zero;
   }
@@ -391,7 +393,7 @@ public static class FastagDisplay {
     while ($t.Elapsed.TotalSeconds -lt $WindowSeconds) {
       $proc.Refresh()
       if ($proc.HasExited) { break }
-      $h = [FastagWin]::Main([uint32]$p.ProcessId, 'FASTag')
+      $h = [FastagWin]::FindMain([uint32]$p.ProcessId, 'FASTag')
       if ($h -ne [IntPtr]::Zero) { break }
       Start-Sleep -Milliseconds 250
     }
@@ -488,7 +490,7 @@ public static class FastagDisplay {
     # Process.MainWindowHandle, which can be the single-instance helper);
     # Process.CloseMainWindow (the same message) only when there is none.
     Initialize-Shots
-    $h = [FastagWin]::Main([uint32]$p.Id, 'FASTag')
+    $h = [FastagWin]::FindMain([uint32]$p.Id, 'FASTag')
     $t = [Diagnostics.Stopwatch]::StartNew()
     if ($h -ne [IntPtr]::Zero) {
       $rec.to = "'$([FastagWin]::Title($h))'"
