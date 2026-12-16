@@ -86,7 +86,7 @@ for a in "${archives[@]}"; do
   if [ "$rc" -eq 2 ] || ! [ -s "$R/$n.json" ]; then
     echo "  FAIL $n: validator engine failure (exit $rc)"; cat "$R/$n.txt"; fail=1; continue
   fi
-  if [ "$rc" -gt 2 ]; then   # (128 + N: killed by signal N, e.g. 134 for an abort)
+  if [ "$rc" -gt 2 ]; then   # (POSIX: 128 + N, killed by signal N, 134 for an abort; Windows crashes give other codes)
     echo "  FAIL $n: the validator exited $rc after writing its report"; tail -3 "$R/$n.txt"; fail=1; continue
   fi
   if grep -q '"profile_resolution"' "$R/$n.json"; then
