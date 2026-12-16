@@ -1,0 +1,102 @@
+{
+  "accession" : "PXD068487",
+  "title" : "SILAC-iPOND analysis of WT vs ATRX KO eHAP cells ± HU",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Mutations in the ATRX chromatin remodeller predispose to a developmental genetic disorder and cancer, but how ATRX safeguards genome and telomere stability remains unresolved. Here, we uncover critical dependencies for the CTC1-STN1-TEN1 (CST) complex and RAD9A-HUS1-RAD1 (9-1-1) clamp in ATRX deficient cells. ATRX:CST synthetic lethality manifests following accumulation of telomeric G-rich ssDNA, which results in telomere loss and cell death. Conversely, we attribute ATRX:9-1-1 synthetic lethality to genome-wide ssDNA lesions, which compromise DNA replication. We further show that ATRX suppresses DNA damage during replication stress by counteracting the activity of the FAM111A protease. We demonstrate that roles of ATRX in telomere maintenance and replication are genetically separable, requiring its ATPase activity and PIP-box, respectively. We also show that such roles protecting genome stability are largely independent of the ATRX-DAXX interaction. Collectively, our data show that functions of ATRX in suppressing toxic ssDNA lesions are context-dependent and are key to global DNA replication and telomere integrity.",
+  "sampleProcessingProtocol" : "SILAC Labelling eHAP cells were grown in IMDM for SILAC (Thermo Fisher Scientific) supplemented with 10% (v/v) SILAC dialyzed FBS (Gemini Biosciences) and 1% penicillin/streptomycin. Cells designated as “heavy” were cultured in media supplemented with L-Lysine (13C6/15N2), L-Arginine (13C6/15N4) (both from Cambridge Isotope Laboratories) and L-Proline, while cells designated as “light” were cultured in media supplemented with unlabelled L-Lysine, L-Arginine and L-Proline. Cells were passaged for at least 10-12 population doublings, where a labelling efficiency test was performed to confirm label incorporation.   iPOND Asynchronous eHAP WT and ATRXKO cultures were pulsed with 10 uM EdU for 10 min. For HU chase, cells were pulsed with 10 uM EdU for 10 min, washed once in pre-equilibrated chase medium, and treated with 0.5 mM HU for 60 min. For thymidine chase, cells were pulsed with 10 uM EdU for 10 min, washed once in pre-equilibrated chase medium, and treated with 10 uM thymidine for 60 min. Cells were immediately crosslinked with 1% formaldehyde in PBS for 20 min at RT, quenched for 20 min with 0.125 M glycine in PBS, collected by scraping, and washed three times in cold PBS. For SILAC, heavy and light cells were pooled 1:1 at this stage. Pellets were resuspended in 10 mL permeabilization buffer (0.25% (v/v) Triton X-100 in PBS), incubated at RT for 30 min, and spun at 1000g for 5 min. The pellets were washed in 10 mL 0.5% (w/v) BSA in PBS, spun at 1000g for 5 min and resuspended in Click Reaction cocktail (in a total volume of 5 mL in PBS: 10 uM biotin azide, 10 mM sodium ascorbate, 2 mM CuSO4), incubated for 2 hours at RT. The pellets were then washed in 0.5% (w/v) BSA in PBS, spun at 1000g for 5 min, resuspended in 700 uL Nuclear Lysis buffer (10 mM Tris-Cl pH 8.0, 1 mM EDTA, 0.5 mM EGTA, 1% Triton X-100, 0.1% sodium deoxycholate, 0.1% SDS, 140 mM NaCl, 1X phosphatase (PhosSTOP, Roche) and protease (cOmplete, EDTA-free, Roche) inhibitor mixes), incubated on ice for 15 min, sonicated in a Bioruptor Pico instrument (Diagenode) for a total of 25 cycles (30’’on/off) and spun in a microcentrifuge at maximum speed for 10 min. Lysate was diluted 1:1 with cold PBS and subjected to pull-down with 50 uL Sera-Mag SpeedBeads Neutravidin-Coated Magnetic Particles (Cytiva) overnight at 4°C. Beads were washed four times with Lysis buffer, eluted for 20 min at 95°C in 2X NuPAGE LDS sample buffer (Invitrogen) and 2% 2-mercaptoethanol (Sigma), and eluate was run 3 cm into a 10% NuPAGE Bis-Tris gel (Invitrogen) for mass spectrometry analysis.\n\nSILAC mixes are the following: \n\nMix 1: Non-challenged fork, WT (Light K0R0) : ATRXKO (Heavy K8R10)\n\nMix 2: Non-challenged fork, WT (Heavy K8R10) : ATRXKO (Light K0R0)\n\nMix 3: HU-challenged fork, WT (Light K0R0) : ATRXKO (Heavy K8R10)\n\nMix 4: HU-challenged fork, WT (Heavy K8R10) : ATRXKO (Light K0R0)\n\nMix 5: Non-challenged chase chromatin, WT (Light K0R0) : ATRXKO (Heavy K8R10)\n\nMix 6: Non-challenged chase chromatin, WT (Heavy K8R10) : ATRXKO (Light K0R0)\n",
+  "dataProcessingProtocol" : "Raw files generated from Orbitrap Fusion Lumos were processed in MaxQuant Version 1.6.17.0, Perseus Version 1.4.0.2",
+  "projectTags" : [ ],
+  "keywords" : [ "" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-09-18",
+  "publicationDate" : "2026-05-19",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Sandra",
+    "lastName" : "Segura-Bayona",
+    "identifier" : "1000006968",
+    "affiliation" : "The Francis Crick Institute",
+    "email" : "sandra.segura-bayona@crick.ac.uk",
+    "country" : "United Kingdom",
+    "orcid" : "0000-0001-7788-9889",
+    "name" : "Sandra Segura-Bayona",
+    "id" : "1000006968"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Simon",
+    "lastName" : "Boulton",
+    "identifier" : "3273165",
+    "affiliation" : "Simon J. Boulton FMedSci FRS Principal Group Leader The Francis Crick Institute Midland Road London, NW1 1AT, UK.",
+    "email" : "simon.boulton@crick.ac.uk",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Simon Boulton",
+    "id" : "3273165"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002732",
+    "name" : "Orbitrap Fusion Lumos"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "United Kingdom" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Segura-Bayona S, Maric M, Takaki T, Manova Z, Stanage TH, Idilli AI, Li S, Hewitt G, Machour FE, Millar R, Adamowicz M, Low RRJ, Ruis P, Azeroglu B, Fallesen T, Patel H, Howell S, Kotsantis P, Howell M, Boulton SJ. Distinct ATRX functions cooperate with 9-1-1 and CST complexes to safeguard replication and telomere integrity. Nat Struct Mol Biol. 2026 33(7):1037-1050",
+    "pubmedID" : 42380617,
+    "doi" : "10.1038/s41594-026-01827-2"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002864",
+    "name" : "No PTMs are included in the dataset"
+  } ],
+  "totalFileDownloads" : 0
+}

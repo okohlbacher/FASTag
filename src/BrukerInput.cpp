@@ -273,6 +273,38 @@ namespace FASTag::Bruker
 
   LoadStats loadMs2(const std::string& path, PeakMap& exp) { return load(path, exp, 0); }
 
+  std::size_t streamMs1(const std::string& path_in, const std::function<void(const MSSpectrum&)>& sink)
+  {
+#ifdef WITH_OPENTIMS
+    struct Consumer : Interfaces::IMSDataConsumer
+    {
+      const std::function<void(const MSSpectrum&)>* sink = nullptr;
+      std::size_t n = 0;
+      void consumeSpectrum(SpectrumType& s) override
+      {
+        if (s.getMSLevel() != 1) return;
+        ++n;
+        (*sink)(s);
+      }
+      void consumeChromatogram(ChromatogramType&) override {}
+      void setExpectedSize(size_t, size_t) override {}
+      void setExperimentalSettings(const ExperimentalSettings&) override {}
+    } consumer;
+    consumer.sink = &sink;
+    BrukerTimsFile reader;
+    reader.setLogType(ProgressLogger::NONE);
+    BrukerTimsFile::Config c;
+    c.load_ms1 = true;
+    c.load_ms2 = false;  // MS1 only: the MS2 frames are neither decoded nor kept
+    reader.transform(normalizePath(path_in), &consumer, c);
+    return consumer.n;
+#else
+    static_cast<void>(path_in);
+    static_cast<void>(sink);
+    throw Exception::NotImplemented(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION);
+#endif
+  }
+
   LoadStats loadMs2Head(const std::string& path, PeakMap& exp, std::uint32_t max_frames)
   {
     return load(path, exp, std::max<std::uint32_t>(1, max_frames));

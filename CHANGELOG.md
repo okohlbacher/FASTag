@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **SILAC v6 candidate, development only (`FASTAG_LABEL_FORMAT=5`).** With `-label_out` and the environment variable
+  `FASTAG_LABEL_FORMAT=5`, the label report gets the SILAC sections that 1.21 removed (`route`, `silac2`, `ms1pair`)
+  after its usual rows, and a run section `silac5`: the MS1-pair call of 1.20's `-label_format 4` with two changes.
+  The y1 check of a pair reads only MS2 measured at high resolution (an ion-trap MS2 does not vote) and counts an MS2
+  of the heavy form that shows both y1 ions as confirming; and an MS1-pair call needs the median mass shift of the
+  pairs it counts (for Arg6 without the heavy-proline pairs) within 2 mDa of the label's mass. Not validated: a
+  preregistered held-out test decides whether any of it becomes an option or a default. Not an option and not in the
+  desktop app; the variable may change or go without notice. Any other value is ignored with a warning, and so is the
+  variable without `-label_out`. Without the variable every output is byte-identical to 1.23.2: checked against a
+  build of main on 372 development runs (tags, label report, exit code, logs) and on 14 of them with every output
+  option, and by the baseline and score identity tests on the test fixtures (doc/DESIGN-digest.md, "Label report
+  format 5").
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in

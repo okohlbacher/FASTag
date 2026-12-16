@@ -1,0 +1,135 @@
+{
+  "accession" : "PXD082146",
+  "title" : "Legionella effector RavH is a tandem WH2-like domain-containing PI(3)P-dependent actin nucleator",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "To decipher the mechanisms by which RavH modulates F-actin structures, we performed an affinity purification based SILAC (Stable Isotope Labeling with Amino Acids in Cell Culture) coupled mass spectrometry (MS)toidentify RavH-associated proteins. Cells expressing GFP-RavH or GFP alone were subjected to GFP immunoprecipitation, followed by quantitative MS analysis. We found that beta-actin was highly enriched when GFP-RavH was used as bait.",
+  "sampleProcessingProtocol" : "HEK293T cells were cultured in SILAC media containing either light or heavy isotopic forms of lysine and arginine and transfected with GFP or GFP tagged RavH, respectively. After labeling, cells were lysed and GFP-tagged proteins were immunoprecipitated using GFP nanobody conjugated resin (BioRad, Affi-Gel 10 Media, cat. no.1536099). Immunoprecipates were eluted using cold elution buffer (100mM Tris-HCl pH 8.0, 1% SDS) for downstream processing. The eluted proteins were reduced with 10 mM DTT, and then light- and heavy-labeled samples were combined at 1:1 ratio prior to alkylation with 25 mM iodoacetamide. The proteins were then digested using Trypsin Gold (Promega, cat. no. V5280). SILAC peptides were desalted using Sep-Pak C18 resin (Waters, cat. no. WAT054945). Acquired samples were analyzed on a ThermoFisher Q-Exactive HF mass spectrometer using a homemade C18 capillary column.",
+  "dataProcessingProtocol" : "Raw MS/MS spectral matches were then identified using a human Uniprot proteome database and the Trans Proteomic Pipeline package (v7.2) with spectral data files searched through the Comet search engine. Search parameters included a semi-tryptic digest with 10 ppm mass tolerance and differential modifications of 8.0142 Daltons for lysine, and 10.00827 Daltons for heavy arginine. Identified peptides were then quantified using Xpress, filtered using a PeptideProphet score of 0.9 corresponding to a false discovery rate of 1%.",
+  "projectTags" : [ ],
+  "keywords" : [ "Human", "Silac", "Ip", "Legionella" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-08-04",
+  "publicationDate" : "2026-08-14",
+  "submitters" : [ {
+    "title" : "Mr",
+    "firstName" : "Mateusz",
+    "lastName" : "Wagner",
+    "identifier" : "3319902",
+    "affiliation" : "Weill Institute for Cell and Molecular Biology;\nBiochemistry, Molecular and Cell Biology;\nCornell University",
+    "email" : "mmw249@cornell.edu",
+    "country" : "United States",
+    "orcid" : "https://orcid.org/0000-0002-4323-8516",
+    "name" : "Mateusz Wagner",
+    "id" : "3319902"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Yuxin",
+    "lastName" : "Mao",
+    "identifier" : "3527108",
+    "affiliation" : "Weill Institute for Cell and Molecular Biology. Department of Molecular Biology and Genetics, Cornell University, Ithaca, NY 14853, USA",
+    "email" : "ym253@cornell.edu",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Yuxin Mao",
+    "id" : "3527108"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002523",
+    "name" : "Q Exactive HF"
+  } ],
+  "softwares" : [ ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000433",
+    "name" : "Affinity purification coupled with mass spectrometry proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "United States" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    }, {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000002",
+      "name" : "permanent cell line cell"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000002",
+    "name" : "Permanent cell line cell"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Zhang Q, Kudryashova E, Sanford E, Wagner MM, Minelli ME, Smolka MB, Kudryashov DS, Mao Y. &lt;i&gt;Legionella&lt;/i&gt; effector RavH is a tandem WH2-like domain-containing PI(3)P-dependent actin nucleator. Life Sci Alliance. 2026 9(10):e202603675",
+    "pubmedID" : 42608158,
+    "doi" : "10.26508/lsa.202603675"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00582",
+    "name" : "6x(13)C",
+    "value" : "2x(15)N labeled L-lysine"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00587",
+    "name" : "6x(13)C",
+    "value" : "4x(15)N labeled L-arginine"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 0
+}

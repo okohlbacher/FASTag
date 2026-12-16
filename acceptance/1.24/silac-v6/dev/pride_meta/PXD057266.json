@@ -1,0 +1,136 @@
+{
+  "accession" : "PXD057266",
+  "title" : "SysQuan: repurposing SILAC mice for affordable absolute quantitation of the human proteome",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Relative quantitation, used by most MS-based proteomics laboratories to determine protein fold-changes, requires that samples are processed and analyzed together to enable best comparability through minimizing batch differences. This limits the detection of subtle but relevant changes in heterogeneous samples and the adoption of MS-based proteomics in population-wide studies. Absolute quantitation (AbsQuan) of protein concentrations circumvents these limitations and enables comparison of data across laboratories, studies, and over time. However, the high cost of the essential stable isotope labeled (SIL) standards prevents widespread access and limits the number of quantifiable proteins. SysQuan repurposes SILAC mouse tissues/biofluids as system-wide internal standards for matched human samples to enable AbsQuan of theoretically >2/3 of the human proteome using 132k shared tryptic peptides. We demonstrate that SysQuan enables quantifying 70% and 31% of the largest liver and plasma reference proteomes, respectively. We exemplify for 14 metabolic proteins that abundant SIL mouse tissues enable cost-effective reverse AbsQuan in – theoretically 1000s of – human samples. Moreover, 10,000s of light/heavy doublets in untargeted SysQuan datasets enable unique post-acquisition AbsQuan. SysQuan empowers researchers to replace relative quantitation with affordable AbsQuan at scale, making data comparable across labs, diseases and tissues, thus enabling completely novel study designs, and transforming the use of data repositories.",
+  "sampleProcessingProtocol" : "Plasma sample preparation Human and mouse plasma samples were depleted of the top 14 most abundant plasma proteins using High Select Top14 abundant protein depletion columns (Thermo Fisher Scientific), in order to reduce the dynamic range of the plasma proteome and maximize the depth of proteome coverage. Depleted mouse and human plasma samples were pooled 1:1 and subsequently diluted in protein denaturation buffer (5% SDS, 100 mM TRIS pH 8.5, 10 mM TCEP) and heated to 60°C for 30 minutes. Proteins were reduced in 10 mM tris(2-carboxyethyl)phosphine) (TCEP), alkylated with 20 mM iodoacetamide (IAA), and digested with trypsin (Sigma) at a 1:10 enzyme:substrate ratio (approximately 5 µg of trypsin to 50 µg of depleted plasma protein) at 37°C for 16 hours using S-TRAP micro cartridges (Protifi LLC). Proteolysis was stopped with formic acid (FA; 0.5% v/v) and the resulting tryptic peptides were lyophilized to dryness prior to offline fractionation (detailed below).  Liver tissue homogenization  Human (JGH) and mouse (Silantes) fresh-frozen liver samples were cryohomogenized using a prechilled (liquid nitrogen) mortar-and-hammer pestle. Homogenates were transferred to protein low-binding Eppendorf tubes containing protein extraction buffer (5% SDS, 100 mM TRIS pH 8.5, 10 mM TCEP) and subjected to probe-based ultrasonication (Thermo Sonic Dismembrator) and heating to 95°C for 10 minutes. Liver lysates were clarified by centrifugation (21000 x g, 5 minutes) and approximately 5% of the sample was reserved for protein concentration determination by bicinchonic acid assay (Thermo/Pierce). The remaining tissue samples were reduced and alkylated with 10 mM TCEP and 40 mM IAA, respectively, and the equivalent of 200 µg of liver lysate was digested with trypsin (Sigma) at a 1:10 enzyme:substrate ratio at 37°C for 16 hours using S-TRAP micro cartridges (Protifi LLC). Proteolysis was stopped with formic acid (0.5% v/v) and resulting tryptic peptides were lyophilized to dryness prior to offline fractionation (100 µg). Because protein yields were similar, the liver lysates were combined volumetrically prior to offline high pH fractionation and subsequent LC-MS/MS analysis. Offline high pH reversed-phase fractionation. To further increase the depth of coverage, we performed offline high-pH fractionation using an Agilent 1290 fraction collection system. Peptides were separated using a Waters XBridge peptide C18 column (2.1 x 150 mm, 2.1 µm particle) and peptides were separated using a binary gradient of (a) 10 mM ammonium formate (pH 10) and (b) acetonitrile with 10 mM ammonium formate (ACN) from 0% to 80% B over 48 minutes at flow rate of 400 μL/min with fractions collected every 30 seconds. Fractions from every 48th sample (i.e., 1+49, 2+50, 3+51, etc.) were pooled and vacuum concentrated.  LC-MS/MS. Fractions from offline high-pH separation were reconstituted in 0.1% formic acid and analyzed by data-dependent acquisition (DDA) using an EvoSep One LC system (30SPD, EV1137 column at 45°C) coupled to a Bruker timsTOF HT mass spectrometer. Briefly, samples were acquired in DDA mode using 10 parallel accumulation serial fragmentation (PASEF) ramps scanning between 100 – 1700 m/z (method cycle time was approximately 1.1 seconds). The capillary voltage was set to 1.6 kV.  +2 and +3 charged peptides were selected based on their ion mobility values (0.6 – 1.6 1/k0). Precursors selected for ms/ms were dynamically excluded for 0.4 minutes.",
+  "dataProcessingProtocol" : "Data processing and analysis, untargeted For each individual sample set (plasma, liver McGill, liver UofM) all raw data was searched using MSFragger embedded within the Fragpipe (v21.1) interface (https://fragpipe.nesvilab.org/). Data was searched against the canonical human proteome downloaded from UniProtKB (UP000005640, downloaded May 2024 containing 20,467 protein sequences). The FASTA file was supplemented with reverse decoy sequences and common contaminants using Fragpipe. Searches were performed using default settings with labeled Lys (K+6. 020129 Da) set as a variable modification and including precursor quantitation based on SILAC with the following label types: light (K+0) and heavy (K+6.020129). Peptide and protein false discovery rates were set to ≤ 1%. Further processing and figure generation was performed in R using standard analysis and plotting functions.   AbsQuan of metabolomic pathway proteins S-TRAP-digests of light human and SIL mouse liver were mixed 1:1 (w/w) based on BCA protein concentrations. A calibration curve was generated with 0.1, 1, 10, 100, 1000 fmol, each, of the NAT peptides for the 14 target proteins ACO1, ASS1, COX7C, DLAT, GAPDH, GOT1, HADH, NDUFA4, NDUFS4, NDUFV1, NDUFV2, SLC25A3, SUCLA2, SUCLG1 (see also table 1) in constant SIL mouse liver background. Next, human/mouse liver mix and the calibration curve were measured by LC-MRM on an Agilent 6495C mass spectrometer on-line coupled to an Agilent 1290 HPLC. Peptides were separated on an Agilent Zorbax Eclipse Plus RP-UHPLC column (2.1 x 150 mm, 1.8 µm) using a 47-min binary gradient (A: 0.1% FA; B: 100% ACN) ramping from 2-7% B in 2 min, 7%-27.6% B in 43 min, and 27.6-80% B in 2 min. A total of 930 MRM transitions were acquired for the 14 light and 14 SIL peptides using dynamic MRM and 2-min retention time windows, with minimum and maximum dwell times of 1.62 ms and 71.85 ms, respectively; the maximum cycle time was 555.59 ms (see supplemental table 1). Data was analyzed using Skyline. Calibration curves were used to calculate target analyte concentrations (fmol analyte / µg of liver tissue) in the human liver sample for a given light:heavy peak area ratio",
+  "projectTags" : [ ],
+  "keywords" : [ "Proteomics", "Silac", "Stable isotope", "Targeted proteomics", "Absolute quantitation" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2024-10-28",
+  "publicationDate" : "2025-06-15",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Vincent",
+    "lastName" : "Richard",
+    "identifier" : "145770125",
+    "affiliation" : "Lady Davis Institute for Medical Research, Jewish General Hospital, McGill University",
+    "email" : "vincentroyrichard@gmail.com",
+    "country" : "Canada",
+    "orcid" : "0000-0001-7224-1290",
+    "name" : "Vincent Richard",
+    "id" : "145770125"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Christoph H.",
+    "lastName" : "Borchers",
+    "identifier" : "3041146",
+    "affiliation" : "Segal Cancer Proteomics Centre, Jewish General Hospital, Montreal, QC, Canada Gerald Bronfman Department of Oncology, Jewish GeneraHospital, Montreal, QC, Canada  Division of Experimental Medicine, McGill University, Montreal, QC, Canada  Department of Pathology, McGill University, Montreal, QC, Canada",
+    "email" : "christoph.borchers@mcgill.ca",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Christoph H. Borchers",
+    "id" : "3041146"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003404",
+    "name" : "timsTOF HT"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003429",
+    "name" : "FragPipe"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "Canada" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000759",
+      "name" : "liver"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:10090",
+      "name" : "Mus musculus (Mouse)"
+    }, {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:10090",
+    "name" : "Mus musculus (mouse)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000759",
+    "name" : "Liver"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Mohammed Y, Richard VR, Reyes Madlangsakay MI, Lao Y, Spicer V, Popp R, Gaither C, Hennecken L, Kleinekofort W, Zahedi RP, Borchers CH. SysQuan: Repurposing SILAC Mice for the Cost-Effective Absolute Quantitation of the Human Proteome. Mol Cell Proteomics. 2025 24(6):100974",
+    "pubmedID" : 40254065,
+    "doi" : "10.1016/j.mcpro.2025.100974"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00544",
+    "name" : "6x(13)C labeled residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 694,
+  "botCount" : 411,
+  "hubCount" : 273,
+  "organicCount" : 10
+}

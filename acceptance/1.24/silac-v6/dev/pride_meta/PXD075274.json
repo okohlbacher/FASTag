@@ -1,0 +1,116 @@
+{
+  "accession" : "PXD075274",
+  "title" : "Widespread Cytoskeletal Engagement of T. brucei KMP11",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "KMP11 is an essential and highly conserved kinetoplastid protein. Using immunofluorescence, ultrastructure expansion microscopy and pulldown experiments, we show that KMP11 localizations in Trypanosoma brucei include the flagellum attachment zone, the paraflagellar rod, the flagellar connector, the microtubule quartet and the central alpha-helical domain of the tripartite attachment complex subunit p197. However, unlike previously reported, KMP11 does not localize to the basal body. Expansion microscopy and pulldown experiments furthermore showed that T. brucei KMP11 also binds to the central domain of T. cruzi p197. The central domains of p197 from the two species do not share a sequence homology but both have a high alpha-helical content. Thus, KMP11 may not bind to a specific peptide but to a common structural element of alpha-helices. KMP11 forms a rod-shaped homodimer which would be consistent with a crosslinking function. Thus, we speculate that KMP11 forms bundles between p197 molecules, and between other cytoskeletal proteins with a high alpha-helical content, offering a unifying model for its widespread localization.",
+  "sampleProcessingProtocol" : "Cells expressing KMP11-myc were grown in SDM80 medium supplemented with either light (12C6/14N) or heavy (13C6/15N) isotopes of arginine (1.1 mM) and lysine (0.4 mM) (Euroisotop), along with 10% dialyzed FCS (BioConcept, Switzerland). To ensure full incorporation of labeled amino acids, cells were cultured in SILAC medium for 5 days. Sixteen hours before harvesting, KMP11-myc expression was induced in either the light or heavy condition. A total of 4 × 10E8 cells were mixed, harvested, and lysed for 15 min on ice in lysis buffer (20 mM Tris-HCl pH 7.4, 0.1 mM EDTA, 100 mM NaCl, 10% glycerol, 1% digitonin, and EDTA-free protease inhibitors (Roche, #04693116001). Lysates were cleared by centrifugation (16,000 × g, 4°C, 15 min), and supernatants were incubated for 1 hour at 4°C with 80 μl anti-myc affinity beads (Roche), pre-washed in wash buffer (lysis buffer containing 0.1% digitonin). After incubation, beads were washed three times with 500 μl wash buffer, and bound proteins were eluted by boiling for 5 min in 0.1% SDS in 60 mM Tris-HCl pH 6.8. Eluates obtained in KMP11 SILAC-IP experiments (n = 3 independent replicates) were loaded onto a 4–12% NuPAGE Bis-Tris gradient gel (Life Technologies). Electrophoresis was stopped after the proteins had migrated about 1 cm into the gel and proteins were stained with colloidal Coomassie blue. The protein-containing regions of the gel were excised and cut into smaller pieces [Dewar et al. 2022, J Biol Chem 298]. Cysteine residues were subsequently reduced with 5 mM TCEP (Thermo Scientific, #77720) and alkylated with 100 mM iodoacetamide (Sigma-Aldrich, #16125), followed by tryptic in-gel digestion as described previously [Peikert et al. 2017, Nat Commun 8]. Tryptic peptides were analyzed by LC-MS on an Orbitrap Elite MS instrument (Thermo Fisher Scientific) as described before [Dewar et al. 2022, J Biol Chem 298].",
+  "dataProcessingProtocol" : "Protein identification and SILAC-based relative quantification were carried out using MaxQuant/Andromeda (version 1.6.5.0). Database searches were conducted against the T. brucei TREU927 proteome downloaded from the TriTryp database (version 8.1). Data analysis was performed with tryptic specificity, allowing up to two missed cleavages. Mass tolerances for precursor and fragment ions were set to 4.5 ppm and 0.5 Da, respectively. Carbamidomethylation of cysteine residues was specified as fixed modification, while N-terminal acetylation and oxidation of methionine were included as variable modifications. Arg10 and Lys8 were defined as heavy labels. Protein identification was based on the assignment of at least one unique peptide of at least seven amino acids. The false discovery rate applied to both lists of peptide and protein identifications was set to 0.01. The feature “requantify” was enabled. Relative protein abundance ratios were determined based on unique peptides and at least one SILAC peptide pair. The mean log10 of normalized +/- Tet (KMP11-myc/Ctrl) ratios was calculated, and p-values were determined using a one-sided Student’s t-test.",
+  "projectTags" : [ ],
+  "keywords" : [ "Trypanosoma brucei", "Proteomics", "Affinity purification-mass spectrometry", "P197", "Silac", "Kmp11" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-03-05",
+  "publicationDate" : "2026-08-17",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Julian",
+    "lastName" : "Bender",
+    "identifier" : "2471970",
+    "affiliation" : "University of Wuerzburg\nChair of Biochemistry II\nAm Hubland\n97074 Würzburg",
+    "email" : "julian.bender@uni-wuerzburg.de",
+    "country" : "Germany",
+    "orcid" : "0000-0003-3316-9999",
+    "name" : "Julian Bender",
+    "id" : "2471970"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Bettina",
+    "lastName" : "Warscheid",
+    "identifier" : "3401112",
+    "affiliation" : "Chair of Biochemistry II, Theodor Boveri-Institute, Biocenter, University of Würzburg, Würzburg, Germany",
+    "email" : "bettina.warscheid@uni-wuerzburg.de",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Bettina Warscheid",
+    "id" : "3401112"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001910",
+    "name" : "LTQ Orbitrap Elite"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000433",
+    "name" : "Affinity purification coupled with mass spectrometry proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "Germany" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:5691",
+      "name" : "Trypanosoma brucei"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:5691",
+    "name" : "Trypanosoma brucei"
+  } ],
+  "organismParts" : [ ],
+  "diseases" : [ ],
+  "references" : [ {
+    "pubmedID" : 0,
+    "doi" : "10.1242/JCS.264898"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00394",
+    "name" : "acetylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 0
+}

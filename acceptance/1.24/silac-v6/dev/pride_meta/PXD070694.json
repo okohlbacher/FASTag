@@ -1,0 +1,118 @@
+{
+  "accession" : "PXD070694",
+  "title" : "Kidney matrix dynamics across the life course",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Chronic kidney disease (CKD) represents a major public health concern and accounts for massive morbidity, mortality, and financial resource. Advanced age is a major risk factor for progressive CKD and is associated with kidney fibrosis. Dysregulated protein turnover is a hallmark of ageing and leads to matrix accumulation and abnormal matrix remodelling. As there are no current effective therapies to prevent or reverse kidney fibrosis, there is an urgent need to understand mechanisms that drive aberrant kidney matrix remodelling that occurs during ageing.  Using our established experimental workflow for global quantification of protein half-lives in the kidney, we pulse-labelled mice with 13C-Lysine and performed deep proteomic profiling across four time-points which spanned the physiological life course of mice. This approach enabled us to define the natural dynamics of protein turnover in the kidney and specifically examine the influence of development and ageing on kidney matrix dynamics.  This study provides novel insights into the mechanisms of matrix deposition during kidney maturation and begins to unravel the influence of physiological ageing on abnormal kidney matrix remodelling and accumulation. We identify several age-related proteolytic cascades which become dysregulated with age. Targeting early fibrotic remodelling of kidney matrix could help ameliorate inflammation and serve as a powerful tool in combating subsequent progression of age-related CKD.",
+  "sampleProcessingProtocol" : "Kidney tissue samples underwent a fractionation protocol to isolate cellular components and enrich for matrix proteins. Samples underwent a series of solubilisation steps to generate a more soluble fraction 1 (F1; cellular compartment) and a matrix-enriched fraction 2 (F2; matrix compartment). 50µg of protein from each sample was prepared in 5% SDS to make a total volume of 50µL, and then acidified using 5µL of 12% H3PO4. 350µL binding buffer (90% methanol, 10% distilled water; 100 mM TEAB) was added and the samples loaded onto an S-Trap plate (ProtiFi) according to the manufacturer’s protocol. Bound proteins were washed in binding buffer and methyl tert-butyl ether (MTBE, Sigma) and digested overnight with 5g of sequencing-grade modified trypsin (Promega) at 37°C. Peptides were eluted from the column with 30% (vol/vol) acetonitrile and 0.1% (vol/vol) formic acid aqueous solution and collected by centrifugation at 4000g for 2 min. After desalting, the peptide samples were dried to completeness by vacuum centrifugation and submitted for analysis by mass spectrometry. Liquid chromatography (LC) separation was performed on a Thermo RSLC system consisting of an NCP3200RS nano pump, WPS3000TPS autosampler and TCC3000RS column. The LC system was coupled to a Thermo Exploris 480 mass spectrometry system via a Thermo Nanospray Flex ion source. Data was acquired in a data-dependent manner in profile mode.",
+  "dataProcessingProtocol" : "Mass spectrometry analysis was carried out using a SILAC 1plex (Lys6) method in Proteome Discoverer (version 2.4) (Thermo Fisher Scientific). Raw spectra data were searched against the mouse Swiss-Prot database using the SEQUEST HT search tool. Identified proteins were required to have a minimum false discovery rate (FDR) of 1% and at least 2 unique peptides.",
+  "projectTags" : [ ],
+  "keywords" : [ "Ecm", "Ageing", "Turnover", "Kidney" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-11-13",
+  "publicationDate" : "2026-05-21",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Anna",
+    "lastName" : "Hoyle",
+    "identifier" : "3331961",
+    "affiliation" : "University of Oxford",
+    "email" : "anna.hoyle@kennedy.ox.ac.uk",
+    "country" : "United Kingdom",
+    "orcid" : "",
+    "name" : "Anna Hoyle",
+    "id" : "3331961"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Rachel",
+    "lastName" : "Lennon",
+    "identifier" : "3317166",
+    "affiliation" : "Manchester Cell-Matrix Centre, Division of Cell-Matrix Biology and Regenerative Medicine, The University of Manchester, UK",
+    "email" : "Rachel.Lennon@manchester.ac.uk",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Rachel Lennon",
+    "id" : "3317166"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003028",
+    "name" : "Orbitrap Exploris 480"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1000650",
+    "name" : "Proteome Discoverer"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "United Kingdom" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000671",
+      "name" : "kidney"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000671",
+    "name" : "Kidney"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "pubmedID" : 0,
+    "doi" : "10.1016/J.MBPLUS.2026.100197"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 0
+}

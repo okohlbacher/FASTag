@@ -1,0 +1,154 @@
+{
+  "accession" : "PXD033811",
+  "title" : "GT-stabiligase N-terminomics technology for capturing proteolytic modifications on human cell surfaces",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Here we introduce a stabiligase technology that directly identifies neo-proteolytic epitopeson the cell surface of human cells using a glycan-tethered, engineered peptide ligase.",
+  "sampleProcessingProtocol" : "Isolated human cells are treated with sodium periodate conditions to enable an aminooxy-stabiligase to become directly tethered to extracellular glycans after a brief incubation. Tethered cells are then treated with a biotinylated peptide ester substrate which stabiligase uses to label cell surface N-termini.",
+  "dataProcessingProtocol" : "All acquired data was searched using PEAKS online Xpro 1.6 (Bioinformatics Solutions Inc.; Ontario, Canada)7. Spectral searches were performed using a custom FASTA-formatted dataset containing Swissprot-reviewed human proteome file with gene ontology localized the plasma membrane (downloaded from Uniprot knowledge database, #entries)8. A precursor mass error tolerance was set to 20 ppm and a fragment mass error tolerance was set at 0.03 ppm. Peptides, ranging from 6 to 45 amino acids in length, were searched in semi-specific tryptic digest mode with a maximum of two missed cleavages. Carbidomethylation (+57.0214 Da) on cysteines was set as a static modification and methionine oxidation (+15.994) was set as a variable modification. N-terminal specific peptides were identified by the N-terminal amino-butyric mass tag (+85.052764). Lastly, peptides were filtered based on a false discovery rate (FDR) of 1%.   SILAC-labeled datasets were also analyzed in PEAKS online Xpro 1.6 with the following alterations. Two additional variable modifications were set to account for the isotopic-labels: 13C(6)15N(2) and 13C(6) 15N(4), quantified peptides were matched between experimental replicates and enrichments were normalized based on total ion chromatograph (TIC). Output PEAKS files contained peptide ratios. If peptides overlapped with the same N-terminal site (i.e., tryptic C-termini, different oxidation), the peptides were grouped together and the average ratio was reported for a given experimental dataset. Across replicates, peptides were removed if observed with high variation (coefficient of variation>0.7) and peptides were quantified if present in two biological replicates. The final N-terminal peptide ratio was then reported as the median log2 fold-change value alongside the shortest N-terminal tryptic peptide sequence.",
+  "projectTags" : [ "Human proteome project" ],
+  "keywords" : [ "Subtiligase protein engineering", "N-terminomics", "Proteolysis" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2022-05-11",
+  "publicationDate" : "2023-06-23",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Kaitlin",
+    "lastName" : "Schaefer",
+    "identifier" : "2495917",
+    "affiliation" : "University of California, San Francisco",
+    "email" : "kaitlin.schaefer@ucsf.edu",
+    "country" : "United States",
+    "orcid" : "0000-0003-4825-1389",
+    "name" : "Kaitlin Schaefer",
+    "id" : "2495917"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Kaitlin",
+    "lastName" : "Schaefer",
+    "identifier" : "2393164",
+    "affiliation" : "Department of Pharmacology, Dr. James Wells Laboratory, University of California,San Francisco",
+    "email" : "kaitlin.schaefer@ucsf.edu",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Kaitlin Schaefer",
+    "id" : "2393164"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003005",
+    "name" : "timsTOF Pro"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000427",
+    "name" : "Top-down proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "United States" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000084",
+      "name" : "T cell"
+    }, {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000066",
+      "name" : "epithelial cell"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000408",
+      "name" : "disease"
+    },
+    "value" : [ {
+      "cvLabel" : "DOID",
+      "accession" : "DOID:1612",
+      "name" : "breast cancer"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000066",
+    "name" : "Epithelial cell"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000084",
+    "name" : "T cell"
+  } ],
+  "diseases" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "DOID",
+    "accession" : "DOID:1612",
+    "name" : "Breast cancer"
+  } ],
+  "references" : [ {
+    "referenceLine" : "Schaefer K, Lui I, Byrnes JR, Kang E, Zhou J, Weeks AM, Wells JA. Direct Identification of Proteolytic Cleavages on Living Cells Using a Glycan-Tethered Peptide Ligase. ACS Cent Sci. 2022 8(10):1447-1456",
+    "pubmedID" : 36313159,
+    "doi" : "10.1021/acscentsci.2c00899"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00544",
+    "name" : "6x(13)C labeled residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 2340,
+  "botCount" : 936,
+  "hubCount" : 1355,
+  "organicCount" : 49,
+  "otherOmicsLinks" : [ "px:PXD017039" ]
+}

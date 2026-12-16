@@ -1,0 +1,125 @@
+{
+  "accession" : "PXD079319",
+  "title" : "Assembly of the catalytic module and the rotor of human ATP synthase Pt V",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Human ATP synthase is a molecular rotary machine bound in inner mitochondrial membranes, built from twenty-eight subunits of seventeen kinds, two encoded in mitochondrial DNA, the remainder in nuclear genes. The machine consists of a rotor and an interacting stator. Turning of the rotor driven by a transmembrane proton motive force effects a cycle of structural changes in the catalytic part of the stator producing three ATP molecules per rotation. Here, to establish how the stator and rotor are assembled, we deleted subunits and known assembly factors from human cells, purified accumulated assembly intermediate complexes and characterized them by gel analysis and mass spectrometry, allowing us to propose pathways of assembly of the rotor and the catalytic F1-module of the stator. These observations provide opportunities for further development by structural analysis of the accumulated intermediates. The compositions of the various assembly intermediates support the view that ATP synthase arose via independent evolution of its three constituent structural components, the catalytic F1-module, the peripheral stalk module and the membrane associated Fo-module.",
+  "sampleProcessingProtocol" : "Relative quantitation of proteins in SILAC samples was performed by mass spectrometric analysis of tryptic and chymotryptic peptide digests of proteins. Duplicate biological experiments (n=2) were performed with reciprocal incorporation of SILAC isotopes. Samples containing complex protein mixtures from mitoplasts or mitochondrial extracts of cells were resolved by SDS-PAGE and each gel lane (2 per sample) excised in 10, 11 or 12 equal sized gel pieces. These gel pieces were digested with either chymotrypsin or trypsin. Alternatively, eluates from affinity purified samples were precipitated with 20x vol. of cold ethanol, then redissolved in buffer containing 50 mm ammonium bicarbonate and proteolyzed with either trypsin or chymotrypsin. All peptide digests were analyzed by LC/MS/MS using a reverse phase nano LC system (Easy nLC1000 (Thermo Scientific) Acclaim PepMap C18 (50 um x 15 cm), an acetonitrile gradient in 0.1% (v/v) formic acid and coupled to a Q-Exactive (plus) mass spectrometer.",
+  "dataProcessingProtocol" : "Relative quantitation of proteins in SILAC samples was performed by mass spectrometric analysis of tryptic and chymotryptic peptide digests of proteins. Peptide mass data were analyzed with MaxQuant version 2.0.1.0, and the integrated Andromeda search engine employing a Uniprot human protein database (January 2021 or January 2022) modified to include mature forms of ATP5IF1, denoted as IF1-M1, -M2 and -M3, with N-terminal residues Phe-25, Gly-26 and Ser-27, respectively and a mature ATP synthase c-subunit. Where required, the protein ratios for the Uniprot entry Q96HJ9 (ATP synthase assembly factor FMC1) were calculated manually with data located in the MaxQuant evidence file, using only peptide ratios for isoform-1 and identified in the expected gel slice(s), and excluding those peptides specific for the larger isoform-2 which also occur in an unrelated entry Q9Y383 (LUC7L2). All manually calculated ratios represent the median of the assigned specific peptide ratios, where MaxQuant ISO-MSMS peptide values were used only if fewer than three peptide ratios were obtained by MULTI-MSMS. Significance B, calculated with a Benjamini-Hochberg correction (p=0.05), was used as the marker of statistical significance",
+  "projectTags" : [ ],
+  "keywords" : [ "Human mitochondria/atp synthase/assembly/f1-module/rotor/lc-msms" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-06-05",
+  "publicationDate" : "2026-06-27",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Ian M.",
+    "lastName" : "Fearnley",
+    "identifier" : "2963942",
+    "affiliation" : "Medical Research Council Mitochondrial Biology Unit\nUniversity of Cambridge",
+    "email" : "imf@mrc-mbu.cam.ac.uk",
+    "country" : "United Kingdom",
+    "orcid" : "0000-0002-8510-1219",
+    "name" : "Ian M. Fearnley",
+    "id" : "2963942"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Prof. John E.",
+    "lastName" : "Walker",
+    "identifier" : "3473201",
+    "affiliation" : "Medical Research Council Mitochondrial Biology Unit, University of Cambridge. U.K.",
+    "email" : "jew30@cam.ac.uk",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Prof. John E. Walker",
+    "id" : "3473201"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001911",
+    "name" : "Q Exactive"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000433",
+    "name" : "Affinity purification coupled with mass spectrometry proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ ],
+  "countries" : [ "United Kingdom" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "He J,Carroll J,Ding S,Li J,Fearnley IM,Walker JE Assembly of the catalytic module and the rotor of human ATP synthase. EMBO J. 2026 Jun 26",
+    "pubmedID" : 42362697,
+    "doi" : "10.1038/s44318-026-00842-9"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 0,
+  "otherOmicsLinks" : [ "px:PXD079310", "pride.project:PXD079310", "pride.project:PXD077924", "px:PXD077960", "pride.project:PXD077889", "px:PXD077889", "pride.project:PXD077960", "px:PXD077924" ]
+}

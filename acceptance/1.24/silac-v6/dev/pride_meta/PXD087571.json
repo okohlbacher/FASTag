@@ -1,0 +1,104 @@
+{
+  "accession" : "PXD087571",
+  "title" : "A dynamic proteomic HECT E3 ligase screen reveals substrate exclusivity and redundancies",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Cells maintain proteostasis through constant purge of proteins, complexes and large assemblies via the ubiquitin proteasome system (UPS). As a catalyst of ubiquitin transfer, E3 ligases determine the fate of their substrates, and to an extent, of the cell. Current approaches in identifying E3-substrate pairs largely overlook the dynamic nature of their interaction and the functional implications on cellular proteostasis. To address this, we incorporated a pSILAC-enabled dynamic proteomics into a knockdown (KD) screen for the HECT E3 ligase family. Our approach resolved the protein-level accumulation dynamics in response to HECT E3 KD and revealed extensive UPS-wide redundancy. Interestingly, our data also revealed compensation amongst E3s, as well as compensation of individual protein synthesis rate, in response to KD-induced accumulation. Statistical, machine learning and network analyses revealed unique functional niches and hierarchy of KD response for individual HECT E3s. As a mechanistic proof of principle, we show compensation along HUWE1, HECTD1 and TRIP12 axis with implications on MCL1 turnover and mitochondrial quality control. Overall, we here provide a high-confidence list of putative HECT E3 substrates and dependencies along with the interaction network that can be explored via an interactive tool. Our analysis framework is adaptable to larger protease screens and may positively inform the targeted protein degradation field towards precise therapeutic targets.",
+  "sampleProcessingProtocol" : "Cell lysis and sample preparation for mass spectrometry: The plates were processed as described in Parmar et al. Briefly, cells were homogenized by heating 95°C followed by multi-horn probe sonication. Lysate was digested in 96-well STrap plates with 0.2 µg of Trypsin+Lys-C (1:1) (Promega V5111 and VA1170), eluted and dried in vacuum concentrator. The eluent was resuspended in 1% Acetonitrile, 0.1% Trifluoracetic acid and cleaned up with C18 plates (Affinisep-AttractSPE microelution μ96W-C18-M.T.1.1) and dried again. The peptides were resuspended in 19µL of 100mM EPPS 5% Acetonitrile for TMTpro labelling. 300 µg of carrier lysates corresponding to light and heavy proteome were processed in the same fashion in STrap mini tube format, cleaned with C18 SepPak cartridges (tC18, 100 mg, Waters), resuspended at the concentration of 0.5µg/µL in 100mM EPPS 5% Acetonitrile and used within TMTpro 18-plex for the screen with channel 126 for as light carrier and channel 135N as heavy carrier. TMT-labelling and high pH fractionation: TMT label annotation for each plex is described in table.S1 and labelled as described in Parmar et al. Briefly, 5mg dried TMTpro stocks were resuspended in 100% Acetonitrile and 1 µL was added to 19µL peptides and incubated at 24°C for 1 h followed by addition of 5 µL of 0.5% and incubated at RT for 15 mins hydroxylamine to quench the TMT-labelling. Labeling check was performed by pooling 1 µL of each TMTpro-channel for each of the 10-plexes, analysed by LC-MS and pooling volumes were adjusted to normalized median peptide intensities across all channels. The pooled TMTpro plexes were acidified and cleaned with C18 SepPak (tC18, 50 mg, Waters), dried and resuspended in 5% Acetonitrile 5mM Ammonium bicarbonate at the concentration of 1.5 µg/µL for high-pH fractionation. 45µg of the TMTpro labelled peptides were loaded on to C18 column (XSelect CSH, 1 mm × 150 mm, 3.5 µm particle size; Waters SKU186005251) on-line with Ultimate 3000 HPLC system (Thermo Fisher Scientific) and eluted with a multistep gradient from 3-60% of 5 mM ammonium bicarbonate in 80% acetonitrile over 65 min at a flow rate of 30 µL/min. Eluting peptides were collected every 43 seconds into a total of 96 fractions and concatenated into 24 fractions. Pooled fractions were dried in a vacuum concentrator and resuspended in 2% acetonitrile 0.1% trifluoroacetic acid for LC-MS analysis.  Data acquisition: pSILAC-TMTpro data was acquired on Orbitrap Ascend online with Vanquish Neo (Thermo Fischer Scientific) in SPS-MS3 mode enabled by target mass difference node and real-time search. Briefly, 400 ng of each peptides fraction was separated over a 120 min gradient (7-25% Solvent B ramp in 90 min, followed by 40% in 30 min and 60% Solvent B in 5 min) on in-house packed 35 cm fused-silica column (75 µm inner diameter) packed with 1.9 µm Reprosil-Pur C18 particles (Dr. Maisch r119.b9.). MS1 scan was acquired in orbitrap at 120,000 resolution, 350-1400 m/z scan range and AGC of 4e5 with selection for charge states 2-5, dynamic exclusion of 90 seconds and selected for target mass difference for SILAC isotopes. MS2 was acquired in iontrap at Turbo setting with isolation window on 0.7 Th, AGC of 2.5e4 and collision induced dissociation fragmentation at 35%. Scan were then passed through real-time search29 node for triggering synchronous precursor selection with TMTpro on peptide N-terminus and lysine as fixed modifications and Methionine oxidation, Lysine (+8.0141) and Arginine (+10.0082) as variable modification, XCorr cut-off of 1 and deltaCn 0.1 at 10 ppm. Filtered precursors were selected for MS3 in orbitrap at 45,000 resolution at AGC 7.5e4 and high-energy collision energy of 50%.",
+  "dataProcessingProtocol" : "pSILAC-TMTpro data was analyzed with Proteome Discoverer (version 2.4). The data was searched against human proteome (Uniprot release 2023_05) and contaminants database (cRAPome) with precursors mass tolerance of 10ppm and MS2 mass tolerance of 0.6Da and MS3 reporter quantities were corrected for TMTpro batch correction factors from the manufacturer. Resulting PSMs files were filtered for high confidence, contaminants, median normalized and separated by isotope labelling with DynaTMT. PSMs with <5 s/n mean ratio were removed and remaining psms rolled up to isotopically distinct peptides. Protein level fold changes were calculated for light and heavy proteins individually using PBLMM.",
+  "projectTags" : [ ],
+  "keywords" : [ "Tmtpro", "Psilac", "Proteomisc screen", "Psilac-tmt", "Hect e3" ],
+  "doi" : "10.6019/PXD087571",
+  "submissionType" : "COMPLETE",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-11-17",
+  "publicationDate" : "2026-11-23",
+  "submitters" : [ {
+    "title" : "Professor",
+    "firstName" : "Christian",
+    "lastName" : "Münch",
+    "identifier" : "2491903",
+    "affiliation" : "Goethe University Frankfurt",
+    "email" : "ch.muench@em.uni-frankfurt.de",
+    "country" : "Germany",
+    "orcid" : "0000-0003-3832-090X",
+    "name" : "Christian Münch",
+    "id" : "2491903"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Christian",
+    "lastName" : "Münch",
+    "identifier" : "3671105",
+    "affiliation" : "Institute of Molecular Systems Medicine Goethe University Frankfurt",
+    "email" : "ch.muench@em.uni-frankfurt.de",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Christian Münch",
+    "id" : "3671105"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003356",
+    "name" : "Orbitrap Ascend"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1000650",
+    "name" : "Proteome Discoverer"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000669",
+    "name" : "TMT18PLEX"
+  } ],
+  "countries" : [ "Germany" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NCBITAXON",
+      "accession" : "NCBITaxon:9606",
+      "name" : "Homo sapiens"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NCBITAXON",
+    "accession" : "NCBITaxon:9606",
+    "name" : "Homo sapiens"
+  } ],
+  "organismParts" : [ ],
+  "diseases" : [ ],
+  "references" : [ ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:4",
+    "name" : "Carbamidomethyl"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:35",
+    "name" : "Oxidation"
+  } ],
+  "totalFileDownloads" : 0,
+  "otherOmicsLinks" : [ "pride.project:PXD086047" ]
+}

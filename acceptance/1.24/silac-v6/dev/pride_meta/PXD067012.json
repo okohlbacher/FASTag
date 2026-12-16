@@ -1,0 +1,131 @@
+{
+  "accession" : "PXD067012",
+  "title" : "Nascent proteome analysis of LN229 cells with Trp-starvation",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Nascent proteome analysis of LN229 cells grown in tryptophan (Trp) depleted or standard cell culture medium for 10h",
+  "sampleProcessingProtocol" : "Samples were prepared using a semi-automated click-chemistry based enrichment protocol for the purification of SILAC and AHA-labelled newly synthesized proteins (https://www.nature.com/articles/s41467-023-43919-3). LC-MS measurements were performed using an EASY-nLC 1200 coupled to an Orbitrap Fusion Tribrid mass spectrometer, operated in data-dependent mode.",
+  "dataProcessingProtocol" : "Raw files were processed using MaxQuant (Version 2.0.3)",
+  "projectTags" : [ ],
+  "keywords" : [ "Trp-starvation", "Silac", "Newly-synthesized proteins", "Quanpa" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-08-06",
+  "publicationDate" : "2025-12-04",
+  "submitters" : [ {
+    "title" : "Ms",
+    "firstName" : "Elena",
+    "lastName" : "Markeviciute",
+    "identifier" : "3741907",
+    "affiliation" : "DKFZ",
+    "email" : "elena.markeviciute@yahoo.com",
+    "country" : "Germany",
+    "orcid" : "",
+    "name" : "Elena Markeviciute",
+    "id" : "3741907"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Jeroen",
+    "lastName" : "Krijgsveld",
+    "identifier" : "3229104",
+    "affiliation" : "German Cancer Research Center (DKFZ), Im Neuenheimer Feld 581, Heidelberg, Germany Heidelberg University, Medical Faculty, Im Neuenheimer Feld 581, Heidelberg, Germany",
+    "email" : "j.krijgsveld@dkfz-heidelberg.de",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Jeroen Krijgsveld",
+    "id" : "3229104"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002416",
+    "name" : "Orbitrap Fusion"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "Germany" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000408",
+      "name" : "disease"
+    },
+    "value" : [ {
+      "cvLabel" : "DOID",
+      "accession" : "DOID:3073",
+      "name" : "brain glioblastoma multiforme"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "DOID",
+    "accession" : "DOID:3073",
+    "name" : "Brain glioblastoma multiforme"
+  } ],
+  "references" : [ {
+    "referenceLine" : "Seifert S, Yanqui-Rivera F, Kühn T, Høyland LE, Borteçen T, Agranovich B, Eckhardt LE, Herdt M, Henneberg A, Panitz V, Hayat F, Migaud M, Poschet G, Abramovich I, Gottlieb E, Krijgsveld J, Ziegler M, Prentzell MT, Opitz CA. A step-by-step guide to performing cancer metabolism research using custom-made media. Life Sci Alliance. 2026 9(2):e202503529",
+    "pubmedID" : 41371957,
+    "doi" : "10.26508/lsa.202503529"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002864",
+    "name" : "No PTMs are included in the dataset"
+  } ],
+  "totalFileDownloads" : 24
+}

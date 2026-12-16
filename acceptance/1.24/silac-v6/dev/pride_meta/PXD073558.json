@@ -1,0 +1,113 @@
+{
+  "accession" : "PXD073558",
+  "title" : "Proteomic analysis of nascent proteins in proximity to DFCP1 using SILAC labeling and APEX2-mediated biotin-streptavidin affinity purification.",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "This study employs a spatial proteomics approach combining APEX2 proximity labeling with SILAC (Stable Isotope Labeling by Amino acids in Cell culture) to map the nascent proteome in the vicinity of DFCP1.",
+  "sampleProcessingProtocol" : "APEX2-DFCP1 expressing cells were incubated in Torin1 containing DMEM consisting of 13C6 15 N2 L-Lysine-2HCl and 13C6 15 N4 L-Arginine-HCl for 30min, before being biotinylated with BP and H2O2, which were lysed with RIPA buffer and followed by streptavidin beads pulldown. For 100% labeling. Cells were incubated in DMEM consisting of 13C6 15 N2 L-Lysine-2HCl and 13C6 15 N4 L-Arginine-HCl and passaged for five doubling events, and the incorporation of heavy amino acids was tested using mass spectrometry analysis. Biotin-streptavidin pulldown samples were prepared for mass spectrometry analysis with an on-bead digestion method. Briefly, a magnetic stand was used to remove liquid from the beads. And beads were resuspended in 9 µL of 20mM Tris-HCl (pH 8) with 1.6 µL of 25mM DTT, then incubated for 30 minutes at room temperature. After adding 1.2 µL of 50mM iodoacetamide and incubate for 10 minutes, 10 µL of 100 ng/µL mass-spec grade trypsin was then added to achieve a final concentration of 45 ng/µL. The mixture was then incubated on the rotator at 37 °C overnight. The next day, the beads were removed with a magnetic stand, and additional 500ng of trypsin was added for 4 hours incubation at 37 °C with gentle vortex. Digestion was stopped with formic acid (F.A.) at a final concentration of 2%. For desalting, Sep-Pak tc18 1cc cartridges were conditioned in 900 µL of 100% acetonitrile (ACN) followed by 300 µL of 50% ACN and 0.5% acetic acid (HAcO). Cartridges were then equilibrated with 900 µL of 0.1% trifluoroacetic acid (TFA). Samples were adjusted to a final concentration of 0.4% TFA, passed through the cartridges, desalting with 900 µL of 0.1% TFA, and washing with 90 µL of 0.5% HAcO and elution with 500 µL of 50% ACN, 0.5% HAcO.",
+  "dataProcessingProtocol" : "The peak lists of all raw files were processed and analyzed with software MaxQuant (Version 1.6.17.0). against Swissprot protein database of Human (2012, July Release), including commonly observed contaminants. Cysteine carbamidomethylation was selected as a fixed modification; the methionine oxidation (+15.99492 Da), protein N-terminal acetylation. Enzyme specificity was set to trypsin, not allowing for cleavage N-terminal to proline. Up to two missing cleavages of trypsin were allowed. For SILAC labeled samples, Arg10 and Lys8 were chosen as light and heavy labels with Multiplicity 2 for quantification. The precursor ion mass tolerances were 7 ppm, and fragment ion mass tolerance was 0.8 Da for MS/MS spectra. Razor and unique peptides were used for quantitation. FDR was set 0.01 on both protein and peptide level",
+  "projectTags" : [ ],
+  "keywords" : [ "Proximity labeling", "Autophagy", "Apex2", "Silac", "Nascent proteins", "Dfcp1" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-01-26",
+  "publicationDate" : "2026-02-21",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Yunping",
+    "lastName" : "Xue",
+    "identifier" : "1000001899",
+    "affiliation" : "University of Ottawa",
+    "email" : "xirene2018@gmail.com",
+    "country" : "Canada",
+    "orcid" : "",
+    "name" : "Yunping Xue",
+    "id" : "1000001899"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Derrick",
+    "lastName" : "Gibbings",
+    "identifier" : "3381106",
+    "affiliation" : "Department of Cellular and Molecular Medicine, Faculty of Medicine, University of Ottawa, Ottawa, Ontario, Canada.",
+    "email" : "gibbings@uottawa.ca",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Derrick Gibbings",
+    "id" : "3381106"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003028",
+    "name" : "Orbitrap Exploris 480"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "Canada" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Xue Y, O'Connor K, Nalbach K, Savard A, King KE, Russell RC, Behrends C, Gibbings D. Translation in proximity to forming autophagosomes during sustained autophagy. Nat Commun. 2026 17(1):5037",
+    "pubmedID" : 41963349,
+    "doi" : "10.1038/s41467-026-71551-4"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00394",
+    "name" : "acetylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00544",
+    "name" : "6x(13)C labeled residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:01153",
+    "name" : "methylthiolated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 26,
+  "otherOmicsLinks" : [ "geo:GSE319465", "pride.project:PXD073592", "px:PXD073592" ]
+}

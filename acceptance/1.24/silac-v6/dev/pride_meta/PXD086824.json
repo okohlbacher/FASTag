@@ -1,0 +1,182 @@
+{
+  "accession" : "PXD086824",
+  "title" : "Exploring functional protein covariation across single cells using nPOP (nPOP droplet sample preparation v3)",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "Data set for the nPOP article (Leduc, Huffman, Cantlon, Khan and Slavov, Genome Biology 2022, doi:10.1186/s13059-022-02817-5, PMID 36527135; preprint doi:10.1101/2021.04.24.441211). nPOP prepares single cells in nanolitre droplets on a fluorocarbon-coated glass slide. The data set has prioritized SCoPE (pSCoPE) TMTpro data and plexDIA (mTRAQ) data of single monocyte (U-937) and melanoma (WM989) cells, bulk validation samples, SILAC lysis validation samples and TMT labelling efficiency samples. This is a replicate submission to PRIDE of data originally deposited in MassIVE (MSV000089159, doi:10.25345/C5W950S0W). No ProteomeXchange accession was found for MSV000089159 (MassIVE, PROXI and ProteomeCentral, 2026-11-02). The reference list of the article cites MassIVE MSV000089159 (doi:10.25345/C5W950S0W). For the PRIDE upload, the files keep their MassIVE names. The MassIVE parameter file (ccms_parameters/params.xml) is not included. The mzML files are MassIVE-converted peak lists of the RAW files in raw/. The 46 plexDIA RAW files and their DIA-NN results are in the MassIVE update folder updates/2022-08-03_andrewleduc95_eeb12e9d/ and keep this path.",
+  "sampleProcessingProtocol" : "Replicate of MassIVE MSV000089159. No new samples were prepared. Original protocol (Leduc et al., Genome Biol 2022, Methods): Jurkat and U-937 cells were grown in RPMI with 10% FBS (U-937 also in heavy SILAC RPMI with +10 Da Arg and +8 Da Lys), and WM989-A6-G3 melanoma cells in TU2% medium. For nPOP, single cells were dispensed into DMSO droplets on a fluorocarbon-coated glass slide with a cellenONE system, lysed, digested with trypsin and labelled in the droplets. Scheme 1: TMTpro 18-plex with a carrier (126C) and a reference (127N) of mPOP-prepared bulk digest, two unused channels and 14 single cells per set. Scheme 2: mTRAQ 3-plex (d0, d4, d8) for plexDIA without a carrier. Lysis validation: U-937, Jurkat and heavy SILAC U-937 cells lysed with 6 M urea or 90% DMSO and digested with trypsin. Labelling efficiency: monocyte digest and 200 monocytes prepared by nPOP, labelled with TMTpro in DMSO (RAW files AL078 and AL080). Cell cycle fractions: cells sorted by DNA content (G1, S, G2), lysed by mPOP and digested.",
+  "dataProcessingProtocol" : "Replicate of MassIVE MSV000089159. No new analysis was performed. Original acquisition (article Methods): Dionex UltiMate 3000 UHPLC with a 25 cm x 75 um IonOpticks Aurora column at 200 nl/min, first-generation Thermo Q Exactive (all 192 RAW files, confirmed from the RAW headers). DDA: MS1 380-1600 m/z at 70,000, top 7, isolation 0.7 Th with 0.3 Th offset, HCD NCE 33, MS2 at 70,000. pSCoPE: inclusion list from DIA runs of carrier and reference (Spectronaut 15.4 library wAL00186.raw.kit in library/), MaxQuant.Live 2.0.3 with three priority tiers. Search results in this data set: search/Eva_1.zip, search/WallE_1.zip, search/Walle_2.zip and search/Bulk_Correlate_to_SC.zip (MaxQuant 1.6.17.0, Reporter ion MS2 with 18 or 16 reporter channels, trypsin, variable Oxidation (M) and Acetyl (Protein N-term), no fixed carbamidomethylation, PSM and protein FDR 1, FASTA AndrewsnPOP_FASTA_v2.fasta or swissprot_human_20180730.fasta in sequence/); search/Lysis.zip (MaxQuant 1.6.7.0, SILAC multiplicity 2, Arg10 and Lys8; raw files eAL305 to eAL308 of Ratio_Lysis_Rep2 are not in the data set); search/Label_efficiency_check.zip (MaxQuant 1.6.7.0, TMTpro as variable modification on K and peptide N-term; raw files AL0058 and AL079 are not in the data set); search/Dart_ID.zip (DART-ID update of PSM confidence, 135 raw files, of which eAL_DIA is not in the data set); updates/2022-08-03_andrewleduc95_eeb12e9d/search/report_plexDIA_mel_nPOP.tsv (DIA-NN plexDIA, mTRAQ d0/d4/d8 on K and N-term, 46 runs; run wAL_plexMel12 is not in the data set and RAW file wAL_plexMel35 is in the data set but not in the report) with the matrix report.pr_matrix_channels_ms1_extracted.tsv and the library 100x_LibGen_wJD1197_1199.tsv. search/Mon_and_Mel.tsv is a DIA-NN report of the 7 runs wAL00158 to wAL00164, which are not in the MassIVE data set (it is typed OTHER). search/Targeting_List1.txt and Targeting_List2.txt are pSCoPE inclusion lists (typed OTHER). RAW files eAL00204, wAL00196 and wAL186 are in the data set but in no search result.",
+  "projectTags" : [ "Massive", "Replicated" ],
+  "keywords" : [ "Tmtpro", "Pscope", "Npop", "Prioritized acquisition", "Silac", "Mtraq", "Single-cell proteomics", "Cell cycle", "Melanoma", "U-937", "Plexdia" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-11-04",
+  "publicationDate" : "2026-11-04",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Justin",
+    "lastName" : "Sing",
+    "identifier" : "1000010322",
+    "affiliation" : "EMBL-EBI, PRIDE Team",
+    "email" : "sing@ebi.ac.uk",
+    "country" : "United Kingdom",
+    "orcid" : "0000-0003-0386-0092",
+    "name" : "Justin Sing",
+    "id" : "1000010322"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Nikolai",
+    "lastName" : "Slavov",
+    "identifier" : "3611126",
+    "affiliation" : "Northeastern University",
+    "email" : "n.slavov@northeastern.edu",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Nikolai Slavov",
+    "id" : "3611126"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001911",
+    "name" : "Q Exactive"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001327",
+    "name" : "Spectronaut"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003253",
+    "name" : "DIA-NN"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0001036",
+    "name" : "Single-cell proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000450",
+    "name" : "Data-independent acquisition"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000846",
+    "name" : "mTRAQ"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000314",
+    "name" : "TMT"
+  } ],
+  "countries" : [ "United Kingdom" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "pubmedID" : 0,
+    "doi" : "10.1186/S13059-022-02817-5"
+  }, {
+    "referenceLine" : "Leduc A, Huffman RG, Cantlon J, Khan S, Slavov N. Exploring functional protein covariation across single cells using nPOP. Genome Biol. 2022 23(1):261",
+    "pubmedID" : 36527135,
+    "doi" : "10.1186/s13059-022-02817-5"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:889",
+    "name" : "mTRAQ:13C(3)15N(1)"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:259",
+    "name" : "Label:13C(6)15N(2)"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:1302",
+    "name" : "mTRAQ:13C(6)15N(2)"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:2016",
+    "name" : "TMTpro"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:267",
+    "name" : "Label:13C(6)15N(4)"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:35",
+    "name" : "Oxidation"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:1",
+    "name" : "Acetyl"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "UNIMOD",
+    "accession" : "UNIMOD:888",
+    "name" : "mTRAQ"
+  } ],
+  "totalFileDownloads" : 0
+}

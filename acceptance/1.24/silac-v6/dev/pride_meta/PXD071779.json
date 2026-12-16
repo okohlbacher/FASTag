@@ -1,0 +1,138 @@
+{
+  "accession" : "PXD071779",
+  "title" : "Proteomics data re the article \"Condensate corona–nanoparticle complexes transfer functional biomolecules between cells\"",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "We describe ‘nanomaterial-biological hybrid complexes’ composed partly of an engineered nanoparticle core and formed partly by active processes within cells. Thus magnetic nanoparticles are internalized by cells, undergo active biomolecular deposition to form a new overlaid cell-derived corona layer before being re-exported. We analysed the proteome of the nanostructures.",
+  "sampleProcessingProtocol" : "The producer cells are SILAC-adapted. Hence, the nanostructures contain heavy labelled proteins. We magnetically isolated the nanostructures, and lysed by STD or Urea buffer. The proteins were trypsinzed and peptides were on a Dionex™ Ultimate 4000 HPLC system (Thermo Fisher Scientific) coupled to an Orbitrap Fusion™ Tribrid™ Mass Spectrometer (Thermo Fisher Scientific) or on a timsTOF mass spectrometer (Bruker Daltonics) coupled to an Evosep One chromatography system.",
+  "dataProcessingProtocol" : "Proteomic data were analysed using MaxQuant software (version 2.0.1.0) using built-in Andromeda search engine. The uniprot database (UniProt Homo sapiens (Human) [9606]-203800-202201.fasta) was used to retrieve data. The enzyme was set as Trypsin/P (C-terminal to Lys/Arg, excluding Pro) and the max missed cleavages was 2. The precursor tolerance was set as 20 ppm, and the MS/MS tolerance was 0.5 Da. The fixed modification was set as Carbamidomethyl, L-Lys (13C6, 15N2) and L-Arg (13C6, 15N4) or L-Arg (13C6), the variable modifications were set as oxidation(M), deamidation (NQ), acetyl (protein N-term), and the PSM and protein FDR were set as 0.01. Razor and unique peptides were used for protein quantification, and the LFQ and match between runs were true.",
+  "projectTags" : [ ],
+  "keywords" : [ "" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-12-09",
+  "publicationDate" : "2026-04-16",
+  "submitters" : [ {
+    "title" : "Professor",
+    "firstName" : "Yan",
+    "lastName" : "Yan",
+    "identifier" : "1000000111",
+    "affiliation" : "University College Dublin",
+    "email" : "yan.yan@cbni.ucd.ie",
+    "country" : "Ireland",
+    "orcid" : "0000-0003-2938-4063",
+    "name" : "Yan Yan",
+    "id" : "1000000111"
+  } ],
+  "labPIs" : [ {
+    "title" : "Professor",
+    "firstName" : "Kenneth",
+    "lastName" : "Dawson",
+    "identifier" : "3335198",
+    "affiliation" : "Centre for Bionano Interaction, University College dublin",
+    "email" : "kenneth.a.dawson@cbni.ucd.ie",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Kenneth Dawson",
+    "id" : "3335198"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001910",
+    "name" : "LTQ Orbitrap Elite"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002416",
+    "name" : "Orbitrap Fusion"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001541",
+    "name" : "maXis"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000627",
+    "name" : "Data-dependent acquisition"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "Ireland" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000214",
+      "name" : "cell culture"
+    }, {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000002",
+      "name" : "permanent cell line cell"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000002",
+    "name" : "Permanent cell line cell"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000214",
+    "name" : "Cell culture"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "pubmedID" : 0,
+    "doi" : "10.1038/S41563-026-02534-5"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002864",
+    "name" : "No PTMs are included in the dataset"
+  } ],
+  "totalFileDownloads" : 0,
+  "otherOmicsLinks" : [ "arrayexpress:E-MTAB-16398" ]
+}

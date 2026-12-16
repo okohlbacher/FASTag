@@ -1577,7 +1577,9 @@ options and their values.
   every ppm run, failed its held-out test (149/172, 0.866, against the
   threshold 0.922) and was removed in 1.14 (doc/DESIGN-digest.md, "Label call
   minimum"). The SILAC formats of `-label_format` (2, 3 and 4, 1.17-1.20) each
-  failed their held-out test and were removed in 1.21.
+  failed their held-out test and were removed in 1.21. A candidate for the next
+  test is read only under the development variable `FASTAG_LABEL_FORMAT=5`
+  (not an option; doc/DESIGN-digest.md, "Label report format 5").
 - **`-label_discovery_out`** (1.13) was removed in 1.14: it failed its
   held-out tests (see Held-out acceptance).
 - **`-massgap_out`** reads the `-delta_out` histogram (built even when

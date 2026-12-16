@@ -1,0 +1,120 @@
+{
+  "accession" : "PXD066402",
+  "title" : "Collective homeostasis of condensation-prone proteins via their mRNAs",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "The concentration of proteins containing intrinsically disordered regions must be tightly controlled to maintain cellular homeostasis. However, mechanisms for collective control of these proteins, which tend to localise to membraneless condensates, are less understood compared to pathways mediated by membrane-bound organelles. Here we report ‘interstasis’, a homeostatic mechanism in which increased concentration of proteins within RNA-protein condensates induces the sequestration of their own mRNAs. The selectivity of interstatic mRNA capture relies on the structure of the genetic code and conserved codon biases, which ensure that similar multivalent RNA regions encode similar low-complexity domains. For example, arginine-enriched mixed charge domains (R-MCDs) tend to be encoded by repetitive purine-rich sequences in mRNAs. Accumulation of proteins containing R-MCDs increases the cohesion of nuclear speckles, which induces selective capture of purine-rich multivalent mRNAs. The multivalent regions are bound by specific RNA-binding proteins, including TRA2 proteins, which relocalise to speckles upon interstasis to promote selective mRNA capture. CLK-mediated phosphorylation of TRA2 proteins counters their localisation to speckles, thereby modulating interstasis. Thus, the condensation properties of nuclear speckles act as a sensor for interstasis, a collective negative-feedback loop that co-regulates mRNAs of many highly dosage-sensitive genes, which primarily encode nuclear phase-separation prone proteins. Using pulsed Stable Isotope Labelling by Amino acids in Cell culture (pSILAC), we demonstrate that the selective nuclear retention of purine-rich mRNA transcripts upon R-MCD accumulation corresponds with the downregulated translation of the proteins these mRNAs encode.",
+  "sampleProcessingProtocol" : "For pSILAC, mScarlet-PPIGLCD HeLa cells were cultured for 48 hours in lysine/arginine-free DMEM with 10% dialysed FBS, 600 mg/L proline, and 100 mg/L lysine and arginine (‘light’ media). Doxycycline (500 ng/ml) was added for 12 hours before switching to either ‘medium’ (Arg 13C6, Lys 4,4,5,5-D4) or ‘heavy’ (Arg 13C6 15N4, Lys 13C6 15N2) SILAC media for 8 hours. Media was refreshed every 2 hours with doxycycline treatment maintained throughout.     In preparation for mass spectrometry, cells were lysed in 4% SDS/100 mM Tris-HCl (pH 7.5) with protease inhibitors, sonicated, and lysate protein concentrations were determined. Lysates were reduced to a final concentration of 5 mM with DTT (30 min, 56 °C), alkylated with 20 mM IAM (20 min, RT, in the dark), and quenched with 5 mM DTT. Proteins were digested overnight with trypsin (1:100 enzyme-to-substrate ratio) at 37 °C, shaking at 750 rpm. Peptide samples (1 µg on column) were analysed by LC-MS/MS using a U3000 UHPLC NanoLC system for chromatographic separation. Peptides were resolved by reversed phase chromatography on a 75 µm C18 Pepmap column (50 cm length) via a three-step linear gradient comprising of 80% acetonitrile in 0.1% formic acid to elute peptides at a flow rate of 250 nl/min over 120 minutes. Peptides were ionised by electrospray via an Orbitrap Fusion Lumos mass spectrometer. Data was acquired in DDA mode using an Orbitrap-Ion Trap method with a 3 second cycle time between a full MS scan and MS/MS fragmentation by collision-induced dissociation (CID). Orbitrap spectra were collected at 120,000 resolution over an m/z range of 350 - 1600, with an automatic gain control (AGC) of 4.0 x 105 (100%) and maximum injection time of 35 ms. Monoisotropic precursor selection was enabled for charge states +2 to +5 with an intensity threshold of 5 × 10³ to 1 × 1020 and dynamic exclusion of 35 s ± 10 ppm. MS2 precursor ions were isolated in the quadrupole with a mass width filter of 1.6 m/z. Ion trap fragmentation spectra were collected with an AGC target setting of 1.0 x 104 (100%) with a maximum injection time of 35 ms with CID collision energy set at 35%.",
+  "dataProcessingProtocol" : "Raw mass spectrometry data were processed into peak list files using Proteome Discoverer (ThermoScientific; v3.1). The raw data file was processed and searched using the Sequest search algorithm (Eng et al; PMID 24226387) against the Uniprot_Human isoform database (188,476 entries; Sept 2024) concatenated with mScarlet red fluorescent protein (Acc. Q00000). Database searching was performed at a stringency of 1% FDR including a decoy search with precursor ion intensity quantification. Post-translational modifications included carbamidomethylation (C) and variable oxidation (M), SILAC 13C(6) (R) and SILAC 2H(4) (K).",
+  "projectTags" : [ ],
+  "keywords" : [ "Hela", "Psilac", "Mscarlet", "Lcd", "Interstasis", "Human", "Ppig", "Idr", "Nuclear speckle", "Condensate", "Multivalency", "Lc-ms/ms" ],
+  "doi" : "10.6019/PXD066402",
+  "submissionType" : "COMPLETE",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-07-22",
+  "publicationDate" : "2025-07-30",
+  "submitters" : [ {
+    "title" : "Mr",
+    "firstName" : "Steven",
+    "lastName" : "Lynham",
+    "identifier" : "48680143",
+    "affiliation" : "King's College London",
+    "email" : "steven.lynham@kcl.ac.uk",
+    "country" : "United Kingdom",
+    "orcid" : "0000-0003-3756-6430",
+    "name" : "Steven Lynham",
+    "id" : "48680143"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Jurnej",
+    "lastName" : "Ule",
+    "identifier" : "3195131",
+    "affiliation" : "The Francis Crick Institute, London UK Dementia Research Institute at King's College London, UK National Institute of Chemistry, Ljubljana, Slovenia",
+    "email" : "jurnej.ule@kcl.ac.uk",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Jurnej Ule",
+    "id" : "3195131"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002732",
+    "name" : "Orbitrap Fusion Lumos"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1000650",
+    "name" : "Proteome Discoverer"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "United Kingdom" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000567",
+      "name" : "HeLa cell"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000567",
+    "name" : "Hela cell"
+  } ],
+  "diseases" : [ ],
+  "references" : [ {
+    "referenceLine" : "Faraway R, Costello Heaven N, Digby H, Kuret Hodnik K, Rebselj J, Wilkins OG, Chakrabarti AM, Iosub IA, Vadnjal N, Dore R, Knez L, Ameres SL, Plaschka C, Ule J. Collective homeostasis of condensation-prone proteins via their mRNAs. Nature. 2025 647(8090):798-808",
+    "pubmedID" : 40993389,
+    "doi" : "10.1038/s41586-025-09568-w"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 506,
+  "otherOmicsLinks" : [ "arrayexpress:E-MTAB-13330", "arrayexpress:E-MTAB-13331", "arrayexpress:E-MTAB-13329", "arrayexpress:E-MTAB-13328", "arrayexpress:E-MTAB-13304" ]
+}

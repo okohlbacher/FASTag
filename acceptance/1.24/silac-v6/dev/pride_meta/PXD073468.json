@@ -1,0 +1,130 @@
+{
+  "accession" : "PXD073468",
+  "title" : "Evaluation of deep and dynamic proteomic screening strategies at sub-50Hz scan rate and without automation",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "In this study, we systematically evaluate sample preparation strategies, data acquisition modes and data-analysis approaches for both labeled and label-free proteomics, with the explicit goal of maximizing throughput and quantitative depth using Orbitrap-based instruments operating below 50Hz scan rates and without reliance on automation. Here we benchmarked DIA and TMT based acquistion of pSILAC data (2-SILAC and 3-SILAC)on Orbitrap Ascend, Lumos and Q-Exactive HF",
+  "sampleProcessingProtocol" : "Cell culture and treatment: HeLa cells were used for the all the experiments and grown in RPMI 1640 or SILAC RPMI 1640 (Gibco™) supplemented with 10% fetal bovine serum and appropriate amino acid isotopes (Silantes) (for SILAC). For sample preparation optimization, 20,000 HeLa cells/well were seeded in 96-well cell culture plate (Sarstedt) and grown overnight in 100µL of medium. The medium was decanted and adhered cells gently washed 3X with 200µL Phosphate buffer saline (PBS) and frozen with 75µL of lysis buffer (see below). For dynamic proteome with Thapsigargin/DMSO treatment, 20,000 cells/well were seeded in a 96-well plate and grown overnight in 100µL of SILAC Light (K0,R0) medium . Following that, the light medium was decanted, cells rinsed with 200µL PBS once and treated either 1µM Thapsigargin or Dimethyl Sulfoxide (DMSO) in Heavy (K8, R10) medium for 2hrs. The cells were then washed 3X with PBS and one batch (plate) was frozen for 2SILAC experiment in 75µL of lysis buffer. Another plate was further incubated with SILAC intermediate (K4, R6) medium for 2 hrs, rinsed 3X with PBS and frozen in 75µL of lysis buffer for 3SILAC experiment.Sample preparation from 96 well plate cell culture: For STrap, lysis buffer contained 5% Sodium dodecyl sulfate (SDS), 5mM Tris(2-carboxyethyl)phosphine (TCEP), 25mM Chloroacetamide (CAA) and 1X protease inhibitor cocktail (Roche cOmplete™) in 100mM Triethylammonium bicarbonate (TEAB). The plates were thawed by snap heating at 95°C for 10 mins in Thermomixer® C (Eppendorf) and spun at 1500xg. Following that, the samples were sonicated using 8-horn probe sonicator (Qsonica part no.4599) connected to ultrasonic processor (Sonics vibra-cell™ VCX130) at 40% amplitude for 2 mins with 1s on 1s off pulse. The samples were reduced with 1µL of 500mM TCEP and alkylated with 5µl of 500mM CAA, both for 20mins at RT. the samples were acidified with 5µL 25% phosphoric acid, and the lysate was transferred into 1.2mL deepwell plate (Abgene™ AB1127). 700µL of 90% methanol, 100mM TEAB was added to the lysate and loaded onto STrap (ProtiFi) in 2 batches of 390µL and spun at 1500g for 1 min with a 1.2mL deepwell plate underneath. The samples were washed 3X with 200µL 90% methanol, 100mM TEAB (Sigma-Aldrich T7408) by centrifugation at 1500xg for 1 min each. Following that, 0.2µg of trypsin+lys-C mix (1:1) in 125µL of 100mM TEAB was added to the filter and incubated overnight at 37°C over a fresh 1.2mL deep well plate. The digested peptides were eluted from STrap along with 80µL of 100mM TEAB first, then with 80µL of 0.2% Trifluoroacetic acid and lastly with 80µLof 50% Acetonitrile, 0.2% Trifluoroacetic acid. The peptides were dried in speed vac before being resuspended in 100µL of  0.2% Trifluoroacetic acid for C18 clean up. For DIA samples were resuspended in 15-20µL , 500ng was loaded on column and the same 120-mins gradient was used on Q-Exactive HF and Lumos (both online with easynLC 1200) with MS1 and DIA scans acquired at 120K and 30K resolution respectively. TMT-labelling: For dynamic 2SILAC and 3SILAC combined with TMT, the samples were labelled with TMTpro such that all replicates per condition get the same tag (N or C) – DMSO (127N-134N), Thapsigargin (126C-133C).  Dried 5mg TMT stock was resuspended in 250µL of 100% Acetonitrile and 1µL was added to the above-mentioned samples and incubated for 1hr at 24C. Following that, the reaction was quenched with 0.5% Hydroxylamine (final concentration) for 15mins at 24°C. 1µL of each TMT channel was pooled to confirm the labelling efficiency via LC-MS/MS. Following confirmation of >99% labelling, the channel volumes were calculated based on median S/N and pooled together. \nHigh-pH reversed phase fractionation: The pooled TMT channels were acidified to 0.2% Trifluoroacetic acid and cleaned with C18 SEPPAK cartridge (tC18, 50 mg, Waters) with 3X  5% Acetonitrile, 0.1 % Trifluoroacetic acid , eluted with 60% Acetonitrile and dried in vacuum concentrator. The dried TMTpro samples were resuspended in 40µl 5mM Ammonium bicarbonate 5% Acetonitrile, sonicated in water  bath for 1min and concentration measured using microBCA. Sample concentration was adjusted to 1.5µg/µL and  45µg of the sample was used for high-pH reversed phase fractionation with C18 column (XSelect CSH, 1 mm x 150 mm, 3.5 µm particle size; Waters) using a multistep gradient from 3-60% Solvent B (5mM Ammonium bicarbonate, 80% Acetonitrile) over 65 minutes at a flow rate of 30 µL/minute. Eluting peptides were collected every 43 seconds from minute 2 for 69 minutes into a total of 96 fractions, which were concatenated into 24 fractions. Pooled fractions were dried in a vacuum concentrator and resuspended in 2% Acetonitrile, 0.1% Trifluoroacetic acid for LC-MS analysis.For SILAC-TMT(MS3) (Lumos) and SILAC-TMT(MS3RTS) (Ascend) experiments, identical settings were used  on both instruments with Targeted Mass Difference (TMD) node enabled for 2 or 3 isotopes (2SILAC and 3SILAC respectively) with key difference being MS3 resolution (45K or 50K) and maxIT (91ms or 86ms) respectively, with 250ng of sample loaded on column. The fractions were separated over a 120mins gradient (7-25% Solvent B ramp in 90mins followed by 40% in 30mins and 60% Solvent B in 5 mins). RTS for SILAC experiments was set by adding heavy and intermediate lysine and arginine masses to variable modifications along with oxidation at methionine and 2 variable modifications allowed per peptide, with human one gene per sequence .FASTA downloaded from uniprot. Rest of the RTS settings were same as three species experiments.\n",
+  "dataProcessingProtocol" : "DDA data was analysed with either Proteome discoverer (2.4 or 3.2) or FragPipe 23.0 and DIA data was analysed with DIANN 2.2. In general, Cysteine carbamidomethylation (57.02146) was fixed and protein n-term acetylation (42.0106), Methionine oxidation (15.9949) were variable modifications in all search engines with peptide n-terminal and K-TMT (304.20715 for pro and 229.16293 for classic) added for variable and fixed for TMT experiments respectively. For SILAC-TMT, the default SILAC workflows in FragPipe were adapted to include TMT and SILAC+TMT masses in variable modifications and “Run Isobaric Quant” selected in Quant (Isobaric) tab, and Protoeome discoverer search was performed with MS3 reporter ion quant and SequestHT for identification with SILAC-TMT (lysine) and (SILAC) arginine masses in variable modifications. For SILAC DIA search on DIANN, first a spectral library was generated with default parameters using Human fasta and then raw files searched against the predicted.speclib file. Additionally, --fixed-mod SILAC,0.0,KR,label   --lib-fixed-mod SILAC   --channels SILAC,L,KR,0:0; SILAC,H,KR,8.014199:10.008269   --original-mods   --channel-run-norm for 2SILAC  and --channels SILAC,L,KR,0:0; SILAC,M,KR,4.025107:6.020129;SILAC,H,KR,8.014199:10.008269  --original-mods   --channel-run-norm  for 3SILAC was added into “Additional options” and resulting report.parquet was processed in Rstudio with DIANN R package. All DIA results were filtered for Q-value, PG.Q-value, Lib.Q-value, Lib.PG.Q-value and channel.Q-value (for SILAC) all set to < 0.01 along with Quantity.Quality > 0.8 before protein roll up. The precursors from report.parquet from DIANN were separated based of channel assignment and for TMT-SILAC, PSMs were separated based on peptide modification.  PSM.txt output of FragPipe from TMT experiments was filtered for Purity (>0.5), Probability (>0.9) and lowest 5% of PSMs removed before summing up intensities for protein roll-up based on parsimony. PSM output from Proteome discoverer was filtered for Isolation interference (>0.5), SPS match percentage (>60) and PSM uniqueness before summing signal-to-noise ratios for Protein rollup. For all TMT results, the filtered PSMs were normalized to total intensity per TMT label before protein roll-up and for DIA PG.MaxLFQ values were used for statistical analysis.",
+  "projectTags" : [ ],
+  "keywords" : [ "" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-01-23",
+  "publicationDate" : "2026-03-27",
+  "submitters" : [ {
+    "title" : "Professor",
+    "firstName" : "Christian",
+    "lastName" : "Münch",
+    "identifier" : "2491903",
+    "affiliation" : "Goethe University Frankfurt",
+    "email" : "ch.muench@em.uni-frankfurt.de",
+    "country" : "Germany",
+    "orcid" : "0000-0003-3832-090X",
+    "name" : "Christian Münch",
+    "id" : "2491903"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Christian",
+    "lastName" : "Münch",
+    "identifier" : "3363113",
+    "affiliation" : "Institute of Molecular Systems Medicine, Goethe University Frankfurt",
+    "email" : "ch.muench@em.uni-frankfurt.de",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Christian Münch",
+    "id" : "3363113"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003356",
+    "name" : "Orbitrap Ascend"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002732",
+    "name" : "Orbitrap Fusion Lumos"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002523",
+    "name" : "Q Exactive HF"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1003429",
+    "name" : "FragPipe"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1000650",
+    "name" : "Proteome Discoverer"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000652",
+    "name" : "Relative quantification"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000314",
+    "name" : "TMT"
+  } ],
+  "countries" : [ "Germany" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ ],
+  "diseases" : [ ],
+  "references" : [ {
+    "pubmedID" : 0,
+    "doi" : "10.5281/ZENODO.18925014"
+  }, {
+    "pubmedID" : 0,
+    "doi" : "10.64898/2026.04.15.718630"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00394",
+    "name" : "acetylated residue"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue"
+  } ],
+  "totalFileDownloads" : 1,
+  "otherOmicsLinks" : [ "pride.project:PXD073367" ]
+}

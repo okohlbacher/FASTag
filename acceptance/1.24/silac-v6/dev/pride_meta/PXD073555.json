@@ -1,0 +1,139 @@
+{
+  "accession" : "PXD073555",
+  "title" : "SILAC-based protein quantification in RKO cells with stable TRIP6 silencing or vector control",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "RKO cells were cultured in SILAC (stable isotope labeling by amino acids in cell culture) DMEM medium. TRIP6 knockdown cells were labeled with heavy lysine (Lys8) and arginine (Arg10), while wild-type TRIP6 cells were cultured with light isotopes. Total proteins were then extracted and analyzed by mass spectrometry. Each experiment consists of 12 fractions and was performed in three independent replicates.",
+  "sampleProcessingProtocol" : "Protein quantification was performed using stable isotope labeling by amino acids in cell culture (SILAC). RKO cells were grown in SILAC DMEM medium supplemented with 10% dialyzed FBS and 1% penicillin-streptomycin. Knockdown cells were labeled with heavy lysine (Lys8) and arginine (Arg10), while wild-type cells were cultured with light isotopes. Cells underwent more than eight passages in heavy medium to achieve >95% labeling efficiency, as confirmed by MS. Proteins were then extracted and digested via a filter-aided sample preparation (FASP) method. Cells were lysed in 4% SDS and 100 mM Tris-HCl (pH 7.6) at 95°C, sonicated, and protein concentration was determined by BCA assay. Equal amounts of light and heavy proteins were combined, SDS was diluted to 0.5%, and proteins were reduced with DTT, alkylated with iodoacetamide, and transferred to a 10 kDa filter. SDS was removed by washing with 8 M urea and 0.05 M NH₄HCO₃, followed by overnight tryptic digestion. Peptides were eluted and dried, then resuspended in alkaline buffer and fractionated by high-pH reverse-phase HPLC. Twelve fractions were collected, desalted, and concentrated. For LC-MS/MS, peptides were dissolved in acidic buffer and analyzed on an Orbitrap Elite mass spectrometer coupled to a nanoLC system, using a 130-min acetonitrile gradient.",
+  "dataProcessingProtocol" : "MS data were acquired in data-dependent mode with high-resolution precursor scans followed by CID fragmentation of the top 15 ions. Raw files were processed with MaxQuant against the UniProt human database, using standard search parameters and SILAC doublet quantification. Identifications were filtered at 1% FDR, and log₂-transformed H/L ratios were analyzed in Perseus.",
+  "projectTags" : [ ],
+  "keywords" : [ "Trip6", "Colorectal cancer", "Silac" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2026-01-26",
+  "publicationDate" : "2026-02-04",
+  "submitters" : [ {
+    "title" : "Mr",
+    "firstName" : "Wu",
+    "lastName" : "Hua",
+    "identifier" : "1000001978",
+    "affiliation" : "Soochow University",
+    "email" : "wuhua@suda.edu.cn",
+    "country" : "China",
+    "orcid" : "",
+    "name" : "Wu Hua",
+    "id" : "1000001978"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Hua",
+    "lastName" : "Wu",
+    "identifier" : "3379106",
+    "affiliation" : "Soochow University",
+    "email" : "wuhua@suda.edu.cn",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Hua Wu",
+    "id" : "3379106"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001910",
+    "name" : "LTQ Orbitrap Elite"
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "China" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000066",
+      "name" : "epithelial cell"
+    }, {
+      "cvLabel" : "BTO",
+      "accession" : "BTO:0000269",
+      "name" : "colon"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)"
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000408",
+      "name" : "disease"
+    },
+    "value" : [ {
+      "cvLabel" : "DOID",
+      "accession" : "DOID:219",
+      "name" : "colon cancer"
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)"
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000066",
+    "name" : "Epithelial cell"
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "BTO",
+    "accession" : "BTO:0000269",
+    "name" : "Colon"
+  } ],
+  "diseases" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "DOID",
+    "accession" : "DOID:219",
+    "name" : "Colon cancer"
+  } ],
+  "references" : [ ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00544",
+    "name" : "6x(13)C labeled residue"
+  } ],
+  "totalFileDownloads" : 193,
+  "botCount" : 132,
+  "hubCount" : 37,
+  "organicCount" : 24
+}

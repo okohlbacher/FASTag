@@ -1,0 +1,163 @@
+{
+  "accession" : "PXD067415",
+  "title" : "Proteomics- and BRET-screens identify SPRY2 as interactor of active Ras the impacts on its membrane organisation",
+  "additionalAttributes" : [ ],
+  "projectDescription" : "K-Ras is regulated and active in nanoscale proteo-lipid domains of the plasma membrane. Few regulators of K-Ras membrane organisation have been identified so far. We here combined a primary TurboID-based proximal proteome screen with a secondary BRET-screen to identify nine novel bona fide interactors of the K-Ras G-domain that would modulate its membrane organisation. We focused our hit characterisation on one novel candidate, APLP2, and SPRY2, which was previously implicated as negative regulator of MAPK-signalling. While APLP2 appeared to indirectly bind to K-Ras via C-Raf, SPRY2 showed characteristics of a new effector protein. We show by co-immunoprecipitation and BRET-experiments that the C-terminal fragment of SPRY2 comprising residues 161-315 interacts more with K-RasG12V than the full-length protein. Both full length and C-terminal fragment localized to the membrane. SPRY2 plasma membrane localization was blocked if K-Ras membrane anchorage was inhibited. Likewise, binding to oncogenic K-Ras was disrupted by K-Ras-inhibitors. Mutations at the predicted interface of the K-Ras effector binding region and the C-terminal fragment of SPRY2 modulated the interaction. Our data further suggest that SPRY2 operates as homo- or hetero-di/oligomer with SPRY4. Both full length SPRY2 and its C-terminal fragment promote differentiation of muscle C2C12 cells, which requires inhibition of MAPK-signalling. We propose a model, wherein active K-Ras recruits SPRY-dimers via the C-terminus of SPRY2 to the plasma membrane where they bind directly to Ras and block access of effectors.",
+  "sampleProcessingProtocol" : "TurboID Cells were grown in SILAC media (“Light”= unlabelled; “medium” = Lysine 4 [4,4,5,5–D4], Arginine 6 [13C6]; “heavy” = Lysine 8 [13C6, 15N2], Arginine 10 [13C6, 15N4]).  Experiment 1: Comparison of biotin proximity labelling by TurboID-tagged KRAS constructs (HA-TurboID, HA-TurboID-tK, HA-TurboID-KRASwildtype, HA-TurboID-KRAS G12C and HA-TurboID-KRAS G12V). HEK293T cells were transiently transfected and treated with 50μM biotin or DMSO for 10min at 37°C, lysed in RIPA buffer (50mM Tris pH7.5, 150mM NaCl, 0.1% SDS, 0.5% sodium deoxycholate, 1% Triton X-100) supplemented with 50mM NaF, PhosSTOP, 2mM sodium orthovanadate, 0.1mM PMSF and mammalian protease inhibitors (Sigma-Aldrich, #P8340). Lysates were mixed 1:1:1 (light:medium:heavy) and 3mg pulled down using 250μL streptavidim magnetic beads . Beads were washed with 2 × RIPA, 1 × 1M KCl, 1 × 0.1M Na2CO3, 2M Urea/10mM Tris-HCl pH8.0, 2 × RIPA, 1 × 50mM Tris pH 7.5, 2 × 2M Urea/ 50 mM Tris pH 7.5. Beads were incubated with 400ng Trypsin Gold (Promega, # V5280) in 2M urea/10mM Tris pH7.5 for 1h at 25°C. Solution was removed from the beads and digestion proceeded overnight before reduction, alkylation and dehydration. Experiment 2: Comparison of sensitivity to KRAS G12C inhibitors of biotin proximity-labelling by TurboID-tagged KRAS constructs (HA-TurboID, HA-TurboID-KRAS wildtype, HA-TurboID-KRAS G12C). SILAC-labelled HEK293 cells stably expressing TurboID constructs were treated with K-RasG12C inhibitors (1μM AMG510, 10μM ARS1620 or 3μM MRTX849) or vehicle for 3h and 50min at 37°C, then biotin for 10min. Lysis was as above, and a total of 900μg lysate was pulled down with 75μL strepatavidin beads. Beads were boiled at 95°C in 3 × protein loading buffer (165mM Tris pH6.8, 17% glycerol, 5% SDS, 0.045% DTT, 0.6% bromophenol blue) supplemented with 2mM biotin and 20mM freshly added DTT, then loaded onto an SDS-PAGE gel. Peptides were yielded by in-gel trypsin digest. All LC-MS samples were desalted using C18 spin columns prior to LC-MS analysis. LC-MS analysis Experiment 1. Ras proximal proteins were analysed by Warwick Scientific Service, University of Warwick. Tryptic peptides from three biological replicates were analysed using an UltiMate 3000 RSLCnano system coupled to a Thermo Orbitrap Fusion. Peptides were loaded onto a trapping column (Acclaim PepMap µ-precolumn, 300µm × 5mm, 5 m packing material, 100 Å) in 4% acetonitrile/ 0.1% formic acid, eluted onto the analytical column (Acclaim PepMap RSLC 75µm × 50cm, 2µm 100Å) by increasing from 4% acetonitrile/ 0.1% formic acid to 25% acetonitrile/ 0.1% formic acid over 36min, then to 35% acetonitrile/ 0.1% formic acid over 10min, and to 90% acetonitrile/0.1% formic acid over 3min. Eluting peptides were ionised using an electrospray source and analysed. MS survey scans from 375 to 1575 m/z were acquired at 120K resolution (at 200 m/z) with a 50% normalised automatic gain control (AGC) target and a max injection time of 150ms. Precursor ions with charge state of 2-6 were selected for MS/MS by isolation at 1.2Th. Higher-energy collisional dissociation (HCD) fragmentation was performed with normalised collision energy of 33, and rapid scan MS analysis in the ion trap. MS2 was set to 50% normalised AGC target and the maximum injection time was 150 ms. Dynamic exclusion duration was 45s with 10ppm tolerance. Monoisotopic precursor selection was on. The instrument was run in top speed mode with 2s cycles. Experiment 2. The G12Ci sensitive proteome was analysed in the Centre for Proteomics Research, University of Liverpool. Peptides from three biological replicates were analysed using an UltiMate™ 3000 RSLCnano system coupled to a Q Exactive™ HF Hybrid Quadrupole-Orbitrap™. Peptides were loaded onto a trapping column (Acclaim PepMap 100 C18, 75μm × 2cm, 3μm packing material, 100Å) using 0.1% trifluoroacetic acid, 2% acetonitrile over 7min, eluted onto an analytical column (EASY-Spray PepMap RSLC C18, 75μm × 50cm, 2μm packing material, 100 Å) at 30°C using a linear gradient of 90 min rising from 3% acetonitrile/0.1% formic acid to 40% acetonitrile/0.1% formic acid. The nano-liquid chromatograph was operated under the control of Dionex Chromatography MS Link 2.14. The nano-electrospray ionisation source was operated in positive polarity under the control of QExactive HF Tune, with a spray voltage of 1.8kV. MS survey scans between m/z 350-2,000 were acquired at 60K resolution with AGC target set to 3e6, and a max injection time of 100ms. The 16 most intense precursor ions with charge states of 2–5 were selected for MS2 with an isolation window of 2 m/z units. HCD to fragment the selected precursor ions used a normalised collision energy of 30%. Product ion spectra were recorded between m/z 200-2,000 at a 30K resolution. For MS2, the AGC target was set to 1e5, and the max injection time was 45 ms. Dynamic exclusion was 30 s.",
+  "dataProcessingProtocol" : "The raw data were searched using MaxQuant version 1.6.17 against a human Swissprot and tREMBL database (experiment 1) or version 2.2.0 against a human Swissprot database (experiment 2). For the database search, peptides were generated from a tryptic digestion with up to two missed cleavages, carbamidomethylation of cysteines as fixed modification. Oxidation of methionine, biotinylation of lysine and acetylation of the protein N-terminus were added as variable modifications. Further analysis of the data was performed using Excel and Perseus (v1.6.15.0 for experiment 1, v2.0.9.0 for experiment 2). Protein IDs that matched the reverse or known contaminants list were excluded. To allow for ratio generation in Excel, a nominal value of 1,000 was added to all intensities. Protein IDs that were present in at least two repeats for one construct were retained. To refine a shortlist for continuation to BRET-assays, mean ratios (+biotin/-biotin) of intensities for protein IDs from all 3 repeats of experiment 1 were generated and only hits increased by at least 2-fold compared to the -biotin condition in full-length TurboID-KRAS constructs but not TurboID-tK or TurboID alone were retained. This list was combined with common hits from previously published Ras BioID experiments and controls to generate a shortlist of proteins of interest for inclusion in BRET-based proximity assays (Adhikari & Counter, 2018; Beganton et al., 2020; Kovalski et al., 2019). For experiment 2, a proximity list was defined as any proteins enriched at least 2-fold in the TurboID-G12C plus biotin condition vs TurboID-G12C minus biotin. Of this group, G12Ci-sensitive hits were defined as any that were less enriched in TurboID-G12C plus G12Ci plus biotin, vs TurboID-G12C plus biotin. Only hits with at least two values returned for at least two of any of the G12Ci conditions were retained.",
+  "projectTags" : [ ],
+  "keywords" : [ "Turboid", "Kras", "Aplp2", "Spry2", "Bret" ],
+  "doi" : "",
+  "submissionType" : "PARTIAL",
+  "license" : "Creative Commons Public Domain (CC0)",
+  "submissionDate" : "2025-08-16",
+  "publicationDate" : "2025-10-02",
+  "submitters" : [ {
+    "title" : "Dr",
+    "firstName" : "Fiona",
+    "lastName" : "Hood",
+    "identifier" : "3721928",
+    "affiliation" : "University of Liverpool",
+    "email" : "fehood@liverpool.ac.uk",
+    "country" : "United Kingdom",
+    "orcid" : "0009-0009-7639-4695",
+    "name" : "Fiona Hood",
+    "id" : "3721928"
+  } ],
+  "labPIs" : [ {
+    "title" : "Dr",
+    "firstName" : "Ian A",
+    "lastName" : "Prior",
+    "identifier" : "3255117",
+    "affiliation" : "Department of Molecular and Clinical Cancer Medicine University of Liverpool United Kingdom",
+    "email" : "Iprior@liv.ac.uk",
+    "country" : "",
+    "orcid" : "",
+    "name" : "Ian A Prior",
+    "id" : "3255117"
+  } ],
+  "instruments" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002416",
+    "name" : "Orbitrap Fusion",
+    "value" : ""
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1002523",
+    "name" : "Q Exactive HF",
+    "value" : ""
+  } ],
+  "softwares" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MS",
+    "accession" : "MS:1001583",
+    "name" : "MaxQuant"
+  } ],
+  "experimentTypes" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000428",
+    "name" : "Bottom-up proteomics"
+  } ],
+  "quantificationMethods" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "PRIDE",
+    "accession" : "PRIDE:0000315",
+    "name" : "SILAC"
+  } ],
+  "countries" : [ "United Kingdom" ],
+  "sampleAttributes" : [ {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000635",
+      "name" : "organism part"
+    },
+    "value" : [ {
+      "cvLabel" : "CL",
+      "accession" : "CL:0000066",
+      "name" : "epithelial cell",
+      "value" : ""
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "OBI:0100026",
+      "name" : "organism"
+    },
+    "value" : [ {
+      "cvLabel" : "NEWT",
+      "accession" : "NEWT:9606",
+      "name" : "Homo sapiens (Human)",
+      "value" : ""
+    } ]
+  }, {
+    "@type" : "Tuple",
+    "key" : {
+      "cvLabel" : "EFO",
+      "accession" : "EFO:0000408",
+      "name" : "disease"
+    },
+    "value" : [ {
+      "cvLabel" : "DOID",
+      "accession" : "DOID:0000018",
+      "name" : "disease free",
+      "value" : ""
+    } ]
+  } ],
+  "organisms" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "NEWT",
+    "accession" : "NEWT:9606",
+    "name" : "Homo sapiens (human)",
+    "value" : ""
+  } ],
+  "organismParts" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "CL",
+    "accession" : "CL:0000066",
+    "name" : "Epithelial cell",
+    "value" : ""
+  } ],
+  "diseases" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "DOID",
+    "accession" : "DOID:0000018",
+    "name" : "Disease free",
+    "value" : ""
+  } ],
+  "references" : [ {
+    "referenceLine" : "Pavic K, Hood FE, Duval CJ, Manoharan GB, Laurini C, Siddiqui FA, Mo SPL, Prior IA, Abankwa DK. Proteomics- and BRET- screens identify SPRY2 as a Ras effector that impacts its membrane organization. iScience. 2025 28(12):113974",
+    "pubmedID" : 41362608,
+    "doi" : "10.1016/j.isci.2025.113974"
+  } ],
+  "identifiedPTMStrings" : [ {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00425",
+    "name" : "monohydroxylated residue",
+    "value" : ""
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00394",
+    "name" : "acetylated residue",
+    "value" : ""
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:01885",
+    "name" : "biotinylated residue",
+    "value" : ""
+  }, {
+    "@type" : "CvParam",
+    "cvLabel" : "MOD",
+    "accession" : "MOD:00397",
+    "name" : "iodoacetamide derivatized residue",
+    "value" : ""
+  } ],
+  "totalFileDownloads" : 101
+}
