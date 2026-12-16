@@ -17,8 +17,9 @@
 // own suffix array; ProteomeIndex addresses the concatenation with 64-bit
 // positions. A database that fits is one part, built and queried exactly as
 // before the split existed. Measured on Linux (F2, 2026-12-16), whole runs
-// with the database as read: about 8.7 bytes per text character at the peak
-// (3.39 G characters 29.6 GB in one part, 6.79 G 59.4 GB in two). The
+// with the database as read: 8.4-9.0 bytes per text character at the peak
+// (3.39 G characters: 30.3 GB, 28.2 GiB, in one part; 6.79 G: 60.8 GB,
+// 56.6 GiB, in two). The
 // prefix masses are one double running sum over the whole text, so their
 // resolution falls with the text before a position: at 6.8 G characters
 // (about 7.5e11 Da) a flank mass is good to about 1 mDa.
@@ -254,9 +255,11 @@ namespace FASTag
         to it, and a protein longer than it gets a part of its own. Capped at
         ProteomeIndexPart::TEXT_LIMIT, the default. Lower only to test the
         split on small databases (FASTAG_INDEX_PART_LIMIT): every answer,
-        masses included, is the same however the text is split.
+        masses included, is the same however the text is split (locateTag
+        and proteinHits: while one index would not exhaust its refinement
+        budget, see locateTag).
       @throw OpenMS::Exception::InvalidParameter when one protein alone
-        exceeds the 4 GiB part limit, or the database holds 2^32 or more
+        exceeds the 4 GiB part limit, or the database holds 2^32 - 1 or more
         proteins.
     */
     void build(const std::vector<OpenMS::FASTAFile::FASTAEntry>& entries,
@@ -284,7 +287,10 @@ namespace FASTag
       @brief All occurrences of @p tag.
 
       Collapse rules are applied query-side. Deduplicated on (pos, len,
-      reversed); sorted by them.
+      reversed); sorted by them. Each part has its own refinement budget, so
+      a split index returns what one index over the whole text returns as
+      long as that index would not exhaust the budget; where it would (only a
+      pathological rule set), the split can return more.
 
       @param[in] tag Base residues, N->C, unfolded ok.
       @param[in] both Also search the reversed tag.

@@ -4,23 +4,23 @@
 
 ### Changed
 
-- **Databases above 4 GiB of text are indexed in parts (F2).** The suffix-array index of `-recon_out`, the
-  shortlist outputs and `-fasta_proteins` refused a database whose text (each protein plus one separator, plus one)
-  exceeded 4,294,967,295 characters, with "Unexpected internal error (the value '...' was used but is not valid;
-  Database exceeds the index's 4 GiB text limit.)" and exit 8. Real databases do: the target-decoy UniProt bacteria
-  database of 2016 (6.79 billion characters) and KEGG's prokaryote genes of 2021 (7.68 billion). Such a database is
-  now split into parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit
-  positions, and the prefix masses continue one running sum across the parts, so every output is the one a single
-  index over the whole database would give, however it is split. A database below the limit is one part, built and
-  queried as before: its outputs are byte-identical to 1.23.2. Memory grows with the database, about 8.7 bytes per
-  character at the peak, the database as read included: on Linux (32 threads) the 6.79-billion-character database
-  took 3 min 41 s and peaked at 59.4 GB, in two parts. Flank masses come from that running sum, which at 6.8
-  billion characters reaches about 7.5e11 Da: there double precision moves a flank mass by up to about 1 mDa (0.6
-  mDa measured between the same decoy placements near the end and near the start of a database), as it already
-  did, by about half that, at the end of a 3.4-billion-character one. Only a single protein of more than 4 GiB is
-  refused, now naming the limit (exit 6). The membership filter of `-fasta` keeps its own limit
-  (4 GB projected) and refuses such databases first; give them as `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>`
-  (characters per part) splits a small database the same way, for tests.
+- **Databases above 4 GiB of text are indexed in parts (F2).** The suffix-array index of `-recon_out`, the shortlist
+  outputs and `-fasta_proteins` refused a database whose text (each protein plus one separator, plus one) exceeded
+  4,294,967,295 characters, with "Unexpected internal error (the value '...' was used but is not valid; Database
+  exceeds the index's 4 GiB text limit.)" and exit 8. Real databases do: the target-decoy UniProt bacteria database of
+  2016 (6.79 billion characters) and KEGG's prokaryote genes of 2021 (7.68 billion). Such a database is now split into
+  parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit positions, and the
+  prefix masses continue one running sum across the parts, so every output is the one a single index over the whole
+  database would give, however it is split. A database below the limit is one part, built and queried as before: its
+  outputs are byte-identical to 1.23.2. Memory grows with the database, 8.4 to 9.0 bytes per character at the peak in
+  the runs measured, the database as read included: on Linux (32 threads) the 6.79-billion-character database took 3
+  min 41 s and peaked at 60.8 GB (56.6 GiB), in two parts. Flank masses come from that running sum, which at 6.8
+  billion characters reaches about 7.5e11 Da: there double precision moves a flank mass by up to about 1 mDa (0.6 mDa
+  measured between the same decoy placements near the end and near the start of a database), as it already did, by
+  about half that, at the end of a 3.4-billion-character one. Only a single protein of more than 4 GiB is refused, now
+  naming the limit (exit 6). The membership filter of `-fasta` keeps its own limit (4 GB projected) and refuses such
+  databases first; give them as `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>` (characters per part) splits a small
+  database the same way, for tests.
 
 ## 1.23.2 (2026-12-15)
 

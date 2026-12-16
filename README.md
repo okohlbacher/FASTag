@@ -1274,9 +1274,9 @@ A database above 4 GiB of text (its residues plus one separator per protein:
 4,294,967,295 characters) is indexed in parts of whole proteins, with the same
 results as one index; below that it is one index, as before. Memory grows with
 the database: on Linux a run on the UniProt bacteria database of 2016 (3.38
-billion residues, one part) peaked at 29.6 GB, the database read included. Give
-such a database as `-recon_fasta`: the membership filter of `-fasta` refuses it
-(about 4 GB projected).
+billion residues, one part) peaked at 30.3 GB (28.2 GiB), the database read
+included. Give such a database as `-recon_fasta`: the membership filter of
+`-fasta` refuses it (about 4 GB projected).
 
 `-recon_id_out` writes the same placements through OpenMS's idXML, mzIdentML
 or mzTab writer (by extension), so identification tooling can read them. A

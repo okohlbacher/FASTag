@@ -515,9 +515,12 @@ namespace FASTag
   void ProteomeIndex::locateTag(const std::string& tag, bool both, std::vector<TagOcc>& out) const
   {
     // Each part sorts and deduplicates its own occurrences, and the parts are
-    // in text order, so their concatenation is sorted. Each part spends its
-    // own refinement budget: one index over the whole text would spend the
-    // same on each part's text.
+    // in text order, so their concatenation is sorted. Each part has its own
+    // LOCATE_BUDGET. A branch alive in a part is alive in the whole text, so
+    // no part spends more than one index over the whole text would; while
+    // that index would not exhaust the budget, the parts return exactly its
+    // occurrences. Where it would (a pathological rule set), it returns a
+    // partial result and the split can return more. One part: no difference.
     thread_local std::vector<ProteomeIndexPart::TagOcc> occ;  // no allocation per call
     for (size_t k = 0; k < parts_.size(); ++k)
     {
