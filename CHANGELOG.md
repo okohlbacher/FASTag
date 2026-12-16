@@ -14,8 +14,8 @@
   960x600, and moved inside it (to its left edge if it was too wide, to its top edge if it was too tall), on every
   platform. On Linux, where the window's position is not known yet when it opens, the content is fitted to the work
   area (a title bar the window manager draws comes on top), and the window usually opens at the work area's top-left
-  corner, also on an axis where it fits, instead of where the window manager would place it. On Windows, a window that fits
-  but sticks out of the work area is moved inside it too. A window inside the work area opens as before.
+  corner, also on an axis where it fits, instead of where the window manager would place it. On Windows, a window
+  that fits but sticks out of the work area is moved inside it too. A window inside the work area opens as before.
 
 ## 1.23.2 (2026-12-15)
 

@@ -27,7 +27,9 @@
 //! axis that fits is pinned to the reported position clamped into the work
 //! area (from 0,0: the work area's left or top edge), not where the window
 //! manager would have placed it. On a 1366x768 screen the 1200x800 window
-//! is too tall and fits in width, and it opens at the left edge.
+//! is too tall and fits in width, so it usually opens at the left edge. No
+//! small Linux screen was tested, and Wayland compositors may ignore
+//! set_position (untested).
 
 use tauri::{PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
 
