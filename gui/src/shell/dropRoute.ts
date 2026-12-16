@@ -8,10 +8,12 @@
 //   Glyco (P4c: the report opener sniffs which), a -recon_id_out (.mzTab is
 //   shown; .idXML and .mzid are listed as files) -> Mass gaps & recon; a species report -> the
 //   Species tab; .sdrf.tsv -> Batch; an .ini or a .fastag-preset.json ->
-//   the form (Import settings, Setup).
+//   the form (Import settings, Setup); spectra compressed in a way FASTag
+//   does not read (run.mzML.bz2) -> a note to decompress them.
 // Nothing is taken while FASTag runs (the Open buttons are disabled then).
 
 import type { View } from '../setup/shortcuts'
+import { notSpectraInput } from '../app/paths'
 import type { DropRoute } from '../types'
 
 export type { DropRoute }
@@ -100,6 +102,7 @@ export function planDrop(r: DropRoute, ctx: { busy: boolean; queued?: boolean })
     plan.settings = r.settings
     land('setup')
   }
+  for (const p of r.compressed ?? []) plan.notes.push(notSpectraInput(p) ?? `Not a file FASTag opens: ${base(p)}.`)
   if (r.ignored.length) plan.notes.push(`Not a file FASTag opens: ${names(r.ignored)}.`)
   if (view) plan.view = view
   return plan

@@ -237,13 +237,13 @@ export function missingDataChecks(values: Record<string, ParamValue>, data: Data
 /// read as b/y). Under cz, or auto on mzML, the CLI reads them as c/z.
 export function electronReadAsBy(ionSeries: unknown, input: string): boolean {
   const s = String(ionSeries ?? '').trim() || 'by'
-  if (s === 'auto') return /\.(mgf|mzpeak)$/i.test(input.trim())
+  if (s === 'auto') return noActivationMeta(input)
   return s !== 'cz'
 }
 
-/// An input without activation per spectrum: MGF and mzPeak, read as b/y
-/// under Ion series auto, and without -ion_series_hybrid (mzML only).
-export const noActivationMeta = (input: string): boolean => /\.(mgf|mzpeak)$/i.test(input.trim())
+/// An input without activation per spectrum: MGF (also .mgf.gz) and mzPeak,
+/// read as b/y under Ion series auto, and without -ion_series_hybrid (mzML only).
+export const noActivationMeta = (input: string): boolean => /\.(mgf(\.gz)?|mzpeak)$/i.test(input.trim())
 
 /// Hybrid-activated spectra (EThcD, ETciD) are read as b/y alone: under by,
 /// under auto with Hybrid ion series by (the default) on mzML, and under

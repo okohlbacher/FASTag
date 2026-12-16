@@ -15,7 +15,7 @@ import { conflicts, inertBecause, isChanged, isInputPath, PARAM_BY_NAME, RENDERE
 import { cliText } from '../app/format'
 import type { ParamValue } from '../ParamField'
 import { baseName, value, type Report } from '../digestReport'
-import { dirName, perJobOutputs, REPORT_PARAMS } from '../app/paths'
+import { dirName, notSpectraInput, perJobOutputs, REPORT_PARAMS } from '../app/paths'
 import { cleanupLines, failText } from '../app/format'
 import type { Tab, ViewStore } from '../app/viewStore'
 import { loadReports, sameRun, sameRunFiles, sameRunIn, sniffPath, type RunOf, type SameRun } from '../results/reports'
@@ -375,9 +375,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     if (sm && (sm.after != null || sm.tags != null)) lastTags.current = sm.after ?? (sm.tags ?? 0) - sm.subsumed
   }
 
-  async function addBatchFiles(): Promise<void> {
-    // The picker offers .zip for a timsTOF .d.zip; another archive is no input.
-    addBatchPaths((await window.fastag.pickInputs()).filter((p) => !/\.zip$/i.test(p) || /\.d\.zip$/i.test(p)))
+  // Files picked for the batch join the queue; resolves with why the others
+  // did not (the picker offers .zip for a timsTOF .d.zip and .gz for a
+  // gzip-compressed mzML or MGF: another archive is no input).
+  async function addBatchFiles(): Promise<string[]> {
+    const picked = await window.fastag.pickInputs()
+    addBatchPaths(picked.filter((p) => !notSpectraInput(p)))
+    return picked.map(notSpectraInput).filter((n): n is string => !!n)
   }
 
   // Files added to the queue by a pick or a drop (shell/dropRoute.ts).

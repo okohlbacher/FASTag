@@ -1440,7 +1440,7 @@ export const FILES: HelpPage = {
         <>
           <ul>
             <li>
-              <strong>mzML</strong>, uncompressed, with or without an index. A file with no index, or an outdated one, is read once
+              <strong>mzML</strong>, with or without an index. A file with no index, or an outdated one, is read once
               more to rebuild it, with a warning in the log (<L to="faq-stale-index">what to do</L>).
             </li>
             <li>
@@ -1448,11 +1448,15 @@ export const FILES: HelpPage = {
               as they are read.
             </li>
             <li>
-              <strong>MGF</strong>, uncompressed. Each spectrum gets the ID index=&lt;k&gt;, its position counted from
+              <strong>MGF</strong>. Each spectrum gets the ID index=&lt;k&gt;, its position counted from
               0; its TITLE is kept but not used as the ID. An MGF carries no instrument information, so the Digest tab
               uses other rules for it (<L to="digest-nocall">no-call reasons</L>).
             </li>
           </ul>
+          <p>
+            mzML and MGF may be gzip-compressed (<strong>.mzML.gz</strong>, <strong>.mgf.gz</strong>). Other compressed
+            files (.bz2, .zip, a compressed mzPeak) need decompressing first; the app says so when one is chosen or dropped.
+          </p>
           <p>
             The bundled FASTag also reads vendor files: a Bruker timsTOF <strong>.d</strong> folder (drop it on the
             window) or its <strong>.d.zip</strong> archive, and a Thermo <strong>.raw</strong> file in every download

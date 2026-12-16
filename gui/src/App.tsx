@@ -24,7 +24,7 @@ import { useSpectrumSupport } from './spectrum/support'
 import FailureBanner from './results/FailureBanner'
 import { createViewStore, useView } from './app/viewStore'
 import { createExportJobs, ExportJobsContext } from './results/exportJobs'
-import { defaultOut, rebaseOutputs } from './app/paths'
+import { defaultOut, notSpectraInput, rebaseOutputs } from './app/paths'
 import { focusLater, focusLost } from './app/focus'
 import { useTheme, type Theme } from './app/theme'
 import TopBar from './shell/TopBar'
@@ -58,8 +58,6 @@ import BatchChecks from './run/BatchChecks'
 // The tab a workflow's run lands on (doc/GUI-WORKFLOWS.md 3): its own view.
 // Generate tags and Species keep the Tags/Species rule of useRun.
 const LANDING_TAB: Partial<Record<TaskId, Tab>> = { 'run-qc': 'qc', 'mass-shift': 'recon', 'db-reduction': 'shortlist', triage: 'triage', characterize: 'overview' }
-// A .zip the picker let through that is not a timsTOF .d.zip.
-const notSpectraZip = (p: string): boolean => /\.zip$/i.test(p) && !/\.d\.zip$/i.test(p)
 // The checks of the settings and the install alone (inspector/checks.ts).
 const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|da-species|cz-species)/
 // Focus @p el, and again on the next frame when the closing search dialog
@@ -465,9 +463,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   async function pickInput(): Promise<void> {
     if (running || batchRunning) return
     const p = await window.fastag.pickInput()
-    // The picker offers .zip for a timsTOF .d.zip; another archive is no input.
-    if (p && notSpectraZip(p)) {
-      setFolderNote({ text: `${p} is not a timsTOF .d.zip archive: FASTag reads only those of the .zip files.`, from: 'setup' })
+    // The picker offers .zip for a timsTOF .d.zip and .gz for a gzip-compressed
+    // mzML or MGF; another archive is no input.
+    const no = p ? notSpectraInput(p) : null
+    if (no) {
+      setFolderNote({ text: no, from: 'setup' })
       return
     }
     setFolderNote(null)
@@ -480,10 +480,15 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     setFolderNote(null)
     try {
       const r = await run.addBatchFolder()
-      if (r && r.files === 0) setFolderNote({ text: `No spectra files (mzML, mzPeak, MGF, .raw, timsTOF .d) directly in ${r.dir}.`, from })
+      if (r && r.files === 0) setFolderNote({ text: `No spectra files (mzML, MGF, mzML.gz, mgf.gz, mzPeak, .raw, timsTOF .d) directly in ${r.dir}.`, from })
     } catch (e) {
       setFolderNote({ text: `Cannot read the folder: ${e instanceof Error ? e.message : String(e)}`, from })
     }
+  }
+  // Add files… for a batch: a picked file FASTag does not read is named.
+  async function addFiles(from: 'setup' | 'batch'): Promise<void> {
+    const no = await run.addBatchFiles()
+    setFolderNote(no.length ? { text: no.join(' '), from } : null)
   }
   // The folder note's live region at @p from: always mounted, empty there
   // unless the note was asked from there.
@@ -1226,6 +1231,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                 }
                 onOpenBatch={() => setView('batch')}
                 onAddFolder={() => void addFolder('setup')}
+                onAddFiles={() => void addFiles('setup')}
                 folderNote={folderNoteAt('setup')}
                 addBatchRef={addBatchRef}
                 onOpenResults={openResults}
@@ -1384,7 +1390,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                           results={run.results}
                           logJob={logJob}
                           logOpen={logOpen}
-                          onAdd={run.addBatchFiles}
+                          onAdd={() => void addFiles('batch')}
                           onAddFolder={() => void addFolder('batch')}
                           outDir={run.outDir}
                           onChooseOutDir={() => void run.chooseOutDir()}
@@ -1440,7 +1446,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                       title="No batch yet"
                       actions={
                         <>
-                          <button type="button" className="secondary" ref={emptyBatchRef} onClick={run.addBatchFiles} disabled={busy}>
+                          <button type="button" className="secondary" ref={emptyBatchRef} onClick={() => void addFiles('batch')} disabled={busy}>
                             Add files for a batch…
                           </button>
                           <button type="button" className="secondary" onClick={() => void addFolder('batch')} disabled={busy}>

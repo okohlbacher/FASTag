@@ -25,9 +25,28 @@ export function defaultSpeciesOut(out: string): string {
 }
 
 export function defaultOut(input: string): string {
-  // run.d.zip and a run.d folder are named run, as run.mzML is.
-  const base = /\.d\.zip$/i.test(input) ? input.slice(0, -'.d.zip'.length) : /\.d[\\/]?$/i.test(input) ? input.replace(/\.d[\\/]?$/i, '') : stripExt(input)
+  // run.d.zip and a run.d folder are named run, as run.mzML is; so are
+  // run.mzML.gz and run.mgf.gz.
+  const base = /\.d\.zip$/i.test(input) ? input.slice(0, -'.d.zip'.length) : /\.d[\\/]?$/i.test(input) ? input.replace(/\.d[\\/]?$/i, '') : stripExt(GZ_SPECTRA.test(input) ? input.slice(0, -3) : input)
   return `${base}.tags.tsv`
+}
+
+// The compressed spectra FASTag reads (1.24): gzip-compressed mzML and MGF.
+export const GZ_SPECTRA = /\.(mzml|mgf)\.gz$/i
+const COMPRESSION: Record<string, string> = { gz: 'gzip', bz2: 'bzip2', zip: 'zip', xz: 'xz', '7z': '7z', zst: 'zstd' }
+
+/// Why FASTag does not take the picked or dropped file @p p as its spectra
+/// input, in the app's words; null when it does. drop.rs routes the same
+/// compressed spectra (Kind::Compressed) to DropRoute.compressed.
+export function notSpectraInput(p: string): string | null {
+  const s = p.trim()
+  const name = s.slice(lastSep(s) + 1)
+  if (GZ_SPECTRA.test(s) || /\.d\.zip$/i.test(s)) return null
+  const c = /\.(mzml|mgf|mzpeak|raw)\.(gz|bz2|zip|xz|7z|zst)$/i.exec(s)
+  if (c) return `${name} is ${COMPRESSION[c[2].toLowerCase()]}-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.`
+  if (/\.zip$/i.test(s)) return `${name} is not a timsTOF .d.zip archive: of the .zip files, FASTag reads only those.`
+  if (/\.gz$/i.test(s)) return `${name} is no spectra file: of the .gz files, FASTag reads .mzML.gz and .mgf.gz.`
+  return null
 }
 
 // The folder part of a path, separator kept.

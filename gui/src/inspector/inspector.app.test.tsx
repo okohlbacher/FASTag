@@ -402,6 +402,19 @@ describe('inspector before a run', () => {
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
   })
 
+  // D. Tabb, 2026-12-16: 1.24 reads .mzML.gz and .mgf.gz; another compressed
+  // spectra file picked is named with what to do, and is not taken.
+  it('a picked .mzML.gz is the input; a .bz2 gets a note to decompress it', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await pickSingle(mock, '/data/run01.mzML.bz2')
+    expect(screen.getByText('run01.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.')).toBeDefined()
+    await pickSingle(mock, '/data/run01.mzML.gz')
+    expect(screen.queryByText(/is bzip2-compressed/)).toBeNull()
+    await click(runButton())
+    expect(mock.runCalls.map((c) => [c.in, c.out])).toEqual([['/data/run01.mzML.gz', '/data/run01.tags.tsv']])
+  })
+
   it('a probe that times out says so and holds nothing', async () => {
     const mock = installMockBridge()
     mock.cliOptions = { options: [...mock.cliOptions.options, 'probe_input'], ok: true, detail: '' }

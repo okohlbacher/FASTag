@@ -100,6 +100,18 @@ describe('planDrop', () => {
     expect(p.notes[0]).toMatch(/while FASTag runs/)
   })
 
+  // D. Tabb, 2026-12-16: a .bz2 or zipped spectra file is no "Not a file
+  // FASTag opens": the note says how it is compressed and what to do.
+  it('compressed spectra FASTag does not read get a note to decompress them', () => {
+    const p = planDrop(route({ spectra: ['/d/a.mzML.gz'], compressed: ['/d/b.mzML.bz2', 'C:\\d\\c.mgf.zip'], ignored: ['/d/x.txt'] }), { busy: false })
+    expect(p.input).toBe('/d/a.mzML.gz')
+    expect(p.notes).toEqual([
+      'b.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.',
+      'c.mgf.zip is zip-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.',
+      'Not a file FASTag opens: x.txt.'
+    ])
+  })
+
   it('an empty drop does nothing', () => {
     const p = planDrop(route({}), { busy: false })
     expect(p).toEqual({ reports: [], notes: [] })

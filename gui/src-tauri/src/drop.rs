@@ -5,6 +5,7 @@
 // the route, so the renderer only applies it:
 //
 //   spectra (mzML, mzPeak, MGF)  -> the input; two or more, or a folder, a batch
+//   (also .mzML.gz and .mgf.gz; other compressed spectra are listed apart)
 //   .fasta / .fa / .faa          -> Database (-fasta)
 //   .taxdb                       -> Taxonomy (-taxdb)
 //   *.tags.tsv, any other .tsv   -> Results (the tags table)
@@ -40,6 +41,9 @@ pub enum Kind {
     Settings,
     /// A report TSV of the tab named by the string (digest, label, ...).
     Report(&'static str),
+    /// Spectra compressed in a way FASTag does not read (run.mzML.bz2,
+    /// run.mgf.zip, run.mzpeak.gz); the renderer says to decompress them.
+    Compressed,
     Other,
 }
 
@@ -64,6 +68,13 @@ pub fn classify(p: &Path) -> Kind {
     // apart in is_bruker_dir.
     if name.ends_with(".d.zip") {
         return Kind::Spectra;
+    }
+    // 1.24: gzip-compressed mzML and MGF are read; the renderer's
+    // notSpectraInput (app/paths.ts) words the others.
+    if let Some((inner, outer)) = name.rsplit_once('.').and_then(|(head, outer)| head.rsplit_once('.').map(|(_, inner)| (inner, outer))) {
+        if matches!(inner, "mzml" | "mgf" | "mzpeak" | "raw") && matches!(outer, "gz" | "bz2" | "zip" | "xz" | "7z" | "zst") {
+            return if outer == "gz" && matches!(inner, "mzml" | "mgf") { Kind::Spectra } else { Kind::Compressed };
+        }
     }
     match ext {
         "mzml" | "mzpeak" | "mgf" | "raw" => return Kind::Spectra,
@@ -123,6 +134,9 @@ pub struct DropRoute {
     pub sdrf: Option<String>,
     /// A settings file to import into the form (an INI or a preset file).
     pub settings: Option<String>,
+    /// Spectra compressed in a way FASTag does not read (Kind::Compressed),
+    /// dropped or in a dropped folder.
+    pub compressed: Vec<String>,
     /// Paths of no kind the app opens (and folders without spectra).
     pub ignored: Vec<String>,
 }
@@ -137,17 +151,17 @@ fn text(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
-/// The spectra directly inside folder @p dir, sorted by name.
-fn folder_spectra(dir: &Path) -> Vec<PathBuf> {
-    let mut v: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| (p.is_file() && classify(p) == Kind::Spectra) || is_bruker_dir(p))
-                .collect()
-        })
-        .unwrap_or_default();
+/// The paths directly inside folder @p dir that @p keep takes, sorted by name.
+fn folder_entries(dir: &Path, keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> =
+        std::fs::read_dir(dir).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| keep(p)).collect()).unwrap_or_default();
     v.sort();
     v
+}
+
+/// The spectra directly inside folder @p dir, sorted by name.
+fn folder_spectra(dir: &Path) -> Vec<PathBuf> {
+    folder_entries(dir, |p| (p.is_file() && classify(p) == Kind::Spectra) || is_bruker_dir(p))
 }
 
 /// The spectra directly inside folder @p dir, sorted by name: the Batch
@@ -232,8 +246,12 @@ pub fn route(paths: &[PathBuf]) -> DropRoute {
         }
         if p.is_dir() {
             let found = folder_spectra(p);
+            let packed = folder_entries(p, |f| f.is_file() && classify(f) == Kind::Compressed);
+            r.compressed.extend(packed.iter().map(|f| text(f)));
             if found.is_empty() {
-                r.ignored.push(text(p));
+                if packed.is_empty() {
+                    r.ignored.push(text(p));
+                }
             } else {
                 folder = true;
                 r.spectra.extend(found.iter().map(|f| text(f)));
@@ -254,6 +272,7 @@ pub fn route(paths: &[PathBuf]) -> DropRoute {
                     r.reports.push(ReportDrop { kind, path: text(p) });
                 }
             }
+            Kind::Compressed => r.compressed.push(text(p)),
             Kind::Other => r.ignored.push(text(p)),
         }
     }
@@ -304,6 +323,17 @@ mod tests {
         assert_eq!(k("/d/a.RAW"), Kind::Spectra);
         assert_eq!(k("/d/run.d.zip"), Kind::Spectra);
         assert_eq!(k("/d/other.zip"), Kind::Other);
+        // 1.24 (D. Tabb, 2026-12-16): gzip-compressed mzML and MGF are spectra;
+        // other compressed spectra are told apart from files of no kind.
+        assert_eq!(k("/d/run01.mzML.gz"), Kind::Spectra);
+        assert_eq!(k("/d/RUN01.MGF.GZ"), Kind::Spectra);
+        assert_eq!(k("/d/run01.mzML.bz2"), Kind::Compressed);
+        assert_eq!(k("/d/run01.mgf.zip"), Kind::Compressed);
+        assert_eq!(k("/d/run01.mzpeak.gz"), Kind::Compressed);
+        assert_eq!(k("/d/run01.raw.zip"), Kind::Compressed);
+        assert_eq!(k("/d/run01.mzML.xz"), Kind::Compressed);
+        assert_eq!(k("/d/human.fasta.gz"), Kind::Other);
+        assert_eq!(k("/d/run01.gz"), Kind::Other);
         assert_eq!(k("/d/human.fasta"), Kind::Fasta);
         assert_eq!(k("/d/human.fa"), Kind::Fasta);
         assert_eq!(k("/d/human.faa"), Kind::Fasta);
@@ -421,6 +451,33 @@ mod tests {
         assert_eq!(r.spectra, vec![text(&dir.join("a.mzML")), text(&dir.join("b.mzML"))]);
         assert!(r.batch, "a folder is a batch, even of one file");
         assert_eq!(r.ignored, vec![text(&empty)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // D. Tabb, 2026-12-16: a .mzML.gz is a spectra input; a .bz2 or a zipped
+    // mzML is listed apart, so the renderer says to decompress it, not that
+    // it is no file FASTag opens. A folder holding only those is no "no spectra".
+    #[test]
+    fn compressed_spectra_are_read_or_listed_apart() {
+        let r = route(&pb(&["/d/a.mzML.gz", "/d/b.mzML.bz2", "/d/c.mgf.zip", "/d/notes.txt"]));
+        assert_eq!(r.spectra, vec!["/d/a.mzML.gz"]);
+        assert!(!r.batch);
+        assert_eq!(r.compressed, vec!["/d/b.mzML.bz2", "/d/c.mgf.zip"]);
+        assert_eq!(r.ignored, vec!["/d/notes.txt"]);
+
+        let dir = std::env::temp_dir().join(format!("fastag-drop-gz-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (both, packed) = (dir.join("both"), dir.join("packed"));
+        std::fs::create_dir_all(&both).unwrap();
+        std::fs::create_dir_all(&packed).unwrap();
+        for f in ["both/a.mgf.gz", "both/b.mzML", "both/c.mzML.bz2", "packed/d.mzML.zip"] {
+            std::fs::write(dir.join(f), b"x").unwrap();
+        }
+        let r = route(&[both.clone(), packed.clone()]);
+        assert_eq!(r.spectra, vec![text(&both.join("a.mgf.gz")), text(&both.join("b.mzML"))]);
+        assert_eq!(r.compressed, vec![text(&both.join("c.mzML.bz2")), text(&packed.join("d.mzML.zip"))]);
+        assert!(r.ignored.is_empty(), "{:?}", r.ignored);
+        assert_eq!(folder_spectra_cmd(text(&both)).unwrap(), vec![text(&both.join("a.mgf.gz")), text(&both.join("b.mzML"))]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

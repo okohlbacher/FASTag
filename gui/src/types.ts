@@ -377,6 +377,8 @@ export interface DropRoute {
   sdrf: string | null
   // A settings file to import (an .ini, a .fastag-preset.json).
   settings?: string | null
+  // Spectra compressed in a way FASTag does not read (run.mzML.bz2; 1.24).
+  compressed?: string[]
   ignored: string[]
 }
 

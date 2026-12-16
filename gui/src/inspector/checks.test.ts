@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { parseReport } from '../digestReport'
 import { parseProbe } from './probe'
 import { failureReason } from '../testing/mockBridge'
-import { NOT_CHECKED_NO_PROBE, NOT_CHECKED_VENDOR, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
+import { electronReadAsBy, noActivationMeta, NOT_CHECKED_NO_PROBE, NOT_CHECKED_VENDOR, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
 import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
 import orbitrapProbe from '../fixtures/probe/orbitrap.probe.jsonl?raw'
 import diaRawProbe from '../fixtures/probe/dia_raw.probe.jsonl?raw'
@@ -287,6 +287,12 @@ const checkOf = (input: string, probeError: string | null, probe: string | null 
   preStartChecks({ input, values: ppm, supported: true, probe: probe == null ? null : parseProbe(probe), probeError })
 
 describe('vendor, compressed and broken inputs (Dave Tabb, 2026-12-16)', () => {
+  it('a gzip-compressed MGF has no activation metadata, as an MGF', () => {
+    expect(noActivationMeta('/d/a.mgf.gz')).toBe(true)
+    expect(noActivationMeta('/d/a.mzML.gz')).toBe(false)
+    expect(electronReadAsBy('auto', '/d/a.MGF.GZ')).toBe(true)
+  })
+
   it('the reason is FASTag\'s, never the timing line', () => {
     expect(refusal('raw')).toBe('exit code 6: -probe_input does not read Thermo .raw files yet; tag the run directly with -in, or convert it to mzML first.')
     for (const n of ['raw', 'bruker_d', 'mzml_gz', 'mgf_gz', 'mzml_bz2', 'corrupt_mzml', 'missing']) expect(refusal(n)).not.toMatch(/took|Peak Memory/)
