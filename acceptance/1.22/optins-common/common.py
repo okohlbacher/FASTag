@@ -3,10 +3,15 @@
 Imported by ../<option>/score.py; hashed with them at the freeze. Rules every scorer follows:
 - The manifest (runs.tsv) is the frozen contract: required columns, unique (run, role), the exact role counts of
   the preregistration. Anything else is Invalid.
-- A truth table is bound to its run (MaxQuant 'Raw file', mzid SpectraData, Tabb file stem, Ursgal title prefix).
+- A truth table is bound to its run (MaxQuant 'Raw file', mzid SpectraData (one or many; Windows paths too), Tabb
+  file stem, Ursgal title prefix).
 - A run's truth must join the run's MS2: >= JOIN_SHARE of the truth scans appear in the run's census (one row per
   MS2 read). A failed join is Invalid (an invalid execution), never a gate result.
-- Identity checks compare non-empty outputs; an empty output is Invalid.
+- Identity checks (same_nonempty) need data rows in the reference output, the first argument (the arm without
+  the option); an empty reference is Invalid. The second output is compared byte for byte, empty or not: an
+  option that empties its output fails the identity check, it does not make the run Invalid.
+- Tags and peptides are compared as letters only (fold): bracketed annotations (FASTag's inline X[Name], TPP's
+  n[42]) are dropped with their contents, then everything that is not a letter; I = L.
 - Analyzer checks read FASTag's -qc_out (count_ms2_<class>): decided before any agreement is computed, from the
   RAW's metadata only (outcome-blind). A run that fails its study's analyzer rule is dropped and recorded, never
   replaced after FASTag ran.
@@ -25,7 +30,18 @@ class Invalid(Exception):
 
 
 def fold(s):
-    return re.sub(r"[^A-Z]", "", s.upper()).replace("I", "L")
+    """Letters only, I = L. Bracketed text (FASTag's inline modification X[Name], nested brackets too) is dropped
+    first, with a TPP terminus marker in front of it (n[42], c[17]), so the letters of a modification never enter a
+    tag or a peptide."""
+    out, depth = [], 0
+    for ch in re.sub(r"[nc](?=\[)", "", s).upper():
+        if ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth = max(0, depth - 1)
+        elif depth == 0 and "A" <= ch <= "Z":
+            out.append(ch)
+    return "".join(out).replace("I", "L")
 
 
 def hit(t, p):
@@ -129,14 +145,22 @@ def _mgf_scans(path):
     return out
 
 
+def sd_stem(loc):
+    """File stem of an mzid SpectraData location or name: the last path component ('/' or '\\'), up to its first
+    '.' ('C:\\data\\C-H1_Eide.MGF' and 'run.raw.mzML' give 'C-H1_Eide' and 'run')."""
+    return re.split(r"[\\/]", loc)[-1].split(".")[0]
+
+
 def truth_mzid(path, run, mgf=None):
-    """mzIdentML: SpectrumIdentificationResults of the run's SpectraData (all when there is one); scan from
-    spectrumID 'scan=N', else 'index=N' through the run's MGF, else the spectrum title. Rank-1 items with
-    passThreshold='true'; a scan whose passing rank-1 items name different peptides, or any decoy evidence, is
-    dropped. Unmappable results or unresolved references are Invalid."""
+    """mzIdentML: SpectrumIdentificationResults of the run's SpectraData, whether the file has one or many: the
+    SpectraData's file stem (location, else name; '/' and '\\' both separate directories, the text after the first
+    '.' is dropped) must equal the run, else the result is skipped; a file with no SpectraData of the run is Invalid
+    (a truth table bound to another run). Scan from spectrumID 'scan=N', else 'index=N' through the run's MGF, else
+    the spectrum title. Rank-1 items with passThreshold='true'; a scan whose passing rank-1 items name different
+    peptides, or any decoy evidence, is dropped. Unmappable results or unresolved references are Invalid."""
     loc = lambda t: t.rsplit("}", 1)[-1]
     peps, ev, db2acc, sdata = {}, {}, {}, {}
-    out, bad = {}, set()
+    out, bad, bound = {}, set(), False
     mgfmap = _mgf_scans(mgf) if mgf else None
     with opn(path) as f:
         for _, el in ET.iterparse(f):
@@ -148,10 +172,13 @@ def truth_mzid(path, run, mgf=None):
             elif t == "PeptideEvidence":
                 ev[el.get("id")] = (el.get("dBSequence_ref"), el.get("isDecoy") == "true")
             elif t == "SpectraData":
-                sdata[el.get("id")] = os.path.splitext(os.path.basename(el.get("location") or el.get("name") or ""))[0]
+                sdata[el.get("id")] = sd_stem(el.get("location") or el.get("name") or "")
             elif t == "SpectrumIdentificationResult":
-                sd = el.get("spectraData_ref")
-                if len(sdata) > 1 and sdata.get(sd, "").split(".")[0] != run:
+                if not bound:
+                    if run not in sdata.values():
+                        raise Invalid(f"{path}: no SpectraData of run {run} (stems {sorted(set(sdata.values()))[:5]})")
+                    bound = True
+                if sdata.get(el.get("spectraData_ref")) != run:
                     el.clear(); continue
                 sid = el.get("spectrumID") or ""
                 title = "".join(c.get("value", "") for c in el.iter()
@@ -182,6 +209,8 @@ def truth_mzid(path, run, mgf=None):
                     else:
                         _put(out, bad, s, seqs.pop(), prots)
                 el.clear()
+    if not bound:
+        raise Invalid(f"{path}: no SpectrumIdentificationResult")
     return out
 
 
@@ -310,15 +339,19 @@ def maxquant_psm_fdr(txt_dir):
     return None
 
 
-def same_nonempty(a, b):
-    """Byte identity of two outputs, each with at least one data line."""
-    for p in (a, b):
+def same_nonempty(ref, other):
+    """Byte identity of `other` with the reference output `ref`; asymmetric by design. `ref` (the arm without the
+    option) must hold a header and at least one data line ('#' lines not counted), else Invalid: an identity check on
+    an empty reference would be vacuous. `other` (the arm with the option) is only compared: empty or missing rows
+    make it differ (the option's own behaviour, a failed identity check), not Invalid. Both files must exist (a
+    missing file is an execution failure: Invalid)."""
+    for p in (ref, other):
         if not os.path.exists(p):
             raise Invalid(f"missing {p}")
-    da, db = open(a, "rb").read(), open(b, "rb").read()
-    if sum(1 for l in da.splitlines() if l and not l.startswith(b"#")) < 2:
-        raise Invalid(f"{a} has no data rows: an identity check on it would be vacuous")
-    return da == db
+    dr, do = open(ref, "rb").read(), open(other, "rb").read()
+    if sum(1 for l in dr.splitlines() if l and not l.startswith(b"#")) < 2:
+        raise Invalid(f"{ref} has no data rows: an identity check on it would be vacuous")
+    return dr == do
 
 
 # ---- agreement, species, shortlist (as output/ext151/score151.py; shared by the extension preregistrations) ----

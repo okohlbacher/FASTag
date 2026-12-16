@@ -2,22 +2,30 @@
 """FROZEN.sha256 of a 1.21 opt-in preregistration (acceptance/1.22), shared. Standard library only. Writes; never
 tags, never commits (the freeze is the owner's step: commit FROZEN.sha256, then the tag names that commit).
 
-usage: freeze.py write <option dir> <runs.tsv> <FASTag bundle dir> [--extra PATH ...] > <option dir>/FROZEN.sha256
-       freeze.py raws <runs.tsv> > <option dir>/FROZEN-RAW.sha256      (after the RAW fetch: a dated amendment)
-       freeze.py check <FROZEN file>                                     (= sha256sum -c, from /)
+usage: freeze.py write <option dir> <runs.tsv> <FASTag bundle dir> --out <option dir>/FROZEN.sha256 [--extra PATH ...]
+       freeze.py raws <runs.tsv> --out <option dir>/FROZEN-RAW.sha256   (after the RAW fetch: a dated amendment)
+       freeze.py check <FROZEN file>                                      (= sha256sum -c, from /)
 
-All paths absolute, as the run will see them (run on the node, from the checkout run.sh will be started from).
-`write` hashes:
+Run on the node, from the checkout run.sh will be started from. Relative arguments (the option dir, runs.tsv, the
+bundle, --out, every --extra path) are made absolute against the current directory; the paths inside runs.tsv must
+be absolute already, as the run will see them. `write` hashes:
   - every regular file of the FASTag bundle (launcher, binary, libraries, the species index and taxonomy, the digest
     models): the binary and the species index are one frozen object;
   - the option's *.sh and *.py and runs.tsv, and optins-common/*.py and *.sh;
   - every file named in runs.tsv's truth (an MGF after '|' too) and proteome columns;
-  - --extra files (e.g. the exclusion list and the eligibility record).
+  - --extra files (the exclusion, eligibility and draw records).
 RAWs are not in FROZEN.sha256: they are fetched after the freeze; `raws` hashes them before the run, and run_lib.sh
-checks FROZEN-RAW.sha256 too. A path that is missing, not absolute or not a regular file is an error (exit 2).
-Lines are sorted by path, so the file is reproducible.
+checks FROZEN-RAW.sha256 too. A path that is missing, not absolute or not a regular file is an error (exit 2), and
+so is an existing --out file (a freeze is never overwritten). Every hash is computed before anything is written; the
+output is written to a temporary file beside --out and renamed into place, so a failure leaves no --out file and no
+temporary file. Lines are sorted by path, so the file is reproducible.
 """
-import csv, hashlib, os, sys
+import argparse, csv, hashlib, os, sys, tempfile
+
+
+def fail(msg):
+    print(f"freeze.py: {msg}", file=sys.stderr)
+    sys.exit(2)
 
 
 def sha(path):
@@ -30,9 +38,9 @@ def sha(path):
 
 def need(path):
     if not os.path.isabs(path):
-        sys.exit(f"freeze.py: not absolute: {path}")
+        fail(f"not absolute: {path}")
     if not os.path.isfile(path):
-        sys.exit(f"freeze.py: not a regular file: {path}")
+        fail(f"not a regular file: {path}")
     return path
 
 
@@ -41,18 +49,48 @@ def manifest(runs):
         return list(csv.DictReader((l for l in f if not l.startswith("#")), delimiter="\t"))
 
 
-def emit(paths):
-    for p in sorted(set(paths)):
-        print(f"{sha(need(p))}  {p}")
+def lines(paths):
+    return [f"{sha(need(p))}  {p}\n" for p in sorted(set(paths))]
+
+
+def write_atomic(out, text):
+    """All or nothing: a temporary file in --out's directory, flushed, then renamed over the (absent) --out."""
+    if os.path.lexists(out):
+        fail(f"{out} exists: a freeze is never overwritten (move it away first)")
+    d = os.path.dirname(out)
+    if not os.path.isdir(d):
+        fail(f"no directory {d}")
+    fd, tmp = tempfile.mkstemp(prefix=".freeze-", suffix=".tmp", dir=d)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.writelines(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o644)
+        os.rename(tmp, out)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+    print(f"{out}: {len(text)} hashes", file=sys.stderr)
 
 
 def main(argv):
-    if not argv:
-        sys.exit(__doc__)
-    cmd = argv[0]
-    if cmd == "write":
-        opt, runs, bundle = (os.path.abspath(a) for a in argv[1:4])
-        extra = argv[argv.index("--extra") + 1:] if "--extra" in argv else []
+    ap = argparse.ArgumentParser(prog="freeze.py", description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    w = sub.add_parser("write")
+    w.add_argument("opt"); w.add_argument("runs"); w.add_argument("bundle")
+    w.add_argument("--out", required=True); w.add_argument("--extra", nargs="+", default=[])
+    r = sub.add_parser("raws")
+    r.add_argument("runs"); r.add_argument("--out", required=True)
+    c = sub.add_parser("check")
+    c.add_argument("frozen")
+    a = ap.parse_args(argv)
+    if a.cmd == "write":
+        opt, runs, bundle, out = (os.path.abspath(x) for x in (a.opt, a.runs, a.bundle, a.out))
+        for d in (opt, bundle):
+            if not os.path.isdir(d):
+                fail(f"not a directory: {d}")
         common = os.path.join(os.path.dirname(opt), "optins-common")
         paths = [need(runs)]
         for d, exts in ((opt, (".sh", ".py")), (common, (".sh", ".py"))):
@@ -61,25 +99,24 @@ def main(argv):
             dirs.sort()
             paths += [os.path.join(root, f) for f in files if os.path.isfile(os.path.join(root, f))
                       and not os.path.islink(os.path.join(root, f))]
-        for r in manifest(runs):
-            for p in r.get("truth", "").split("|") + [r.get("proteome", "")]:
+        for row in manifest(runs):
+            for p in row.get("truth", "").split("|") + [row.get("proteome", "")]:
                 if p:
                     paths.append(p)
-        paths += extra
-        emit(paths)
-    elif cmd == "raws":
-        emit(r["raw"] for r in manifest(os.path.abspath(argv[1])))
-    elif cmd == "check":
+        paths += [os.path.abspath(x) for x in a.extra]
+        write_atomic(out, lines(paths))
+    elif a.cmd == "raws":
+        runs, out = os.path.abspath(a.runs), os.path.abspath(a.out)
+        write_atomic(out, lines(row["raw"] for row in manifest(runs)))
+    else:
         bad = 0
-        with open(argv[1]) as f:
+        with open(a.frozen) as f:
             for line in f:
                 h, _, p = line.rstrip("\n").partition("  ")
                 if not os.path.isfile(p) or sha(p) != h:
                     print(f"FAILED {p}"); bad += 1
         print("OK" if not bad else f"{bad} FAILED")
         sys.exit(1 if bad else 0)
-    else:
-        sys.exit(__doc__)
 
 
 if __name__ == "__main__":

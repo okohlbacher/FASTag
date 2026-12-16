@@ -7,11 +7,14 @@ usage: eligibility.py studies.tsv eligibility.tsv [--analyzer ITMS|FTMS] [--frag
 (MaxQuant labels Orbitrap HCD as 'CID' in some versions (PXD066863, Exploris 480): an Orbitrap study passes
 --fragmentation any and relies on the analyzer.)
 
-studies.tsv: study, truth_kind (msms|mzid), truth, runs
+studies.tsv: study, truth_kind (msms|mzid|tabb), truth, runs (more columns are ignored here; runs_tsv.py reads
+raw, taxids, proteome)
   msms: truth = the msms.txt path (its directory holds parameters.txt or mqpar.xml); runs = '*' (every 'Raw file')
         or a comma list.
   mzid: truth = one mzid per run, '{run}' in the path stands for the run (an MGF likewise after '|');
         runs = comma list of run names (from PRIDE's file list).
+  tabb: D. Tabb's per-run tables (development data only: the dry runs' stand-in studies), '{run}' as for mzid;
+        the analyzer is decided post-fetch, the reader applies q <= 0.01.
 Rules (each one a column; eligible = all hold):
   (a) analyzer/fragmentation: msms: >= 90 % of the run's PSMs have 'Mass analyzer' = --analyzer and
       'Fragmentation' = --fragmentation; mzid: not decidable from the files: 'post-fetch' (the scorer's -qc_out
@@ -72,13 +75,13 @@ def main(argv):
                 r["a"] = int(all(has.values()) and shares.get(run, 0) >= SHARE)
                 r["c"] = int(fdr is not None and fdr <= 0.01)
                 rows.append(r)
-        elif kind == "mzid":
+        elif kind in ("mzid", "tabb"):
             for run in st["runs"].split(","):
                 p = truth.replace("{run}", run)
                 r = {"study": st["study"], "run": run, "kind": kind, "share_a": "post-fetch", "a": 1,
-                     "psm_fdr": "passThreshold"}
+                     "psm_fdr": "passThreshold" if kind == "mzid" else "q<=0.01"}
                 try:
-                    T = C.truth({"truth_kind": "mzid", "truth": p, "run": run})
+                    T = C.truth({"truth_kind": kind, "truth": p, "run": run})
                     r["truth_scans"] = len(T); r["error"] = ""; r["c"] = 1
                 except (C.Invalid, OSError, ValueError) as e:
                     r["truth_scans"] = 0; r["error"] = repr(e); r["c"] = 0

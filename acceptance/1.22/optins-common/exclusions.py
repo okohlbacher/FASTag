@@ -18,7 +18,11 @@ and this script are hashed into FROZEN.sha256):
 Selection records (SELECTION_GLOBS, matched against the path; '*' crosses '/'): preregistration drafts, run lists of
 the 1.21 opt-in preregistrations, their eligibility and draw records, review logs of the drafts, candidate pools and
 PRIDE listings of earlier selections, exclusion lists, mirror listings, BACKLOG.md and HANDOFF.md. A PXD named only
-there was screened or proposed, not used.
+there was screened or proposed, not used. In the preregistration agents' trees of a work wave (output/w1216-prereg-*,
+work/scratch/wave-1216/prereg-*) only the report, selection, sizing, review, PRIDE-listing, exclusion and mirror
+files are selection records, and so are the wave's worker and verifier reports (work/scratch/wave-1216/results);
+everything else there (dry runs: run lists, STATUS, result.json, logs, scripts that ran) is a run record, so a PXD
+used in a development dry run is excluded.
 Text files: the extensions in TEXT_EXT, at most 64 MB; .gz and binaries are skipped (counted in the report).
 Skipped directories: .git, node_modules, .to-delete-*, build*, target, __pycache__.
 """
@@ -33,7 +37,12 @@ SKIP_DIRS = {".git", "node_modules", "target", "__pycache__"}
 SELECTION_GLOBS = [
     "*/acceptance/1.22/PREREG-*.md", "*/acceptance/1.22/*/runs.tsv", "*/acceptance/1.22/*/sel/*",
     "*/acceptance/1.22/*/exclusions*.tsv", "*/acceptance/1.22/*/fixed-exclusions.txt",
-    "*/output/backlog-2026-12-08/prereg-optins/*", "*/output/w1216-prereg-*", "*/work/scratch/wave-1216/prereg-*",
+    "*/output/backlog-2026-12-08/prereg-optins/*",
+    "*/output/w1216-prereg-*/REPORT.md", "*/output/w1216-prereg-*/selection/*", "*/output/w1216-prereg-*/sizing/*",
+    "*/output/w1216-prereg-*/review*", "*/work/scratch/wave-1216/prereg-*/review*",
+    "*/work/scratch/wave-1216/prereg-*/pride*", "*/work/scratch/wave-1216/prereg-*/exclusions*",
+    "*/work/scratch/wave-1216/prereg-*/mirror*", "*/work/scratch/wave-1216/results/*",
+    "*/work/scratch/wave-1216/results-interim.txt",
     "*/BACKLOG.md", "*/HANDOFF.md", "*candidates*", "*prescreen*", "*/listing/*", "*SELECTION*.md",
     "*exclude_pxd*", "*mirror_*.txt", "*mirror_and_*.txt",
 ]

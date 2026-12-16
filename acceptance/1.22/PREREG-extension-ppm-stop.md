@@ -180,16 +180,87 @@ FASTag and ~3 min of scoring on dax.
 
 ## 8. Freeze checklist (in this order; nothing after step 1 without the owner's OK of step 1)
 
-1. Owner OK of this draft after a review (codex, kimi), and to read the candidates' author files for eligibility.
-2. A FASTag release with `-extension_ppm_stop` exists and is installed read-only on Ceph.
-3. `exclusions.py ... --fixed extension-ppm-stop/fixed-exclusions.txt --out extension-ppm-stop/exclusions.tsv`.
-4. `pxd get` the author files (no RAW), `pxd stage`; `eligibility.py studies.tsv extension-ppm-stop/eligibility.tsv
-   --analyzer FTMS --fragmentation any`.
-5. `draw.py`, `runs.tsv` (absolute dax paths, taxids, proteomes).
-6. The dev dry run again with the release binary and the scripts to be frozen (`runs/b-runs.tsv` of §10).
-7. `freeze.py write extension-ppm-stop runs.tsv <bundle> --extra exclusions.tsv eligibility.tsv drawn.tsv >
-   extension-ppm-stop/FROZEN.sha256`; commit; the owner tags `prereg/extension-ppm-stop-1`.
-8. After the tag: fetch and stage the drawn RAWs; `freeze.py raws runs.tsv > FROZEN-RAW.sha256`; `run.sh`; RESULT.
+The command lines run as written (tested on a scratch copy with development stand-ins on 2026-12-16, §10). Two
+steps are manual and say so: fetching the author files and RAWs (file names differ per study) and writing
+`studies.tsv`. `*.tsv` is gitignored, so every TSV is added with `git add -f`. Set these first, on the laptop and in
+the dax session alike:
+
+```
+L=/path/to/the/laptop/checkout          # absolute; the branch to be frozen is checked out there
+G=prereg/optins-freeze-ready-ext        # that branch, pushed
+R=/Users/kohlbach/AI/OpenMS/Tools/FASTag
+P=/scratch/kohlbach/prereg-extension-ppm-stop
+V=1.24.0                                # the first release with -extension_ppm_stop (§4, §11 Q2)
+I=/ceph/ibmi/abi/oliver/opt/fastag-$V
+```
+
+1. Owner: OK of this draft after a review (codex, kimi), and to read the candidates' author files (§11 Q3); answers
+   to the other questions of §11.
+2. A FASTag release with `-extension_ppm_stop` exists (`V`).
+3. Exclusions (laptop). A study with `excluded` = 1 in `exclusions-report.tsv` is left out of `studies.tsv` in step
+   5; the draw then takes the next reserve.
+   ```
+   cd "$L/acceptance/1.22"
+   ssh dax python3 -I -B - --dump-mirror /ceph/ibmi/abi/data/PXD/catalog.sqlite < optins-common/exclusions.py > extension-ppm-stop/exclusions-mirror.tsv
+   python3 -I -B optins-common/exclusions.py --roots "$L" "$R/output" "$R/work" --fixed extension-ppm-stop/fixed-exclusions.txt --mirror extension-ppm-stop/exclusions-mirror.tsv --out extension-ppm-stop/exclusions.tsv --candidates PXD064112,PXD076516,PXD076514,PXD064734,PXD074273,PXD064460 --report extension-ppm-stop/exclusions-report.tsv
+   git add -f extension-ppm-stop/exclusions.tsv extension-ppm-stop/exclusions-mirror.tsv extension-ppm-stop/exclusions-report.tsv
+   git commit -m "PREREG-extension-ppm-stop: exclusion scan" && git push origin "$G"
+   ```
+4. Binary, proteomes and checkout (dax; skip the install when `$I` exists):
+   ```
+   mkdir -p "$I" && curl -fsSL https://github.com/okohlbacher/FASTag/releases/download/v$V/FASTag-$V-linux-x64.tar.gz | tar -xz -C "$I" && chmod -R a-w "$I"
+   mkdir -p $P/proteomes && cd $P/proteomes
+   U=https://ftp.uniprot.org/pub/databases/uniprot/current_release/knowledgebase/reference_proteomes
+   for x in Eukaryota/UP000005640/UP000005640_9606 Eukaryota/UP000000589/UP000000589_10090; do curl -fsSL $U/$x.fasta.gz | gunzip > ${x##*/}.fasta; done
+   cd $P && git clone -q --branch "$G" https://github.com/okohlbacher/FASTag.git FASTag
+   ```
+5. Author files and eligibility (dax). Manual: `pxd get <PXD> --files <author files> --dry-run`, then without
+   `--dry-run` (MaxQuant `msms.txt` or the txt archive, `parameters.txt`/`mqpar.xml`; never a RAW); an archive is
+   unpacked to `$P/author/<PXD>/`. Manual: write `extension-ppm-stop/studies.tsv`, one row per study of §3 not
+   excluded in step 3 (S1-S4, R1, R2), columns `study truth_kind truth runs raw taxids proteome`: `truth` the absolute
+   path of `msms.txt`, `runs` `*`, `raw` `$P/raw/<PXD>/{run}.<ext as in PRIDE's file list>`, `taxids` and `proteome`
+   (`$P/proteomes/...`) of §3.
+   ```
+   cd $P/FASTag/acceptance/1.22
+   python3 -I -B optins-common/eligibility.py extension-ppm-stop/studies.tsv extension-ppm-stop/eligibility.tsv --analyzer FTMS --fragmentation any
+   python3 -I -B optins-common/draw.py extension-ppm-stop/eligibility.tsv extension-ppm-stop/planned.tsv extension-ppm-stop/drawn.tsv
+   python3 -I -B optins-common/runs_tsv.py extension-ppm-stop/studies.tsv extension-ppm-stop/drawn.tsv extension-ppm-stop/controls.tsv extension-ppm-stop/runs.tsv
+   ```
+   Fewer than 3 usable studies (draw.py's log): stop and report to the owner (§11 Q5).
+6. The development dry run again with the release binary and the scripts to be frozen (dax, same directory; the
+   development manifest of §10):
+   ```
+   OPTINS_DRY_RUN=1 extension-ppm-stop/run.sh $I/FASTag/FASTag /scratch/kohlbach/w1216-prereg-extension/runs/b-runs.tsv $P/dry-run 6
+   ```
+7. Freeze (dax), commit (laptop), tag (owner), check the tagged checkout (dax):
+   ```
+   python3 -I -B optins-common/freeze.py write extension-ppm-stop extension-ppm-stop/runs.tsv $I/FASTag --out extension-ppm-stop/FROZEN.sha256 --extra extension-ppm-stop/fixed-exclusions.txt extension-ppm-stop/exclusions.tsv extension-ppm-stop/exclusions-mirror.tsv extension-ppm-stop/studies.tsv extension-ppm-stop/eligibility.tsv extension-ppm-stop/planned.tsv extension-ppm-stop/drawn.tsv extension-ppm-stop/controls.tsv
+   ```
+   ```
+   cd "$L/acceptance/1.22"
+   for f in studies.tsv eligibility.tsv drawn.tsv runs.tsv FROZEN.sha256; do scp -q dax:$P/FASTag/acceptance/1.22/extension-ppm-stop/$f extension-ppm-stop/; done
+   git add -f extension-ppm-stop/studies.tsv extension-ppm-stop/eligibility.tsv extension-ppm-stop/drawn.tsv extension-ppm-stop/runs.tsv extension-ppm-stop/FROZEN.sha256
+   git commit -m "PREREG-extension-ppm-stop: freeze" && git push origin "$G"
+   ```
+   The owner tags `prereg/extension-ppm-stop-1` on that commit and pushes the tag. Then on dax (prints `OK`):
+   ```
+   cd $P/FASTag && git fetch -q --tags origin && git checkout -q -f prereg/extension-ppm-stop-1 && python3 -I -B acceptance/1.22/optins-common/freeze.py check acceptance/1.22/extension-ppm-stop/FROZEN.sha256
+   ```
+8. After the tag. Manual: `pxd get` the drawn RAWs of `runs.tsv` and copy them to the `raw` paths it names. Then
+   the controls, the RAW hashes (dax), their commit as a dated amendment (laptop) and the run (dax):
+   ```
+   mkdir -p $P/raw/PXD000865 && for r in $(tail -n +2 $P/FASTag/acceptance/1.22/extension-ppm-stop/controls.tsv | cut -f1); do cp /ceph/ibmi/abi/data/PXD/PXD000865/raw/$r.raw $P/raw/PXD000865/; done
+   cd $P/FASTag/acceptance/1.22
+   python3 -I -B optins-common/freeze.py raws extension-ppm-stop/runs.tsv --out extension-ppm-stop/FROZEN-RAW.sha256
+   ```
+   ```
+   cd "$L/acceptance/1.22" && scp -q dax:$P/FASTag/acceptance/1.22/extension-ppm-stop/FROZEN-RAW.sha256 extension-ppm-stop/
+   git add extension-ppm-stop/FROZEN-RAW.sha256 && git commit -m "PREREG-extension-ppm-stop: RAW hashes (amendment)" && git push origin "$G"
+   ```
+   ```
+   cd $P/FASTag/acceptance/1.22 && extension-ppm-stop/run.sh $I/FASTag/FASTag extension-ppm-stop/runs.tsv $P/run-1 8
+   ```
+   `STATUS` ends in `PREREG_DONE`; `result.json` and the RESULT go to the owner.
 
 ## 9. Reviews
 
