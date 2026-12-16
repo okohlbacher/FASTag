@@ -1,0 +1,411 @@
+<#
+  The RELEASED Windows installer as a user meets it, on a machine with a
+  desktop session (windows-installer-smoke.yml: GitHub-hosted runners, whose
+  desktop is interactive; also usable by hand on a spare Windows machine
+  WITHOUT FASTag installed: it installs and uninstalls). One phase per call,
+  so a workflow shows each in its own step; the phases share -Out.
+
+    windows_desktop_smoke.ps1 -Phase install   -Out <dir> -Installer <setup.exe> [-Version X.Y.Z]
+    windows_desktop_smoke.ps1 -Phase inspect   -Out <dir> [-Version X.Y.Z]
+    windows_desktop_smoke.ps1 -Phase launch    -Out <dir>
+    windows_desktop_smoke.ps1 -Phase close     -Out <dir>
+    windows_desktop_smoke.ps1 -Phase cli       -Out <dir>
+    windows_desktop_smoke.ps1 -Phase uninstall -Out <dir>
+
+  install    /S /CurrentUser (what a standard user gets); one Apps entry, per user.
+  inspect    the files, the Start-menu shortcut (target, folder), the Apps
+             entry (version, publisher, uninstall strings), the bundled CLI's
+             --version as a user types it (no environment set), the WebView2
+             runtime, the Authenticode state (unsigned, as every release), the
+             screen.
+  launch     opens the Start-menu shortcut through the desktop shell
+             (explorer.exe, as a double-click does; Invoke-Item if the shell
+             starts nothing), waits for the main window (MainWindowTitle),
+             then for "FASTag ready" in the window's UI Automation tree (the
+             WebView rendered and the app's probe of its CLI passed), and
+             saves desktop and window screenshots (screens\*.png).
+  close      closes the window as a user does (WM_CLOSE) and waits for the
+             app and its WebView2 processes to end.
+  cli        one tagging run of the bundled CLI on the bundled example, as
+             typed in a terminal (no environment set).
+  uninstall  <install>\uninstall.exe /S (windows_install_lib.ps1: no file,
+             folder, Apps entry or shortcut may stay), then lists what stays
+             by design (app data, the install-location key) and anything else
+             named FASTag.
+
+  Each phase writes <Out>\<phase>.json and adds lines to the job summary
+  ($env:GITHUB_STEP_SUMMARY) when there is one. Exits 1 on the first failure.
+  Runs in Windows PowerShell 5.1 and PowerShell 7.
+#>
+param(
+  [Parameter(Mandatory = $true)][ValidateSet('install', 'inspect', 'launch', 'close', 'cli', 'uninstall')][string]$Phase,
+  [Parameter(Mandatory = $true)][string]$Out,
+  [string]$Installer = '',
+  [string]$Version = '',
+  [int]$WindowSeconds = 120,
+  [int]$ReadySeconds = 120
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows_install_lib.ps1')
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Screens = Join-Path $Out 'screens'
+New-Item -ItemType Directory -Force $Screens | Out-Null
+$StateFile = Join-Path $Out 'state.json'
+
+function Save-State($s) { $s | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 $StateFile }
+function Get-State {
+  if (-not (Test-Path $StateFile)) { Fail "no ${StateFile}: run -Phase install first" }
+  return (Get-Content -Raw $StateFile | ConvertFrom-Json)
+}
+function Save-Record([string]$name, $rec) {
+  $rec | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 (Join-Path $Out "$name.json")
+}
+function Summary([string]$line) {
+  Write-Host $line
+  if ($env:GITHUB_STEP_SUMMARY) { $line | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY }
+}
+# The Start-menu shortcuts named FASTag (per user and all users).
+function Get-StartShortcuts {
+  $roots = @("$env:APPDATA\Microsoft\Windows\Start Menu\Programs", "$env:ProgramData\Microsoft\Windows\Start Menu\Programs")
+  return , @($roots | Where-Object { Test-Path $_ } | ForEach-Object { Get-ChildItem $_ -Recurse -Filter 'FASTag*.lnk' -ErrorAction SilentlyContinue } | ForEach-Object FullName)
+}
+function Get-DesktopShortcuts {
+  return , @(@("$env:USERPROFILE\Desktop", "$env:PUBLIC\Desktop") | Where-Object { Test-Path $_ } | ForEach-Object { Get-ChildItem $_ -Filter 'FASTag*.lnk' -ErrorAction SilentlyContinue } | ForEach-Object FullName)
+}
+function Read-Shortcut([string]$lnk) {
+  $sh = New-Object -ComObject WScript.Shell
+  $l = $sh.CreateShortcut($lnk)
+  return [ordered]@{ path = $lnk; target = $l.TargetPath; arguments = $l.Arguments; workingDirectory = $l.WorkingDirectory; icon = $l.IconLocation }
+}
+function Get-WebView2 {
+  $key = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+  $r = [ordered]@{}
+  foreach ($k in @("HKLM:\SOFTWARE\WOW6432Node\$($key.Substring(9))", "HKLM:\$key", "HKCU:\$key")) {
+    $pv = (Get-ItemProperty $k -ErrorAction SilentlyContinue).pv
+    if ($pv) { $r[$k] = $pv }
+  }
+  return $r
+}
+# Processes whose executable lies in @p Dir, with their parents' names.
+function Show-Procs([string]$Dir) {
+  foreach ($p in (Get-InstallProcesses $Dir)) {
+    $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)" -ErrorAction SilentlyContinue
+    Write-Host ("  pid {0} {1} (parent {2} {3})" -f $p.ProcessId, $p.ExecutablePath, $p.ParentProcessId, $(if ($parent) { $parent.Name } else { '(gone)' }))
+  }
+}
+# The CLI as typed in a terminal: no OPENMS_DATA_PATH, no app environment;
+# on ARM64 the x64 CLI needs MIMALLOC_DISABLE_REDIRECT=1 (README), as a user
+# there sets once with setx.
+function Invoke-UserCli([string]$exe, [string[]]$argv, [string]$cwd, [int]$seconds = 600) {
+  $psi = New-Object System.Diagnostics.ProcessStartInfo
+  $psi.FileName = $exe
+  $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $psi.WorkingDirectory = $cwd
+  foreach ($v in @('OPENMS_DATA_PATH', 'FASTAG_TAXONOMY_DIR', 'FASTAG_TAXDB_CACHE', 'DOTNET_ROOT')) { $psi.EnvironmentVariables.Remove($v) }
+  if (Test-Arm64) { $psi.EnvironmentVariables['MIMALLOC_DISABLE_REDIRECT'] = '1' }
+  $t = [Diagnostics.Stopwatch]::StartNew()
+  $proc = [System.Diagnostics.Process]::Start($psi)
+  $so = $proc.StandardOutput.ReadToEndAsync(); $se = $proc.StandardError.ReadToEndAsync()
+  if (-not $proc.WaitForExit($seconds * 1000)) { $proc.Kill(); Fail "$exe $($psi.Arguments) did not end within $seconds s" }
+  $proc.WaitForExit()
+  return [pscustomobject]@{ code = $proc.ExitCode; out = $so.Result; err = $se.Result; seconds = [math]::Round($t.Elapsed.TotalSeconds, 1) }
+}
+function Test-Arm64 { return (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -eq 12 }
+
+# Screenshots: the whole desktop (what a user sees) and the window alone
+# (PrintWindow, also when covered).
+function Initialize-Shots {
+  if ('FastagShot' -as [type]) { return }
+  Add-Type -AssemblyName System.Drawing
+  Add-Type -AssemblyName System.Windows.Forms
+  Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+public static class FastagShot {
+  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  public static void Aware() { try { SetProcessDPIAware(); } catch { } }
+  public static string Desktop(string path) {
+    Aware();
+    Rectangle b = System.Windows.Forms.SystemInformation.VirtualScreen;
+    using (var bmp = new Bitmap(b.Width, b.Height))
+    using (var g = Graphics.FromImage(bmp)) {
+      g.CopyFromScreen(b.Left, b.Top, 0, 0, b.Size);
+      bmp.Save(path, ImageFormat.Png);
+    }
+    return b.Width + "x" + b.Height + " at " + b.Left + "," + b.Top;
+  }
+  public static int[] Rect(IntPtr h) { RECT r; GetWindowRect(h, out r); return new int[] { r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top }; }
+  public static bool Window(IntPtr h, string path) {
+    Aware();
+    RECT r; if (!GetWindowRect(h, out r)) return false;
+    int w = r.Right - r.Left, ht = r.Bottom - r.Top; if (w <= 0 || ht <= 0) return false;
+    using (var bmp = new Bitmap(w, ht))
+    using (var g = Graphics.FromImage(bmp)) {
+      IntPtr dc = g.GetHdc(); bool ok = PrintWindow(h, dc, 2); g.ReleaseHdc(dc);
+      if (ok) bmp.Save(path, ImageFormat.Png);
+      return ok;
+    }
+  }
+}
+'@
+}
+
+switch ($Phase) {
+  'install' {
+    if (-not $Installer -or -not (Test-Path $Installer)) { Fail "-Installer $Installer is not a file" }
+    $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    Write-Host ("host: {0}; {1}; elevated: {2}; user {3}" -f (Get-CimInstance Win32_OperatingSystem).Caption, [Environment]::OSVersion.VersionString, $admin, $env:USERNAME)
+    if ((Show-FastagInstalls 'before').Count) { Fail 'FASTag is already installed here: this check installs and uninstalls, run it on a machine without FASTag' }
+    $sha = (Get-FileHash -Algorithm SHA256 $Installer).Hash.ToLowerInvariant()
+    $sig = Get-AuthenticodeSignature $Installer
+    Write-Host "installer: $(Split-Path -Leaf $Installer), $((Get-Item $Installer).Length) bytes, sha256 $sha, Authenticode $($sig.Status)"
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    $i = Install-Fastag $Installer @('/CurrentUser') 'CurrentUser'
+    $secs = [math]::Round($t.Elapsed.TotalSeconds, 1)
+    Save-State ([ordered]@{ dir = $i.Dir; key = $i.Key; uninstall = $i.Uninstall; scope = $i.Scope; version = $i.Version; installer = $Installer })
+    Save-Record 'install' ([ordered]@{ installer = (Split-Path -Leaf $Installer); bytes = (Get-Item $Installer).Length; sha256 = $sha; authenticode = "$($sig.Status)"; seconds = $secs; dir = $i.Dir; scope = $i.Scope; version = $i.Version; elevated = $admin })
+    Summary "- install (/S /CurrentUser): $secs s, $($i.Scope) $($i.Version) in ``$($i.Dir)``; installer Authenticode: $($sig.Status)"
+  }
+
+  'inspect' {
+    $s = Get-State
+    $rec = [ordered]@{}
+    $bad = @()
+    # Files.
+    $files = @(Get-ChildItem $s.dir -Recurse -Force -File)
+    $bytes = ($files | Measure-Object Length -Sum).Sum
+    $rec.files = $files.Count; $rec.bytes = $bytes
+    foreach ($f in @('fastag.exe', 'uninstall.exe', 'resources\fastag\bin\FASTag.exe', 'resources\fastag\examples\Ecoli_MS2_small.mzML', 'resources\fastag\LICENSE')) {
+      if (-not (Test-Path (Join-Path $s.dir $f))) { $bad += "no $f in the install" }
+    }
+    $tax = @(Get-ChildItem (Join-Path $s.dir 'resources\fastag\share\FASTag\taxonomy') -Filter 'tax_k7.*' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Length)" })
+    $rec.taxonomy = $tax
+    Summary ("- files: {0} files, {1:N1} MiB; taxonomy index: {2}" -f $files.Count, ($bytes / 1MB), $(if ($tax.Count) { $tax -join ', ' } else { 'none' }))
+    # The Start-menu shortcut: one, to the installed app.
+    $lnks = Get-StartShortcuts
+    $rec.startMenu = @($lnks | ForEach-Object { Read-Shortcut $_ })
+    $desk = Get-DesktopShortcuts
+    $rec.desktop = @($desk | ForEach-Object { Read-Shortcut $_ })
+    if ($lnks.Count -ne 1) { $bad += "$($lnks.Count) Start-menu shortcuts named FASTag: $($lnks -join '; ')" }
+    $want = Join-Path $s.dir 'fastag.exe'
+    foreach ($l in $rec.startMenu) {
+      Summary "- Start menu: ``$($l.path)`` -> ``$($l.target)`` (start in ``$($l.workingDirectory)``)"
+      if ($l.target -ne $want) { $bad += "the Start-menu shortcut points to $($l.target), not $want" }
+    }
+    Summary "- desktop shortcuts: $(if ($rec.desktop.Count) { ($rec.desktop | ForEach-Object { $_.path }) -join ', ' } else { 'none' })"
+    # The Apps entry.
+    $k = Get-ItemProperty $s.key
+    $rec.apps = [ordered]@{ DisplayName = $k.DisplayName; DisplayVersion = $k.DisplayVersion; Publisher = $k.Publisher; DisplayIcon = $k.DisplayIcon;
+      InstallLocation = $k.InstallLocation; UninstallString = $k.UninstallString; QuietUninstallString = $k.QuietUninstallString; EstimatedSize = $k.EstimatedSize; NoModify = $k.NoModify; NoRepair = $k.NoRepair }
+    Summary "- Apps entry: $($k.DisplayName) $($k.DisplayVersion), publisher '$($k.Publisher)', quiet uninstall: $([bool]$k.QuietUninstallString), size $($k.EstimatedSize) KiB"
+    if ($Version -and $k.DisplayVersion -ne $Version) { $bad += "the Apps entry says $($k.DisplayVersion), the release is $Version" }
+    # The bundled CLI as typed in a terminal.
+    $cli = Join-Path $s.dir 'resources\fastag\bin\FASTag.exe'
+    $v = Invoke-UserCli $cli @('--version') $Out 120
+    $rec.cliVersion = [ordered]@{ exit = $v.code; out = ($v.out + $v.err).Trim() }
+    Summary ("- bundled CLI ``FASTag.exe --version``: exit {0}: {1}" -f $v.code, (($v.out + $v.err).Trim() -split "`n" | Select-Object -First 1))
+    if ($v.code -ne 0) { $bad += ("FASTag.exe --version exited 0x{0:X8}" -f $v.code) }
+    if ($Version -and ($v.out + $v.err) -notmatch [regex]::Escape($Version)) { $bad += "FASTag.exe --version does not print $Version" }
+    # WebView2 runtime, signatures, screen.
+    $wv = Get-WebView2
+    $rec.webview2 = $wv
+    Summary "- WebView2 runtime: $(if ($wv.Count) { ($wv.GetEnumerator() | ForEach-Object { "$($_.Value) ($($_.Key))" }) -join '; ' } else { 'NOT FOUND' })"
+    if (-not $wv.Count) { $bad += 'no WebView2 runtime registered' }
+    $rec.authenticode = [ordered]@{}
+    foreach ($f in @('fastag.exe', 'uninstall.exe', 'resources\fastag\bin\FASTag.exe')) { $rec.authenticode[$f] = "$((Get-AuthenticodeSignature (Join-Path $s.dir $f)).Status)" }
+    Summary "- Authenticode: $(($rec.authenticode.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', ')"
+    Initialize-Shots
+    [FastagShot]::Aware()
+    $scr = @([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds.Width)x$($_.Bounds.Height)$(if ($_.Primary) { ' primary' })" })
+    $rec.screens = $scr
+    $rec.os = "$((Get-CimInstance Win32_OperatingSystem).Caption) $([Environment]::OSVersion.Version)"
+    $rec.arch = "$env:PROCESSOR_ARCHITECTURE (ARM64 host: $(Test-Arm64))"
+    $rec.shell = @(Get-Process explorer -ErrorAction SilentlyContinue | ForEach-Object { "explorer pid $($_.Id) session $($_.SessionId)" })
+    $rec.session = (Get-Process -Id $PID).SessionId
+    Summary "- host: $($rec.os), $($rec.arch); screens: $($scr -join ', '); desktop shell: $(if ($rec.shell.Count) { $rec.shell -join ', ' } else { 'none' }); this session: $($rec.session)"
+    Save-Record 'inspect' $rec
+    if ($bad.Count) { foreach ($b in $bad) { Write-Host "::error::$b" }; exit 1 }
+  }
+
+  'launch' {
+    $s = Get-State
+    $app = Join-Path $s.dir 'fastag.exe'
+    $lnk = (Get-StartShortcuts) | Select-Object -First 1
+    if (-not $lnk) { Fail 'no Start-menu shortcut to launch' }
+    if ((Get-InstallProcesses $s.dir).Count) { Fail 'FASTag already runs' }
+    Initialize-Shots
+    $rec = [ordered]@{ shortcut = $lnk }
+    # As a double-click: the desktop shell opens the shortcut.
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    Start-Process -FilePath "$env:WINDIR\explorer.exe" -ArgumentList ('"' + $lnk + '"')
+    $rec.via = 'explorer.exe'
+    $p = $null
+    while (-not $p -and $t.Elapsed.TotalSeconds -lt 20) {
+      Start-Sleep -Milliseconds 250
+      $p = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $app } | Select-Object -First 1
+    }
+    if (-not $p) {
+      Write-Host '::warning::explorer.exe started no FASTag within 20 s; opening the shortcut with Invoke-Item (ShellExecute) instead'
+      $rec.via = 'Invoke-Item (explorer.exe started nothing in 20 s)'
+      Invoke-Item -LiteralPath $lnk
+      while (-not $p -and $t.Elapsed.TotalSeconds -lt 60) {
+        Start-Sleep -Milliseconds 250
+        $p = Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $app } | Select-Object -First 1
+      }
+    }
+    if (-not $p) { [FastagShot]::Desktop((Join-Path $Screens 'no-process.png')) | Out-Null; Fail 'the shortcut started no FASTag process' }
+    $parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($p.ParentProcessId)" -ErrorAction SilentlyContinue
+    $rec.pid = $p.ProcessId; $rec.parent = $(if ($parent) { $parent.Name } else { '(gone)' }); $rec.commandLine = $p.CommandLine
+    $rec.processSeconds = [math]::Round($t.Elapsed.TotalSeconds, 1)
+    Write-Host "FASTag pid $($p.ProcessId) after $($rec.processSeconds) s, parent $($rec.parent), '$($p.CommandLine)'"
+    # The main window.
+    $proc = Get-Process -Id $p.ProcessId
+    $null = $proc.Handle
+    while ($t.Elapsed.TotalSeconds -lt $WindowSeconds) {
+      $proc.Refresh()
+      if ($proc.HasExited) { break }
+      if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $proc.MainWindowTitle) { break }
+      Start-Sleep -Milliseconds 250
+    }
+    if ($proc.HasExited) { [FastagShot]::Desktop((Join-Path $Screens 'exited.png')) | Out-Null; Fail ("FASTag exited 0x{0:X8} before it showed a window" -f $proc.ExitCode) }
+    $h = $proc.MainWindowHandle
+    if ($h -eq [IntPtr]::Zero) { [FastagShot]::Desktop((Join-Path $Screens 'no-window.png')) | Out-Null; Show-Procs $s.dir; Fail "no main window within $WindowSeconds s" }
+    $rec.windowSeconds = [math]::Round($t.Elapsed.TotalSeconds, 1)
+    $rec.title = $proc.MainWindowTitle
+    $rec.visible = [FastagShot]::IsWindowVisible($h); $rec.minimized = [FastagShot]::IsIconic($h)
+    $rec.rect = [FastagShot]::Rect($h)
+    try { $rec.windowDpi = [FastagShot]::GetDpiForWindow($h) } catch { $rec.windowDpi = 'n/a' }
+    Summary ("- launch through the Start-menu shortcut ({0}): process after {1} s (parent {2}), window '{3}' after {4} s, visible {5}, at {6} ({7} dpi)" -f $rec.via, $rec.processSeconds, $rec.parent, $rec.title, $rec.windowSeconds, $rec.visible, ($rec.rect -join ','), $rec.windowDpi)
+    if ($rec.title -notmatch 'FASTag') { Write-Host "::error::the main window is titled '$($rec.title)'" }
+    [FastagShot]::SetForegroundWindow($h) | Out-Null
+    Start-Sleep -Milliseconds 500
+    $rec.desktopShot = [FastagShot]::Desktop((Join-Path $Screens '1-window.png'))
+    # "FASTag ready": the WebView rendered the app and its CLI probe passed.
+    # Chromium builds its UI Automation tree once a client asks.
+    $ready = $null
+    $names = @()
+    try {
+      Add-Type -AssemblyName UIAutomationClient
+      Add-Type -AssemblyName UIAutomationTypes
+      $root = [System.Windows.Automation.AutomationElement]::FromHandle($h)
+      while (-not $ready -and $t.Elapsed.TotalSeconds -lt ($rec.windowSeconds + $ReadySeconds)) {
+        try {
+          $all = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+          $names = @($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+          $ready = $names | Where-Object { $_ -match 'FASTag ready' } | Select-Object -First 1
+        } catch { Write-Host "UI Automation: $($_.Exception.Message)" }
+        if (-not $ready) { Start-Sleep -Seconds 2 }
+      }
+      $rec.uiaElements = $names.Count
+      $rec.uiaSample = @($names | Select-Object -First 40)
+    } catch {
+      $rec.uia = "not available: $($_.Exception.Message)"
+      Write-Host "::warning::UI Automation not available: $($_.Exception.Message)"
+    }
+    $rec.readySeconds = if ($ready) { [math]::Round($t.Elapsed.TotalSeconds, 1) } else { $null }
+    $rec.ready = "$ready"
+    Start-Sleep -Milliseconds 500
+    $rec.desktopShot2 = [FastagShot]::Desktop((Join-Path $Screens '2-ready.png'))
+    $rec.windowShot = [FastagShot]::Window($h, (Join-Path $Screens '3-window-only.png'))
+    $kids = @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $p.ProcessId } | ForEach-Object { "$($_.Name) $($_.ProcessId)" })
+    $rec.children = $kids
+    $wv = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'de\.openms\.fastag' })
+    $rec.webviewProcesses = $wv.Count
+    Summary ("- UI Automation: {0} named elements; 'FASTag ready': {1}; children of the app: {2}; WebView2 processes with the app's profile: {3}" -f $rec.uiaElements, $(if ($ready) { "after $($rec.readySeconds) s ('$ready')" } else { 'NOT SEEN' }), ($kids -join ', '), $wv.Count)
+    Save-Record 'launch' $rec
+    $st = Get-State; $st | Add-Member -Force NoteProperty pid $p.ProcessId; Save-State $st
+    if ($rec.title -notmatch 'FASTag') { exit 1 }
+    if (-not $ready) { Write-Host "::error::the window never showed 'FASTag ready' in $ReadySeconds s (screens\2-ready.png shows what it showed; named elements: $(($names | Select-Object -First 15) -join ' | '))"; exit 1 }
+  }
+
+  'close' {
+    $s = Get-State
+    $rec = [ordered]@{}
+    # The app the launch started; after a failed launch, whatever runs from
+    # the install (so the uninstall is not blocked by it).
+    $id = $s.pid
+    if (-not $id) {
+      $app = Join-Path $s.dir 'fastag.exe'
+      $id = (Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -ieq $app } | Select-Object -First 1).ProcessId
+    }
+    $p = if ($id) { Get-Process -Id $id -ErrorAction SilentlyContinue } else { $null }
+    if (-not $p) { Fail "FASTag$(if ($id) { " (pid $id)" }) is not running before the close" }
+    $null = $p.Handle
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    $rec.sent = $p.CloseMainWindow()
+    if (-not $p.WaitForExit(30000)) {
+      Initialize-Shots
+      [FastagShot]::Desktop((Join-Path $Screens '4-close-refused.png')) | Out-Null
+      Show-Procs $s.dir
+      Fail 'FASTag did not end within 30 s of closing its window (screens\4-close-refused.png)'
+    }
+    $rec.exit = $p.ExitCode; $rec.seconds = [math]::Round($t.Elapsed.TotalSeconds, 1)
+    function Get-Left {
+      $l = @()
+      $mine = Get-InstallProcesses $s.dir
+      foreach ($x in $mine) { $l += $x }
+      foreach ($x in @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'de\.openms\.fastag' })) { $l += $x }
+      return , $l
+    }
+    while ((Get-Left).Count -and $t.Elapsed.TotalSeconds -lt 60) { Start-Sleep -Milliseconds 500 }
+    $left = Get-Left
+    $rec.leftProcesses = @($left | ForEach-Object { "$($_.Name) $($_.ProcessId)" })
+    Summary ("- close (WM_CLOSE): app exit {0} after {1} s; processes left after {2:N0} s: {3}" -f $rec.exit, $rec.seconds, $t.Elapsed.TotalSeconds, $(if ($left.Count) { $rec.leftProcesses -join ', ' } else { 'none' }))
+    Save-Record 'close' $rec
+    if ($rec.exit -ne 0) { Fail ("FASTag exited 0x{0:X8} after its window was closed" -f $rec.exit) }
+    if ($left.Count) { Fail "processes still running 60 s after the close: $($rec.leftProcesses -join ', ')" }
+  }
+
+  'cli' {
+    $s = Get-State
+    $cli = Join-Path $s.dir 'resources\fastag\bin\FASTag.exe'
+    $mz = Join-Path $s.dir 'resources\fastag\examples\Ecoli_MS2_small.mzML'
+    $work = Join-Path $Out 'cli'
+    New-Item -ItemType Directory -Force $work | Out-Null
+    Copy-Item $mz $work
+    $in = Join-Path $work 'Ecoli_MS2_small.mzML'
+    $tsv = Join-Path $work 'Ecoli_MS2_small.tags.tsv'
+    $r = Invoke-UserCli $cli @('-in', $in, '-out', $tsv, '-threads', '2') $work 600
+    $rows = if (Test-Path $tsv) { @(Get-Content $tsv | Where-Object { $_ -and -not $_.StartsWith('#') }).Count - 1 } else { 0 }
+    ($r.out + $r.err) | Set-Content -Encoding utf8 (Join-Path $work 'run.log')
+    Save-Record 'cli' ([ordered]@{ exit = $r.code; seconds = $r.seconds; rows = $rows; log = (($r.out + $r.err) -split "`n" | Select-Object -Last 15) })
+    Summary ("- bundled CLI, one tagging run on the bundled example (no environment set): exit {0} in {1} s, {2} tag rows" -f $r.code, $r.seconds, $rows)
+    if ($r.code -ne 0 -or $rows -le 0) { Write-Host ($r.out + $r.err); Fail ("the tagging run failed: exit 0x{0:X8}, {1} rows" -f $r.code, $rows) }
+  }
+
+  'uninstall' {
+    $s = Get-State
+    $i = [pscustomobject]@{ Scope = $s.scope; Key = $s.key; Dir = $s.dir; Version = $s.version; Uninstall = $s.uninstall }
+    Uninstall-Fastag $i @()
+    # Everything named FASTag that stays (the app data and the install
+    # location key stay by design: a silent uninstall never deletes them).
+    $left = [ordered]@{}
+    foreach ($d in @("$env:APPDATA\de.openms.fastag", "$env:LOCALAPPDATA\de.openms.fastag", "$env:LOCALAPPDATA\Programs\FASTag", "$env:ProgramFiles\FASTag", "$env:LOCALAPPDATA\FASTag")) {
+      if (Test-Path $d) {
+        $f = @(Get-ChildItem $d -Recurse -Force -File -ErrorAction SilentlyContinue)
+        $left[$d] = ("{0} files, {1:N1} MiB; top: {2}" -f $f.Count, (($f | Measure-Object Length -Sum).Sum / 1MB), ((Get-ChildItem $d -Force -Name) -join ', '))
+      }
+    }
+    foreach ($k in @('HKCU:\Software\openms\FASTag', 'HKLM:\SOFTWARE\openms\FASTag', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FASTag')) {
+      if (Test-Path $k) { $left[$k] = (Get-ItemProperty $k | Out-String).Trim() -replace '\s+', ' ' }
+    }
+    foreach ($l in (Get-StartShortcuts) + (Get-DesktopShortcuts)) { $left[$l] = 'shortcut' }
+    foreach ($tmp in @(Get-ChildItem $env:TEMP -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'fastag' })) { $left[$tmp.FullName] = 'temp' }
+    Summary '- uninstall (/S): no file, folder, Apps entry or shortcut of the install left; what stays:'
+    foreach ($e in $left.GetEnumerator()) { Summary "  - ``$($e.Key)``: $($e.Value)" }
+    if (-not $left.Count) { Summary '  - nothing' }
+    Save-Record 'uninstall' $left
+  }
+}
