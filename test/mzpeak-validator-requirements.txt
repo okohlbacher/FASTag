@@ -12,9 +12,17 @@
 #
 # To move the validator pin: bump the SHA, run ctest's mzpeak_validate and
 # the bundle validation locally, and bump this file only -- both workflows
-# and the local instructions read it. Install with
+# and the local instructions read it. The new commit needs its own version
+# number: pip keeps an installed version whose number matches, whatever the
+# commit. Install with
 #   python -m pip install --only-binary=:all: -r test/mzpeak-validator-requirements.txt
-mzpeak-validator @ git+https://github.com/okohlbacher/mzPeakValidator.git@78c5b383f45cc823b9c2a9f89b270db9d42ae951
+#
+# The pin: 0.9.20.post1, v0.9.20 (78c5b383) plus the exit fix: its CLI
+# leaves through os._exit (exit codes 0/1/2 unchanged), skipping the
+# interpreter teardown that aborted finished runs after pyarrow with exit
+# 134 (2026-12-08). The same rules as v0.9.20; 0.10.0 follows a later
+# specification draft.
+mzpeak-validator @ git+https://github.com/okohlbacher/mzPeakValidator.git@c973ceb0c569804d06caa3ca8b664342c64f2058
 pyarrow==25.0.1
 numpy==2.5.3
 jsonschema==4.26.0
