@@ -9,15 +9,24 @@ eval_pxd1.py (truth cover by the flank test of tools/pxd000001_truth.py: forward
 states: Ursgal rows carry their own ('Modifications'); Tabb tables carry none, so the states the search allowed
 (README of refs/tabb-pepxml and fragger.params) are tried, the same for both arms. Shared rules:
 ../optins-common/common.py. Exit 2 = invalid input.
+
+Development dry run (PREREG §2.2): CENSUS_MIRROR_DEV="T=6,C=2,P=2" replaces the fixed held-out counts by the dev
+manifest's (2 no-FASTA runs per stratum stay required) and marks result.json "mode": "development". Refused once
+FROZEN.sha256 exists beside this file: a frozen run is always scored with the preregistered counts.
 """
 import csv, json, os, re, sys
 from collections import Counter, defaultdict
 
+sys.dont_write_bytecode = True  # no __pycache__ beside the hashed scripts (run_lib.sh hashes optins-common/*)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "optins-common"))
 import common as C  # noqa: E402
 
 COLS = ("run", "stratum", "role", "raw", "truth_kind", "truth", "fasta", "label")
 STRATA = {"T": 16, "C": 12, "F": 16}
+# Validity floors (PREREG §5.1): per run, the right-tag share is checked when the run has >= RUN_ADJ identified
+# rows with a res_cover (sparse runs stay in, their counts pooled); per stratum, >= STRATUM_IDS such rows and a
+# right-tag share >= PLACED_SHARE (the modification model and the tag join work), else Invalid.
+RUN_ADJ, STRATUM_IDS, PLACED_SHARE = 50, 200, 0.5
 FLANK_TOL, WATER = 0.05, 18.01056
 MASS = dict(G=57.02146, A=71.03711, S=87.03203, P=97.05276, V=99.06841, T=101.04768, C=103.00919, L=113.08406,
             I=113.08406, N=114.04293, D=115.02694, Q=128.05858, K=128.09496, E=129.04259, M=131.04049,
@@ -84,15 +93,15 @@ def find_all(h, n):
 
 
 def truth_cover(tag_rows, pep, pre):
-    pf = pep.replace("I", "L"); cov = set(); mis = False
+    """Residues of pep under tags placed right by the flank test (either orientation)."""
+    pf = pep.replace("I", "L"); cov = set()
     for t, nt, ct, fh in tag_rows:
         n = len(t)
         fwd = [i for i in find_all(pf, t) if any(abs(m - nt) <= FLANK_TOL for m in pre[i])]
         rev = [j for j in find_all(pf, t[::-1]) if any(abs(m - (ct + WATER)) <= FLANK_TOL for m in pre[j])]
         for i in fwd + rev:
             cov |= set(range(i, i + n))
-        mis |= bool((fh == "fwd" and rev and not fwd) or (fh == "rev" and fwd and not rev))
-    return len(cov), mis
+    return len(cov)
 
 
 def near_palindrome(pep, k=7, d=2):
@@ -101,14 +110,28 @@ def near_palindrome(pep, k=7, d=2):
                for i in range(len(pep) - k + 1))
 
 
+def base(tag):
+    """FASTag's baseSequence (inline X[Name] annotations dropped), I folded to L."""
+    return C.fold(re.sub(r"\[[^\]]*\]", "", tag))
+
+
 def read_tags(path):
     out = defaultdict(list)
     for r in C.rows(path):
         s = C.scan_of(r["spectrum"])
         if s is None:
             raise C.Invalid(f"{path}: spectrum without scan")
-        out[s].append((C.fold(r["tag"]), float(r["nterm_mass"]), float(r["cterm_mass"]), r["fasta_hit"]))
+        out[s].append((base(r["tag"]), float(r["nterm_mass"]), float(r["cterm_mass"]), r["fasta_hit"]))
     return out
+
+
+def same_bytes(a, b):
+    """Byte identity of two outputs that may legitimately hold no data row (the shortlist of a sparse
+    non-tryptic run); both must exist."""
+    for p in (a, b):
+        if not os.path.exists(p):
+            raise C.Invalid(f"missing {p}")
+    return open(a, "rb").read() == open(b, "rb").read()
 
 
 def lines(path):
@@ -118,13 +141,30 @@ def lines(path):
         return f.readlines()
 
 
+def expected_strata():
+    """The preregistered held-out counts, or the dev manifest's (CENSUS_MIRROR_DEV) before the freeze."""
+    dev = os.environ.get("CENSUS_MIRROR_DEV")
+    if not dev:
+        return STRATA, "preregistered"
+    if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "FROZEN.sha256")):
+        raise C.Invalid("CENSUS_MIRROR_DEV is refused once FROZEN.sha256 exists")
+    try:
+        return {k: int(v) for k, v in (x.split("=") for x in dev.split(","))}, "development"
+    except ValueError:
+        raise C.Invalid(f"CENSUS_MIRROR_DEV={dev!r}: expected e.g. T=6,C=2,P=2")
+
+
 def main():
     runs_tsv, W, out = sys.argv[1:4]
-    runs = C.load_manifest(runs_tsv, COLS, {"heldout": sum(STRATA.values()), "nofasta": 6})
+    strata_n, mode = expected_strata()
+    runs = C.load_manifest(runs_tsv, COLS, {"heldout": sum(strata_n.values()), "nofasta": 2 * len(strata_n)})
     have = Counter(r["stratum"] for r in runs if r["role"] == "heldout")
-    if dict(have) != STRATA or Counter(r["stratum"] for r in runs if r["role"] == "nofasta") != Counter(
-            {s: 2 for s in STRATA}):
-        raise C.Invalid(f"strata {dict(have)}: the preregistration fixes {STRATA} and 2 no-FASTA runs each")
+    if dict(have) != strata_n or Counter(r["stratum"] for r in runs if r["role"] == "nofasta") != Counter(
+            {s: 2 for s in strata_n}):
+        raise C.Invalid(f"strata {dict(have)}: the preregistration fixes {strata_n} and 2 no-FASTA runs each")
+    held = {r["run"] for r in runs if r["role"] == "heldout"}
+    if any(r["run"] not in held for r in runs if r["role"] == "nofasta"):
+        raise C.Invalid("a no-FASTA control is not one of the held-out runs")
     P = lambda arm, r, f: os.path.join(C.job_dir(W, arm, r), f)
     inv = defaultdict(list); per = {}; strata = defaultdict(list); rep = defaultdict(Counter)
     for r in runs:
@@ -136,12 +176,21 @@ def main():
             if any(l.startswith("census\tmirror_folded\t") for l in lines(P("ON", r, "census_summary.tsv"))):
                 inv["NC1"].append(f"{run}: mirror_folded row")
             continue
-        for f in ("tags.tsv", "recon.tsv", "shortlist.tsv"):
+        for f in ("tags.tsv", "recon.tsv"):
             if not C.same_nonempty(P("OFF", r, f), P("ON", r, f)):
                 inv["E2"].append(f"{run} {f}")
+        if not same_bytes(P("OFF", r, "shortlist.tsv"), P("ON", r, "shortlist.tsv")):
+            inv["E2"].append(f"{run} shortlist.tsv")
         A, B = C.rows(P("OFF", r, "census.tsv")), C.rows(P("ON", r, "census.tsv"))
+        if not A or not B:
+            raise C.Invalid(f"{run}: a census without data rows")
         if list(A[0]) != list(B[0]) or len(A) != len(B) or any(x["spectrum"] != y["spectrum"] for x, y in zip(A, B)):
-            raise C.Invalid(f"{run}: census rows or header differ between arms")
+            # the option changed more than it says: an E2 failure, not an invalid execution (a rerun would repeat it)
+            inv["E2"].append(f"{run}: census header or rows differ between arms")
+            continue
+        for c in ("spectrum", "res_cover", "res_cover_exact"):
+            if c not in A[0]:
+                raise C.Invalid(f"{run}: census has no column {c}")
         cols, bad, nch = set(), 0, 0
         for x, y in zip(A, B):
             d = {c for c in x if x[c] != y[c]}
@@ -173,20 +222,22 @@ def main():
             if any(c not in MASS for c in pep) or (r["truth_kind"] == "ursgal" and um.get(s, 0) is None):
                 o["unscored"] += 1; continue
             pre = prefix_sets(pep, r["label"], st, um.get(s) if r["truth_kind"] == "ursgal" else None)
-            L = len(pep); tc, mis = truth_cover(tg.get(s, []), pep, pre)
+            L = len(pep); tc = truth_cover(tg.get(s, []), pep, pre)
             a, b = int(x["res_cover"]), int(y["res_cover"])
             o["ids"] += 1; o["placed"] += tc > 0; o["over_off"] += a > L; o["over_on"] += b > L
             o["new"] += b > L >= a; o["err_off"] += abs(a - tc); o["err_on"] += abs(b - tc)
-            o["mis"] += mis; o["palin"] += near_palindrome(pep)
+            o["palin"] += near_palindrome(pep)
             chg = a != b or x["res_cover_exact"] != y["res_cover_exact"]
             o["changed"] += chg
-            if chg and tc > 0:
-                o["chg_adj"] += 1; o["chg_mis"] += mis
-            if mis:
-                o["mis_changed"] += chg
+            if chg:
+                o["err_chg_off"] += abs(a - tc); o["err_chg_on"] += abs(b - tc)
+            if a != b and tc > 0:  # E4: a lowered count, adjudicable (some tag placed right)
+                d = abs(b - tc) - abs(a - tc)
+                o["fold_closer" if d < 0 else "fold_further" if d > 0 else "fold_tie"] += 1
+                o["fold_over_tc"] += a > tc
         if o["unscored"] > 0.05 * (o["ids"] + o["unscored"]):
             raise C.Invalid(f"{run}: {o['unscored']} identified rows without a usable modification model")
-        if o["ids"] < 200 or o["placed"] < 0.5 * o["ids"]:
+        if o["ids"] >= RUN_ADJ and o["placed"] < PLACED_SHARE * o["ids"]:
             raise C.Invalid(f"{run}: {o['ids']} identified rows, {o['placed']} with a right tag (join or mod model)")
         if o["new"]:
             inv["E2"].append(f"{run}: {o['new']} new over-counts")
@@ -198,6 +249,17 @@ def main():
             c.update(per[x])
         return c
 
+    if inv["E2"] and set(strata) != set(strata_n):
+        # a run left out by an E2 failure: the verdict is FAIL whatever the other gates say
+        gates = {"E2": {"failures": inv["E2"], "pass": False}, "NC1": {"failures": inv["NC1"], "pass": not inv["NC1"]}}
+        json.dump({"verdict": "FAIL", "mode": mode, "gates": gates, "per_run": per}, open(out, "w"), indent=1,
+                  sort_keys=True)
+        print("FAIL", json.dumps({k: v["pass"] for k, v in gates.items()}))
+        return
+    for st, v in strata.items():
+        p = pooled(v)
+        if p["ids"] < STRATUM_IDS or p["placed"] < PLACED_SHARE * p["ids"]:
+            raise C.Invalid(f"stratum {st}: {p['ids']} identified rows, {p['placed']} with a right tag")
     allr = [x for v in strata.values() for x in v]
     c = pooled(allr)
     ratio = c["over_on"] / c["over_off"] if c["over_off"] else float("inf")
@@ -206,30 +268,36 @@ def main():
     ub = bs[int(0.975 * len(bs)) - 1]
     e3 = (c["err_on"] - c["err_off"]) / c["ids"]
     e3s = {s: (pooled(v)["err_on"] - pooled(v)["err_off"]) / pooled(v)["ids"] for s, v in strata.items()}
-    prec = c["chg_mis"] / c["chg_adj"] if c["chg_adj"] else float("nan")
+    share = lambda b: b["fold_closer"] / (b["fold_closer"] + b["fold_further"]) \
+        if b["fold_closer"] + b["fold_further"] else float("-inf")
+    n4, prec = c["fold_closer"] + c["fold_further"], share(c)
+    bs4 = C.boot(strata, lambda rs: share(pooled(rs)))
+    lb = bs4[int(0.025 * len(bs4))]
     gates = {
         "E1": {"over_off": c["over_off"], "over_on": c["over_on"], "ratio": ratio, "boot_ub": ub,
                "decidable": c["over_off"] >= 100, "pass": c["over_off"] >= 100 and ratio <= 0.75 and ub < 1},
         "E2": {"failures": inv["E2"], "pass": not inv["E2"]},
         "E3": {"pooled": e3, "per_stratum": e3s, "pass": e3 <= 0.05 and all(v <= 0.10 for v in e3s.values())},
-        "E4": {"changed_adjudicable": c["chg_adj"], "with_misoriented_tag": c["chg_mis"], "precision": prec,
-               "decidable": c["chg_adj"] >= 50, "pass": c["chg_adj"] >= 50 and prec >= 0.5},
+        "E4": {"closer": c["fold_closer"], "further": c["fold_further"], "tie": c["fold_tie"], "share": prec,
+               "boot_lb": lb, "decidable": n4 >= 50, "pass": n4 >= 50 and prec > 0.5 and lb > 0.5},
         "NC1": {"failures": inv["NC1"], "pass": not inv["NC1"]},
     }
-    verdict = "PASS" if all(g["pass"] for g in gates.values()) else (
-        "NOT_DECIDABLE" if not (gates["E1"]["decidable"] and gates["E4"]["decidable"]) else "FAIL")
+    failed = [k for k, g in gates.items() if not g["pass"] and g.get("decidable", True)]
+    verdict = "PASS" if all(g["pass"] for g in gates.values()) else "FAIL" if failed else "NOT_DECIDABLE"
     reported = {"per_stratum": {s: dict(pooled(v)) for s, v in strata.items()},
                 "summary": {s: dict(x) for s, x in rep.items()},
-                "recall": c["mis_changed"] / c["mis"] if c["mis"] else None,
-                "near_palindrome_share": c["palin"] / c["ids"] if c["ids"] else None}
-    json.dump({"verdict": verdict, "gates": gates, "reported": reported, "per_run": per}, open(out, "w"),
-              indent=1, sort_keys=True)
-    print(verdict, json.dumps({k: v["pass"] for k, v in gates.items()}))
+                "e4_per_stratum": {s: share(pooled(v)) for s, v in strata.items()},
+                "lowered_rows_above_truth_cover": c["fold_over_tc"],
+                "near_palindrome_share": c["palin"] / c["ids"] if c["ids"] else None,
+                "error_on_changed_rows": {"rows": c["changed"], "off": c["err_chg_off"], "on": c["err_chg_on"]}}
+    json.dump({"verdict": verdict, "mode": mode, "gates": gates, "reported": reported, "per_run": per},
+              open(out, "w"), indent=1, sort_keys=True)
+    print(("DEV_" if mode == "development" else "") + verdict, json.dumps({k: v["pass"] for k, v in gates.items()}))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (C.Invalid, KeyError, ValueError, FileNotFoundError) as e:
+    except (C.Invalid, KeyError, ValueError, FileNotFoundError, IndexError) as e:
         print(f"INVALID input: {e!r}", file=sys.stderr)
         sys.exit(2)
