@@ -140,6 +140,8 @@ _FA = {}
 
 
 def fasta(path):
+    """identifier (first word of the header) -> sequence as FASTag indexes it: ASCII letters only, uppercased
+    (src/ResidueFold.h normResidue drops every other character, e.g. '*', and pep_start counts letters only)."""
     if path not in _FA:
         out, name, seq = {}, None, []
         with C.opn(path) as f:
@@ -151,7 +153,7 @@ def fasta(path):
                         out[name] = "".join(seq)
                     name, seq = line[1:].split()[0], []
                 else:
-                    seq.append(line.strip())
+                    seq.append("".join(c for c in line if c.isascii() and c.isalpha()).upper())
         if name is not None:
             out[name] = "".join(seq)
         _FA[path] = out
@@ -355,7 +357,10 @@ def main():
         "N2": {"resolved": len(res_), "accuracy": n2acc, "pass": len(res_) >= 100 and n2acc >= 0.70},
         "N3": {"det_correct_unique": len(dcu), "lost": flips, "pass": bool(dcu) and flips <= 0.05 * len(dcu)},
         "N4": {"ratio_correct_unique": n4, "pass": n4 >= 1.15},
-        "N5": {"pY_peptides": len(pyp), "moved_to_ST": moved, "spectra": len(py), "moved_spectra": sum(mv(e) for e in py),
+        # units = (run, peptide, site); one peptide seen in several runs gives several units. floor_met tells a FAIL
+        # for too few units (< 60) from a FAIL on moves; both FAIL the gate.
+        "N5": {"units": len(pyp), "distinct_peptides": len({e["u"]["peptide"] for e in pyp}), "moved_to_ST": moved,
+               "spectra": len(py), "moved_spectra": sum(mv(e) for e in py), "floor_met": len(pyp) >= 60,
                "pass": len(pyp) >= 60 and moved <= 0.08 * len(pyp)},
         "N6": {"included": lib_in, "units": len(lib), "pass": bool(lib_ok)},
         "N7": {"failures": integ["N7"], "pass": not integ["N7"]},
