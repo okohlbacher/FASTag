@@ -5,6 +5,11 @@
 listed deviation in the result. Structure, endpoints, thresholds and decision rule are those of PREREG-silac-v5
 (`acceptance/1.19/silac-v5/`, which took them from v4 and v3); what differs is named in sections 1, 3 and 7.
 
+**Owner decision 2026-12-16 (REPORT Q9, decided):** "Reading the fields a frozen selection rule reads (description,
+organism part, instrument, file list) keeps a PXD eligible; reading result or search files, or browsing a project by
+hand (an agent reading its text to develop a rule counts), spends it." Its consequences for this draft are in
+sections 3.2 and 3.3.
+
 ## 0. Freeze record (filled at the freeze)
 
 | Item | Frozen value |
@@ -71,8 +76,14 @@ Rules: `screen_v5.py` (PREREG-silac-v5 section 3.2: owner's Orbitrap rule of a r
 1. **Excluded in addition:** the 34 PXDs of the v5 test (its frozen `manifest-silac-heldout-v5.tsv`);
    every PXD in the group's PRIDE mirror at the freeze; every PXD whose runs other FASTag studies used at the freeze
    (run lists, staging and truth tables); every PXD read during the v6 development (section 7: only the v3, v4 and v5
-   sets, already excluded). Still excluded: v2 (22), v3 (19), v4 (16), PXD067551, PXD045734, PXD046238, PXD061306
-   and the reserved lists of v4 and v5.
+   sets, already excluded). **Since the owner's rule of 2026-12-16:** also every PXD whose result or search files any
+   FASTag work read before the freeze, or whose project text a person or an agent read by hand, as recorded at the
+   freeze (the other preregistrations' fixed lists name such reads, e.g. the 2026-12-08 lines added to
+   PREREG-extension-da-stop's and PREREG-recon-loc's fixed lists on 2026-12-16). PRIDE metadata listings and file
+   listings (selection records) spend nothing. The development reads are in line with the rule: the PRIDE projects the
+   v6 work queried were all of the v3, v4 and v5 sets or of the named exclusions below (session records checked,
+   2026-12-16). Still excluded: v2 (22), v3 (19), v4 (16), PXD067551, PXD045734, PXD046238, PXD061306 and the
+   reserved lists of v4 and v5.
 2. **Label-free Orbitrap:** 30 PXDs x 4 runs (section 3.1), newest first from the PRIDE "Orbitrap" keyword listing,
    v5's eligibility rules.
 3. **Recorded, not used for selection:** the MS2 analyzer each SILAC project's metadata names (Orbitrap or ion trap),
@@ -240,7 +251,10 @@ combined modifications; v5-b a search that names no label), with one change:
   (every label a search could not see `unseen`, named or not).
 
 The metadata is read only through the frozen listing (as the screen reads it); no result file of a held-out run is
-opened before the truth record is committed.
+opened before the truth record is committed. Under the owner's rule of 2026-12-16 (Q9) the frozen screen and the truth
+script read the fields a frozen selection rule reads, so the pool stays eligible; the truth step reads search files
+of the drawn runs after the freeze, as the protocol prescribes, which uses those PXDs up for later tests as the run
+does.
 
 **Open for the owner, not adopted: a blinded check of the matched sentences.** This would add one step before
 unblinding: after the truth record is committed and before any FASTag result of a held-out run is opened.
@@ -255,7 +269,9 @@ unblinding: after the truth record is committed and before any FASTag result of 
   with the checker's names in place of the rule's where the two disagree. The result lists every disagreement.
 
 Open: whether to adopt it, and who checks (not someone who developed or tuned format 5). If it is adopted, it becomes
-part of the freeze (section 0, step 3 of section 6). If not, none of it is done.
+part of the freeze (section 0, step 3 of section 6). If not, none of it is done. The owner's rule of 2026-12-16 does
+not block it: the checker reads the text of PXDs already drawn, after the freeze, which spends them only for later
+tests, as this test's run does.
 
 ## 4. Endpoints
 
