@@ -14,7 +14,12 @@
 # the bundle validation locally, and bump this file only -- both workflows
 # and the local instructions read it. Install with
 #   python -m pip install --only-binary=:all: -r test/mzpeak-validator-requirements.txt
-mzpeak-validator @ git+https://github.com/okohlbacher/mzPeakValidator.git@78c5b383f45cc823b9c2a9f89b270db9d42ae951
+#
+# The pin: v0.9.20 (78c5b383) plus one commit, b38261be, whose CLI leaves
+# through os._exit once the report is out (the interpreter's teardown after
+# pyarrow aborted finished runs with exit 134, 2026-12-08). The same rules as
+# v0.9.20; 0.10.0 follows a later specification draft.
+mzpeak-validator @ git+https://github.com/okohlbacher/mzPeakValidator.git@b38261be159a01432a2c5671839fd2e75f871faa
 pyarrow==25.0.1
 numpy==2.5.3
 jsonschema==4.26.0
