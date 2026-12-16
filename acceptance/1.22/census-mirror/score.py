@@ -10,7 +10,7 @@ states: Ursgal rows carry their own ('Modifications'); Tabb tables carry none, s
 (README of refs/tabb-pepxml and fragger.params) are tried, the same for both arms. Shared rules:
 ../optins-common/common.py. Exit 2 = invalid input.
 
-Development dry run (PREREG §2.2): CENSUS_MIRROR_DEV="T=6,C=2,P=2" replaces the fixed held-out counts by the dev
+Development dry run (PREREG §2.2): CENSUS_MIRROR_DEV="T=6,C=2,P=2,F=2" replaces the fixed held-out counts by the dev
 manifest's (2 no-FASTA runs per stratum stay required) and marks result.json "mode": "development". Refused once
 FROZEN.sha256 exists beside this file: a frozen run is always scored with the preregistered counts.
 """
@@ -35,6 +35,7 @@ MASS = dict(G=57.02146, A=71.03711, S=87.03203, P=97.05276, V=99.06841, T=101.04
             H=137.05891, F=147.06841, R=156.10111, Y=163.06333, W=186.07931)
 LABEL = {"none": 0.0, "TMT": 229.162932, "iTRAQ": 144.102063}
 CAM, OX, ACETYL = 57.02146, 15.99491, 42.01057
+MAX_VAR, MAX_TMT_S = 3, 1  # fragger.params: max_variable_mods_per_peptide = 3; variable_mod_04 = 229.162932 S 1
 UNIMOD = {"Carbamidomethyl": CAM, "Oxidation": OX, "Acetyl": ACETYL, "TMT6plex": LABEL["TMT"],
           "iTRAQ4plex": LABEL["iTRAQ"], "Deamidated": 0.98402}
 
@@ -58,9 +59,11 @@ def ursgal_mods(path, run):
 
 def prefix_sets(pep, label, prot_nterm, fixed_mods=None):
     """Admissible N-terminal prefix masses before each index. fixed_mods (Ursgal): exact; else the Tabb search's
-    states: peptide N-term label (TMT, iTRAQ) variable, acetyl only on a peptide that starts a -fasta protein
-    (prot_nterm; the search's protein N-term acetyl) and never with the label (an acetylated amine takes no label),
-    M oxidation, TMT on S variable, K label fixed."""
+    states (fragger.params of every Tabb set used: max_variable_mods_per_peptide = 3): peptide N-term label (TMT,
+    iTRAQ) variable, acetyl only on a peptide that starts a -fasta protein (prot_nterm; the search's protein N-term
+    acetyl) and never with the label (an acetylated amine takes no label), M oxidation, TMT on S variable (at most
+    one per peptide), K label fixed; at most MAX_VAR of these variable modifications per peptide. A prefix holds a
+    state of the whole peptide when it is within the limits (the rest of the peptide unmodified)."""
     if fixed_mods is not None:
         add = defaultdict(float)
         for i, m in fixed_mods:
@@ -72,17 +75,18 @@ def prefix_sets(pep, label, prot_nterm, fixed_mods=None):
                 base += MASS[pep[i]] + add[i] + (CAM if pep[i] == "C" and not any(j == i for j, _ in fixed_mods) else 0)
         return out
     lab = LABEL[label]
-    nterm = {0.0} | ({ACETYL} if prot_nterm else set()) | ({lab} if lab else set())
-    out, base, opts = [], 0.0, [0.0]
+    # states: (added mass, variable modifications, TMT-labelled S)
+    st = {(0.0, 0, 0)} | ({(ACETYL, 1, 0)} if prot_nterm else set()) | ({(lab, 1, 0)} if lab else set())
+    out, base = [], 0.0
     for i in range(len(pep) + 1):
-        out.append({n + base + o for n in nterm for o in opts})
+        out.append({base + m for m, _, _ in st})
         if i < len(pep):
             c = pep[i]
             base += MASS[c] + (CAM if c == "C" else 0.0) + (lab if c == "K" else 0.0)
             if c == "M":
-                opts = sorted({o + x for o in opts for x in (0.0, OX)})
+                st |= {(m + OX, v + 1, s) for m, v, s in st if v < MAX_VAR}
             if c == "S" and label == "TMT":
-                opts = sorted({o + x for o in opts for x in (0.0, lab)})
+                st |= {(m + lab, v + 1, s + 1) for m, v, s in st if v < MAX_VAR and s < MAX_TMT_S}
     return out
 
 
@@ -159,20 +163,54 @@ def read_tags(path):
 def same_bytes(a, b):
     """Byte identity of two outputs that may legitimately hold no data row (the shortlist of a sparse
     non-tryptic run); the OFF one must exist with its header line (FASTag writes one, src/Shortlist.h)."""
-    for p in (a, b):
-        if not os.path.exists(p):
-            raise C.Invalid(f"missing {p}")
+    if not os.path.exists(a):
+        raise C.Invalid(f"missing {a}")
     da = open(a, "rb").read()
     if not any(l and not l.startswith(b"#") for l in da.splitlines()):
         raise C.Invalid(f"{a} has no header line")
-    return da == open(b, "rb").read()
+    return os.path.exists(b) and da == open(b, "rb").read()
 
 
-def lines(path):
+def same_on(off, on, same=C.same_nonempty):
+    """Identity of an ON output with its OFF one. The OFF one is checked as `same` checks it (missing or empty:
+    Invalid); an ON one that is missing although its job exited 0 is a difference (E2, NC1), never Invalid."""
+    if not os.path.exists(on):
+        same(off, off)
+        return False
+    return same(off, on)
+
+
+def lines(path, arm="OFF"):
+    """Lines of an output; a missing OFF output is Invalid, a missing ON output (exit 0) has none."""
     if not os.path.exists(path):
+        if arm == "ON":
+            return []
         raise C.Invalid(f"missing {path}")
     with open(path) as f:
         return f.readlines()
+
+
+def on_rows(path):
+    """Data rows of an ON census: none when it is missing, empty or comments only (FASTag exited 0, so E2 fails;
+    the OFF census goes through C.rows, which makes these Invalid)."""
+    if not os.path.exists(path):
+        return []
+    with open(path) as f:
+        ls = [l for l in f if not l.startswith("#")]
+    return list(csv.DictReader(ls, delimiter="\t")) if ls else []
+
+
+def count(v):
+    """A res_cover value as a count; None when empty, missing (a short row) or not a non-negative integer."""
+    return int(v) if v is not None and re.fullmatch(r"[0-9]+", v) else None
+
+
+def finished(W, arm, r):
+    """Every job the scorer reads ran to the end: its directory holds rc 0 (run_lib.sh writes it; the runner is
+    INVALID before scoring otherwise). Outputs missing from a finished ON job are the option's behaviour."""
+    p = os.path.join(C.job_dir(W, arm, r), "rc")
+    if not os.path.exists(p) or open(p).read().strip() != "0":
+        raise C.Invalid(f"{arm} job {r['role']}__{r['run']} did not finish with exit 0 (missing {p} or rc != 0)")
 
 
 def frozen_check(runs_tsv):
@@ -208,7 +246,7 @@ def expected_strata(runs_tsv):
     try:
         return {k: int(v) for k, v in (x.split("=") for x in dev.split(","))}, "development"
     except ValueError:
-        raise C.Invalid(f"CENSUS_MIRROR_DEV={dev!r}: expected e.g. T=6,C=2,P=2")
+        raise C.Invalid(f"CENSUS_MIRROR_DEV={dev!r}: expected e.g. T=6,C=2,P=2,F=2")
 
 
 def finite(x):
@@ -238,11 +276,12 @@ def main():
     valid = defaultdict(Counter)  # per stratum, OFF arm only: identified rows with a res_cover, with a right tag
     for r in runs:
         run, st = r["run"], r["stratum"]
+        finished(W, "OFF", r); finished(W, "ON", r)
         if r["role"] == "nofasta":
             for f in ("tags.tsv", "census.tsv", "census_summary.tsv"):
-                if not C.same_nonempty(P("OFF", r, f), P("ON", r, f)):
+                if not same_on(P("OFF", r, f), P("ON", r, f)):
                     inv["NC1"].append(f"{run} {f}")
-            if any(l.startswith("census\tmirror_folded\t") for l in lines(P("ON", r, "census_summary.tsv"))):
+            if any(l.startswith("census\tmirror_folded\t") for l in lines(P("ON", r, "census_summary.tsv"), "ON")):
                 inv["NC1"].append(f"{run}: mirror_folded row")
             continue
         # -- validity, from the OFF arm alone (an ON arm that misbehaves is an E2 failure, never INVALID) --
@@ -252,6 +291,8 @@ def main():
         for c in ("spectrum", "res_cover", "res_cover_exact"):
             if c not in A[0]:
                 raise C.Invalid(f"{run}: census has no column {c}")
+        if any(x["res_cover"] and count(x["res_cover"]) is None for x in A):
+            raise C.Invalid(f"{run}: OFF census res_cover that is not a count")
         T = C.truth(r)
         C.join_check(run, T, {C.scan_of(x["spectrum"]) for x in A}, 300)
         tg = read_tags(P("OFF", r, "tags.tsv"))
@@ -279,27 +320,29 @@ def main():
             raise C.Invalid(f"{run}: {n_id} identified rows, {n_pl} with a right tag (join or mod model)")
         valid[st]["ids"] += n_id; valid[st]["placed"] += n_pl
         # -- E2 invariants, then the paired measures --
+        # an ON output that is missing, empty or comments only although FASTag exited 0 fails E2 (PREREG §5.1)
         for f in ("tags.tsv", "recon.tsv"):
-            if not C.same_nonempty(P("OFF", r, f), P("ON", r, f)):
+            if not same_on(P("OFF", r, f), P("ON", r, f)):
                 inv["E2"].append(f"{run} {f}")
-        if not same_bytes(P("OFF", r, "shortlist.tsv"), P("ON", r, "shortlist.tsv")):
+        if not same_on(P("OFF", r, "shortlist.tsv"), P("ON", r, "shortlist.tsv"), same_bytes):
             inv["E2"].append(f"{run} shortlist.tsv")
-        B = C.rows(P("ON", r, "census.tsv"))
+        B = on_rows(P("ON", r, "census.tsv"))
         if not B or list(A[0]) != list(B[0]) or len(A) != len(B) or any(
                 x["spectrum"] != y["spectrum"] for x, y in zip(A, B)):
             # the option changed more than it says: an E2 failure, not an invalid execution (a rerun repeats it)
-            inv["E2"].append(f"{run}: census header or rows differ between arms")
+            inv["E2"].append(f"{run}: census missing, empty, or header or rows differ between arms")
             continue
         cols, bad, nch = set(), 0, 0
         for x, y in zip(A, B):
-            d = {c for c in x if x[c] != y[c]}
+            # a short ON row reads None, a long one adds the key None: both are differences
+            d = {c for c in set(x) | set(y) if x.get(c) != y.get(c)}
             if d:
                 cols |= d; nch += 1
-                bad += (not x["res_cover"] or not y["res_cover"] or not y["res_cover"].isdigit()
-                        or y["res_cover_exact"] != "0" or int(y["res_cover"]) > int(x["res_cover"]))
+                a, b = count(x["res_cover"]), count(y["res_cover"])
+                bad += a is None or b is None or y["res_cover_exact"] != "0" or b > a
         if cols - {"res_cover", "res_cover_exact"} or bad:
-            inv["E2"].append(f"{run}: columns {sorted(cols)}, {bad} changed rows not folded down")
-        SA, SB = lines(P("OFF", r, "census_summary.tsv")), lines(P("ON", r, "census_summary.tsv"))
+            inv["E2"].append(f"{run}: columns {sorted(map(str, cols))}, {bad} changed rows not folded down")
+        SA, SB = lines(P("OFF", r, "census_summary.tsv")), lines(P("ON", r, "census_summary.tsv"), "ON")
         mf = [l for l in SB if l.startswith("census\tmirror_folded\t")]
         f5 = mf[0].rstrip("\n").split("\t") if len(mf) == 1 else []
         if [l for l in SB if l not in mf] != SA or len(f5) != 5 or not f5[2].isdigit() \
@@ -313,10 +356,10 @@ def main():
             s = C.scan_of(x["spectrum"])
             if s not in tcs:
                 continue
-            if not y["res_cover"].isdigit():
+            if count(y["res_cover"]) is None:
                 continue  # an ON row without a count: recorded under E2 above
             tc, L = tcs[s]
-            a, b = int(x["res_cover"]), int(y["res_cover"])
+            a, b = count(x["res_cover"]), count(y["res_cover"])
             o["ids"] += 1; o["placed"] += tc > 0; o["over_off"] += a > L; o["over_on"] += b > L
             o["new"] += b > L >= a; o["err_off"] += abs(a - tc); o["err_on"] += abs(b - tc)
             o["palin"] += near_palindrome(T[s][0])
@@ -359,8 +402,10 @@ def main():
     bs = C.boot(strata, lambda rs: (lambda b: b["over_on"] / b["over_off"] if b["over_off"] else float("inf"))(
         pooled(rs)))
     ub = bs[int(0.975 * len(bs)) - 1]  # 1,950th of 2,000 sorted replicates
-    e3 = (c["err_on"] - c["err_off"]) / c["ids"]
-    e3s = {s: (pooled(v)["err_on"] - pooled(v)["err_off"]) / pooled(v)["ids"] for s, v in strata.items()}
+    # E3 over the rows both arms count; none left (ON blanked every count of a stratum): undefined, so E3 fails
+    e3m = lambda b: (b["err_on"] - b["err_off"]) / b["ids"] if b["ids"] else float("inf")
+    e3 = e3m(c)
+    e3s = {s: e3m(pooled(v)) for s, v in strata.items()}
     n4 = lambda b: b["fold_closer"] + b["fold_further"] + b["fold_tie"]
     share = lambda b: b["fold_closer"] / n4(b) if n4(b) else float("-inf")
     prec = share(c)

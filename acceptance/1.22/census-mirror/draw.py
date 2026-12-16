@@ -43,8 +43,10 @@ HELDOUT = [
     ("F", "ursgal", URS.format("trypsin"), "DT_M2105_", 8, "none", None),
 ]
 # Development data of the dry run (PREREG §2.2): PXD000865 TMT sub-projects outside the held-out pool (0268, 0299;
-# delta-shifts runs, spent), LysC (a non-tryptic stand-in: no chymotryptic Tabb truth exists outside the pool) and
-# the two Pandey dev runs with the most census over-counts in output/wave-2026-12-02/census-palindromes.
+# delta-shifts runs, spent), LysC (a non-tryptic stand-in: no chymotryptic Tabb truth exists outside the pool), the
+# two Pandey dev runs with the most census over-counts in output/wave-2026-12-02/census-palindromes, and the F path:
+# PXD037803 DT_M2105 Glu-C runs of the authors' gluc accepted CSV (same Ursgal format, cell line and instrument as
+# F; Glu-C is outside the pool, which holds the chymotrypsin and trypsin CSVs only).
 DEV = [
     ("T", "tabb", f"{TABB}/FTMS-TMT", "0268_", 3, "TMT", f"{K865}/raw"),
     ("T", "tabb", f"{TABB}/FTMS-TMT", "0299_", 3, "TMT", f"{K865}/raw"),
@@ -54,6 +56,7 @@ DEV = [
      f"{PXD}/PXD000561/raw"),
     ("P", "tabb", f"{PXD}/PXD000561/refs/tabb-pepxml/psms", "Adult_Kidney_Gel_Elite_55_f22", 1, "none",
      f"{PXD}/PXD000561/raw"),
+    ("F", "ursgal", URS.format("gluc"), "DT_M2105_", 2, "none", None),
 ]
 # Never eligible, whatever the prefixes above select (PREREG §3).
 EXCLUDED = set()

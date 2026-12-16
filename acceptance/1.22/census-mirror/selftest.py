@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """PREREG-census-mirror-check: can the scorer fail? (acceptance/1.22), DRAFT. Standard library only.
 
-usage: CENSUS_MIRROR_DEV=T=6,C=2,P=2 selftest.py runs-dev.tsv DRYRUN_DIR SCRATCH_DIR
+usage: CENSUS_MIRROR_DEV=T=6,C=2,P=2,F=2 selftest.py runs-dev.tsv DRYRUN_DIR SCRATCH_DIR
 
 Development data only: DRYRUN_DIR is a finished dev dry run of run.sh (with its result.json). Each case copies the
 dry run's outputs to a new SCRATCH_DIR/<n>, damages one thing, scores it with score.py and checks the outcome: the
@@ -88,6 +88,36 @@ def main():
         ls = open(p).readlines()
         open(p, "w").writelines(fn(l) if l.startswith("census\tmirror_folded\t") else l for l in ls)
 
+    def on_file(w, r, f, how):
+        """An ON output of a job that exited 0: removed (moved aside), truncated to 0 bytes, or comments only."""
+        p = os.path.join(d(w, "ON", r), f)
+        if how == "missing":
+            shutil.move(p, os.path.join(w, f"moved-{r['role']}-{f}"))
+        else:
+            open(p, "w").write("" if how == "empty" else "# FASTag census (comment only)\n")
+
+    def raw_row(w, r, fn):
+        """fn(fields) edits the raw tab-separated fields of an unchanged ON census row with a res_cover."""
+        off = read_tsv(os.path.join(d(w, "OFF", r), "census.tsv"))[1]
+        p = os.path.join(d(w, "ON", r), "census.tsv")
+        ls = open(p).readlines()
+        on = read_tsv(p)[1]
+        key = on[unchanged(off, on)]["spectrum"]
+        i = next(k for k, l in enumerate(ls) if not l.startswith("#") and l.split("\t")[1:2] == [key])
+        ls[i] = "\t".join(fn(ls[i].rstrip("\n").split("\t"))) + "\n"
+        open(p, "w").writelines(ls)
+
+    # the stratum of the first held-out run of the manifest (C in the dev manifest): every ON count blanked
+    st0 = held[0]["stratum"]
+
+    def blank_stratum(w):
+        for r in held:
+            if r["stratum"] == st0:
+                def fn(off, on):
+                    for y in on:
+                        y["res_cover"] = ""
+                edit_on_census(w, r, fn)
+
     def nc_row(w):
         for arm in ("OFF", "ON"):  # both arms: byte identity holds, only the explicit check can see it
             open(os.path.join(d(w, arm, nc), "census_summary.tsv"), "a").write("census\tmirror_folded\t0\t1\tx\n")
@@ -115,6 +145,16 @@ def main():
         ("mirror_folded count below the changed rows",
          lambda w: summary(w, r0, lambda l: "\t".join(l.split("\t")[:2] + ["0"] + l.split("\t")[3:])), E2),
         ("mirror_folded row in both no-FASTA arms", nc_row, {"NC1"}),
+        # an ON output that FASTag left missing, empty or comments only with exit 0: E2 (NC1), never INVALID
+        ("ON census 0 bytes (exit 0)", lambda w: on_file(w, r0, "census.tsv", "empty"), ("atleast", E2)),
+        ("ON census comments only (exit 0)", lambda w: on_file(w, r0, "census.tsv", "comment"), ("atleast", E2)),
+        ("ON census missing (exit 0)", lambda w: on_file(w, r0, "census.tsv", "missing"), ("atleast", E2)),
+        ("ON recon, shortlist, summary missing (exit 0)",
+         lambda w: [on_file(w, r0, f, "missing") for f in ("recon.tsv", "shortlist.tsv", "census_summary.tsv")], E2),
+        ("no-FASTA ON census missing (exit 0)", lambda w: on_file(w, nc, "census.tsv", "missing"), {"NC1"}),
+        ("ON census row short by one field", lambda w: raw_row(w, r0, lambda x: x[:-1]), E2),
+        ("ON census row with an extra field", lambda w: raw_row(w, r0, lambda x: x + ["x"]), E2),
+        ("ON counts blanked in a whole stratum", blank_stratum, ("atleast", {"E2", "E3"})),
         ("arms swapped", "swap", ("atleast", {"E1", "E2", "E4"})),
         ("OFF tags empty", lambda w: open(os.path.join(d(w, "OFF", r0), "tags.tsv"), "w").close(),
          ("INVALID", "empty")),

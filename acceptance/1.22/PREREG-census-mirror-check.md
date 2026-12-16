@@ -1,11 +1,12 @@
 # PREREG: `-census_mirror_check` on held-out labelled, chymotryptic and fresh data (1.21 opt-in)
 
-Status: **DRAFT r3b, not frozen, freeze-ready pending §8 owner questions** (2026-12-16; r2 2026-12-08 after review,
-§9; r3 and r3b changes §10). The draw is done (`census-mirror/runs.tsv`), the scripts ran end to end on development data
-(§2.2) and were shown to fail on damaged inputs (`selftest.py`, §5.4). No FASTag run with `-fasta` and the census
-exists for any held-out run, no held-out RAW has been fetched, and only truth tables of held-out runs were read (for
-the draw). Frozen when the tag `prereg/census-mirror-1` names a commit that holds this file, `census-mirror/` with
-`runs.tsv`, `reserves.tsv` and `FROZEN.sha256`, and `optins-common/`. Scored once; later changes are dated amendments.
+Status: **DRAFT r3c, not frozen, freeze-ready pending §8 owner questions** (2026-12-16; r2 2026-12-08 after review,
+§9; r3, r3b and r3c changes §10). The draw is done (`census-mirror/runs.tsv`), the scripts ran end to end on
+development data (§2.2) and were shown to fail on damaged inputs (`selftest.py`, §5.4). No FASTag run with `-fasta`
+and the census exists for any held-out run, no held-out RAW has been fetched, and only truth tables of held-out runs
+were read (for the draw and the truth checks). Frozen when the tag `prereg/census-mirror-1` names a commit that holds
+this file, `census-mirror/` with `runs.tsv`, `reserves.tsv` and `FROZEN.sha256`, and `optins-common/`. Scored once;
+later changes are dated amendments.
 
 Owner decisions: 2026-12-05 (Q23) a preregistered held-out test or removal; 2026-12-08 held-out PXD000865
 (TMT/iTRAQ/chymotrypsin) + PXD037803, removal if it fails; 2026-12-09 no deadline (options may be added or removed at
@@ -49,31 +50,56 @@ Mean |res_cover − residues under the right tags| on PXD000001: 1.606 → 1.624
 
 ### 2.2 Dry run of this protocol (2026-12-16, FASTag 1.23.2, dax)
 
-The frozen-to-be scripts, unchanged, on development data with author truth in the held-out formats
-(`census-mirror/runs-dev.tsv`, drawn by `draw.py dev`): T-dev = PXD000865 TMT8 sub-projects 0268 and 0299 (3 runs
-each; outside the held-out pool, see §3), C-dev = PXD000865 FTMS-LysC 00704_E01 and 00705_E01 (a non-tryptic
-stand-in: no chymotryptic Tabb truth exists outside the pool), P = the Pandey runs Adult_Frontalcortex_bRP_Elite_85_f16
-and Adult_Kidney_Gel_Elite_55_f22; 2 no-FASTA controls per stratum. `CENSUS_MIRROR_DEV=T=6,C=2,P=2 run.sh` → 32 jobs,
-all exit 0, `PREREG_DONE`; the FASTag outputs of three runs (dry runs 2-4) are byte-identical. Evidence:
-`output/w1216-prereg-census-mirror/` (result.json, STATUS, job times, self-test).
+The frozen-to-be scripts, unchanged, on development data with author truth in two of the held-out formats, Tabb
+tables and the authors' Ursgal CSVs (`census-mirror/runs-dev.tsv`, drawn by `draw.py dev`): T-dev = PXD000865 TMT8
+sub-projects 0268 and 0299 (3 runs each; outside the held-out pool, see §3), C-dev = PXD000865 FTMS-LysC 00704_E01
+and 00705_E01 (a non-tryptic stand-in: no chymotryptic Tabb truth exists outside the pool), P = the Pandey runs
+Adult_Frontalcortex_bRP_Elite_85_f16 and Adult_Kidney_Gel_Elite_55_f22, F-dev (r3c) = PXD037803 DT_M2105_423 and
+DT_M2105_434, two Glu-C runs of the authors' `gluc__Detroit562_cell__…_accepted.csv` (same series, cell line,
+instrument and Ursgal format as F; Glu-C is outside the pool, §3); 2 no-FASTA controls per stratum.
+`CENSUS_MIRROR_DEV=T=6,C=2,P=2,F=2 run.sh` (dry run 5, FASTag 1.23.2) → 40 jobs, all exit 0, `PREREG_DONE`,
+`DEV_PASS`. Its outputs of the 32 jobs of dry runs 2–4 (no F-dev) are byte-identical to theirs (136 files), and so
+were those three runs among themselves. Evidence: `output/w1216-prereg-census-mirror/` (`dry-run-r3c/`: result.json,
+STATUS, job times, self-test, the F and iTRAQ path checks; `dry-run-r3b/`: dry run 4).
 
 | dev stratum | identified rows with res_cover (right tag) | over-counts off → on | E3 (ON − OFF) | E4: adjudicable lowered counts closer / further / tie | mirror_folded |
 |---|---|---|---|---|---|
 | T-dev (6) | 23,850 (83 %) | 392 → 272 (0.69) | −0.059 | 360 / 109 / 24: 0.73 | 1,215 |
 | C-dev LysC (2) | 361 (90 %) | 0 → 0 | +0.011 | 3 / 1 / 1: 0.60 | 7 |
 | P (2) | 7,452 (83 %) | 21 → 15 (0.71) | −0.024 | 75 / 40 / 12: 0.59 | 231 |
-| pooled | 31,663 | 413 → 287 (0.69; bootstrap 97.5 % UB 0.74) | −0.050 | 438 / 150 / 37: 0.70 (2.5 % LB 0.66) | 1,453 |
+| F-dev Glu-C (2) | 413 (80 %) | 1 → 0 | −0.068 | 8 / 3 / 1: 0.67 | 34 |
+| pooled | 32,076 | 414 → 287 (0.69; bootstrap 97.5 % UB 0.74) | −0.051 | 446 / 153 / 38: 0.70 (2.5 % LB 0.66) | 1,487 |
 
-E2 and NC1 held in every run (6 no-FASTA pairs byte-identical, no `mirror_folded` row). Right-tag share per run
-0.77–0.92. Near-palindrome covariate 18 % of identified peptides. 110 further lowered counts had no right tag
+E2 and NC1 held in every run (8 no-FASTA pairs byte-identical, no `mirror_folded` row). Right-tag share per run
+0.77–0.92. Near-palindrome covariate 18 % of identified peptides. 115 further lowered counts had no right tag
 (unadjudicable). In every run the spectra of `tags.tsv` are exactly the census rows with a `res_cover`. Restricting
-acetyl to protein N-terminal peptides (r3b) changed 3 of 23,850 T-dev rows and no gate value.
+acetyl to protein N-terminal peptides (r3b) changed 3 of 23,850 T-dev rows and no gate value; limiting the Tabb
+states to the searches' limits (r3c: at most one TMT-labelled S, at most 3 variable modifications) changed nothing
+(dry run 4 rescored: identical result.json). Without F-dev (dry run 4, r3b) the pooled values were 413 → 287,
+E3 −0.050, E4 438 / 150 / 37.
+**F path (Ursgal, r3c).** The title-to-census scan join holds for every truth scan (3,880 of 3,880 and 3,705 of
+3,705). Only 413 truth scans (5 %) have a `res_cover`, as in the LysC runs: on non-tryptic runs few tags survive the
+`-fasta` placement. 330 of the 413 hold a right tag by the flank test with the row's own `Modifications` (the
+fixed-mod branch). The modifications matter: of the 18 rows with an oxidised M, 5 hold a right tag with them and
+none without. The held-out chymotrypsin and trypsin CSVs carry the same two modifications only (Carbamidomethyl on
+C, Oxidation on M; positions 1-based, checked on every row).
+**iTRAQ path (r3c).** No FTMS-iTRAQ run with Tabb truth exists outside the pool and its reserves: the 46 tables are
+6 drawn runs, 39 reserves and 2520_F1_R1_P55506A06_ITRAQ, which is below the 300-scan floor (215 truth scans; Tabb's
+search had 280 queries for its 4,871 MS2, a poor acquisition). That run went through `run.sh` with the iTRAQ
+command (`runs-dev-itraq.tsv`, with the T-dev run 0268_F1_R1_P75412E05_TMT8 as the stratum's second run): 8 jobs,
+all exit 0; the scorer stopped it as INVALID at the floor, as designed. With the floor lowered to 200 in a dev-only
+wrapper (not part of the protocol) the join held, E2 and NC1 held for the iTRAQ run, and its 5 identified rows with
+a `res_cover` all hold a right tag (too few for E1/E4: DEV_NOT_DECIDABLE). On its no-FASTA tags the flank test with
+the iTRAQ masses finds a right tag for 123 of the 194 tagged truth scans, 9 without the label (TMT control
+0268_E05: 7,997 of 8,313, 94 without): FASTag's `nterm_mass` under the iTRAQ command and the scorer's iTRAQ prefix
+masses agree. The iTRAQ runs of T remain the first iTRAQ volume this protocol scores.
 **Power.** T-dev gives 65 OFF over-counts per run (1.6 % of identified rows with a `res_cover`): the 16 T runs
-project ≈ 1,000, far above E1's floor of 100; F (label-free, like P) adds about 10 per run. E4 projects ≈ 2,000
+project ≈ 1,000, far above E1's floor of 100; F (label-free, like P) adds about 10 per tryptic run and almost none
+per non-tryptic one (F-dev Glu-C: 1 in 2 runs). E4 projects ≈ 2,000
 adjudicable lowered counts (floor 50).
 **E1 margin is small:** with 1.23.2 the dev ratios are 0.69 / 0.71, near the 0.75 bound (the 1.17-era dev build gave
-0.39 / 0.63 / 0.17); the threshold is not moved (§8 Q3). **Timing:** median 9.7 s per job at 16 threads (≈ 30,000
-MS2 per TMT RAW); 32 jobs in 32 s at 8 lanes.
+0.39 / 0.63 / 0.17); the threshold is not moved (§8 Q3). **Timing:** median 9.9 s per job at 16 threads (≈ 30,000
+MS2 per TMT RAW, ≈ 105,000 per DT_M2105 Glu-C RAW, 12.7 s at most); 40 jobs in 38 s at 8 lanes (dry run 5).
 **Chymotrypsin mechanics (no truth):** the dev gate run PXD040407 (yeast, `Hog1p_WT_Rep3_Chymo_5uL`) with `-fasta`:
 exit 0, 2,571 tags, 329 recon rows, a shortlist of **one** protein: a sparse chymotryptic run can have an empty
 shortlist, so E2 compares the shortlist by identity only (§10).
@@ -88,7 +114,8 @@ PXD073999). In PXD000865 the pool is only the groups below; outside it, explicit
 the nine unlabelled 0277 R1 files (0277_F1_R1_P76637B01–B08, B16), the LysC runs (00704, 00705; this protocol's
 C-dev) and every label-free or ion-trap set. In PXD037803 the pool is the DT_M2105 runs of the authors' chymotrypsin
 and trypsin accepted CSVs (Detroit 562); the other proteases (elastase, gluc, nonspecific) and series (CAGT_M1910,
-DT_M2101, DT_M2106, LH_*) are not drawn.
+DT_M2101, DT_M2106, LH_*) are not drawn (Glu-C DT_M2105_423 and _434 are this protocol's F-dev). Below the
+300-scan floor, 2520_F1_R1_P55506A06_ITRAQ is neither drawn nor a reserve (this protocol's iTRAQ dev run).
 
 | stratum | source | why | runs | truth |
 |---|---|---|---|---|
@@ -136,7 +163,10 @@ under the owner's rule; under the stricter alkdbfree3 blanket rule PXD000865 wou
   /scratch/kohlbach/prereg-census-mirror-1`; `pxd get PXD037803 --files <16 DT_M2105 RAWs>` then `pxd stage PXD037803 … --to` the same directory. `pxd stage`
   writes into `<dir>/raw/`, the `raw` column of `runs.tsv`.
 - **Execution:** `run.sh <FASTag> runs.tsv <new dir>`; `FROZEN.sha256` checked first (binary, release tree,
-  manifest, reserves, scripts, every RAW, truth table and FASTA); INVALID on any failure; `PREREG_DONE`.
+  manifest, reserves, scripts, every RAW, truth table and FASTA); INVALID on any failure; `PREREG_DONE`. Before any
+  job, `run.sh` refuses to start without `FROZEN.sha256` unless `CENSUS_MIRROR_DEV` is set, refuses
+  `CENSUS_MIRROR_DEV` beside `FROZEN.sha256`, and refuses a development run whose manifest names a run of
+  `runs.tsv` or `reserves.tsv` (r3c; the scorer refuses the first two cases again).
 
 ## 5. Measures and gates (`census-mirror/score.py`, `optins-common/common.py`)
 
@@ -152,19 +182,30 @@ truth scans and ≥ 95 % of them census rows; the spectra of `tags.tsv` and the 
 ≥ 90 % of either set (dev: identical); per run with ≥ 10 identified rows with a `res_cover`, ≥ 25 % hold a right tag
 by the flank test, with ≥ 50 such rows ≥ 50 % (a broken join places almost none; dev 77–92 %); per stratum ≥ 200
 such rows and ≥ 50 % with a right tag; ≤ 5 % of identified rows unscorable (a residue outside the mass table such as
-U, an unknown modification). Non-empty OFF `tags.tsv`, `recon.tsv` and census; an OFF shortlist with its header.
-An ON output that differs from a non-empty OFF one, an empty one included (FASTag exited 0), is an E2 failure.
+U, an unknown modification). Non-empty OFF `tags.tsv`, `recon.tsv` and census; an OFF shortlist with its header;
+every OFF `res_cover` empty or a count; every job of both arms finished with exit 0 (its `rc`). An ON output of a
+finished job that differs from a non-empty OFF one is an E2 failure (NC1 for a no-FASTA run), never INVALID:
+missing, 0 bytes or comment lines only, short or long rows included (r3c).
 
 ### 5.2 Definitions
 
 L = peptide letters. **Over-count:** `res_cover` > L. **Truth cover:** peptide residues under tags placed right by
 the flank test of `tools/pxd000001_truth.py` (0.05 Da; forward: prefix mass = `nterm_mass`; reversed: prefix mass =
 `cterm_mass` + H2O; tags as FASTag's base sequence, I = L). Prefix masses: Ursgal rows by their own `Modifications`;
-Tabb rows (no modifications in the table) by every state the search allowed (§3): peptide N-term label or none;
-acetyl only on a peptide that starts a `-fasta` protein (at residue 1, or 2 after M) and never with the label; M
-oxidation; TMT on S for TMT; K label always; identically for both arms. Different tags of one row may use different
-states (lenient): for a fixed lowered row a higher truth cover can only move it from closer toward further, so the
-leniency works against E4 there; which rows are adjudicable can move either way (r3b dev effect: nil, §2.2).
+Tabb rows (no modifications in the table) by the states the search allowed (§3; `fragger.params` of each set):
+peptide N-term label or none; acetyl only on a peptide that starts a `-fasta` protein (at residue 1, or 2 after M)
+and never with the label; M oxidation; TMT on S for TMT, at most one per peptide; K label always; at most 3 of these
+variable modifications per peptide; identically for both arms. Different tags of one row may use different states
+(lenient): for a fixed lowered row a higher truth cover can only move it from closer toward further, so the
+leniency works against E4 there; which rows are adjudicable can move either way (r3b and r3c dev effect: nil, §2.2).
+**The opposite bias, stated (r3c).** The truth cover counts only the tags the flank test can verify. A right tag it
+cannot verify (an unmodelled modification, a flank error above 0.05 Da) is
+missing from it, so the truth cover of that row is too low. A count lowered toward a too-low truth cover looks
+closer, and the error to it looks smaller: this favours E4 and E3 (makes them easier to pass). It cannot be
+corrected, because the scorer cannot tell an unverifiable right tag from a wrong one. Its size in dev (dry run 5):
+573 of the 637 adjudicable lowered counts started above the truth cover; 374 stayed at or above it (all closer) and
+263 ended below it (72 closer, 153 further, 38 ties). E4 therefore mostly measures whether a lowered count stays at
+or above the residues the verified right tags cover.
 **Lowered count:** an identified row whose ON `res_cover` is below OFF; adjudicable when its truth cover > 0;
 **closer** when |ON − truth cover| < |OFF − truth cover|, **further** when >, else a **tie**.
 
@@ -173,12 +214,14 @@ leniency works against E4 there; which rows are adjudicable can move either way 
 | gate | measure | threshold | dev (§2.2) |
 |---|---|---|---|
 | E1 benefit | over-counts ON / OFF, pooled over T, C, F | ≥ 100 OFF over-counts (else **not decidable**); ratio ≤ 0.75; bootstrap (runs within strata, 2,000, seed 20261208) 97.5 % upper bound < 1 | 0.69 (UB 0.74) |
-| E2 invariants | every held-out run | `tags.tsv`, `recon.tsv` byte-identical and non-empty; `shortlist.tsv` byte-identical; same census header and rows (else E2 fails); only `res_cover`/`res_cover_exact` differ; every changed row has `res_cover` in both arms, ON exact 0, ON ≤ OFF; summaries differ only by exactly one 5-field `census mirror_folded` row whose count ≥ the changed rows; no new over-count | 10 / 10 runs |
-| E3 harm | mean \|res_cover − truth cover\| over identified rows with a `res_cover`, ON − OFF | pooled ≤ +0.05; each stratum ≤ +0.10 | −0.050 (T −0.059, C +0.011, P −0.024) |
+| E2 invariants | every held-out run | `tags.tsv`, `recon.tsv` byte-identical and non-empty; `shortlist.tsv` byte-identical; same census header and rows (else E2 fails); only `res_cover`/`res_cover_exact` differ; every changed row has `res_cover` in both arms, ON exact 0, ON ≤ OFF; summaries differ only by exactly one 5-field `census mirror_folded` row whose count ≥ the changed rows; no new over-count | 12 / 12 runs |
+| E3 harm | mean \|res_cover − truth cover\| over identified rows with a `res_cover`, ON − OFF | pooled ≤ +0.05; each stratum ≤ +0.10 | −0.051 (T −0.059, C +0.011, P −0.024, F-dev −0.068) |
 | E4 fold precision | adjudicable lowered counts: closer / (closer + further + tie), pooled | ≥ 50 adjudicable lowered counts (else **not decidable**); share > 0.50 and bootstrap (as E1) 2.5 % lower bound > 0.50 | 0.70 (LB 0.66) |
-| NC1 inert | runs without `-fasta` | tags, census and summary byte-identical and non-empty; no `mirror_folded` row | 6 / 6 runs |
+| NC1 inert | runs without `-fasta` | tags, census and summary byte-identical and non-empty; no `mirror_folded` row | 8 / 8 runs |
 
-**Verdict:** PASS when all five pass; FAIL when any gate that is decidable fails; else NOT_DECIDABLE. Bootstrap
+**Verdict:** PASS when all five pass; FAIL when any gate that is decidable fails; else NOT_DECIDABLE. E3 is
+measured over the rows both arms count; a stratum (or the pool) where the ON arm leaves no count is undefined and
+fails E3 (r3c; E2 fails there too). Bootstrap
 bounds: of the 2,000 sorted replicates, the 1,950th (E1 upper) and the 51st (E4 lower); a replicate without OFF
 over-counts or without adjudicable lowered counts counts as a failure (ratio ∞, share −∞). The floor of 50: at a
 true share of 0.70, 50 rows give a binomial 95 % interval of about 0.56–0.81, so E4 can pass at its floor.
@@ -191,11 +234,15 @@ reads lowered counts only and the summary's fold count is reported.
 
 ### 5.4 Can it fail? (`census-mirror/selftest.py`, dev outputs, 2026-12-16)
 
-20 / 20 cases as expected (r3b): the untouched dry run scores exactly as its saved result.json; E2 alone fails for
-ON `res_cover` above OFF on an unchanged row, ON exact 1 on a lowered row, another census column changed, an ON
-`res_cover` emptied, ON tags changed or empty (exit 0), a `mirror_folded` row with 4 fields, a `mirror_folded` count
-below the changed rows; E2 (at least) for a census row missing in ON; NC1 alone for a `mirror_folded` row in both
-no-FASTA arms (byte identity holds, so only the explicit check sees it); E1, E2, E4 (at least) for swapped arms;
+28 / 28 cases as expected (r3c, on dry run 5 and on dry run 4): the untouched dry run scores exactly as its saved
+result.json; E2 alone fails for ON `res_cover` above OFF on an unchanged row, ON exact 1 on a lowered row, another
+census column changed, an ON `res_cover` emptied, ON tags changed or empty (exit 0), a `mirror_folded` row with 4
+fields, a `mirror_folded` count below the changed rows, ON recon, shortlist and summary missing (exit 0), an ON census
+row short by one field or with an extra field; E2 (at least) for a census row missing in ON and for an ON census of
+0 bytes, of comment lines only, or missing (exit 0); E2 and E3 (at least) when every ON count of a stratum is blanked
+(E3 undefined there, no crash); NC1 alone for a `mirror_folded` row in both no-FASTA arms (byte identity holds, so
+only the explicit check sees it) and for a missing no-FASTA ON census (exit 0); E1, E2, E4 (at least) for swapped
+arms;
 INVALID with the expected reason for empty OFF tags, tags that do not join the census, a missing job directory, a
 manifest one run short, another run's truth file, development mode beside `FROZEN.sha256`, the preregistered mode
 without a freeze, and a copied scorer run with the original's freeze list.
@@ -225,7 +272,9 @@ Freeze checklist (not done; none of it runs FASTag on a held-out run):
    exactly as passed to `run.sh`; `reserves.tsv` beside the manifest); commit; tag `prereg/census-mirror-1`.
    (Rehearsed on dev data 2026-12-16: 539 files hashed, `freeze verified`, the scorer's own freeze check passed and
    it refused the dev manifest's counts; a changed script stopped the run with "frozen inputs changed".)
-5. Run: `run.sh <binary> <abs path of runs.tsv> /scratch/kohlbach/prereg-census-mirror-1/run1 8` on dax; score
+5. Check that `optins-common/` holds no `__pycache__` (move it aside if it does): `run_lib.sh` hashes
+   `optins-common/*` and stops at a directory, an INVALID run (§8 Q5).
+6. Run: `run.sh <binary> <abs path of runs.tsv> /scratch/kohlbach/prereg-census-mirror-1/run1 8` on dax; score
    once; RESULT-census-mirror-check.md.
 
 Owner questions (recommended answer after each):
@@ -237,15 +286,23 @@ Owner questions (recommended answer after each):
   right tag, more than half move closer to the residues the right tags cover, ties counted against; bootstrap lower
   bound > 0.5) in place of r2's 'share of changed rows holding a mis-oriented tag', which scored 0 of 632 on the dev
   dry run because it cannot count a tag whose truth peptide is in the FASTA (§10)?" **Recommended: yes** (dev 0.70,
-  lower bound 0.66).
+  lower bound 0.66). Know its bias (§5.2, r3c): the truth cover misses right tags the flank test cannot verify, so it
+  can be too low, and a count lowered toward it then looks closer. This makes E4 (and E3) easier to pass. In dev,
+  every adjudicable lowered count that stayed at or above the truth cover was closer (374 of 637); E4 mostly measures
+  whether the check stops there.
 - **Q3.** "Keep E1's bound at 0.75 ('removes at least a quarter of the over-counts') now that the 1.23.2 dry run
   gives 0.69 / 0.71 on development data?" **Recommended: keep 0.75.** It is the claim worth an option; moving it
   toward the dev value would tune the test to pass, and a fail only removes an opt-in that changes no tag.
 - **Q4.** "Is 'fewer over-counts at a bounded under-count' worth keeping an option for, now that the app shows
   `res_cover`?" **Recommended: yes, run the test** (≈ 10 minutes of node time; the dev dry run showed a lower
-  error, −0.050, not the +0.018 of 2.1).
-- **Q5.** "Freeze now, or in January with the other opt-ins?" **Recommended: freeze as soon as Q1–Q3 are answered;**
-  nothing ties it to the other preregistrations (no shared runs).
+  error, −0.051 in dry run 5, not the +0.018 of 2.1).
+- **Q5.** "Freeze now, or in January with the other opt-ins?" **Recommended: freeze as soon as Q1–Q3 are answered,
+  with `optins-common/` as it is at the freeze commit.** No runs are shared with the other preregistrations, but code
+  is: the frozen bundle includes `optins-common/` (`run_lib.sh`, `common.py`), which the other opt-in
+  preregistrations use and the extension agent owns, with changes pending (P1–P4 in the item's report). Freezing now
+  freezes `run_lib.sh` as it is, including the hazard that its line 29 hashes `optins-common/*` and stops at a
+  `__pycache__` directory (an INVALID run, not a wrong result; freeze checklist step 5 guards it). If the shared fixes
+  land before the freeze, this protocol takes them; later ones do not reach it.
 
 ## 9. Review of the draft and changes (2026-12-08)
 
@@ -318,3 +375,21 @@ means the baseline run failed (INVALID); an ON output that FASTag wrote with exi
 OFF one is the option's behaviour, so it fails E2 (an INVALID would let an option that empties its output escape the
 test). Crashes are INVALID through the exit code. `run_lib.sh` points (regex path match, `--version` before the hash
 check, `*` hashing a `__pycache__`) are proposed to its owner (optins-common) rather than changed here.
+
+**r3c (2026-12-16): independent verification of r3b** (`output/w1216-prereg-census-mirror/REPORT.md`, "Fixes after
+review"). Verified and changed:
+- **r3b's "an ON arm that misbehaves is never INVALID" did not hold.** A 0-byte, comment-only or missing ON census
+  (FASTag exit 0) was INVALID (`common.rows`), so were missing ON recon, shortlist and summary files; a stratum whose
+  ON counts were all blank crashed in E3 (division by zero, so INVALID through the exit code); a short ON census row
+  crashed the paired loop. Now each is an E2 (NC1) failure and E3 fails for a stratum without ON counts; a job
+  without `rc` 0 is INVALID (§5.1). 8 self-test cases added (28 in all, §5.4).
+- **The runner started FASTag on any manifest without a freeze**, and only the scorer refused afterwards: `run.sh`
+  now refuses before any job (§4).
+- **The Tabb modification states were a superset of the search's:** at most one TMT-labelled S and at most 3
+  variable modifications per peptide now (§5.2; dev effect nil).
+- **The F (Ursgal) path and the iTRAQ command had never run on FASTag output.** Dry run 5 adds two PXD037803 Glu-C
+  dev runs (F-dev); the iTRAQ command ran on the only FTMS-iTRAQ run outside the pool and reserves (§2.2). Nothing
+  broke: the Ursgal title join holds for every truth scan, its modifications are positioned right, and the iTRAQ
+  prefix masses match FASTag's.
+- **Stated:** the truth cover's downward bias, which favours E3 and E4 (§5.2, Q2), and the shared `optins-common/`
+  code in the frozen bundle (Q5, freeze checklist step 5).
