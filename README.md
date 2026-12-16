@@ -300,14 +300,18 @@ call or no-call with its reason, sequence logos P4..P1 | P1'..P4' of the
 observed tag ends and of the called and runner-up models (in bits against the
 background in use), the label counts, a histogram of the mass gaps and the mass-gap peaks. A
 **Mass shifts** tab draws the `-delta_out` (or `-massgap_out`) gap peaks with about 60
-common Unimod deltas marked and the CLI's explained peaks labelled (hover or the arrow keys
-for each value, or the same values as a table), warns when too few spectra are placed for
-any conclusion, and shows the `-recon_out` placements, the gap peaks and an mzTab
-`-recon_id_out` in one keyboard table with filters (kept, with their sort, across tab
+common Unimod deltas marked over them (dotted: an isotope error or a missed-cleavage
+residue, not a modification; exact isobars named together) and the CLI's explained peaks
+and best names labelled (hover or the arrow keys for each value, the tallest row within
+3 px, or the same values as a table), zooms (drag across the chart, ±25 Da, + and −, a
+range bar that pans; the Bins table follows the zoom), warns when too few spectra are
+placed for any conclusion, and shows the `-recon_out` placements, the gap peaks and an
+mzTab `-recon_id_out` in one keyboard table with filters (kept, with their sort, across tab
 switches); without a FASTA it offers to choose one and run again, and when a FASTA run
-placed too few spectra with an extension below 3 it offers the run with extension 3. A
-`-delta_out` opened without its run's `-massgap_out` beside it is matched with an assumed
-0.5 Da window, and the chart says so. Its **By residue** view is the `residues` column as a
+placed too few spectra with an extension below 3 it offers the run with extension 3.
+Without its run's `-massgap_out`, a `-delta_out` is matched with the window the CLI uses for
+the run's fragment tolerance (0.02 Da in ppm, 0.5 Da in Da) when the app knows the run,
+else with an assumed 0.5 Da window, and the chart says which. Its **By residue** view is the `residues` column as a
 mass-shift × residue matrix, for one run or the tables of several runs pooled by mass. The tab's
 tables (bins, mass shifts, placements, spectra per shift) do not list gaps under 0.5 Da in size (unshifted
 placements), which the files keep, and the tab uses the full window width. Tables up to 128 MB open in the app; larger ones

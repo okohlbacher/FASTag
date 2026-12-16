@@ -314,7 +314,21 @@ Rules:
     whatever lies outside; the caption counts the gap peaks and spectra
     outside the range shown and says to choose **All gaps** to see them
     (owner feedback 2026-12-08; it replaced −150 to +400 Da, which opened
-    on every gap when a shift lay outside).
+    on every gap when a shift lay outside). **Central 98 %** is taken over
+    the shifted spectra within ±650 Da, so it is never wider (1.24.0).
+    Zoom (D. Tabb's report on 1.23.2): drag across the chart, **±25 Da**,
+    **−**/**+** and **Reset zoom**; a range bar under the plot pans (a
+    slider: arrow keys, Page Up/Down, Home/End); on the focused plot + and −
+    zoom, Shift with the arrows pans and 0 resets. The zoom stays while the
+    view switches to **Bins**, which lists the gaps of the zoom in a
+    gap-range filter that zooms the chart in turn. The marks are drawn over
+    the sticks; the legend keys the dotted marks (isotope errors and
+    missed-cleavage residues) and says what no line means; the pointer and
+    the keyboard pick the tallest row within 3 px; a row is labelled with
+    its Best name, never from a minority recon reading; exact isobars are
+    named together. Without a mass-gap report the window is the CLI's for
+    the run's fragment tolerance unit when the app knows the run (0.02 Da
+    ppm, 0.5 Da Da), else assumed 0.5 Da, and the caption says which.
   - New tabs: **QC** (qc.tsv as a short page: tiles for MS2 spectra, tag
     yield, instrument with serial and start time, isobaric kit and
     redundancy; small charts, each with a Table view, for spectra per MS

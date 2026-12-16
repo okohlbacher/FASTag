@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **GUI: the mass-shift chart can be zoomed, and its marks and labels are easier to read** (D. Tabb's notes on the
+  1.23.2 Windows app, items 7-11). Only the desktop app changes: no command-line source changed, so every FASTag
+  output is unchanged.
+  - Drag across the chart to zoom in on a gap range; double-click, Reset zoom or `0` resets it. The plot group keys
+    `+` and `-` zoom about the selected row, Shift with the arrows pans, and a range bar under the axis (a slider:
+    arrows, Page Up/Down, Home/End, or drag) moves the window and announces the range shown. A ±25 Da button zooms to
+    small shifts. The zoom also applies on the Bins view, which then lists only the rows in the range; two fields
+    there set the range by number.
+  - Central 98 % now takes the 1-99 % quantiles of the shifted spectra (|gap| ≥ 0.5 Da) within ±650 Da, so one far
+    gap no longer widens it past ±650 Da. The y axis scales to the shifted rows, so only the zero bin is cut.
+  - The bronze marks are drawn over the gray sticks, and labels of cut sticks no longer print over each other.
+  - The legend names what a line is: a known mass (bundled list) within ±W Da of a row with ≥ 2 spectra; a dotted
+    line is an isotope error or missed-cleavage residue, not a modification; no line means the mass is not in the
+    bundled list (see Best name in the Mass-shift table).
+  - The window comes from the report; without a mass-gap report it comes from the fragment tolerance unit of the run
+    shown (0.02 Da for ppm, 0.5 Da for Da), as FASTag sets it. Only a report opened on its own still assumes 0.5 Da,
+    and the caption says so.
+  - Hover and the keyboard pick the tallest row within 3 px and say how many rows share that spot. The tooltip
+    shows the best name, Localized and the sites.
+  - Labels use the report's best name, else a reading most spectra of the row share; a minority `sub:` reading never
+    labels a stick. Exact isobars are named together (`Dehydrated (S, T) / Glu->pyro-Glu (N-term E)`) on the chart,
+    on Bins and in the Mass-shift table.
+  - Bins: column headers have tooltips; "Unimod delta within window" is now "Nearest known mass (usual site, not
+    observed)".
+  - Tests: `massGapZoom.test.tsx` (geometry, picking, labels, legend, zoom, the window) on a new fixture,
+    `gui/src/fixtures/cli-1.23/pxd045734-s4_93-survey` (FASTag 1.23.2 survey outputs of a public PXD045734 run;
+    development data, not for a preregistration), and the Playwright spec `mass-shift-zoom.spec.ts` (drag, keys,
+    hover).
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in

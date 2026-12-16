@@ -100,6 +100,9 @@ const COMMON_READINGS: readonly number[] = [...COMMON_MODS].flatMap(([mod, m]) =
 
 const isotopeName = (k: number): string => `isotope error +${k}`
 
+/// What a Best name column says it is (the Mass-shift table, Bins).
+export const BEST_NAME_TITLE = 'An isotope error, else the first common modification of the Unimod match, else its first entry, else the first PSI-MOD name; without the mass error'
+
 /// The cells of one mass-shift row the best name reads.
 export interface ShiftCells {
   delta: number
@@ -132,6 +135,34 @@ export function bestShiftNames(rows: readonly ShiftRowCells[]): string[] {
     else if (p != null && Math.abs(rows[p].delta) < 1e-9) names[i] = isotopeName(Number(m[2]))
   })
   return names
+}
+
+/// A mass-shift table as tables.ts reads it (DeltaTable), the part the
+/// best names need.
+export interface ShiftTableCells {
+  rows: number
+  keys: readonly string[]
+  delta: ArrayLike<number>
+  extra: Record<string, string[]>
+}
+
+/// The best name of each row of a mass-shift table (bestShiftNames); null
+/// for a table without the survey columns (no unimod, psimod or
+/// isotope_error), which names nothing.
+export function tableShiftNames(t: ShiftTableCells): string[] | null {
+  const [un, pm, iso, comp, isoOf] = ['unimod', 'psimod', 'isotope_error', 'composition', 'isotope_of'].map((c) => t.extra[c])
+  if (!un && !pm && !iso) return null
+  return bestShiftNames(
+    Array.from({ length: t.rows }, (_, i) => ({
+      key: t.keys[i],
+      delta: t.delta[i],
+      unimod: un?.[i],
+      psimod: pm?.[i],
+      isotope: iso?.[i],
+      composition: comp?.[i],
+      isotopeOf: isoOf?.[i]
+    }))
+  )
 }
 
 /// The best name of a mass-shift row, without mass errors; '' when none.

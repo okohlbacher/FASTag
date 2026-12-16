@@ -108,7 +108,7 @@ test('the mass-gap chart: thin sticks, Unimod marks, legend, hover and keyboard 
   expect(await chart.locator('.mg-stick').first().evaluate((e) => getComputedStyle(e).strokeWidth)).toBe('2px')
   expect(await chart.locator('.mg-mark').first().evaluate((e) => getComputedStyle(e).strokeWidth)).toBe('1px')
   await expect(chart.getByRole('list', { name: 'Legend' })).toContainText('Spectra per gap peak')
-  await expect(chart.getByRole('list', { name: 'Legend' })).toContainText(/Unimod delta at a gap peak \(\d+\)/)
+  await expect(chart.getByRole('list', { name: 'Legend' })).toContainText(/Known mass \(bundled list\) within ±0\.02 Da of a row with ≥ 2 spectra \(\d+\)/)
   await expect(chart.locator('.mg-label')).toContainText(['+10.009 Label:13C(6)15N(4)'])
   // Hover a stick: a tooltip with its count.
   const box = (await chart.locator('svg').boundingBox())!

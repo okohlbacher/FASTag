@@ -22,15 +22,28 @@
 .mg-chart figcaption .muted { font-weight: 400; color: var(--muted-foreground); }
 .mg-controls { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: center; }
 .mg-toggle { display: inline-flex; gap: 6px; align-items: center; font-size: var(--text-sm); }
-.mg-legend { list-style: none; margin: 0; padding: 0; display: flex; gap: var(--space-4); font-size: var(--text-xs); color: var(--muted-foreground); }
+.mg-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); font-size: var(--text-xs); color: var(--muted-foreground); }
 .mg-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .mg-legend .key { display: inline-block; width: 2px; height: 12px; border-radius: 1px; }
 .mg-legend .key.stick { background: var(--brand-peaks); }
 .mg-legend .key.mark { width: 0; border-left: 1px solid var(--flag); }
+/* The dotted marks' own dash (stroke-dasharray 2 3 below). */
+.mg-legend .key.mark.dotted { width: 1px; border-left: 0; border-radius: 0; background-image: repeating-linear-gradient(to bottom, var(--flag) 0 2px, transparent 2px 5px); }
 .mg-legend .key.mark.faint { opacity: 0.3; }
+.mg-legend li.note { font-style: italic; }
 .mg-plot { position: relative; border-radius: var(--radius-sm); }
 .mg-plot:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-.mg-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* Drag across the plot to zoom (a vertical swipe still scrolls the page). */
+.mg-plot svg { display: block; width: 100%; height: auto; overflow: visible; cursor: crosshair; touch-action: pan-y; }
+.mg-brush { fill: var(--primary); fill-opacity: 0.12; stroke: var(--primary); stroke-width: 1; shape-rendering: crispEdges; pointer-events: none; }
+/* The range bar under the plot: every gap, the part shown as a window. Its
+   margins are the plot's (52 and 16 of the SVG's 800 units). */
+.mg-nav { position: relative; height: 12px; margin: 0 2% 0 6.5%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); cursor: grab; touch-action: none; }
+.mg-nav:active { cursor: grabbing; }
+.mg-nav:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.mg-nav-win { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--primary-soft); border: 1px solid var(--primary); border-radius: 2px; box-sizing: border-box; }
+.mg-zoom button { min-width: 2.25em; }
+.mg-bins-range { margin: 0; align-self: center; }
 .mg-grid line { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
 .mg-grid text,
 .mg-axis { fill: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -117,6 +130,9 @@ table.dt.matrix tr.active td:first-child { background-color: var(--primary-soft)
   .mg-stick { stroke: CanvasText; }
   .mg-stick.on { stroke: Highlight; }
   .mg-mark { stroke: GrayText; opacity: 1; }
+  .mg-legend .key.mark.dotted { background-image: none; border-left: 1px dotted GrayText; }
+  .mg-brush { fill: Highlight; stroke: Highlight; }
+  .mg-nav-win { background: Highlight; border-color: Highlight; }
   table.dt tr.active td { background: Highlight; color: HighlightText; }
   table.dt.matrix td.heat { background-image: none; }
 }
