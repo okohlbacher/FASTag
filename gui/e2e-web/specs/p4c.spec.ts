@@ -202,7 +202,7 @@ test('E. coli recon run: -recon_localize columns, the mzTab identifications, and
   await expect(page.getByText(/NOT FDR-controlled/)).toBeVisible()
 })
 
-test('Characterize: no Mass shifts tab, and no FASTA action in the Overview', async ({ page }) => {
+test('Characterize: no Mass shifts tab; the one FASTA action is the survey link of the variable modifications', async ({ page }) => {
   await openApp(page, 'gate')
   await chooseTask(page, 'Characterize a run')
   await toStep(page, 'Inputs')
@@ -210,7 +210,12 @@ test('Characterize: no Mass shifts tab, and no FASTA action in the Overview', as
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('tab', { name: 'Mass shifts' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /FASTA/ })).toHaveCount(0)
+  // No tile asks for a FASTA; the suggested variable modifications (a
+  // default, not measured) offer the Mass shifts tab's own action (D. Tabb,
+  // 1.23.2 item 4).
+  await expect(page.getByRole('button', { name: /FASTA/ })).toHaveCount(1)
+  const row = page.getByRole('table', { name: 'Suggested search settings' }).getByRole('row', { name: /^Variable modifications/ })
+  await expect(row.getByRole('button', { name: 'Choose a FASTA and run again' })).toBeVisible()
 })
 
 test('Open report… opens a delta table in Mass shifts', async ({ page }) => {
