@@ -18,7 +18,7 @@ listed deviation in the result. Structure, endpoints, thresholds and decision ru
 | Fetch | private pxd root on dax scratch (v5 deviation D1 made the rule): `pxd get` of the named files (PRIDE MD5 and size checked); sha256 per file in `fetch-log.tsv` |
 | Runner | `run_heldout_v6.sh` (= v5's with the command above), on dax, 6 runs x 16 threads, niced |
 | Scorer | `score_silac_v6.py` = `score_silac_v5.py` reading the run section `silac5`; development check in `dev_check/` |
-| Truth | `truth_silac_v6.py` = `truth_silac_v5.py` plus rule v6-c (section 3.3) with its label patterns (`design_matches()` of `dev/truth_v6.py`, pinned by `dev/test_truth_v6.py`); readers for new deposit formats added before any held-out run |
+| Truth | `truth_silac_v6.py` = `truth_silac_v5.py` plus rule v6-c (section 3.3) with its sentence rule (`design_matches()` of `dev/truth_v6.py`, pinned by `dev/test_truth_v6.py`); readers for new deposit formats added before any held-out run |
 | v6-c exclusions | `v6c-exclusions.tsv`: every label v6-c takes out of scoring (run, label, what the search saw, the matched metadata text, its kind and context) and every run made invalid by missing metadata; written by the truth script from metadata and search files only, committed with the truth record (sha256) before any held-out FASTag run |
 
 ## 1. What is tested
@@ -91,26 +91,63 @@ combined modifications; v5-b a search that names no label), with one change:
 
 - **v6-c, a search that sees only part of the design:** in a T1 run, a label the run's search could not see is
   `unseen` (not scored, as ambiguous) **when the project's PRIDE metadata names it**: title, project description,
-  sample and data processing protocols and identified PTM names, read from the frozen screen listing. A label is
-  named by a **strong** form, an isotope label by itself (e.g. "13C6 15N2 lysine", "Lys-d4", "4,4,5,5-D4", "2H(4)",
-  "8.0142", "10.0083", "K8R10"), or by a **weak** form ("Lys8", "K8", "R10", "arginine 6", "10.008") only with
-  SILAC-specific context near it: within 60 characters "SILAC" (or "stable isotope labelling by amino acids in cell
-  culture"), 13C/15N next to lysine/arginine ("arginine 6 [13C6]"), heavy/medium lysine or arginine ("heavy lysine",
-  "heavy (K8, R10)", "medium (Lys4/Arg6)"), or lysine/arginine next to a mass shift ("lysine (+8.0141)", "+10.008 Da
-  on arginine"); or a label token of the other residue within 15 characters ("lys4/arg6", "arg10 and lys8",
-  "K0/R0"). Generic words alone are not context: "heavy" (heavy chain), "labelled" (TMT-labelled), "isotope",
-  "multiplicity" (of infection), "Da", or 13C/15N without lysine/arginine (TMT reagents). Known other uses next to a
-  token never name a label, strong or weak: keratin K8 (K8/K18), the R6/2 mouse line, H3 lysine 4, sample names
-  ("replicate R10", "patient K4"), a unit after the number ("10.008 mm"), mTRAQ's 13C(6)15N(2), and a bare R10 that
-  names RPMI medium ("R10 (RPMI ...)", "R10 medium", "kept in R10", "complete medium (R10)", RPMI shortly before)
-  unless a lysine/K token or an arginine word is next to it ("heavy arginine (R10)", "(R10, K8)"). The rule is
-  `design_matches()` of `dev/truth_v6.py`; `dev/test_truth_v6.py` pins it on the review's false matches (2026-12-16,
-  both rounds), true names and the 34 development PXDs (one change against the first patterns: "lysine (+8.0141)"
-  names Lys8 in PXD087571, whose search saw Lys8, so no truth changes; the second round changed no named label). A
-  label the metadata does not name stays absent, which keeps the cross-label absent pairs (Arg6 in an Arg10 design).
-  The design is recomputed: a run with an `unseen` label is not light-only. Made from the v5 result: PXD066402's
-  protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10) medium; its search looked for Lys4/Arg6 only, so v5
-  scored its four Lys8+Arg10 calls as false (4 of the 5 false SILAC calls).
+  sample and data processing protocols and identified PTM names, read from the frozen screen listing. The rule is
+  `design_matches()` of `dev/truth_v6.py` (review round 3: a sentence rule). It reads one sentence at a time:
+  1. **Sentences.** Each field and each PTM name is split at line breaks, at ';' and at '.', '!' or '?' before white
+     space, never inside matched brackets (a parenthesis stays with its sentence), and not after an abbreviation or
+     a single letter ("e.g.", "cat. no.", "E. coli"). Every check below looks only inside one sentence; no character
+     window crosses a sentence end.
+  2. **Strong forms** name a label by themselves: isotope names ("13C6 15N2 lysine", "Arg 13C6", "Lys-d4",
+     "4,4,5,5-D4", "2H(4)", "U-13C-15N-arginine"), the masses 8.0142 and 10.0083, and a mass shift on a
+     lysine/arginine word or on K/R ("heavy lysine (+8)", "lysine (+8.0141)", "K+8", "+10 Da Arg").
+  3. **Weak forms** are K/R tokens (K4, K8, R6, R10; glued "K8R10" is two tokens), lysine/arginine with a number
+     ("Lys8", "lysine 8", "Arg10") and the mass 10.008. A weak form names a label only with **(a) SILAC context in the
+     same sentence** and **(b) a partner**.
+     - (a) is "SILAC" (or the name spelled out); a label state tied to a lysine/arginine word or K/R token ("heavy
+       lysine", "heavy (K8, R10)", "light K0R0", "(heavy)"); 13C/15N within 40 characters of one; "labelled with" plus
+       one; or a mass shift on K/R. For a K/R pair it is also the words label(s), channel(s), multiplicity (not "of
+       infection") or N-plex in the sentence, or K0/R0 in the pair (residue numbers start at 1, so only SILAC writes
+       them).
+     - (b) for a K/R token is a SILAC token of the other residue in its list ("K8 and R10", "R10/K8", "K0R0 / K8R10"),
+       a lysine/arginine word right next to it ("heavy arginine (R10)"), or a concentration right next to it ("100
+       mg/l R10"). "Lys8", "Arg10" and 10.008 carry their own amino acid or mass and need (a) only. They are not
+       strong forms because Lys4 and Lys8 are also residue numbers ("H3 Lys4", "Lys8 of the protein").
+     - A pair needs (a) too: "Samples K8 and R10 were pooled" names nothing.
+  4. **Negatives** veto a form inside its sentence:
+     - a list with a K/R number that no SILAC label has (residue lists such as "K5, K8, K12 and K16", or K8/K18);
+     - a histone or modification next to it ("H3 K4", "H3 lysine 4", "acetylation at K8", "lysine 4 of histone H3");
+     - antibody and protein names ("anti-K8", "keratin K8", "Fab R6", "R10 heavy chain", "antibodies R10 and K8");
+     - sample, patient, clone, donor or replicate names (and similar) directly before, singular or plural ("replicate
+       R10", "Patients R6 and K4"; not "samples (K8, R10)");
+     - a time or unit after ("arginine 6 h", "R10 min", "10.008 mm"), the R6/2 mouse line, and mTRAQ or dimethyl
+       reagent names before an isotope form ("mTRAQ:13C(6)15N(2)", "Dimethyl:2H(4)").
+
+     Strong forms are vetoed only by the reagent and unit negatives. R10 used as a medium ("in R10", "R10 (10% FCS)",
+     "R10 medium") needs no negative of its own: without a partner it fails (b), in SILAC text too.
+
+  `dev/test_truth_v6.py` pins the rule. It covers every false and true example of the review rounds and their
+  rechecks (2026-12-16; 84 sentences that must name nothing, 52 with their labels) and the 34 development PXDs, which
+  name the same labels as under rounds 1 and 2. Two parts of (a) were adapted from
+  the design on that evidence: the label-set words and K0/R0 in a pair. Without them, three development PXDs whose
+  only label sentence is a search setting ("Arg10 and Lys8 were defined as heavy labels", "channel 2 (Arg6, Lys4)")
+  would lose their names. A label the metadata does not name stays absent, which keeps the cross-label absent pairs
+  (Arg6 in an Arg10 design). The design is recomputed: a run with an `unseen` label is not light-only. Made from the
+  v5 result: PXD066402's protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10) medium; its search looked for
+  Lys4/Arg6 only, so v5 scored its four Lys8+Arg10 calls as false (4 of the 5 false SILAC calls).
+
+  **Known limits of the rule.** A label the rule fails to name stays truth-absent and is scored, which counts
+  against format 5, not for it.
+  - A bare R10 or K8 with SILAC context but no partner, amino-acid word or concentration is not named ("SILAC
+    medium with R10", "SILAC ... with K8"). R10 is also RPMI with 10 % FCS, and K8 is keratin 8 and many antibody,
+    clone and sample names.
+  - Not named either: "R10 (heavy)" alone, a one-residue list of bare tokens ("K4 and K8"; "Lys4 and Lys8" is named),
+    and label tokens on a line of their own after a context line ("SILAC labels:" with "K8, R10" on the next line).
+  - Lys6 (13C6 lysine, K+6.0201) is not one of the four labels (v5: `other_label`).
+  - A kit name alone ("SILAC Protein Quantitation Kit") names no label, because it does not say which isotopes the
+    kit holds. No kit name occurs in the development metadata.
+  - Sentence ends are found by punctuation. An unusual abbreviation can split a sentence and lose its context; a
+    missing full stop can join two sentences.
+  - Only the four text fields and the PTM names are read.
 - **Every v6-c exclusion is recorded** in `v6c-exclusions.tsv` with the matched text, its kind and context and a
   snippet, and frozen with the truth record; the result lists them.
 - **Missing metadata is a state, not a fallback:** a T1 run that needs the metadata (a label its search could not
@@ -124,6 +161,19 @@ combined modifications; v5-b a search that names no label), with one change:
 
 The metadata is read only through the frozen listing (as the screen reads it); no result file of a held-out run is
 opened before the truth record is committed.
+
+**Open for the owner, not adopted: a blinded check of the matched sentences.** This would add one step before
+unblinding: after the truth record is committed and before any FASTag result of a held-out run is opened.
+- `dev/truth_v6.py <truth table> <listing> sentences <out>` prints, for every held-out PXD, each metadata sentence
+  that holds a label form, with the rule's verdict: named, vetoed and why, no SILAC context, or no partner. It
+  prints no FASTag result.
+- A person who has not seen FASTag's calls reads every sentence. For each PXD and label they record whether the
+  metadata names the label. The record is committed with its sha256 before unblinding.
+- The rule stays the primary truth and decides the endpoints. As a secondary analysis, the endpoints are also scored
+  with the checker's names in place of the rule's where the two disagree. The result lists every disagreement.
+
+Open: whether to adopt it, and who checks (not someone who developed or tuned format 5). If it is adopted, it becomes
+part of the freeze (section 0, step 3 of section 6). If not, none of it is done.
 
 ## 4. Endpoints
 
@@ -165,8 +215,9 @@ v5 could not read were not fetched), refetched on 2026-12-16 into a private pxd 
 (`dev/fetch_dev.sh`; the run list `tiers.tsv` is in the project folder with the results). **No new PXD was read** for v6; the fresh pool of section 3 is untouched.
 Truth: each set's frozen table brought to the v5 rule (v4 set: v5-b from its `labels seen` column, PXD073468's labels
 ambiguous for v5-a, `dev/patch_v4.txt`), then v6-c (`dev/truth_v6.py`, PRIDE metadata of the 34 development SILAC
-PXDs in `dev/pride_meta/`; after the review's hardening (both rounds) the truth tables are byte-identical to the
-first patterns', 12 v6-c exclusions, all PXD066402's Lys8 and Arg10 by strong forms, none invalid). Every variant
+PXDs in `dev/pride_meta/`). The review hardened the rule in three rounds; round 3 made it the sentence rule of
+section 3.3. After each round the truth tables are byte-identical to the first patterns': 12 v6-c exclusions, all of
+them PXD066402's Lys8 and Arg10 by strong forms, and none invalid. Every variant
 ran on one build of the branch after the review fixes (dax, OpenMS efc03828), next to the frozen v5 binary for
 format 4. Runner `dev/eval_all.sh` (`dev/run_v6.sh`, `dev/chain2.sh`), scorer `dev/score_silac_v6.py` via
 `dev/eval_v6.py`; results in the project folder `output/w1216-silac-next/` (REPORT.md, `dev-eval-2/`; the first
