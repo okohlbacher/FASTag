@@ -1,6 +1,7 @@
 # PREREG: `-recon_loc_neutral_loss` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3c, not frozen** (2026-12-16; r2 2026-12-08 after review, §8; r3 after the development dry run,
+Status: **DRAFT r3d, not frozen and not freeze-ready: its data are PREREG-recon-loc-detail's, whose L1 and L2 are
+spent under the owner's PRIDE rule of 2026-12-16 (that draft's §3 r3d)** (2026-12-16; r2 2026-12-08 after review, §8; r3 after the development dry run,
 §9, which found development moving 3 of 4 true pY units: an owner question before the freeze; corrected the same day
 after an independent review: N5 counted in (run, peptide, site) units throughout, N5's author-table bound, §7 cost,
 r2's "thresholds do not move"; r3b the same day: thresholds read from `recon-loc/thresholds.tsv`, r2's by default;
@@ -47,7 +48,10 @@ from +79.966; columns 1-11 and the tag TSV identical. True-pY behaviour was not 
 
 As PREREG-recon-loc-detail §3: L1 PXD068908 (label-free), L2 PXD068672 (TMTpro), L3 PXD007058 synthetic library
 (conditional), NY PXD009449 pY pool (the N5 control), NU PXD068397 (unenriched, reported). Same exclusions, sizing,
-eligibility, independent per-scan truth and owner questions.
+eligibility, independent per-scan truth and owner questions. **r3d (2026-12-16):** under the owner's PRIDE rule of
+2026-12-16, L1 and L2 are spent (their `msms.txt` rows and protocols were read on 2026-12-08), and NU and NY are spent
+unless the owner exempts the detail draft's own pre-freeze reads; see PREREG-recon-loc-detail §3 r3d and §8.3. N5's
+bound of 218 units below was computed on L1's and L2's author tables and goes with them.
 
 ## 4. Pipeline
 

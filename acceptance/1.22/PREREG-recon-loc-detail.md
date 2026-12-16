@@ -1,12 +1,15 @@
 # PREREG: `-recon_loc_detail` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3c, not frozen** (2026-12-16; freeze-ready except the owner answers of §8.3; r2 2026-12-08 after
-review, §9; r3 after the development dry run, §10, corrected the same day after an independent review: exclusion
-audit, L1 truth-scan range, r2's "thresholds do not move" (§8.2), N5's unit bound, residual risks; r3b the same day:
-every gate threshold in one table, `recon-loc/thresholds.tsv`, r2's values by default; the exclusion audit by the shared
-tool; r2's history corrected, §8.2; r3c the same day: the r2 values and r3 proposals pinned in `score.py`, how an owner
-exception for L3 is applied (§3, §8.1, §8.3), the audit's local branches). No held-out RAW has been fetched and no
-FASTag run of a held-out project exists; only the author tables of §3.1 were read (counts, before the freeze, as §3.1 prescribes). Frozen together with PREREG-recon-loc-neutral-loss (one run set, one
+Status: **DRAFT r3d, not frozen and not freeze-ready: under the owner's PRIDE rule of 2026-12-16, L1 and L2 are
+spent (§3 r3d), and NU and NY are spent too unless the owner exempts this draft's own pre-freeze reads (§8.3)**
+(2026-12-16; r2 2026-12-08 after review, §9; r3 after the development dry run, §10, corrected the same day after an
+independent review: exclusion audit, L1 truth-scan range, r2's "thresholds do not move" (§8.2), N5's unit bound,
+residual risks; r3b the same day: every gate threshold in one table, `recon-loc/thresholds.tsv`, r2's values by
+default; the exclusion audit by the shared tool; r2's history corrected, §8.2; r3c the same day: the r2 values and r3
+proposals pinned in `score.py`, how an owner exception for L3 is applied (§3, §8.1, §8.3), the audit's local branches;
+r3d: the owner's PRIDE rule, §3). No held-out RAW has been fetched and no FASTag run of a held-out project exists. The
+author tables of §3.1 were read (counts, before the freeze, as §3.1 prescribes); and on 2026-12-08 the research for
+draft r1 read the header and first rows of L1's and L2's `msms.txt` and printed their protocols (§3 r3d). Frozen together with PREREG-recon-loc-neutral-loss (one run set, one
 scorer) when the tag `prereg/recon-loc-1` names a commit that holds both files, `recon-loc/` with `runs.tsv` and
 `FROZEN.sha256`, and `optins-common/`. Scored once; later changes are dated amendments.
 
@@ -47,7 +50,9 @@ held-out), PXD083668 (ion-trap MS2) (`recon-loc/fixed-exclusions.txt`), and ever
 `optins-common/exclusions.py` (PREREG-extension-da-stop §3, PR #376) excludes: one named in a run record (any text file
 that is not a selection record: run manifests and lists, run logs, FASTag and dry-run outputs, results) or with a RAW
 in the group mirror. PXD068672/PXD068397 appear only in selection records (alkylation candidate lists, pools and draw
-orders; never drawn, fetched or run): eligible under the owner's rule, to be confirmed (§8). PXD007058 (L3) is in run
+orders; never drawn, fetched or run): eligible under the owner's rule, to be confirmed (§8). (r3d: under the owner's
+PRIDE rule of 2026-12-16 L2 is spent by the reading of 2026-12-08, and NU depends on §8.3; end of this section.)
+PXD007058 (L3) is in run
 records of the 1.13 hybrid-ion **tag** test (its EThcD U2OS runs; no localization work), so the tool excludes it: L3
 needs the owner's exception as well as the supplement (§8.3; proposed: left out). An exception is applied only through
 the tool: a `PXD007058  # <owner, date>: <reason>` line in `recon-loc/allow-exclusions.txt` (comments only until then),
@@ -75,8 +80,9 @@ the five is in a reclassified file listing. A rescan at 17:08 CET gave the same 
 (reported 67): four worktrees created at 17:05-17:06 hold three more copies each of the same hybrid tag-test files.
 The r3e tool (17:27 CET, Mac, same roots and mirror dump, `exclusions-r5/`) reports 64 and excludes the same PXDs as
 the r3d tool on the same tree. The tool counts PRIDE project records (r3c) and file records (r3d) as selection records;
-if the owner answers PREREG-extension-da-stop's Q6 "yes" (PRIDE metadata spends a PXD), L1, L2 and NU leave with it
-(the PRIDE records among the alkylation inputs below). By hand, over every branch
+PREREG-extension-da-stop's Q6 (does PRIDE metadata spend a PXD?) was **decided on 2026-12-16** by the owner's rule
+(r3d, at the end of this section): the PRIDE records below do not spend a PXD, but the reading of 2026-12-08 spends L1
+and L2. By hand, over every branch
 of the repo (the remote ones and the local-only ones): no FASTag run, staged or selected list, or result names L1, L2,
 NU or NY. Every place they do appear
 (branch in brackets; candidate, pool, draw-order, exclusion and PRIDE-record files only, none drawn, selected or
@@ -110,6 +116,33 @@ four. Also on 2026-12-16: the extension-da-stop agent's PRIDE searches, mirror l
 (`work/scratch/wave-1216/prereg-extension/`) name L1, L2, NU or NY as excluded or as mirror entries (selection records
 for the tool). The author tables of §3.1 entered the /ceph mirror on 2026-12-16 (this sizing; no RAW); the tool's mirror
 rule counts RAW files only.
+
+**r3d: the owner's PRIDE rule of 2026-12-16** (PREREG-extension-da-stop §11 Q6, decided): "Reading the fields a
+frozen selection rule reads (description, organism part, instrument, file list) keeps a PXD eligible; reading result
+or search files, or browsing a project by hand (an agent reading its text to develop a rule counts), spends it." The
+PRIDE project and file records above are metadata and spend nothing. What else was read, per the project's Claude
+session records:
+- **2026-12-08, 04:44-04:50 CET, the research subagent of draft r1** (the candidate search behind §3's table):
+  - it read the header and first rows of `msms.txt` (a 40 kB range request; columns, modified sequences, phospho
+    probabilities) of L1 PXD068908, L2 PXD068672, and of PXD068395, PXD071012, PXD074392 and PXD083668 (fixed already),
+    and the header of PXD000138's `msms.txt`;
+  - it printed the sample and data processing protocols, title, organism, instrument, quantification and PTMs of L1,
+    L2, PXD068395 and PXD083668, and picked L1 and L2 from them;
+  - for NU PXD068397 and NY PXD009449 it printed metadata only (title, instrument, organism, PTMs, software, file list;
+    the listing of NY's search archive failed). L3 PXD007058: its paper was read (excluded anyway).
+- **2026-12-16, this draft's sizing and truth export** (§3.1, through the committed `sizing.py` and `ny_truth.py`):
+  L1's and L2's `msms.txt` and `mqpar.xml`, NU's `mqpar.xml` (a search parameter file), and NY's authors' search
+  (`SEARCH_Ymod_Phospho.zip`).
+
+Consequences: **L1 and L2 are spent** (result rows read and protocols read by hand on 2026-12-08, before any rule of
+this draft existed). **NU and NY are spent if the reads this draft's own protocol makes before the freeze count**; the
+rule's text says reading result or search files spends a PXD, and PREREG-extension-da-stop Q1 asks the same for its
+eligibility step. They stay eligible only by an owner exception for the committed `sizing.py` and `ny_truth.py` (§8.3).
+Either way the enriched role (L1, L2: the studies the gates are scored on) needs a new pool: a committed metadata-only search run unchanged,
+with nobody reading a candidate's text or files by hand, and sizing after the tag or under an exception. L3 stays
+excluded. Still valid: the harness, `score.py` and its pinned thresholds, the readers and the development dry run
+(§10). r3d adds L1, L2 and the four other projects whose `msms.txt` was read on 2026-12-08 to
+`recon-loc/fixed-exclusions.txt`; the §8.1 exclusion check then reports L1 and L2 as excluded.
 
 ### 3.1 Sizing and draw (author files only, before the freeze; `recon-loc/sizing.py`)
 
@@ -232,7 +265,11 @@ tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions
    decision (8.3), not a settled change. If the owner holds r2 to it, the r2 thresholds stand (D2 0.80; N2 ≥ 30 at
    0.80; N3 ≤ 3 %), with pass probabilities 0.88, 0.115 and 0.19 at the development values. Since r3b these are the
    `value` column of `recon-loc/thresholds.tsv` until the owner answers (step 1).
-3. Owner: accept PXD068672/PXD068397 as held-out; L3 depends on a supplement not on PRIDE (without it the claim
+3. Owner: accept PXD068672/PXD068397 as held-out (r3d: answered for L2 by the owner's PRIDE rule of 2026-12-16; L1
+   and L2 are spent, §3 r3d); whether this draft's own pre-freeze reads (`sizing.py`: NU's `mqpar.xml`; `ny_truth.py`:
+   NY's search) spend NU and NY, or an exception covers them, as PREREG-extension-da-stop Q1 asks for its eligibility
+   step (proposed there: such reads after the tag); a new pool for the enriched role by a committed metadata-only
+   search; L3 depends on a supplement not on PRIDE (without it the claim
    rests on L1 + L2) and on an exception to the shared exclusion tool, which excludes PXD007058 (run records of the
    1.13 hybrid tag test, §3; every new worktree adds copies): granted only as a line in
    `recon-loc/allow-exclusions.txt` (8.1); proposed: no exception, L3 left out; `pep_start` on removal (§6); the D2 threshold change of §10 (and N2, N3 of
