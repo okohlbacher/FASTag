@@ -5,13 +5,15 @@
 ### Fixed
 
 - **GUI: the first window fits small screens.** The window opens at 1200x800 (a frame of 1202x832 on Windows at
-  100 %), and Windows keeps a new window on the screen but not clear of the taskbar. Where the screen is less than
-  about 880 px high after scaling, as at 1366x768 or at 1920x1080 with 125 % or more, the Setup page's footer with
-  "Continue with Generate tags" opened under the taskbar until the window was maximised (at 1024x768, 61 px of the
-  window lay under it). A window larger than its monitor's work area (the screen without the taskbar, the Dock or a
-  panel) is now shrunk to fit, but not below its minimum size of 960x600, and moved inside it: to its left edge if
-  it was too wide, to its top edge if it was too tall. A window that fits opens as before. The same rule applies on
-  macOS and Linux.
+  100 %), and Windows keeps a new window on the screen but not clear of the taskbar, so on small screens the Setup
+  page's footer with "Continue with Generate tags" opened under the taskbar until the window was maximised. Where
+  the screen is less than about 880 px high after scaling (1024x768, 1366x768, or 1920x1080 at 125 % or more), the
+  frame is taller than the work area (the screen without the taskbar): at 1024x768 and 1366x768, 61 px of it lay
+  under the taskbar. At 1440x900 and 1600x900 it fits, but Windows placed it 61 px down, and 41 px lay under the
+  taskbar. A window larger than its monitor's work area is now shrunk to fit, but not below its minimum size of
+  960x600, and moved inside it (to its left edge if it was too wide, to its top edge if it was too tall), on every
+  platform. On Windows, a window that fits but sticks out of the work area is moved inside it too. A window inside
+  the work area opens as before.
 
 ## 1.23.2 (2026-12-15)
 
