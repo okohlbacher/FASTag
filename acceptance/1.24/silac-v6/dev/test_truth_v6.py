@@ -11,7 +11,8 @@ Usage: python3 -I test_truth_v6.py      (exit 0: all passed)
    rule (a bare K8 or R10 without a partner or tie, one-residue lists, Lys6).
 2. Label names (NAMED): the true names of rounds 1 and 2, the SILAC-RPMI media that round 2 lost (recheck), pairs,
    amino-acid words, concentrations and the strong forms (mass shifts on K/R); round 4: every realistic failure of
-   the round-3 attacks (ATTACK_PREC, ATTACK_REC, whole records FIELDS) and the pinned known limits (LIMITS).
+   the round-3 attacks (ATTACK_PREC, ATTACK_REC, whole records FIELDS) and the pinned known limits (LIMITS); round 5
+   (docs = code): the chemical-label negative on a lysine form only, and the documented (a), mass and limit cases.
 3. The 34 development PXDs keep their named labels (dev/pride_meta), pinned; PTM accessions name labels.
 4. truth_v6.py c_meta: a run that needs the metadata of a PXD without a JSON, or with a JSON that has none of title,
    project description and the protocols, is INVALID (tier no_meta, labels invalid) and listed in OUT.v6c.tsv; every
@@ -124,6 +125,8 @@ NO_LABEL = [
     ("limit", "SILAC-labelled K4 and K8 cells."),
     ("limit", "13C6-lysine was used for pulse labelling."),
     ("limit", "SILAC with light (K+0) and heavy (K+6.020129) labels."),
+    # round 5 (docs = code): a concentration is (a) for a pair or set only, not for a single token
+    ("r5", "R10 was added at 84 mg/L."),
 ]
 
 # 2. Label names: (source, text, labels).
@@ -190,6 +193,14 @@ NAMED = [
     ("r4", "Heavy 13C6-Arg10 was used.", N),  # the unit and the number disagree: nothing
     ("r4", "Heavy SILAC: 13C6,15N4-Arg10.", {"Arg10"}),
     ("r4", "Intermediate labels add +4 Da on lysine and N-termini.", N),  # dimethyl, said without the word
+    # round 5 (docs = code): 'and N-termini' vetoes only a form on lysine right before it, never a list (round 4
+    # vetoed both lists); a concentration anywhere in the sentence is (a) for a pair; 'Da' ties a mass before the
+    # residue; the weak mass 10.008 needs (a) only
+    ("r5", "SILAC heavy labels Lys8 and Arg10 and N-terminal acetylation were set as variable modifications.", K8R10),
+    ("r5", "Search: Lys8 / Arg10 / N-term acetyl as variable modifications (SILAC).", K8R10),
+    ("r5", "K8 and R10 were added at 146 and 84 mg/L.", K8R10),
+    ("r5", "SILAC heavy labels: 8 Da lysine and 10 Da arginine.", K8R10),
+    ("r5", "Heavy SILAC label: 10.008 Da.", {"Arg10"}),
 ]
 
 # 2b. The realistic failures of the round-3 attacks (final round): precision (text, labels), recall (id, text, labels),
@@ -322,6 +333,20 @@ LIMITS = [
     ("U04", "SILAC labelling: 50 mg/l R10 medium additive.", {"Arg10"}, N),
     # a label named in a negated clause of another reagent
     ("Z08", "Peptides were labelled with d4-acetic anhydride (Acetyl:2H(3)) and D4-lysine was not used.", {"Lys4"}, N),
+    # round 5 (under-naming, listed in round 5): a chemical label reagent vetoes every strong form of its sentence,
+    # also in a combined SILAC + chemical-label sentence
+    ("rg1", "Cells were SILAC-labelled with 13C6 15N2 lysine and 13C6 15N4 arginine and peptides were then labelled "
+            "with mTRAQ.", N, K8R10),
+    ("rg2", "SILAC (L-lysine 13C6 15N2, L-arginine 13C6 15N4) was combined with dimethyl labelling of the peptides.",
+     N, K8R10),
+    # a histone word right before a label list vetoes it
+    ("hi1", "Heavy-labelled histones (Lys8/Arg10) were mixed with light histones.", N, K8R10),
+    ("hi2", "SILAC-labelled histone H3 (K8/R10) was used as a spike-in.", N, K8R10),
+    # 'and N-termini' right after a form on lysine vetoes it, also when the N-termini carry another modification
+    ("nt1", "SILAC heavy labels Arg10 and Lys8 and N-terminal acetylation were set as variable modifications.",
+     {"Arg10"}, K8R10),
+    # residue, then mass: an integer needs '+' ('Da' ties only a mass before the residue)
+    ("da1", "SILAC heavy labels: lysine (8 Da) and arginine (10 Da).", N, K8R10),
 ]
 
 # 0b. Sentences of text as written: '.' after one letter or 'al'/'wt' ends a sentence before an upper-case word;

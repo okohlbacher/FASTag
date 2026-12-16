@@ -7,7 +7,7 @@ MODE:
             label ('labels seen: none') -> tier no_label_search, every label ambiguous; PATCH (optional) 'pxd' rows:
             every label of those PXDs ambiguous (v5-a TMT+label cases that need the search files to resolve)
   c_meta    v5, then (v6-c) in a T1 run, a label the run's search could not see is 'unseen' (ambiguous, not scored)
-            when the project's PRIDE metadata names it (design_matches()); else absent as before.
+            when the project's PRIDE metadata names it (design_labels()); else absent as before.
             A run that needs the metadata (a search-blind label that is truth-absent) while META_DIR has no usable
             <pxd>.json (missing, unreadable, or without title, description and protocols) is INVALID: tier no_meta,
             every label 'invalid' (not scored), design 'invalid'; counted on stderr.
@@ -23,8 +23,9 @@ Writes OUT_TSV, OUT_TSV.log (every change) and, in c_meta, OUT_TSV.v6c.tsv: one 
 what the search saw, the matched text, its kind and context, a snippet) and per INVALID run. A preregistration freezes
 that table with the truth record, before any held-out FASTag run.
 
-Label names in the metadata (design_matches(); review round 4, 2026-12-16: one sentence at a time, and every weak form
-needs a tie). Every check looks inside one sentence; no character window crosses a sentence end.
+Label names in the metadata (design_labels(): design_matches() on the text fields and PTM names, 1.-4., then the label
+PTM accessions, 5.; review round 4, 2026-12-16: one sentence at a time, and every weak form needs a tie; round 5: these
+docs state what the code does). Every check looks inside one sentence; no character window crosses a sentence end.
  1. Sentences (sentence_spans()). Each text field and each identified PTM name is split at line breaks, at ';' before
     white space ('Arg10;Lys8' stays one sentence), and at '.', '!' or '?' before white space; never inside matched
     brackets. After a '.' that ends an abbreviation which runs on ('e.g.', 'cat. no.', 'approx.') it does not split.
@@ -45,14 +46,17 @@ needs a tie). Every check looks inside one sentence; no character window crosses
     - a mass shift tied to a residue (_mass_forms()): a lysine/arginine word or K/R, then the mass ('lysine (+8)',
       'Lys4 (+4.0251 Da)', 'K+8', 'K +4.0251', 'K (4.025107)'), or the mass, then the residue ('+10 Da Arg', '+4.0251
       Da on K', '8.0142 daltons for lysine', '4.025107 (K)'), or a DIA-NN channel ('KR,4.025107:6.020129': K, then R).
-      Integers need '+' or 'Da'; a mass without either needs three decimals. 6.0201 on K is Lys6.
+      Residue, then mass: the mass needs '+' or three decimals ('lysine (+8)', 'K (4.025107)'; 'lysine (8 Da)' names
+      nothing). Mass, then residue: '+', 'Da' or three decimals ('8 Da lysine', '4.025107 (K)'). A DIA-NN channel:
+      three decimals. 6.0201 on K is Lys6.
  3. Weak forms are K/R tokens (K4, K8, R6, R10; glued K8R10 is two tokens) and lysine/arginine with a number (Lys8,
     Lys-8, lysine 8, Arg10, arginine 10); every one of them is also a residue number, a clone, sample or antibody
     name. A weak form names its label only with (a) label words in its sentence and (b) a tie of its own:
     (a) label words (CTX_V): SILAC (or the name spelled out), isotope(s), 13C/15N, a label state (light, medium,
         intermediate, heavy; not heavy/light chain), label/labelled/labelling (not label-free), incorporation,
         channel(s), multiplicity (not of infection), N-plex, amino acid(s), medium/media, DMEM/RPMI, a mass shift on
-        K/R; for a K/R pair also K0/R0 in its list.
+        K/R; for a K/R pair also K0/R0 in its list; for a pair or set (not a single token) also a concentration
+        anywhere in the sentence ('K8 and R10 were added at 146 and 84 mg/L').
     (b) a tie:
         - a pair: a SILAC token of the other residue in its list ('K8 and R10', 'Arg10;Lys8', 'Lys8 (+8.014 Da) and
           Arg10');
@@ -72,16 +76,23 @@ needs a tie). Every check looks inside one sentence; no character window crosses
     The mass 10.008 (three decimals, Arg10) needs (a) only.
  4. Negatives veto a form inside its sentence:
     - weak forms: a list with a K/R number no SILAC label has (a residue list: 'K5, K8, K12 and K16', keratins
-      K8/K18); a histone or modification before ('H3 K4', 'H3 at lysine 4', 'H4 lysine K8', 'acetylation at K8',
-      'methylated lysine (K4)') or after ('lysine 4 of histone H3', 'Lys8 acetylation', 'Lys4-me3',
-      'Lys4-trimethylated'); antibody and protein names ('anti-K8', 'keratin K8', 'Fab R6', 'R10 heavy chain',
-      'antibodies R10 and K8'); sample, patient, clone, donor, replicate (and similar) names, singular or plural,
-      directly before ('replicate R10', 'Samples K8 and R10'; not 'samples (K8, R10)'); a time or unit after
-      ('arginine 6 h', 'R10 min', '10.008 mm'); the R6/2 mouse line; mTRAQ/dimethyl right before;
-    - every form: a form on lysine 'and N-termini' after it is a chemical label ('+4 Da on lysine and N-termini');
+      K8/K18); a histone, modification or residue-position word (mutation, residue, position, site) before ('H3 K4',
+      'H3 at lysine 4', 'H4 lysine K8', 'acetylation at K8', 'methylated lysine (K4)'; also a label list right after
+      a histone word: 'histones (Lys8/Arg10)', 'histone H3 (K8/R10)') or after ('lysine 4 of histone H3', 'Lys8
+      acetylation', 'Lys4-me3', 'Lys4-trimethylated'); antibody and protein names ('anti-K8', 'keratin K8', 'Fab
+      R6', 'R10 heavy chain', 'antibodies R10 and K8'); sample, patient, clone, donor, replicate (and similar) names,
+      singular or plural, directly before ('replicate R10', 'Samples K8 and R10'; not 'samples (K8, R10)'); a time
+      or unit after ('arginine 6 h', 'R10 min', '10.008 mm'; for the mass 10.008 the only negative); the R6/2 mouse
+      line; mTRAQ/dimethyl right before;
+    - forms on lysine (Lys4, Lys8; strong or weak): 'and N-termini' (or ',', '/', '&' before N-term, amino terminus,
+      α-amine) right after the form is a chemical label ('+4 Da on lysine and N-termini') and vetoes that form
+      only: not its list, not a form on arginine ('Lys8 and Arg10 and N-terminal acetylation' names both; 'Arg10 and
+      Lys8 and N-terminal acetylation' names Arg10);
     - strong forms: a time or unit after, and a chemical label reagent anywhere in the sentence (REAGENT: mTRAQ,
       ICPL, dimethyl labels, reductive (di)methylation, Succinyl:, succinic anhydride), whose Unimod names and mass
-      shifts use the same notation ('mTRAQ D8 (13C6 15N2)', 'Dimethyl:2H(4)', 'ICPL:2H(4)', '+4 Da on lysine').
+      shifts use the same notation ('mTRAQ D8 (13C6 15N2)', 'Dimethyl:2H(4)', 'ICPL:2H(4)', '+4 Da on lysine'); also
+      in a sentence that names SILAC labels besides the reagent ('SILAC (L-lysine 13C6 15N2, ...) was combined with
+      dimethyl labelling' names nothing).
  5. PTM accessions (ACC_LABEL): PRIDE cuts PSI-MOD names at a comma (MOD:00582, 13C6 15N2 lysine, is stored as
     '6x(13)C'), so a label accession names its label (strong, after the text's names).
  Lys6 (13C6 lysine, K+6.0201) is no label of FASTag's four (v5: other_label); K6/Lys6 only serves as a partner.
@@ -212,6 +223,8 @@ NEG_AFTER = [
                                             r"[\s\-]*(?:(?:were|was|are|is|being)\s+)?(?:" + PTM +
                                             r"|(?:me[1-3]|ac|ph|ub|cr)\b|sites?\b|residues?\b))")),
 ]
+NOT_CHEM = tuple(n for n, _ in NEG_AFTER if n != "chemical label")  # 'chemical label' vetoes a form on lysine only,
+# right after that form; never a list or a form on arginine ('Lys8 and Arg10 and N-terminal acetylation' is named)
 REAGENT = re.compile(r"\bmtraq|\bicpl|\bdimethyl(?=\s*[:(]|[\s\-]*label|[\s\-]*tag)|" + STATE + r"[\s\-]+dimethyl|"
                      r"reductive\s+(?:di)?methyl|\bsuccinyl\s*:|succinic\s+anhydride")
 CAND = re.compile(r"silac|isotop|(?<!\d)13\s?c(?![a-z])|(?<!\d)15\s?n(?![a-z])|¹³c|¹⁵n|" + LR)  # sentences mode
@@ -457,7 +470,8 @@ def sentence_forms(sent):
     reagent = REAGENT.search(sent)
 
     def strong(s, e, L, rank, matched):
-        v = ("reagent" if reagent else None) or _neg(NEG_AFTER, sent[e:], ("time/unit", "chemical label"))
+        after = ("time/unit", "chemical label") if L in ("Lys4", "Lys8") else ("time/unit",)
+        v = ("reagent" if reagent else None) or _neg(NEG_AFTER, sent[e:], after)
         out.append(dict(s=s, e=e, label=L, kind="strong", rank=rank, matched=matched,
                         context=("reagent:" + reagent.group(0)) if reagent else "-",
                         verdict="veto: " + v if v else "named"))
@@ -478,13 +492,13 @@ def sentence_forms(sent):
         ls, le = mem[0][0], mem[-1][1]
         silac = [t for t in mem if t[3] in SILAC_NUM[t[2]]]
         if len(silac) < len(mem): lveto = "residue list"
-        else: lveto = _neg(NEG_BEFORE, sent[:ls]) or _neg(NEG_AFTER, sent[le:])
+        else: lveto = _neg(NEG_BEFORE, sent[:ls]) or _neg(NEG_AFTER, sent[le:], NOT_CHEM)
         k0 = ("light K0/R0" if {t[2] for t in silac} == {"k", "r"} and any(t[3] == 0 for t in silac) else None)
         for t in mem:
             L = TOKEN_LABEL.get((t[2], t[3]))
             if not L: continue
             s, e = t[0], t[1]
-            v = lveto or _neg(NEG_BEFORE, sent[:s]) or _neg(NEG_AFTER, sent[e:])
+            v = lveto or _neg(NEG_BEFORE, sent[:s]) or _neg(NEG_AFTER, sent[e:], None if t[2] == "k" else NOT_CHEM)
             b = None if v else _tie(sent, t, silac)
             a = ctx or k0 or (conc.group(0) if conc and b and b.startswith(("pair:", "set:")) else None)
             verdict = ("veto: " + v if v else "no label words" if not a else "no tie" if not b else "named")
