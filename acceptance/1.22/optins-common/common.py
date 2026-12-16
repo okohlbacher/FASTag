@@ -145,19 +145,32 @@ def _mgf_scans(path):
     return out
 
 
+# Extensions a SpectraData location can carry after the run name (case-insensitive); compression last.
+SPECTRA_EXT = (".mzml", ".mzxml", ".mzdata", ".mgf", ".raw", ".d", ".wiff", ".wiff2", ".ms2", ".mzpeak", ".gz",
+               ".bz2", ".xz", ".zip")
+
+
 def sd_stem(loc):
-    """File stem of an mzid SpectraData location or name: the last path component ('/' or '\\'), up to its first
-    '.' ('C:\\data\\C-H1_Eide.MGF' and 'run.raw.mzML' give 'C-H1_Eide' and 'run')."""
-    return re.split(r"[\\/]", loc)[-1].split(".")[0]
+    """File stem of an mzid SpectraData location or name: the last path component ('/' or '\\') with known spectrum
+    and compression extensions (SPECTRA_EXT) stripped from the end, repeatedly; any other '.' is part of the run name
+    ('C:\\data\\C-H1_Eide.MGF', 'run.raw.mzML' and 'x_1.5ug.raw' give 'C-H1_Eide', 'run' and 'x_1.5ug')."""
+    stem = re.split(r"[\\/]", loc)[-1]
+    while True:
+        low = stem.lower()
+        ext = next((e for e in SPECTRA_EXT if low.endswith(e) and len(stem) > len(e)), None)
+        if ext is None:
+            return stem
+        stem = stem[: -len(ext)]
 
 
 def truth_mzid(path, run, mgf=None):
     """mzIdentML: SpectrumIdentificationResults of the run's SpectraData, whether the file has one or many: the
-    SpectraData's file stem (location, else name; '/' and '\\' both separate directories, the text after the first
-    '.' is dropped) must equal the run, else the result is skipped; a file with no SpectraData of the run is Invalid
-    (a truth table bound to another run). Scan from spectrumID 'scan=N', else 'index=N' through the run's MGF, else
-    the spectrum title. Rank-1 items with passThreshold='true'; a scan whose passing rank-1 items name different
-    peptides, or any decoy evidence, is dropped. Unmappable results or unresolved references are Invalid."""
+    SpectraData's file stem (location, else name; '/' and '\\' both separate directories, known spectrum and
+    compression extensions are dropped from the end: sd_stem) must equal the run, else the result is skipped; a file
+    with no SpectraData of the run is Invalid (a truth table bound to another run). Scan from spectrumID 'scan=N',
+    else 'index=N' through the run's MGF, else the spectrum title. Rank-1 items with passThreshold='true'; a scan
+    whose passing rank-1 items name different peptides, or any decoy evidence, is dropped. Unmappable results or
+    unresolved references are Invalid."""
     loc = lambda t: t.rsplit("}", 1)[-1]
     peps, ev, db2acc, sdata = {}, {}, {}, {}
     out, bad, bound = {}, set(), False

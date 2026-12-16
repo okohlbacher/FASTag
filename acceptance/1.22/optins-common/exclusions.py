@@ -10,27 +10,40 @@ and this script are hashed into FROZEN.sha256):
   1. fixed: it is in the preregistration's fixed list (--fixed: one PXD per line, '#' comments), the development and
      validation sets of the option and the sets the preregistration names;
   2. run record: it occurs in a text file under one of --roots (the repository checkout, output/, work/) that is
-     not a selection record (below). Any such file counts as a record of use: run manifests, run lists, result
-     tables, RESULT and LOG files, scripts that ran it. Conservative by design: a PXD merely written in an
+     not a selection record (below). Run records are what a use leaves: run manifests and run lists, run and
+     staging logs, FASTag outputs and result tables, dry-run outputs, RESULT and LOG files, scripts that ran it.
+     Conservative by design: a file that is neither is counted as a run record, so a PXD merely written in an
      unlisted note is excluded too;
   3. mirror: the group mirror holds at least one RAW file of it (pxd catalogue, category RAW, not deleted): someone
      fetched its spectra. Author tables fetched for eligibility (no RAW) do not count.
-Selection records (SELECTION_GLOBS, matched against the path; '*' crosses '/'): preregistration drafts, run lists of
-the 1.21 opt-in preregistrations, their eligibility and draw records (planned.tsv, studies.tsv, eligibility.tsv,
-drawn.tsv: the freeze checklist's files, found by its first scan test), review logs of the drafts, candidate pools and
-PRIDE listings of earlier selections, exclusion lists, mirror listings, BACKLOG.md and HANDOFF.md. A PXD named only
-there was screened or proposed, not used. In the preregistration agents' trees of a work wave (output/w1216-prereg-*,
-work/scratch/wave-1216/prereg-*) only the report, selection, sizing, review, PRIDE-listing, exclusion and mirror
-files are selection records, and so are the wave's worker and verifier reports (work/scratch/wave-1216/results);
-everything else there (dry runs: run lists, STATUS, result.json, logs, scripts that ran) is a run record, so a PXD
-used in a development dry run is excluded.
+Selection records name a PXD that was screened, proposed or ranked, not used (SELECTION_GLOBS, matched against the
+path, '*' crosses '/'; and PRIDE metadata, by content):
+  - preregistration drafts, run lists of the 1.21 opt-in preregistrations, their eligibility and draw records
+    (planned.tsv, studies.tsv, eligibility.tsv, drawn.tsv: the freeze checklist's files, found by its first scan
+    test), reserve lists and draw logs, review logs of the drafts;
+  - draw orders (`*draw_order*`: a ranked candidate list; a PXD at a rank the draw never reached was not used),
+    candidate lists and pools (`*candidates*`, `*/pool.tsv`, `*/pool_v*.tsv`), prescreens, PRIDE listings;
+  - PRIDE metadata (r3c, 2026-12-16): a .json file that is a PRIDE project record or a list of them (an object
+    with a PXD `accession`, a `title` and `projectDescription` or `submissionDate`), wherever it lies: a download of
+    a project's description, e.g. the alkylation draw's inputs/records/PXD*.json or a keyword search listing;
+  - exclusion lists, ours and other harnesses' (`*exclude_pxd*`, `*exclude-pxd*`, `*excl_pxd*`, `*excluded_pxd*`,
+    `*/exclude-*.tsv`, `*/exclude.txt`: they list earlier screens and uses; a use has its own record), mirror
+    listings, BACKLOG.md and HANDOFF.md and their dated copies (`*.before-*`);
+  - the localization preregistration's pre-freeze files that read author tables only (no RAW, no FASTag):
+    recon-loc/ny_truth.py, sizing.py, n5_bound.py and the agents' sizing, n5 and ny folders.
+In the preregistration agents' trees of a work wave (output/w1216-prereg-*, work/scratch/wave-1216/prereg-*) only the
+report, selection, sizing, n5, ny, review, PRIDE-listing, exclusion and mirror files are selection records, and so
+are the wave's worker and verifier reports (work/scratch/wave-1216/results); everything else there (dry runs: run
+lists, STATUS, result.json, logs, scripts that ran) is a run record, so a PXD used in a development dry run is
+excluded.
 Text files: the extensions in TEXT_EXT, at most 64 MB; .gz and binaries are skipped (counted in the report).
 Skipped directories: .git, node_modules, .to-delete-*, build*, target, __pycache__.
 """
-import argparse, fnmatch, os, re, sqlite3, sys
+import argparse, fnmatch, json, os, re, sqlite3, sys
 from collections import defaultdict
 
 PXD = re.compile(rb"PXD\d{6}")
+PXD_ID = re.compile(r"PXD\d{6}")
 TEXT_EXT = {".md", ".tsv", ".txt", ".csv", ".json", ".py", ".sh", ".log", ".yml", ".yaml", ".html", ".tex", ".r",
             ".mjs", ".ts", ".tsx", ".cpp", ".h", ".cmake", ".ini", ".toml", ".cfg", ".out", ""}
 MAX_BYTES = 64 << 20
@@ -46,13 +59,34 @@ SELECTION_GLOBS = [
     "*/work/scratch/wave-1216/prereg-*/pride*", "*/work/scratch/wave-1216/prereg-*/exclusions*",
     "*/work/scratch/wave-1216/prereg-*/mirror*", "*/work/scratch/wave-1216/results/*",
     "*/work/scratch/wave-1216/results-interim.txt",
-    "*/BACKLOG.md", "*/HANDOFF.md", "*candidates*", "*prescreen*", "*/listing/*", "*SELECTION*.md",
-    "*exclude_pxd*", "*mirror_*.txt", "*mirror_and_*.txt",
+    "*/output/w1216-prereg-*/n5/*", "*/output/w1216-prereg-*/ny/*",
+    "*/acceptance/1.22/*/reserves*.tsv", "*/acceptance/1.22/*/draw*.log",
+    "*/acceptance/1.22/recon-loc/ny_truth.py", "*/acceptance/1.22/*/sizing.py", "*/acceptance/1.22/*/n5_bound.py",
+    "*/BACKLOG.md", "*/HANDOFF.md", "*/BACKLOG.before-*", "*/HANDOFF.before-*",
+    "*candidates*", "*prescreen*", "*/listing/*", "*SELECTION*.md", "*draw_order*", "*/pool.tsv", "*/pool_v*.tsv",
+    "*exclude_pxd*", "*exclude-pxd*", "*excl_pxd*", "*excluded_pxd*", "*/exclude-*.tsv", "*/exclude.txt",
+    "*mirror_*.txt", "*mirror_and_*.txt",
 ]
 
 
-def selection(path):
-    return any(fnmatch.fnmatch(path, g) for g in SELECTION_GLOBS)
+def pride_record(x):
+    return (isinstance(x, dict) and isinstance(x.get("accession"), str) and PXD_ID.fullmatch(x["accession"])
+            and "title" in x and ("projectDescription" in x or "submissionDate" in x))
+
+
+def pride_metadata(path, data):
+    """A PRIDE project record, or a non-empty list of them (a search listing): a project's description, not a use."""
+    if not path.lower().endswith(".json"):
+        return False
+    try:
+        o = json.loads(data)
+    except (ValueError, RecursionError):
+        return False
+    return pride_record(o) or (isinstance(o, list) and len(o) > 0 and all(pride_record(x) for x in o))
+
+
+def selection(path, data=b""):
+    return any(fnmatch.fnmatch(path, g) for g in SELECTION_GLOBS) or pride_metadata(path, data)
 
 
 def scan(roots):
@@ -69,12 +103,14 @@ def scan(roots):
                     if os.path.getsize(p) > MAX_BYTES:
                         skipped += 1; continue
                     with open(p, "rb") as fh:
-                        found = set(PXD.findall(fh.read()))
+                        data = fh.read()
+                    found = set(PXD.findall(data))
                 except OSError:
                     skipped += 1; continue
+                sel = bool(found) and selection(p, data)
                 for a in found:
                     a = a.decode()
-                    if selection(p):
+                    if sel:
                         sel_hits[a] += 1
                     else:
                         run_hits[a].append(p)

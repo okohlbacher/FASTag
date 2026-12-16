@@ -1,6 +1,7 @@
 # PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
 
-Status: **DRAFT r1b, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10). Not reviewed yet. No
+Status: **DRAFT r1c, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
+exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7). Not reviewed yet. No
 held-out file of any kind has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the
 tag `prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
 `runs.tsv`, `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
@@ -92,8 +93,17 @@ Skipped on the way (pool rule or instrument already taken): PXD081865 (Q Exactiv
 Check of 2026-12-16 (`output/w1216-prereg-extension/selection/`), repeated at 14:08 with the §8 step 3 command in the
 freeze-checklist test (18,503 PXDs excluded: 18 fixed, 18,498 in run records, 600 with RAWs in the mirror): the six
 are in no run record and have no RAW in the mirror; besides this draft's own files they occur only in PRIDE listings
-of the PSM-v2 selection (`work/scratch/wave-1216/psm-v2/a5l-search/listing/`), a selection record. Proteomes: UniProt UP000005640 (human),
-UP000000589 (mouse).
+of the PSM-v2 selection (`work/scratch/wave-1216/psm-v2/a5l-search/listing/`), a selection record. Proteomes: UniProt
+UP000005640 (human), UP000000589 (mouse).
+**r1c: the shared exclusion tool changed, and with it the pool.** `exclusions.py` (r3c of PREREG-extension-da-stop §3)
+now counts draw orders, pools, PRIDE project records and other harnesses' exclusion lists as selection records. Its scan
+of 16:18 CET excludes 3,638 PXDs (18 fixed, 3,577 in run records, 600 with RAWs in the mirror); the six still pass. But
+the pool above was built with r1b's list: of the 25 first-search candidates it counted as used, 19 are not excluded now
+(they were only in the alkylation draw's order, pool and PRIDE records or in the PSM-v2 exclusion list), and the widened
+search skipped every PXD r1b's list excluded without recording it. On the recorded lists the §3 rule still gives S1-S4,
+but two of the 19 are newer than R1: PXD074919 (2026-10-15, Q Exactive HF) and PXD074288 (2026-09-21, Q Exactive HF-X),
+so the reserves by the rule would be PXD074919, then PXD074273. The table above is unchanged pending §11 Q7. Record:
+`work/scratch/wave-1216/prereg-trio/exclusions-r3c-b-first26-report.tsv`.
 
 **Eligibility, on the author files only, at the freeze** (`optins-common/eligibility.py --analyzer FTMS
 --fragmentation any`, output `eligibility.tsv`, hashed; MaxQuant labels HCD on some Orbitraps as "CID", so the
@@ -198,9 +208,19 @@ the dax session alike:
 L=/path/to/the/laptop/checkout          # absolute; the branch to be frozen is checked out there
 G=prereg/optins-freeze-ready-ext        # that branch, pushed
 R=/Users/kohlbach/AI/OpenMS/Tools/FASTag
-P=/scratch/kohlbach/prereg-extension-ppm-stop
+P=/scratch/kohlbach/prereg-extension-ppm-stop   # must be the directory controls.tsv names (below)
 V=1.24.0                                # the first release with -extension_ppm_stop (§4, §11 Q2)
 I=/ceph/ibmi/abi/oliver/opt/fastag-$V
+```
+
+`P` is not free: `extension-ppm-stop/controls.tsv` holds absolute paths under
+`/scratch/kohlbach/prereg-extension-ppm-stop` (its `raw` and `proteome` columns), and the commands below put the
+control RAWs and the proteomes under `$P`. Keep `P` as set, or rewrite those two columns of `controls.tsv` to the new
+`P` before the freeze step (the freeze-checklist test did, §10). With any other `P`, `freeze.py write` stops at the
+missing control proteome (rc 2, nothing written). This line, run in `$L/acceptance/1.22`, prints every control row
+whose paths are not under `$P`, and nothing when they agree (added in r1c, after the test):
+```
+awk -F'\t' -v p="$P/" 'NR > 1 && (index($3, p) != 1 || index($7, p) != 1)' extension-ppm-stop/controls.tsv
 ```
 
 1. Owner: OK of this draft after a review (codex, kimi), and to read the candidates' author files (§11 Q3); answers
@@ -277,7 +297,9 @@ No review of this draft yet. The shared harness (`optins-common/`) carries the r
 PREREG-extension-da-stop §9. **r1b (2026-12-16), after an adversarial verification of r1:** §8 holds exact commands
 (tested, §10) with `git add -f` for the TSVs and `freeze.py --out` (atomic); C2's runs named as the dry run ran them
 (B01-B04; r1 named B01, B09, B17, B25, the da-stop dry run's 0247 runs); test 25 (d) covers the ambiguity rule at
-ppm; `-params_out` listed among the outputs that differ by the new option.
+ppm; `-params_out` listed among the outputs that differ by the new option. **r1c (2026-12-16):** the shared
+`exclusions.py` and `common.sd_stem` changes of PREREG-extension-da-stop §9 r3c (the pool consequence: §3, §11 Q7);
+§8 says that `P` must match `controls.tsv`.
 
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
@@ -299,17 +321,19 @@ differ only by the new option, and so does the `-params_out` file (checked again
 added `extension_ppm_stop` item). Full ctest (152
 tests, -j6): all passed; again after r1b (test 25 (d) added; with the ambiguity branch switched off at ppm it fails).
 
-**Rerun after r1b** (`OPTINS_DRY_RUN=1`, 14:09): `result.json` byte-identical to the dry run above.
+**Rerun after r1b** (`OPTINS_DRY_RUN=1`, 14:09): `result.json` byte-identical to the dry run above; again after r1c
+(the shared `common.py` changed; 15:39-15:42): byte-identical.
 
-**Freeze-checklist test (r1b, same day):** every command block of §8, extracted from this file and run unchanged on
-a scratch clone, with the stand-ins of PREREG-extension-da-stop §10 and the branch build as `I` (no release ships the
-flag yet, so the install line was skipped as step 4 allows). Results: step 3 (exclusions) as in §3; step 5: all 12
-runs eligible (3,576-7,069 truth scans per run), all drawn, and `runs.tsv`'s held-out rows equal the dry run's manifest;
-step 6 (dry run on `I`): `result.json` byte-identical; step 7: the first write hashed only 2 bundle files, because
-the development bundle links its share directories and `freeze.py` skipped links; `freeze.py` now follows them
-(same day) and the command wrote 346 hashes; after commit, tag and `git checkout -f` on dax `freeze.py check`
-printed `OK`; step 8: 16 RAW hashes, and the frozen run ended `freeze verified`, `PREREG_DONE`, with a
-`result.json` byte-identical to the dry run's (14:27-14:31).
+**Freeze-checklist test (r1b, same day):** every command block of §8, extracted from this file and run unchanged on a
+scratch clone, with the stand-ins of PREREG-extension-da-stop §10 and the branch build as `I` (no release ships the flag
+yet, so the install line was skipped; `I` was a symbolic link to the dry run's development bundle, so step 4's block was
+not run as written, and `controls.tsv` was rewritten to the scratch `P`). Results: step 3 (exclusions) as in §3; step 5:
+all 12 runs eligible (3,576-7,069 truth scans per run), all drawn, and `runs.tsv`'s held-out rows equal the dry run's
+manifest; step 6 (dry run on `I`): `result.json` byte-identical; step 7: the first write hashed only 2 bundle files,
+because the development bundle links its share directories and `freeze.py` skipped links; `freeze.py` now follows them
+(same day) and the command wrote 346 hashes; after commit, tag and `git checkout -f` on dax `freeze.py check` printed
+`OK`; step 8: 16 RAW hashes, and the frozen run ended `freeze verified`, `PREREG_DONE`, with a `result.json`
+byte-identical to the dry run's (14:27-14:31).
 
 ## 11. Owner questions (each with a recommendation)
 
@@ -322,10 +346,18 @@ printed `OK`; step 8: 16 RAW hashes, and the frozen run ended `freeze verified`,
   **Recommended: yes, only through `eligibility.py`.**
 - **Q4. S1 and S3 will probably fail (dry run).** **Recommended: keep them; the option stays opt-in either way; a
   default change would need the shortlist recipe and Characterize carved out, which is the owner's call later.**
-- **Q5. Pool thinness:** most recent Orbitrap MaxQuant studies on PRIDE are already used or excluded by other
-  selections (alkylation, SILAC, PSM v2): 25 of the first 26 candidates. **Recommended: accept the four studies of §3;
-  if eligibility removes two, widen the pool rule to mzIdentML studies by amendment before the freeze.**
+- **Q5. Pool thinness:** r1b's list counted 25 of the first 26 candidates as used by other selections (alkylation,
+  SILAC, PSM v2); r1c's list, which no longer counts pools, draw orders, PRIDE records and exclusion lists as use,
+  excludes 6 of them, one by this draft's fixed list (Q7). **Recommended: accept the four studies of §3 (or the rule's
+  result after Q7); if eligibility removes two, widen the pool rule to mzIdentML studies by amendment before the
+  freeze.**
 - **Q6. Overlap with other selections in flight:** the six studies occur in PRIDE listings of the PSM-v2 selection (a
   selection record, not a use). **Recommended: the first preregistration frozen keeps a shared study; the other
   replaces it by its next reserve before its own freeze, through a line in its `fixed-exclusions.txt` (run lists of
   the 1.22 preregistrations are selection records, so the scan alone does not catch them).**
+- **Q7. Redo the pool with the r1c exclusion list?** (§3, r1c.) The studies were picked newest first from a pool
+  that r1b's over-broad list had thinned (25 of the first 26 candidates "used"; 19 of those 25 pass now). The rule
+  is fixed, so the pool should be the one the frozen list gives. **Recommended: before the freeze, rerun
+  `pride_search.py` (PRIDE metadata only) with the r1c `exclusions.tsv` and apply the §3 rule as written; on the
+  recorded lists that keeps S1-S4 and makes the reserves PXD074919, then PXD074273.** The alternative, keeping the
+  six as selected, departs from the written rule and needs a dated note.
