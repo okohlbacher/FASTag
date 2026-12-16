@@ -10,7 +10,7 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { click, flush, goTo, pickSingle, renderApp, runButton, showStep } from '../testing/render'
+import { click, flush, goTo, pickSingle, renderApp, runButton, runHeld, showStep } from '../testing/render'
 import { addBatch } from '../testing/render'
 import type { RunRecord } from '../types'
 import diaPseudoProbe from '../fixtures/probe/dia_pseudo.probe.jsonl?raw'
@@ -110,7 +110,7 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     await pickSingle(mock, A)
     await flush()
     // Setup: the red flag holds Run until Run anyway.
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     showStep(2)
     const flag = [...document.querySelectorAll<HTMLElement>('li.check')].find((li) => /Ion-trap MS2 with a 20 ppm/.test(li.textContent ?? ''))!
     await click(within(flag).getByRole('button', { name: 'Run anyway' }))
@@ -342,7 +342,7 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     await renderApp(mock)
     await pickSingle(mock, B)
     await flush()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     mock.holdProbes = true
     await rerun(A)
     expect(note().textContent).toBe('Checking a.mzML before the re-run…')
@@ -350,7 +350,7 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     await click(within(r).getByRole('button', { name: /^More actions for / }))
     expect((within(r).getByRole('menuitem', { name: 'Re-run' }) as HTMLButtonElement).disabled).toBe(true)
     await goTo('setup')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     await act(async () => mock.releaseProbes())
     await flush()
     expect(mock.runCalls).toEqual([expect.objectContaining({ in: A })])

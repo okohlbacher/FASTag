@@ -11,7 +11,7 @@ import { useKeys } from './shell/useKeys'
 import { useSession } from './setup/useSession'
 import SetupForm, { ownerOf } from './setup/SetupForm'
 import { besideInput, useRun } from './run/useRun'
-import RunBar, { NavBar, Preflight, type ActionNav } from './run/RunBar'
+import RunBar, { NavBar, Preflight, runHoldOf, type ActionNav } from './run/RunBar'
 import PageHeader from './shell/PageHeader'
 import EmptyState from './shell/EmptyState'
 import LogDrawer from './run/LogDrawer'
@@ -39,7 +39,8 @@ import { useFinish } from './shell/useFinish'
 import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/tasks'
 import PlanFooter from './setup/PlanFooter'
 import { INPUTS, aboutParams, inputParams, taskInputs, type Step } from './setup/inputs'
-import { usePathStatusPending } from './setup/usePathStatus'
+import { usePathStatus } from './setup/usePathStatus'
+import { deadClick } from './feedback/consoleRing'
 import { PARAM_BY_NAME, SECTION_OF, isInputPath, reportOn, sentColumn, withColumn } from './paramLayout'
 import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
@@ -595,8 +596,18 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // with it. An output named by its file (digest.tsv) goes beside -out.
   async function overviewAction(a: TileAction): Promise<void> {
     // Not over a value the CLI would refuse, a file not found or a check
-    // that holds Run: Run is disabled for them too (review round 1).
-    if (busy || run.rerunChecking || blocked || notFound.length > 0 || pathsPending || inspector.held) return
+    // that holds Run: Run is held for them too (review round 1). Never
+    // silently (D. Tabb, 2026-12-16): the log says why, and a held check is
+    // shown.
+    if (busy || run.rerunChecking || blocked || notFound.length > 0 || inspector.held) {
+      deadClick(a.label, runHold?.text ?? 'a run is starting or going')
+      if (inspector.held && !busy) {
+        setView('setup')
+        session.setStep(2)
+        focusHeldCheck()
+      }
+      return
+    }
     let set: Record<string, ParamValue>
     if (a.kind === 'add-fasta') {
       const p = await window.fastag.pickFile(FASTA_FORMATS)
@@ -625,15 +636,15 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // were never checked).
   // The jobs the next pass runs (round 5: a failed file Retry failed would
   // run is checked when it starts, never holding the others).
-  const pathStatus = usePathStatusPending([
+  // Not held while a refresh on focus is on its way (D. Tabb, 2026-12-16: a
+  // click on Run right after the window got the focus did nothing): a run
+  // looks for its files itself as it starts (useRun missingReads).
+  const notFound = usePathStatus([
     ...(batchMode || !input ? [] : [input]),
     ...(batchMode ? remainingFiles : []),
     ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values, batchMode ? (remainingFiles[0] ?? failedFiles[0] ?? jobs[0]?.input ?? '') : input)
   ])
-  const notFound = pathStatus.missing
-  // An answer still on its way (a refresh on focus) holds Run too.
-  const pathsPending = pathStatus.pending
-  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !run.rerunChecking && !batchMode && !blocked && !inspector.held && notFound.length === 0 && !pathsPending
+  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !run.rerunChecking && !batchMode && !blocked && !inspector.held && notFound.length === 0
   // A file not found is refused in the run bar too, with its field's step.
   // A FASTag program of another version (decision 19) too, with the
   // message that names both versions and the fix.
@@ -646,6 +657,30 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     ],
     [versionNote, session.refused, notFound]
   )
+  // Why Run does nothing now (RunBar, the Run shortcut, the menu, an
+  // Overview action), or null; the holds only App knows first.
+  const runHoldNote = run.rerunChecking
+    ? 'A History Re-run is being checked; Run waits for it.'
+    : !bin
+      ? 'Waiting for the FASTag program to answer…'
+      : !bin.ok && !bin.versionMismatch
+        ? `FASTag cannot start: ${bin.detail}`
+        : null
+  const runHold = runHoldOf({
+    canRun,
+    running,
+    batchRunning,
+    holdNote: runHoldNote,
+    binOk: !!bin?.ok,
+    invalid: session.invalid,
+    refused,
+    batchMode,
+    input,
+    out,
+    inspectorHeld: inspector.held,
+    inspectorChecking: inspector.checking,
+    inspectorBlocks: inspector.blocks.length
+  })
 
   // The checks after a run, from its reports and FASTag's log lines.
   // The ion series of the run shown (its sent options: none is by), else the form's.
@@ -890,8 +925,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && !remainingHeld && notFound.length === 0 && !pathsPending && run.remaining > 0) startBatch()
+          if (!batchRunning && !running && bin?.ok && !blocked && !remainingHeld && notFound.length === 0 && run.remaining > 0) startBatch()
+          else deadClick('Run (batch)', remainingHeld ?? (busy ? 'a run is going' : run.remaining === 0 ? 'no file is left to run' : 'the batch is held; the Batch view says why'))
         } else if (canRun) void run.run()
+        else deadClick('Run', runHold?.text ?? 'Run is not ready yet.')
         break
       case 'cancel':
         requestCancel()
@@ -1012,8 +1049,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       onRun={run.run}
       onRunBatch={(only) => startBatch(only)}
       runSuffix={runSuffix}
-      batchHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : remainingHeld}
-      retryHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : retryHeld}
+      holdNote={runHoldNote}
+      batchHeld={busy ? null : remainingHeld}
+      retryHeld={busy ? null : retryHeld}
       batchInstrument={
         jobs.length > 0 && !busy && run.remaining > 0
           ? {
@@ -1053,7 +1091,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // the slot Run has elsewhere; filled on Outputs, the wizard's last step
   // (doc/GUI-SETUP-WIZARD.md 2.3). After a failed batch with nothing left,
   // Retry failed takes the slot.
-  const queueBase = batchRunning || running || run.rerunChecking || !bin?.ok || !!blocked || notFound.length > 0 || pathsPending
+  const queueBase = batchRunning || running || run.rerunChecking || !bin?.ok || !!blocked || notFound.length > 0
   const queueDisabled = queueBase || !!remainingHeld
   const retryDisabled = queueBase || !!retryHeld
   // Why the queue's Run is disabled, said beside it (as in the run bar).

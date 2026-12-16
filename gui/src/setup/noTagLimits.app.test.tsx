@@ -4,7 +4,7 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
-import { openGroup, pickSingle, renderApp, runButton, showStep } from '../testing/render'
+import { openGroup, pickSingle, renderApp, runButton, runHeld, showStep } from '../testing/render'
 import { NO_TAG_LIMITS } from './plan'
 
 const field = (name: string): HTMLInputElement => document.getElementById(`p-${name}`) as HTMLInputElement
@@ -26,7 +26,7 @@ describe('no E-value cutoff and no tag limit', () => {
     expect(field('max_tags').getAttribute('aria-describedby')).toContain('-w')
     showStep(4)
     expect(document.querySelector('.no-tag-limits')?.textContent).toContain(NO_TAG_LIMITS)
-    expect(runButton().hasAttribute('disabled')).toBe(false)
+    expect(runHeld()).toBe(false)
     await openGroup('Tagging')
     await change(field('max_tags'), '50')
     expect(screen.queryAllByText(NO_TAG_LIMITS)).toHaveLength(0)

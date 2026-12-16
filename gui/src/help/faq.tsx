@@ -150,7 +150,7 @@ export const FAQ: FaqEntry[] = [
     id: 'faq-run-disabled',
     group: 'Running',
     question: 'The Run button is grey',
-    symptoms: <>Run (or Run remaining files) cannot be clicked.</>,
+    symptoms: <>Run is grey, or a click on it starts nothing. A grey Run still takes the click: it says why beside the button (also in its tooltip) and moves the focus there, or to the check that holds it. Run remaining files cannot be clicked while it is grey.</>,
     causes: [
       <>No input file is chosen yet.</>,
       <>The tags output path is empty. Choose where to save the tags TSV under Spectra › Output.</>,
@@ -163,7 +163,7 @@ export const FAQ: FaqEntry[] = [
       <>A run is still in progress.</>
     ],
     fixes: [
-      <>Fix what the message above the Run button names. For an input check, wait for it to finish, then read its suggested fix. Run anyway sits in Inputs, beside the red flag (from Settings or Outputs, <strong>Review input checks</strong> in the bar's message goes there); choose it only once you understand the flag; a blocking check cannot be overridden. See <L to="faq-inspector">What the checks mean</L>.</>,
+      <>Click Run, or hover over it: the reason it holds is shown. Fix what the message above the Run button names. For an input check, wait for it to finish, then read its suggested fix. Run anyway sits in Inputs, beside the red flag (from Settings or Outputs, <strong>Review input checks</strong> in the bar's message goes there); choose it only once you understand the flag; a blocking check cannot be overridden. See <L to="faq-inspector">What the checks mean</L>.</>,
       <>If FASTag cannot start, see <L to="faq-will-not-start">Restoring the bundled program</L>; if its version does not match, see <L to="faq-version-mismatch">The FASTag program does not match the app</L>. Loading FASTag defaults changes parameters only; it cannot fix missing files or an unavailable program.</>
     ]
   },

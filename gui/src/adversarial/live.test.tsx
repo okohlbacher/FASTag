@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import ResultsTable from '../ResultsTable'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { batchAddButton, click, goTo, openGroup, renderApp, runButton, showView, fileButton, showStep } from '../testing/render'
+import { batchAddButton, click, goTo, openGroup, renderApp, runButton, runHeld, showView, fileButton, showStep } from '../testing/render'
 
 const change = (el: Element, value: string): Promise<void> =>
   act(async () => {
@@ -70,7 +70,7 @@ describe('live: run inputs', () => {
     await change(field(c, 'tag_length'), '1e3') // int: CLI rc 6 ConversionError
     expect(field(c, 'max_peaks').getAttribute('aria-invalid')).toBe('true')
     expect(field(c, 'tag_length').getAttribute('aria-invalid')).toBe('true')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     await click(runButton())
     expect(mock.runCalls).toHaveLength(0)
   })
@@ -82,7 +82,7 @@ describe('live: run inputs', () => {
     await pick(mock, '/r/A.mzML')
     await openSection('Species detection')
     await click(c.querySelector('input[data-param="species_out"]'))
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     expect(c.querySelector('.controls .warn')!.textContent).toMatch(/cannot reach the species index k = 7/)
   })
 })

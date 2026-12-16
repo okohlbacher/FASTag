@@ -136,7 +136,30 @@ describe('the run bar', () => {
   it('a value to fix blocks Run and says why', () => {
     const { c } = bar({ invalid: { tag_length: 'below 1' }, canRun: false })
     expect(c.querySelector('.preflight .warn')?.textContent).toMatch(/^1 value to fix before running: .+ \(below 1\)\.$/)
-    expect(screen.getByRole('button', { name: 'Run' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled') === 'true').toBe(true)
+  })
+
+  // D. Tabb, 2026-12-16: a held Run takes the click, never runs, and says why.
+  it('a held Run is aria-disabled, names its reason and moves focus to it on a click', async () => {
+    const onRun = vi.fn()
+    const { c, rerender } = bar({ canRun: false, holdNote: 'Waiting for the FASTag program to answer…', onRun })
+    const run = screen.getByRole('button', { name: 'Run' })
+    expect(run.hasAttribute('disabled')).toBe(false)
+    expect(run.getAttribute('aria-disabled')).toBe('true')
+    expect(run.getAttribute('title')).toBe('Waiting for the FASTag program to answer…')
+    expect(run.getAttribute('aria-describedby')).toBe('run-hold')
+    await click(run)
+    expect(onRun).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(c.querySelector('#run-hold'))
+    // A value to fix is said first, in the preflight.
+    rerender({ canRun: false, holdNote: null, invalid: { tag_length: 'below 1' }, onRun })
+    expect(run.getAttribute('title')).toBe('1 value to fix before running.')
+    await click(run)
+    expect(document.activeElement).toBe(c.querySelector('#run-preflight'))
+    rerender({ canRun: true, holdNote: null, onRun })
+    expect(run.hasAttribute('aria-disabled')).toBe(false)
+    await click(run)
+    expect(onRun).toHaveBeenCalledTimes(1)
   })
 
   it('the announcement is always in the page', () => {

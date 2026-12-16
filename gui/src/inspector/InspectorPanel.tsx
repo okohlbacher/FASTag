@@ -156,7 +156,7 @@ function focusNext(section: HTMLElement | null, heading: HTMLElement | null): vo
   focusLater(
     () =>
       section?.querySelector<HTMLElement>('li.check[data-unanswered] .check-actions button') ??
-      document.querySelector<HTMLButtonElement>('button[data-run]:not(:disabled)') ??
+      document.querySelector<HTMLButtonElement>("button[data-run]:not(:disabled):not([aria-disabled='true'])") ??
       heading
   )
 }

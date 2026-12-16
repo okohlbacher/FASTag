@@ -8,7 +8,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
 import { TAXONOMY_ASSET } from '../releaseAssets'
-import { click, currentStep, flush, goTo, key, openGroup, pickSingle, renderApp, renderCharacterizeApp, runButton, showStep, showView } from '../testing/render'
+import { click, currentStep, flush, goTo, key, openGroup, pickSingle, renderApp, renderCharacterizeApp, runButton, runHeld, showStep, showView } from '../testing/render'
 import diaPseudoProbe from '../fixtures/probe/dia_pseudo.probe.jsonl?raw'
 import { applyLastUsed, formValue } from '../testing/lastUsed'
 import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
@@ -36,7 +36,7 @@ function withProbe(mock: MockBridge, probe: string, input = IN): void {
 // The visible "not checked" note (the live region repeats its text).
 const notChecked = (text: RegExp): HTMLElement => screen.getByText(text, { selector: 'p.not-checked' })
 const summary = (): string => screen.getByTestId('checks-summary').textContent ?? ''
-const runDisabled = (): boolean => (runButton() as HTMLButtonElement).disabled
+const runDisabled = (): boolean => runHeld()
 // Let focusLater's timeout run.
 const settle = (ms = 0): Promise<void> =>
   act(async () => {
@@ -118,7 +118,7 @@ describe('inspector before a run', () => {
     expect(screen.queryByRole('list', { name: 'Checks before the run' })).toBeNull()
     // Round 4, 17: no section heading over checks that did not run.
     expect(screen.queryByRole('heading', { name: 'Checks before the run' })).toBeNull()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
   })
 
   it('ion-trap MS2 at 20 ppm: the red flag holds Run until fixed; the stale index is only a warning', async () => {
@@ -133,7 +133,7 @@ describe('inspector before a run', () => {
     expect(screen.getByText(/Instrument: LTQ Orbitrap XL/)).toBeDefined()
     expect(within(checksBefore()).getAllByRole('listitem')).toHaveLength(3)
     expect(summary()).toBe('Checks before the run: 1 red flag, 2 warnings.')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     expect(runButton().getAttribute('aria-describedby')).toBe('run-held')
     expect(document.getElementById('run-held')?.textContent).toMatch(/^Run waits for the checks before the run/)
     // The preset list marks the detected one.
@@ -145,7 +145,7 @@ describe('inspector before a run', () => {
     await settle()
     expect(() => checkItem(/Ion-trap MS2/)).toThrow()
     checkItem(/^Warning: The mzML index does not match/)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     // The fix button is gone: focus moved on to Run, not to the page body.
     expect(document.activeElement).toBe(runButton())
     expect(runButton().getAttribute('aria-describedby')).toBeNull()
@@ -165,7 +165,7 @@ describe('inspector before a run', () => {
     const w = checkItem(/^Warning: Ion-trap MS2 with a 20 ppm tolerance: tagged at 0.5 Da/)
     expect(w.textContent).toContain('say ITMS')
     expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (suggested by the file)' })).toBeDefined()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     expect(runButton().getAttribute('aria-describedby')).toBeNull()
     await click(runButton())
     expect(mock.runCalls).toHaveLength(1)
@@ -188,6 +188,23 @@ describe('inspector before a run', () => {
     expect(document.activeElement?.closest('.check-actions')).not.toBeNull()
     // On Inputs the checks are on screen: no link.
     expect(within(document.getElementById('run-held')!).queryByRole('button', { name: 'Review input checks' })).toBeNull()
+  })
+
+  // D. Tabb, 2026-12-16: a click on a held Run is never ignored silently; it
+  // goes where the reason is, as Review input checks does.
+  it('a click on Run held by a red flag goes to Inputs and focuses the flag to answer', async () => {
+    const mock = installMockBridge()
+    withProbe(mock, iontrapProbe)
+    await renderApp(mock)
+    await pickSingle(mock, IN)
+    await flush()
+    showStep(4)
+    expect(runButton().getAttribute('title')).toMatch(/^Run waits for the checks before the run: fix them/)
+    await click(runButton())
+    await settle()
+    expect(mock.runCalls).toHaveLength(0)
+    expect(currentStep()).toBe(2)
+    expect(checkItem(/^Red flag: Ion-trap MS2 with a 20 ppm tolerance/).contains(document.activeElement)).toBe(true)
   })
 
   it('held by a block on Outputs: no Run anyway in the bar, and Review input checks focuses the block', async () => {
@@ -216,7 +233,7 @@ describe('inspector before a run', () => {
     checkItem(/^Warning: The mzML index does not match/)
     expect(screen.getByRole('option', { name: 'Orbitrap/TOF HCD 20 ppm (suggested by the file)' })).toBeDefined()
     // Added file, then Run: two actions, as without the probe.
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     await click(runButton())
     expect(mock.runCalls).toHaveLength(1)
   })
@@ -229,7 +246,7 @@ describe('inspector before a run', () => {
     await flush()
     expect(screen.getByText("No problem found in the file's metadata.")).toBeDefined()
     expect(summary()).toBe('Checks before the run: no problem found.')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
   })
 
   it('Run waits while the probe is in flight, and the result then decides', async () => {
@@ -333,11 +350,11 @@ describe('inspector before a run', () => {
     expect(within(block).queryByRole('button', { name: 'Run anyway' })).toBeNull()
     expect(within(block).getByRole('button', { name: 'Copy DIAspeXtract command' })).toBeDefined()
     expect(block.textContent).toContain('DIAspeXtract -in /data/PXD006096/100815_MM_ABPP_H1993_DMSO_DIA1_new.mzML')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     await pickSingle(mock, '/data/ms1only.mzML')
     await flush()
     checkItem(/^Blocks the run: No MS2 spectra/)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
   })
 
   // A-4 of the 1.16.5 UI test: a file the probe cannot read is one a run
@@ -350,9 +367,9 @@ describe('inspector before a run', () => {
     await flush()
     const li = document.querySelector<HTMLElement>('li.check[data-check="unreadable-input"]')!
     expect(li.textContent).toMatch(/FASTag could not read this file.*exit code 1: Error: File not found \(the file '\/data\/run01\.mzML' could not be found\)/)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     await click(within(li).getByRole('button', { name: 'Run anyway' }))
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
   })
 
   // Dave Tabb's report (1.23.2, Windows): a Thermo .raw got the red flag
@@ -382,7 +399,7 @@ describe('inspector before a run', () => {
       expect(document.querySelector('li.check')).toBeNull()
       notChecked(/^Not checked before the run: the input check does not read Thermo \.raw \/ timsTOF files yet; the run reads them and the checks come from its reports afterwards\.$/)
       expect(document.body.textContent).not.toMatch(/could not read|FASTag took/)
-      expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+      expect(runHeld()).toBe(false)
       await click(runButton())
       expect(mock.runCalls).toHaveLength(1)
       expect(mock.runCalls[0].in).toBe(RAW)
@@ -399,7 +416,7 @@ describe('inspector before a run', () => {
     const li = document.querySelector<HTMLElement>('li.check[data-check="vendor-unreadable"]')!
     expect(li.textContent).toMatch(/This FASTag cannot read this file.*The input check says: this build cannot read Thermo \.raw files: its openms_thermo_bridge\/managed folder is missing\./)
     expect(li.textContent).not.toContain('FASTag took')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
   })
 
   // D. Tabb, 2026-12-16: 1.24 reads .mzML.gz and .mgf.gz; another compressed
@@ -424,7 +441,7 @@ describe('inspector before a run', () => {
     await pickSingle(mock, IN)
     await flush()
     notChecked(/Not checked before the run: the input check failed \(timed out after 30 s\)/)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
   })
 })
 

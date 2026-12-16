@@ -7,7 +7,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
 import { shellLine } from '../app/format'
-import { addBatch, chooseTask, click, currentStep, flush, goTo, key, renderApp, renderColdApp, runButton, showStep } from '../testing/render'
+import { addBatch, chooseTask, click, currentStep, flush, goTo, key, renderApp, renderColdApp, runButton, runHeld, showStep } from '../testing/render'
 
 const field = (n: string): HTMLInputElement | null => document.getElementById(`p-${n}`) as HTMLInputElement | null
 const change = (el: Element, value: string): Promise<void> => act(async () => void fireEvent.change(el, { target: { value } }))
@@ -83,7 +83,7 @@ describe('wizard: step 1', () => {
     await flush()
     expect(currentStep()).toBe(2)
     expect(tile('export-tags').getAttribute('aria-current')).toBe('true')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
   })
 })
 
@@ -136,7 +136,7 @@ describe('wizard: inputs per task', () => {
     await click(screen.getByRole('button', { name: 'Choose file…' }))
     await change(field('recon_fasta')!, '/d/missing.fasta')
     await waitFor(() => expect(screen.getByText('Not found: /d/missing.fasta')).toBeDefined())
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     showStep(4)
     await click(screen.getByRole('button', { name: 'Go to Inputs' }))
     expect(currentStep()).toBe(2)
@@ -227,7 +227,7 @@ describe('wizard: inputs per task', () => {
     expect(field('recon_fasta')).toBeNull()
     await openAdvancedTo('out-recon_out')
     await click(document.getElementById('out-recon_out')!)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     // Inputs is the step to fix, and shows the field there.
     expect(stepBtn(2).closest('li')!.className).toMatch(/blocked/)
     expect(Number(field('recon_fasta')!.closest<HTMLElement>('[data-step]')!.dataset.step)).toBe(2)
@@ -243,7 +243,7 @@ describe('wizard: inputs per task', () => {
     expect(document.querySelector('.page-header .lead')!.textContent).toBe('Needs spectra; optional: your taxonomy. Also required for Tag placements: a protein FASTA.')
     await change(field('recon_fasta')!, '/d/human.fasta')
     expect(stepBtn(2).closest('li')!.className).not.toMatch(/blocked/)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     // Turned off again: the field goes back under Advanced, with its value.
     await openAdvancedTo('out-recon_out')
     await click(document.getElementById('out-recon_out')!)
@@ -261,7 +261,7 @@ describe('wizard: inputs per task', () => {
     await change(field('fasta')!, '/d/human.fasta')
     await openAdvanced('entrapment_fasta')
     await change(field('entrapment_fasta')!, '/d/entrap.fasta')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     showStep(2)
     expect(screen.queryByRole('button', { name: 'Go to Inputs' })).toBeNull()
     await click(screen.getByRole('button', { name: 'Go to Settings' }))

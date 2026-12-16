@@ -16,6 +16,7 @@ import { cliText } from '../app/format'
 import type { ParamValue } from '../ParamField'
 import { baseName, value, type Report } from '../digestReport'
 import { dirName, notSpectraInput, perJobOutputs, REPORT_PARAMS } from '../app/paths'
+import { deadClick } from '../feedback/consoleRing'
 import { cleanupLines, failText } from '../app/format'
 import type { Tab, ViewStore } from '../app/viewStore'
 import { loadReports, sameRun, sameRunFiles, sameRunIn, sniffPath, type RunOf, type SameRun } from '../results/reports'
@@ -904,6 +905,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   ): Promise<boolean> {
     if (checking.current || asking.current) {
       if (re) throw new NotStarted('Not started: another run is starting or being checked. Re-run it once that is done.', false)
+      deadClick('Run', asking.current ? 'the question about this run is still open' : 'another run is starting or being checked')
       return false
     }
     checking.current = true
@@ -966,6 +968,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // Nor while another run is live (round 11: a delayed Re-run).
     if (batchStarted.current || currentJob.current) {
       if (re) throw new NotStarted('Not started: another run started while this one was checked. Re-run it once that is done.', false)
+      deadClick('Run', 'another run started while this one was checked')
       return false
     }
     beforeStart?.()

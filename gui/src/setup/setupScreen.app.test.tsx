@@ -8,7 +8,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
 import { APP_VERSION } from '../releaseAssets'
-import { chooseTask, click, goTo, goToStep, key, openGroup, pickSingle, renderApp, renderColdApp, renderCharacterizeApp, runButton, showStep, fileButton } from '../testing/render'
+import { chooseTask, click, goTo, goToStep, key, openGroup, pickSingle, renderApp, renderColdApp, renderCharacterizeApp, runButton, runHeld, showStep, fileButton } from '../testing/render'
 import { shellLine } from '../app/format'
 
 const field = (name: string): HTMLInputElement | null => document.getElementById(`p-${name}`) as HTMLInputElement | null
@@ -408,12 +408,12 @@ describe('Setup: the plan footer', () => {
     expect(name.value).toBe('run01')
     await change(name, '')
     expect(name.getAttribute('aria-invalid')).toBe('true')
-    expect(runButton().hasAttribute('disabled')).toBe(true)
+    expect(runHeld()).toBe(true)
     expect(runButton().getAttribute('aria-describedby')).toContain('run-output-required')
     expect(screen.getByText('Choose a run name in Outputs before running.')).toBeDefined()
     await change(name, 'repaired')
     expect(name.getAttribute('aria-invalid')).toBe('false')
-    expect(runButton().hasAttribute('disabled')).toBe(false)
+    expect(runHeld()).toBe(false)
     await click(runButton())
     expect(mock.runCalls[0].out).toBe('/d/repaired.tags.tsv')
   })
