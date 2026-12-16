@@ -104,6 +104,11 @@ function Funnel({ path, f }: { path: string; f: SurveyFunnel }): JSX.Element {
           </div>
         ))}
       </dl>
+      {/* The breakdowns of the tooltips, in words: hover alone leaves out the keyboard (review of #382). */}
+      <p className="hint" data-testid="funnel-detail">
+        Tags of {plural(f.tagged, 'spectrum', 'spectra')} reached placement. Not sampled: {en(f.clamped)} with a clamped flank. No site to choose: {en(f.exact)} placed exactly, {en(f.terminal)} with the gap at the
+        peptide end. Localized: {en(f.fragment)} by the fragments, {en(f.sequence)} by a one-residue region.
+      </p>
     </section>
   )
 }

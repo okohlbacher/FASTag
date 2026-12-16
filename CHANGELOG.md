@@ -12,12 +12,16 @@ GUI only: the CLI and every file it writes are unchanged.
   again, or Write these reports and run again).
 - **GUI: Mass shifts › Mass-shift table.** Sites and Localized stand next to Best name; the bundled-list column is now
   "Nearest known mass (usual site, not observed)"; the table's "Export shown rows…" follows both (column order and header).
-  Every header's tooltip names its source (the survey, the placements' interpretations, the bundled list or the
-  mass-gap report).
+  Every header's tooltip names its source (the survey's localization, the survey on the localized sites, the
+  placements' interpretations, the bundled list or the mass-gap report); Best name says that a name without sites comes
+  from the mass alone, so a row without localized spectra can have one. In every sortable table of the app, a
+  heading's tooltip is also the description of its sort button, for the keyboard and screen readers.
 - **GUI: Mass shifts › By residue.** The summary gives the localized share of all shifted spectra (for example 419 of
   3,042, 14 %) and the localized spectra with a gap under 0.5 Da that the matrix leaves out. When the run's
   `-delta_counts_out` lies beside its `-delta_out` and agrees with it, a funnel shows the survey's count from placed
-  spectra to localized, ambiguous and unlocalized ones. "Pool rows by family" pools the rows of one `family`.
+  spectra to localized, ambiguous and unlocalized ones, with its breakdowns in a line under it. "Pool rows by family"
+  pools the rows of one `family`; pooled tables merge by mass first, so a table without the column (1.21.5 or older)
+  joins the family at its mass. A table without a shift of 0.5 Da or more says so.
 - **GUI Help and FAQ.** A section "Reading the mass-shift chart and tables" (marks, cut sticks, labels, the four name
   sources and why the tables differ, residues from localized spectra only); the Help said the Bins table lists the
   plotted bins, it lists every bin with a shift; a FAQ entry on dehydroalanine and dehydrobutyrine (beta-elimination)

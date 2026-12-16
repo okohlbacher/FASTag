@@ -149,6 +149,9 @@ describe('Mass-shift table: the evidence beside the name, and the source of each
     expect(t['Nearest known mass (usual site, not observed)']).toContain(SHIFT_SOURCE.list)
     for (const c of ['Composition', 'Family']) expect(t[c], c).toContain(SHIFT_SOURCE.massgap)
     for (const [c, v] of Object.entries(t)) expect(v, c).toMatch(/Source: /)
+    // The sort button carries it too: the th's title reaches only the mouse.
+    for (const h of within(screen.getByRole('grid', { name: 'Mass-shift table' })).getAllByRole('columnheader'))
+      expect(within(h).getByRole('button').getAttribute('aria-description')).toBe(h.getAttribute('title'))
   })
 
   it('a table of FASTag 1.16 keeps its columns, Sites and Localized beside Best name', async () => {
@@ -215,6 +218,10 @@ describe('By residue: the run’s share, the survey’s accounting, and families
     expect(title('Sampled')).toMatch(/139 spectra with a clamped flank left out$/)
     expect(title('Gap inside the peptide')).toMatch(/969 placed exactly and 134 with the gap at the peptide end have no site to choose$/)
     expect(title('Localized')).toMatch(/^259 fragment-localized .* and 167 sequence-constrained/)
+    // The same breakdowns in words, for the keyboard (review of #382).
+    expect(within(funnel).getByTestId('funnel-detail').textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      'Tags of 22,233 spectra reached placement. Not sampled: 139 with a clamped flank. No site to choose: 969 placed exactly, 134 with the gap at the peptide end. Localized: 259 by the fragments, 167 by a one-residue region.'
+    )
   })
 
   it('no funnel from another run’s accounting beside the table', async () => {

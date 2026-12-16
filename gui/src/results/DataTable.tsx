@@ -261,7 +261,8 @@ export default function DataTable({ label, columns, ids, total, empty, sort: ini
                       aria-sort={on ? (sort!.desc ? 'descending' : 'ascending') : 'none'}
                       title={c.title}
                     >
-                      <button type="button" className="th-sort" onClick={() => sortBy(c)}>
+                      {/* The heading's title for the keyboard and screen readers too: a title on the th reaches only the mouse. */}
+                      <button type="button" className="th-sort" aria-description={c.title} onClick={() => sortBy(c)}>
                         {c.label}
                         <span className="sort-mark" aria-hidden="true">
                           {on ? (sort!.desc ? ' ↓' : ' ↑') : ''}
