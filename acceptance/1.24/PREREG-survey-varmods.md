@@ -1,12 +1,13 @@
 # PREREG: variable modifications suggested from the survey's sited families
 
-Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial
-review of the freeze checklist is still to come. No candidate data have been selected, fetched or opened.
-No PRIDE description or file listing of a candidate project has been read. Whether reading PRIDE metadata spends a
-PXD is an open owner question (§10 Q1). No candidate code exists yet. Frozen when the tag `prereg/survey-varmods-1`
-names a commit that holds this file, `survey-varmods/` (run.sh, suggest.py, score.py, pool.py,
-`fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once.
-Later changes are dated amendments, and an amendment written after any held-out output was opened says so.
+Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial review
+of the freeze checklist is still to come. No candidate data have been selected, fetched or opened. No PRIDE
+description or file listing of a candidate project has been read. The pool is built only by the frozen `pool.py`
+(§3); by the owner's rule of 2026-12-16 (§10 Q1) a hand reading spends a PXD. No candidate code exists yet. Frozen
+when the tag `prereg/survey-varmods-1` names a commit that holds this file, `survey-varmods/` (run.sh, suggest.py,
+score.py, pool.py, `fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3).
+Scored once. Later changes are dated amendments, and an amendment written after any held-out output was opened says
+so.
 
 Origin: D. Tabb's notes on the 1.23.2 GUI, "Characterize suggests only Oxidation (M)"
 (`output/dave-usability-2026-12-16/science.md` §5, measure 5b; flow M10). The critique (`critique.md`, point 18)
@@ -103,6 +104,15 @@ precursors.
 - Within a project, the first RAW file in byte order of the file name.
 - The optins-common `draw.py` of PR #376 is not used: it takes evenly spaced runs within each study and rejects a
   study that yields fewer than 3 runs, so one run per project cannot pass through it.
+
+**PRIDE metadata (owner decision 2026-12-16).** Reading the PRIDE fields a frozen selection rule reads (the owner
+names description, organism part, instrument and file list) keeps a PXD eligible. Reading a deposited result or
+search file, or browsing a project by hand, spends it; an agent that reads a project's text to develop or check a
+rule counts as browsing by hand. So the pool is built only by the frozen script (`survey-varmods/pool.py`), run once
+at the freeze step: nobody, person or agent, reads a candidate project's PRIDE page, description or file listing
+before or beside it, and a PXD read by hand is spent and goes on the fixed exclusion list. This rule reads organism,
+instrument, labelling and enrichment, file list and publication date. It checks that a deposited search result is in
+the file list and does not open it before the draw.
 
 **Eligibility of a drawn run.** The survey must suggest at least one modification. This is checked on FASTag's
 output alone, before any search. A run without a suggestion is replaced by the stratum's next reserve, and the
@@ -220,7 +230,7 @@ searches per run: about 1 h per run on 32 threads.
 
 ## 9. Freeze checklist
 
-1. Owner answers §10 Q1-Q4 and approves this draft.
+1. Owner answers §10 Q2-Q4 (Q1 answered 2026-12-16) and approves this draft.
 2. `suggest.py` (or the code that replaces it) written and unit-checked on the survey fixtures.
 3. Development dry run on the spent item17r and DEV runs: pipeline end to end, numbers reported, not used.
 4. The exclusion tool with the `acceptance/1.24` globs; `exclusions.tsv`; pool and draw order by rule; `runs.tsv`.
@@ -229,8 +239,10 @@ searches per run: about 1 h per run on 32 threads.
 
 ## 10. Owner questions (each with a recommendation)
 
-- Q1. Does reading PRIDE metadata (instrument, labels, file list) spend a PXD? Selection needs it. Recommendation:
-  no, for the fields this rule reads.
+- Q1. Does reading PRIDE metadata (instrument, labels, file list) spend a PXD? Selection needs it. **Answered by
+  the owner, 2026-12-16:** reading the fields a frozen selection rule reads (description, organism part, instrument,
+  file list) keeps a PXD eligible; reading result or search files, or browsing a project by hand (an agent reading
+  its text to develop a rule counts), spends it. So the pool is built only by the frozen `pool.py` (§3).
 - Q2. Should this be pursued at all after two failures? The critique recommends deferring it. Recommendation: keep
   it as a draft. The GUI's suggestion row stays "default, not measured" (critique point 5) until this test passes.
 - Q3. Is P1 at ≥ 75 % of the scored runs (5 of 6) right, or should P1 be per engine and per stratum (TMT

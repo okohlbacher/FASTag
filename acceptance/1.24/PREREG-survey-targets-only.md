@@ -1,13 +1,13 @@
 # PREREG: Mass-shift survey on a targets-only index (decoys by affix not indexed; tag floor from target residues)
 
-Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial
-review of the freeze checklist is still to come. No candidate data have been selected, fetched or opened.
-No PRIDE description or file listing of a candidate project has been read. Whether reading PRIDE metadata spends a
-PXD is an open owner question (§9 Q1), so the pool is defined by rule only (§3). No candidate code exists yet. Frozen
-when the tag `prereg/survey-targets-only-1` names a commit that holds this file, `survey-targets-only/` (run.sh,
-score.py, pool.py, `fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `fastas.tsv`, `FROZEN.sha256`) and the
-shared tools (§3). Scored once. Later changes are dated amendments. An amendment written after any held-out output
-was opened says so.
+Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial review
+of the freeze checklist is still to come. No candidate data have been selected, fetched or opened. No PRIDE
+description or file listing of a candidate project has been read. The pool is defined by rule only and built only by
+the frozen `pool.py` (§3); by the owner's rule of 2026-12-16 (§9 Q1) a hand reading spends a PXD. No candidate code
+exists yet. Frozen when the tag `prereg/survey-targets-only-1` names a commit that holds this file,
+`survey-targets-only/` (run.sh, score.py, pool.py, `fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`,
+`fastas.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once. Later changes are dated amendments. An
+amendment written after any held-out output was opened says so.
 
 Origin: D. Tabb's notes on the 1.23.2 GUI, "no decoy warning" (`output/dave-usability-2026-12-16/science.md` §1,
 measure 1c; `critique.md`, "Science 1c" and "Output changes and preregistration"). Owner decisions that apply:
@@ -85,9 +85,15 @@ One run per project, from six projects, one per stratum:
 
 Within a stratum the newest eligible project is drawn: by publication date, after the exclusions below. Within a
 project, the first RAW in byte order of the file name. Reserves: the next two projects per stratum. The pool is built
-at the freeze step by a committed script (`survey-targets-only/pool.py`, to be written), and only after the owner
-answers §9 Q1. If the owner rules that reading metadata spends a PXD, the alternative is rule R: only projects
-published after the freeze date are eligible, so nothing that exists today needs to be read.
+at the freeze step by a committed, frozen script (`survey-targets-only/pool.py`, to be written).
+
+**PRIDE metadata (owner decision 2026-12-16).** Reading the PRIDE fields a frozen selection rule reads (the owner
+names description, organism part, instrument and file list) keeps a PXD eligible. Reading a deposited result or
+search file, or browsing a project by hand, spends it; an agent that reads a project's text to develop or check a
+rule counts as browsing by hand. So the pool is built only by the frozen script (`survey-targets-only/pool.py`), run
+once at the freeze step: nobody, person or agent, reads a candidate project's PRIDE page, description or file listing
+before or beside it, and a PXD read by hand is spent and goes on the fixed exclusion list. This rule reads organism,
+instrument, labelling, file list and publication date, and never a project description or a deposited result file.
 
 **Databases** (`fastas.tsv`, fixed at the freeze; sha256 of each):
 - T_s: the UniProt reference proteome (canonical) of the run's organism, release current at the freeze.
@@ -199,7 +205,7 @@ This is the effect size that motivates the change. It is not a criterion.
 
 ## 8. Freeze checklist (in order)
 
-1. Owner answers §9 Q1-Q4 and approves this draft.
+1. Owner answers §9 Q2-Q4 (Q1 answered 2026-12-16) and approves this draft.
 2. Candidate code merged with the switch off by default (C4). With the switch off, the CLI outputs on the test
    fixtures are byte-identical to the 1.23.2 base build; ctest and the GUI tests green; binary A installed.
    Dry run of `run.sh` and `score.py` on D. Tabb's run (spent, §2) with UP000005640 and its `rev_` variant: E1 and
@@ -214,10 +220,11 @@ This is the effect size that motivates the change. It is not a criterion.
 
 ## 9. Owner questions (each with a recommendation)
 
-- Q1. Does reading PRIDE metadata (project description, file listing) spend a PXD? Recommendation: no for the
-  structured fields the rule reads (organism, instrument, file listing, publication date); yes for the project
-  description and for any deposited result file, which the rule never opens. If the owner rules that the
-  structured fields spend a PXD too, use rule R (projects published after the freeze).
+- Q1. Does reading PRIDE metadata (project description, file listing) spend a PXD? **Answered by the owner,
+  2026-12-16:** reading the fields a frozen selection rule reads (description, organism part, instrument, file list)
+  keeps a PXD eligible; reading result or search files, or browsing a project by hand (an agent reading its text to
+  develop a rule counts), spends it. So the pool is built only by the frozen `pool.py` (§3), and rule R (projects
+  published after the freeze) is not needed. This rule still reads no description and no result file.
 - Q2. Should hand-off runs also skip decoys? They list decoys in the shortlist today. Recommendation: keep C3 for
   1.24, and decide separately.
 - Q3. Switch name and form. Recommendation: `-recon_decoys index|skip`, default `index` (1.23 behaviour) until

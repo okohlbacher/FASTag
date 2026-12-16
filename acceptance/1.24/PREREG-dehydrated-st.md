@@ -1,12 +1,13 @@
 # PREREG: −18.011 localized on Ser/Thr reads as Dehydrated (residue), not as a water loss
 
-Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial
-review of the freeze checklist is still to come. No candidate data have been selected, fetched or opened.
-No PRIDE description or file listing of a candidate project has been read; whether reading PRIDE metadata spends a
-PXD is an open owner question (§10 Q1). No candidate code exists yet. Frozen when the tag `prereg/dehydrated-st-1`
-names a commit that holds this file, `dehydrated-st/` (run.sh, score.py, count.py, order.py,
-`fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once;
-later changes are dated amendments, and an amendment written after any held-out output was opened says so.
+Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial review
+of the freeze checklist is still to come. No candidate data have been selected, fetched or opened. No PRIDE
+description or file listing of a candidate project has been read. The pool is built only by the frozen `order.py`
+(§3); by the owner's rule of 2026-12-16 (§10 Q1) a hand reading spends a PXD. No candidate code exists yet. Frozen
+when the tag `prereg/dehydrated-st-1` names a commit that holds this file, `dehydrated-st/` (run.sh, score.py,
+count.py, order.py, `fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3).
+Scored once; later changes are dated amendments, and an amendment written after any held-out output was opened says
+so.
 
 Origin: D. Tabb's notes on the 1.23.2 GUI, "no beta-elimination in the survey"
 (`output/dave-usability-2026-12-16/science.md` §3, measure 3b; `critique.md`, "Output changes and
@@ -71,6 +72,15 @@ N-terminal pyro-Glu (E) and Asp succinimide (`PREREG-dha.md`, "Reported, not gat
 
 Every RAW run of an eligible project is in the pool, except runs that the SDRF or the file name marks as DIA,
 blank, standard or QC. At most 40 runs per project are drawn, so that no single study dominates.
+
+**PRIDE metadata (owner decision 2026-12-16).** Reading the PRIDE fields a frozen selection rule reads (the owner
+names description, organism part, instrument and file list) keeps a PXD eligible. Reading a deposited result or
+search file, or browsing a project by hand, spends it; an agent that reads a project's text to develop or check a
+rule counts as browsing by hand. So the pool is built only by the frozen script (`dehydrated-st/order.py`), run once
+at the freeze step: nobody, person or agent, reads a candidate project's PRIDE page, description or file listing
+before or beside it, and a PXD read by hand is spent and goes on the fixed exclusion list. This rule reads organism,
+organism part (and the SDRF's tissue field), instrument, file list and publication date; it opens no result or search
+file.
 
 **Order.** At the freeze, `dehydrated-st/order.py` (to be written; frozen) fixes the processing order:
 1. Per project, the eligible runs are sorted by file name as UTF-8 bytes. A project with more than 40 keeps 40, at
@@ -199,7 +209,7 @@ the mzML stay in the mirror, checksummed), but it is a deletion on `/scratch` an
 
 ## 9. Freeze checklist
 
-1. Owner answers §10 Q1-Q6 and approves this draft.
+1. Owner answers §10 Q2-Q6 (Q1 answered 2026-12-16) and approves this draft.
 2. Candidate code merged with the switch off by default (C4). With the switch off, the CLI outputs on the test
    fixtures, `-massgap_out` included, are byte-identical to the 1.23.2 base build; ctest and the GUI tests green.
    Positive control on spent development data: `run.sh` and `count.py` on the PXD045734 development runs
@@ -215,7 +225,10 @@ the mzML stay in the mirror, checksummed), but it is a deletion on `/scratch` an
 ## 10. Owner questions (each with a recommendation)
 
 - Q1. Does reading PRIDE metadata (organism part, instrument, file list) spend a PXD? Selection needs it.
-  Recommendation: no, for the fields this rule reads.
+  **Answered by the owner, 2026-12-16:** reading the fields a frozen selection rule reads (description, organism
+  part, instrument, file list) keeps a PXD eligible; reading result or search files, or browsing a project by hand
+  (an agent reading its text to develop a rule counts), spends it. So the pool is built only by the frozen
+  `order.py` (§3).
 - Q2. `massgap_mods.tsv` also drives `-massgap_out`, so adding Dehydrated there changes `-massgap_out` on every
   input. Recommendation: mark the row survey-only (a fourth column), so that `-massgap_out` stays byte-identical.
 - Q3. If the lens pool holds fewer than about 150 runs after exclusions, the test is likely to end INCONCLUSIVE.
