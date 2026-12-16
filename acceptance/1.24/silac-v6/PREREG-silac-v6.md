@@ -18,7 +18,7 @@ listed deviation in the result. Structure, endpoints, thresholds and decision ru
 | Fetch | private pxd root on dax scratch (v5 deviation D1 made the rule): `pxd get` of the named files (PRIDE MD5 and size checked); sha256 per file in `fetch-log.tsv` |
 | Runner | `run_heldout_v6.sh` (= v5's with the command above), on dax, 6 runs x 16 threads, niced |
 | Scorer | `score_silac_v6.py` = `score_silac_v5.py` reading the run section `silac5`; development check in `dev_check/` |
-| Truth | `truth_silac_v6.py` = `truth_silac_v5.py` plus rule v6-c (section 3.3) with its sentence rule (`design_matches()` of `dev/truth_v6.py`, pinned by `dev/test_truth_v6.py`); readers for new deposit formats added before any held-out run |
+| Truth | `truth_silac_v6.py` = `truth_silac_v5.py` plus rule v6-c (section 3.3) with its label rule: `design_labels()` of `dev/truth_v6.py` (its sentence rule `design_matches()` on the text fields and PTM names, then the label PTM accessions), pinned by `dev/test_truth_v6.py`; readers for new deposit formats added before any held-out run |
 | v6-c exclusions | `v6c-exclusions.tsv`: every label v6-c takes out of scoring (run, label, what the search saw, the matched metadata text, its kind and context) and every run made invalid by missing metadata; written by the truth script from metadata and search files only, committed with the truth record (sha256) before any held-out FASTag run |
 
 ## 1. What is tested
@@ -92,8 +92,10 @@ combined modifications; v5-b a search that names no label), with one change:
 - **v6-c, a search that sees only part of the design:** in a T1 run, a label the run's search could not see is
   `unseen` (not scored, as ambiguous) **when the project's PRIDE metadata names it**: title, project description,
   sample and data processing protocols and identified PTM names and accessions, read from the frozen screen
-  listing. The rule is `design_matches()` of `dev/truth_v6.py` (review round 4, the last automated round: a
-  sentence rule in which every weak form needs a tie). It reads one sentence at a time:
+  listing. The rule is `design_labels()` of `dev/truth_v6.py`: its sentence rule `design_matches()` on the text
+  fields and PTM names (items 1-4), then the label PTM accessions (last bullet of item 2). A port that keeps
+  `design_matches()` alone drops the accessions. Review round 4, the last automated round, made it a sentence rule
+  in which every weak form needs a tie; round 5 made this text and the code agree. It reads one sentence at a time:
   1. **Sentences.** Each field and each PTM name is split at line breaks, at ';' before white space ("Arg10;Lys8"
      stays one sentence) and at '.', '!' or '?' before white space, never inside matched brackets (a parenthesis
      stays with its sentence), and not after an abbreviation that runs on ("e.g.", "cat. no.", "approx."). After a
@@ -111,16 +113,21 @@ combined modifications; v5-b a search that names no label), with one change:
      - the exact masses 4.0251, 8.0142 and 10.0083;
      - a mass shift tied to a residue: a lysine/arginine word or K/R, then the mass ("lysine (+8)", "K +4.0251",
        "K (4.025107)"); the mass, then the residue ("+10 Da Arg", "4.025107 (K)", "8.0142 daltons for lysine"); or a
-       DIA-NN channel ("KR,4.025107:6.020129"). Integers need '+' or "Da"; a mass with neither needs three decimals.
+       DIA-NN channel ("KR,4.025107:6.020129"). Residue, then mass: the mass needs '+' or three decimals ("lysine
+       (8 Da)" names nothing). Mass, then residue: '+', "Da" or three decimals ("8 Da lysine" names Lys8). A
+       channel: three decimals.
      - PTM accessions: PRIDE cuts PSI-MOD names at a comma (MOD:00582, 13C6 15N2 lysine, is stored as "6x(13)C"),
        so the label accessions name their labels (PSI-MOD 00942, 01331, 00582, 00587; Unimod 481, 259, 267;
        Label:13C(6), UNIMOD:188, is Arg6 or Lys6 and names nothing).
   3. **Weak forms** are K/R tokens (K4, K8, R6, R10; glued "K8R10" is two tokens) and lysine/arginine with a number
      ("Lys8", "lysine 8", "Arg10"). Each is also a residue number, a clone, sample or antibody name. A weak form names
-     its label only with **(a) label words in the same sentence** and **(b) a tie of its own**:
+     its label only with **(a) label words in the same sentence** and **(b) a tie of its own**. The mass 10.008
+     (Arg10, three decimals) is weak too, but needs (a) only, no tie.
      - (a) SILAC (or the name spelled out), isotope(s), 13C/15N, a label state (light, medium, intermediate, heavy;
        not heavy chain), label/labelled/labelling (not label-free), incorporation, channel(s), multiplicity (not "of
-       infection"), N-plex, amino acid(s), medium/media, DMEM/RPMI, a mass shift on K/R; for a pair also K0/R0.
+       infection"), N-plex, amino acid(s), medium/media, DMEM/RPMI, a mass shift on K/R; for a pair also K0/R0; for
+       a pair or set (not a single token) also a concentration anywhere in the sentence ("K8 and R10 were added at
+       146 and 84 mg/L" names both).
      - (b) a pair: a SILAC token of the other residue in its list ("K8 and R10", "R10/K8", "Arg10;Lys8"); a set, for
        Lys/Arg words only: the same residue with another SILAC number ("Lys4 and Lys8"; bare "K4 and K8" is not,
        keratins K4/K8 are common); or an annotation right next to it: a label state before ("heavy arginine (R10)";
@@ -133,31 +140,44 @@ combined modifications; v5-b a search that names no label), with one change:
        Isotope Laboratories) and R10 (...)"), at one bracket depth.
   4. **Negatives** veto a form inside its sentence:
      - weak forms: a list with a K/R number that no SILAC label has (residue lists such as "K5, K8, K12 and K16", or
-       K8/K18); a histone or modification before or after ("H3 K4", "H3 at lysine 4", "acetylation at K8", "lysine 4
-       of histone H3", "Lys4-me3"); antibody and protein names ("anti-K8", "keratin K8", "R10 heavy chain"); sample,
-       patient, clone, donor or replicate names (and similar) directly before, singular or plural ("replicate R10";
-       not "samples (K8, R10)"); a time or unit after ("arginine 6 h", "R10 min"); the R6/2 mouse line;
-     - every form: "and N-termini" after a form on lysine (a chemical label: "+4 Da on lysine and N-termini");
+       K8/K18); a histone, modification or residue-position word (mutation, residue, position, site) before or
+       after ("H3 K4", "H3 at lysine 4", "acetylation at K8", "lysine 4 of histone H3", "Lys4-me3"; a histone word
+       right before also vetoes a label list: "histones (Lys8/Arg10)"); antibody and protein names ("anti-K8",
+       "keratin K8", "R10 heavy chain"); sample, patient, clone, donor or replicate names (and similar) directly
+       before, singular or plural ("replicate R10"; not "samples (K8, R10)"); mTRAQ or dimethyl right before; a
+       time or unit after ("arginine 6 h", "R10 min", "10.008 mm"; for the mass 10.008 the only negative); the R6/2
+       mouse line;
+     - forms on lysine (Lys4, Lys8; strong or weak): "and N-termini" right after the form (also ',', '/' or '&'
+       before N-term, amino terminus or α-amine) is a chemical label ("+4 Da on lysine and N-termini") and vetoes
+       that form only, not its list and not a form on arginine ("Lys8 and Arg10 and N-terminal acetylation" names
+       both);
      - strong forms: a time or unit after, and a chemical label reagent anywhere in the sentence (mTRAQ, ICPL,
        dimethyl labels, reductive methylation, "Succinyl:", succinic anhydride), whose Unimod names and mass shifts
-       use the same notation ("mTRAQ D8 (13C6 15N2)", "Dimethyl:2H(4)", "ICPL:2H(4)").
+       use the same notation ("mTRAQ D8 (13C6 15N2)", "Dimethyl:2H(4)", "ICPL:2H(4)"); also when the sentence names
+       SILAC labels besides the reagent (a known limit, below).
 
      R10 used as a medium ("in R10", "R10 (10% FCS)", "R10 medium") needs no negative of its own: without a tie it
      fails (b), in SILAC text too.
 
-  `dev/test_truth_v6.py` pins the rule: every false and true example of the review rounds and their rechecks (83
-  sentences that must name nothing, 57 with their labels), every realistic failure of the round-3 attacks (49
-  precision and 46 recall sentences, 3 whole PRIDE records), 14 known limits pinned as they are (below), 13 sentence
+  `dev/test_truth_v6.py` pins the rule: every false and true example of the review rounds and their rechecks (84
+  sentences that must name nothing, 62 with their labels), every realistic failure of the round-3 attacks (49
+  precision and 46 recall sentences, 3 whole PRIDE records), 20 known limits pinned as they are (below), 13 sentence
   splits and the 34 development PXDs. Of the 345 round-3 attack cases the round-3 rule failed 171 (72 rated
-  realistic); round 4 fails 29 (2 realistic, 10 plausible, 17 contrived), each a listed limit or a variant of one.
+  realistic); round 4 fails 29 (2 realistic, 10 plausible, 17 contrived), each a listed limit or a variant of one;
+  round 5 fails the same 29.
   The development PXDs name the same labels as under rounds 1 to 3, except PXD037501, which names Arg10 and Lys8
   through its PTM accessions; its search saw both, so no truth changes. Two parts of (a) were adapted from the
-  design on that evidence: the label-set words and K0/R0 in a pair. Without them, three development PXDs whose only
-  label sentence is a search setting ("Arg10 and Lys8 were defined as heavy labels", "channel 2 (Arg6, Lys4)") would
-  lose their names. A label the metadata does not name stays absent, which keeps the cross-label absent pairs (Arg6
-  in an Arg10 design). The design is recomputed: a run with an `unseen` label is not light-only. Made from the v5
-  result: PXD066402's protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10) medium; its search looked for
-  Lys4/Arg6 only, so v5 scored its four Lys8+Arg10 calls as false (4 of the 5 false SILAC calls).
+  design on that evidence: the label-set words and K0/R0 in a pair. Ablation on the round-5 rule (label(s),
+  channel(s), multiplicity and N-plex taken out of (a), K0/R0 not counted): two development PXDs name fewer labels.
+  PXD065857 names none (its only label sentence, "The Arginine R10 and Lysine K8 labels ... were specified", needs
+  "labels"), and PXD070854 loses Arg6 and Lys4 ("channel 2 (Arg6, Lys4) and channel 3 (Arg10, Lys8) were defined"
+  needs "channel"). PXD075274 ("Arg10 and Lys8 were defined as heavy labels") keeps its names through "heavy";
+  multiplicity, N-plex and K0/R0 decide no development PXD. No truth table changes: the runs of both PXDs are
+  `no_search`, which v6-c does not touch. A label the metadata does not name stays absent, which keeps the
+  cross-label absent pairs (Arg6 in an Arg10 design). The design is recomputed: a run with an `unseen` label is not
+  light-only. Made from the v5 result: PXD066402's protocol names a medium (Lys4/Arg6) and a heavy (Lys8/Arg10)
+  medium; its search looked for Lys4/Arg6 only, so v5 scored its four Lys8+Arg10 calls as false (4 of the 5 false
+  SILAC calls).
 
   **Known limits of the rule.** Errors go both ways. A label the rule names wrongly (over-naming) becomes `unseen`
   and hides a false format-5 call: it counts **for** format 5. A label it fails to name (under-naming) stays
@@ -170,7 +190,8 @@ combined modifications; v5-b a search that names no label), with one change:
       labels and are named;
     - clone, group or sample names that pair K/R in a sentence with label words ("SILAC-labelled K4 and R6 cells
       were compared"), when no sample word stands right before them;
-    - a chemical label described without its reagent word (dimethyl, mTRAQ) unless "and N-termini" follows;
+    - a chemical label described without its reagent word (dimethyl, mTRAQ) unless "and N-termini" follows a form
+      on lysine;
     - numbers in a label sentence read as labels ("heavy lysine 4, 8 and 24 h" names Lys4, "heavy arginine 6 x 10^6
       cells" Arg6);
     - "R10 medium" as a SILAC additive with a concentration ("50 mg/l R10 medium additive").
@@ -182,15 +203,31 @@ combined modifications; v5-b a search that names no label), with one change:
       their own after a "SILAC labels:" line;
     - a sample word directly before a list vetoes it ("SILAC samples: K8/R10 (heavy)");
     - a one-residue list of bare tokens ("K4 and K8"; "Lys4 and Lys8" is named);
-    - conflicting writing ("13C6-Arg10") and misspellings ("lysin (K8)", "Lys(8)").
+    - conflicting writing ("13C6-Arg10") and misspellings ("lysin (K8)", "Lys(8)");
+    - a chemical label reagent vetoes every strong form of its sentence, also in a combined SILAC and chemical-label
+      sentence ("Cells were SILAC-labelled with 13C6 15N2 lysine and 13C6 15N4 arginine and peptides were then
+      labelled with mTRAQ"; "SILAC (L-lysine 13C6 15N2, L-arginine 13C6 15N4) was combined with dimethyl
+      labelling" names nothing). In the development set this touches only PXD086824 (SILAC and mTRAQ/plexDIA): one
+      veto, on its PTM name "mTRAQ:13C(6)15N(2)", which is the mTRAQ Δ8 reagent; its one sentence with both SILAC
+      and mTRAQ holds no label form. Its truth does not depend on the veto: without the veto the project names the
+      same labels (Arg10 and Lys8, through other sentences, PTM names and accessions), its searches saw Arg10 and
+      Lys8, and every truth table is byte-identical;
+    - a histone word right before a label list vetoes the list ("Heavy-labelled histones (Lys8/Arg10) were mixed
+      with light histones"; "SILAC-labelled histone H3 (K8/R10) was used as a spike-in" names nothing); without
+      this veto the development PXDs name the same labels;
+    - "and N-termini" right after a form on lysine vetoes it also when the N-termini carry another modification
+      ("Arg10 and Lys8 and N-terminal acetylation" names Arg10 only);
+    - a residue, then an integer mass with "Da" but no '+' ("lysine (8 Da) and arginine (10 Da)" names nothing).
   - Lys6 (13C6 lysine, K+6.0201) is not one of the four labels (v5: `other_label`).
   - A kit name alone ("SILAC Protein Quantitation Kit") names no label, because it does not say which isotopes the
     kit holds. No kit name occurs in the development metadata.
   - Sentence ends are found by punctuation and case. An unusual abbreviation can split a sentence and lose its
     context; a missing full stop can join two sentences.
   - Only the four text fields, the PTM names and the PTM accessions are read.
-  These limits stay open: the review ended with round 4 (2026-12-16). Fixing them needs patterns for single cases or
-  a reading of negation, which the design does not do.
+  These limits stay open: the review ended with round 4 (2026-12-16). Round 5 (the same day) added no pattern and no
+  label form: it narrowed the chemical-label negative to the scope written here, made this text and the code agree,
+  and listed the last four under-naming limits above. Fixing the limits needs patterns for single cases or a reading
+  of negation, which the design does not do.
 - **Every v6-c exclusion is recorded** in `v6c-exclusions.tsv` with the matched text, its kind and context and a
   snippet, and frozen with the truth record; the result lists them.
 - **Missing metadata is a state, not a fallback:** a T1 run that needs the metadata (a label its search could not
@@ -261,10 +298,10 @@ v5 could not read were not fetched), refetched on 2026-12-16 into a private pxd 
 Truth: each set's frozen table brought to the v5 rule (v4 set: v5-b from its `labels seen` column, PXD073468's labels
 ambiguous for v5-a, `dev/patch_v4.txt`), then v6-c (`dev/truth_v6.py`, PRIDE metadata of the 34 development SILAC
 PXDs in `dev/pride_meta/`). The review hardened the rule in four rounds; round 3 made it a sentence rule, round 4
-(the last) gave every weak form a tie of its own (section 3.3). After each round the truth tables are byte-identical
-to the first patterns': 12 v6-c exclusions, all of them PXD066402's Lys8 and Arg10 by strong forms, and none
-invalid. Every variant
-ran on one build of the branch after the review fixes (dax, OpenMS efc03828), next to the frozen v5 binary for
+(the last) gave every weak form a tie of its own (section 3.3). A fifth pass (round 5) changed no pattern: it made
+the text and the code agree (the chemical-label negative narrowed to a form on lysine, as written). After each round
+the truth tables are byte-identical to the first patterns': 12 v6-c exclusions, all of them PXD066402's Lys8 and
+Arg10 by strong forms, and none invalid. Every variant ran on one build of the branch after the review fixes (dax, OpenMS efc03828), next to the frozen v5 binary for
 format 4. Runner `dev/eval_all.sh` (`dev/run_v6.sh`, `dev/chain2.sh`), scorer `dev/score_silac_v6.py` via
 `dev/eval_v6.py`; results in the project folder `output/w1216-silac-next/` (REPORT.md, `dev-eval-2/`; the first
 evaluation in `dev-eval/`).
