@@ -4,9 +4,9 @@ Status: **DRAFT r1, not frozen, not reviewed** (2026-12-17). No candidate data h
 No PRIDE description or file listing of a candidate project has been read. Whether reading PRIDE metadata spends a
 PXD is an open owner question (§9 Q1), so the pool is defined by rule only (§3). No candidate code exists yet. Frozen
 when the tag `prereg/survey-targets-only-1` names a commit that holds this file, `survey-targets-only/` (run.sh,
-score.py, `fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `fastas.tsv`, `FROZEN.sha256`) and the shared tools
-(§3). Scored once. Later changes are dated amendments. An amendment written after any held-out output was opened says
-so.
+score.py, pool.py, `fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `fastas.tsv`, `FROZEN.sha256`) and the
+shared tools (§3). Scored once. Later changes are dated amendments. An amendment written after any held-out output
+was opened says so.
 
 Origin: D. Tabb's notes on the 1.23.2 GUI, "no decoy warning" (`output/dave-usability-2026-12-16/science.md` §1,
 measure 1c; `critique.md`, "Science 1c" and "Output changes and preregistration"). Owner decisions that apply:
@@ -31,11 +31,13 @@ over all R indexed residues, decoys included (`autoMinFilterLen`, `src/FastaFilt
 - C2. The derived floor counts the indexed (target) residues only. The hand-off already counts only target residues
   for its digest (`FASTag.cpp:1659-1660`).
 - C3. Runs with a hand-off output are unchanged (they list decoys by design; §9 Q2).
-- C4. An off-switch restores 1.23 behaviour (name to be chosen; §9 Q3).
+- C4. C1 and C2 are behind a switch (name to be chosen; §9 Q3) that is **off by default** until this test passes.
+  With the switch off, a run behaves as in 1.23. So the release that carries the code changes no default, and the
+  test turns the switch on explicitly (§4).
 
 **Claim under test.** On public runs and databases that FASTag's development never saw:
 - (a) the survey outputs of a target-decoy database equal those of its target part, byte for byte;
-- (b) a database without decoys gives exactly 1.23's outputs;
+- (b) on a database without decoys, turning the switch on changes no output;
 - (c) the affix list classes no real target accession as a decoy.
 
 **Not claimed.** That decoys distorted earlier surveys much: on D. Tabb's run they were 0.4 % of the samples (§2).
@@ -68,7 +70,8 @@ and the floor step.
 
 **Runs: pool rule.** PRIDE Archive projects with:
 - DDA MS2 that FASTag reads: Thermo `.raw`, Bruker `.d`, or mzML;
-- a deposited search result naming the organism;
+- one organism in PRIDE's structured organism field, with a UniProt reference proteome (selection reads that
+  field; no deposited result file is opened, and no project description is read);
 - 1-200 RAW files, ≤ 100 GB.
 
 One run per project, from six projects, one per stratum:
@@ -118,18 +121,25 @@ copy, and it is reviewed with this draft. `exclusions.tsv` (its output) and the 
 
 ## 4. Pipeline (`survey-targets-only/run.sh`, to be written; frozen)
 
-- **Binaries.** Base B: the last FASTag release without the change (1.23.2 or later). Candidate A: the first release
-  with it. Both are Linux x64 bundles installed read-only under `/ceph/ibmi/abi/oliver/opt/`, hashed.
-- **Command** (both binaries, every run × database): the GUI's Mass-shift survey,
-  `-in <run> -out tags.tsv -recon_fasta <db> -recon_out -delta_out -delta_spectra_out -delta_counts_out
-  -extension 3 -threads 16 -params_out params.ini`, each in its own directory. No hand-off option.
-- **Arms.** A(T), A(D) and B(T) for T ∈ {T_s, T_l} and every decoy variant D of that T, plus D_auth where it exists.
-  B(D) is run too, but only reported (§5.3).
-- **Normalization.** Before any comparison, `score.py` removes exactly these lines and nothing else: in
-  `params.ini`, the line holding the database path and, for E2 only, the line of C4's new option; in every file,
-  the FASTag version string; in the log, the index line (`Recon index: ...`), the decoy line of C1, and timing
-  lines. Every other byte is compared. Constructed variants keep the targets in T's order, with the decoys after
-  them, so that the target part of each indexed database is T itself.
+- **Binary.** One binary: A, the first FASTag release with C1-C4 (switch off by default), the Linux x64 bundle,
+  installed read-only under `/ceph/ibmi/abi/oliver/opt/` and hashed. Every comparison is within A: arm **on** sets
+  the switch, arm **off** leaves it at its default. A second release is not used as the control, because the
+  release that carries C1-C4 may change other text (for example option descriptions in `params.ini`) for reasons
+  unrelated to this test. Freeze step 2 checks that A with the switch off reproduces the 1.23.2 base build.
+- **Command** (both arms, every run × database): the GUI's Mass-shift survey,
+  `-in <run> -out tags.tsv -recon_fasta <db> -recon_out recon.tsv -delta_out delta.tsv -delta_spectra_out
+  delta_spectra.tsv -delta_counts_out delta_counts.tsv -extension 3 -threads 16 -params_out params.ini`, plus the
+  switch in arm on. No hand-off option. Each arm runs in its own directory with these relative output names and
+  the same absolute `<run>` path, so that the paths written to `params.ini` and the log agree between arms.
+- **Arms.** on(T), on(D) and off(T) for T ∈ {T_s, T_l} and every decoy variant D of that T, plus D_auth where it
+  exists. off(D) is run too, but only reported (§5.3).
+- **Normalization.** The data outputs (`tags.tsv`, `recon.tsv`, `delta.tsv`, `delta_spectra.tsv`,
+  `delta_counts.tsv`) hold no path, version or time (checked on 1.23.2 outputs), so they are compared byte for byte
+  without any change. In `params.ini`, `score.py` removes exactly one line: the database path (`recon_fasta`) for E1,
+  the switch for E2. Every other byte is compared. The log is not gating: it is compared after removing timing
+  lines, the index line (`Recon index: ...`) and C1's decoy line, and its remaining differences are reported.
+  Constructed variants keep the targets in T's order, with the decoys after them, so that the target part of each
+  indexed database is T itself.
 
 ## 5. Endpoints (`survey-targets-only/score.py`, to be written)
 
@@ -137,8 +147,8 @@ copy, and it is reviewed with this draft. `exclusions.tsv` (its output) and the 
 
 | # | endpoint | criterion |
 |---|---|---|
-| E1 | equivalence: A(D) against A(T) for every run, T and variant D of T (constructed decoys) | every output file byte-identical after normalization, in every pair |
-| E2 | no change without decoys: A(T) against B(T) for every run and T | every output file byte-identical after normalization |
+| E1 | equivalence: on(D) against on(T) for every run, T and variant D of T (constructed decoys) | every data output and `params.ini` byte-identical after normalization, in every pair |
+| E2 | no change without decoys: on(T) against off(T) for every run and T | every data output and `params.ini` byte-identical after normalization |
 | E3 | no false hit: target accessions of databases (i)-(iv) that the affix list classes as decoys | 0 |
 
 E1 is the critique's criterion: the survey of a target-decoy database equals the target-only run, minus the decoy
@@ -147,20 +157,20 @@ census, not a sample: every accession is tested.
 
 ### 5.2 Secondary
 
-- S1. D_auth: A(D_auth) against A(T_auth). T_auth is the part of D_auth that the affix list classes as targets.
+- S1. D_auth: on(D_auth) against on(T_auth). T_auth is the part of D_auth that the affix list classes as targets.
   Reported per project. If not identical, the cause (an undetected decoy convention, or duplicates) is reported.
 - S2. Affix hits in the deposited FASTAs (v): each hit is listed with its accession. A hit is called false when its
   sequence is not the reversal of another entry of the same file and the file's other decoys use another affix.
   Reported, not gating, because the truth is not known for every deposited file.
 - S3. Recall on the constructed variants: the share of decoy entries classed as decoys. Expected 1.0, reported.
-- S4. Warning: a run whose database holds decoys under an affix outside the list logs the warning that 1.23 writes
-  only with a hand-off (`FASTag.cpp:1670-1674`, OpenMS `DecoyHelper`). Constructed check: T plus reversed decoys
+- S4. Warning: an arm-on run whose database holds decoys under an affix outside the list logs the warning that 1.23
+  writes only with a hand-off (`FASTag.cpp:1670-1674`, OpenMS `DecoyHelper`). Constructed check: T plus reversed decoys
   under one affix that `DecoyHelper` recognizes and the list lacks, chosen from the OpenMS source at the freeze;
   one run per stratum. Reported separately from E1-E3; it gates only the claim that such databases are flagged.
 
-### 5.3 Reported without a verdict (what 1.24 changes against 1.23)
+### 5.3 Reported without a verdict (what the switch changes)
 
-Per run and database, B(D) against B(T):
+Per run and database, off(D) against off(T) (1.23 behaviour):
 - decoy samples;
 - samples moved from a target to a decoy;
 - the derived floor;
@@ -170,8 +180,8 @@ This is the effect size that motivates the change. It is not a criterion.
 
 ## 6. Outcome
 
-- **PASS**: E1, E2 and E3 hold. The change may ship as the default. CHANGELOG and README say that decoys are not
-  placed and that the floor counts targets.
+- **PASS**: E1, E2 and E3 hold. The switch may then be turned on by default in a later minor release. CHANGELOG
+  and README say that decoys are not placed and that the floor counts targets.
 - **FAIL**: any of E1-E3 fails. Nothing ships. An E3 hit is a defect of the affix list: a fix needs a new
   preregistration on new data.
 - **INVALID**: a frozen file's hash differs, a binary is not the frozen one, or fewer than 4 of the 6 strata
@@ -189,7 +199,11 @@ This is the effect size that motivates the change. It is not a criterion.
 ## 8. Freeze checklist (in order)
 
 1. Owner answers §9 Q1-Q4 and approves this draft.
-2. Candidate code merged behind its default; base and candidate binaries installed; ctest and the GUI tests green.
+2. Candidate code merged with the switch off by default (C4). With the switch off, the CLI outputs on the test
+   fixtures are byte-identical to the 1.23.2 base build; ctest and the GUI tests green; binary A installed.
+   Dry run of `run.sh` and `score.py` on D. Tabb's run (spent, §2) with UP000005640 and its `rev_` variant: E1 and
+   E2 hold there, and arm on logs C1's decoy line. A failure there is a defect to fix before the freeze. The numbers
+   are reported in the freeze notes, not used.
 3. The tool copy with the `acceptance/1.24` globs. `exclusions.tsv` written from the repository, `output/`, `work/`
    and the mirror dump. The fixed list hashed.
 4. The pool built by rule (§3); `runs.tsv` and `fastas.tsv` written; databases downloaded and hashed. No run file
@@ -199,12 +213,14 @@ This is the effect size that motivates the change. It is not a criterion.
 
 ## 9. Owner questions (each with a recommendation)
 
-- Q1. Does reading PRIDE metadata (project description, file listing) spend a PXD? Recommendation: no for listings
-  and instrument fields, which selection must read; yes for anything that names results. If yes, use rule R
-  (projects published after the freeze).
+- Q1. Does reading PRIDE metadata (project description, file listing) spend a PXD? Recommendation: no for the
+  structured fields the rule reads (organism, instrument, file listing, publication date); yes for the project
+  description and for any deposited result file, which the rule never opens. If the owner rules that the
+  structured fields spend a PXD too, use rule R (projects published after the freeze).
 - Q2. Should hand-off runs also skip decoys? They list decoys in the shortlist today. Recommendation: keep C3 for
   1.24, and decide separately.
-- Q3. Off-switch name and form. Recommendation: `-recon_decoys index|skip` (default `skip`), refused with exit 6
-  when combined with a hand-off output if Q2 keeps decoys there.
+- Q3. Switch name and form. Recommendation: `-recon_decoys index|skip`, default `index` (1.23 behaviour) until
+  this test passes; arm on runs `-recon_decoys skip`. `skip` is refused with exit 6 when combined with a hand-off
+  output if Q2 keeps decoys there.
 - Q4. Is E3's census over (i)-(iv) enough, or should NCBI nr be added (about 1 billion accessions, many formats)?
   Recommendation: not nr. Add the eight organisms' RefSeq proteins.

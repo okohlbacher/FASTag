@@ -3,9 +3,9 @@
 Status: **DRAFT r1, not frozen, not reviewed** (2026-12-17). No candidate data have been selected, fetched or opened.
 No PRIDE description or file listing of a candidate project has been read; whether reading PRIDE metadata spends a
 PXD is an open owner question (§10 Q1). No candidate code exists yet. Frozen when the tag `prereg/dehydrated-st-1`
-names a commit that holds this file, `dehydrated-st/` (run.sh, score.py, count.py, `fixed-exclusions.txt`,
-`exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once; later changes are dated
-amendments, and an amendment written after any held-out output was opened says so.
+names a commit that holds this file, `dehydrated-st/` (run.sh, score.py, count.py, order.py,
+`fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once;
+later changes are dated amendments, and an amendment written after any held-out output was opened says so.
 
 Origin: D. Tabb's notes on the 1.23.2 GUI, "no beta-elimination in the survey"
 (`output/dave-usability-2026-12-16/science.md` §3, measure 3b; `critique.md`, "Output changes and
@@ -35,6 +35,9 @@ prior 1.0) and no Dehydrated, and composition is matched by mass only. So every 
   a row whose localized sites are all S/T reads `Dehydrated`, and a row with no localized site keeps the prior's
   choice. Composite rows that Dehydrated now completes (−2.016 = Dehydrated + Oxidation; +13.979 = Dehydrated +
   Dioxidation) are allowed only under the existing "seen" rule.
+- C4. C1-C3 are behind a switch that is **off by default** until this test passes (name to be chosen; §10 Q5).
+  With the switch off, the survey, its composition list and `-massgap_out` behave as in 1.23. So the release that
+  carries the code changes no default, and the test turns the switch on explicitly (§4).
 
 **Claim under test.** On held-out lens runs, an independent open search puts the −18.011 on the same S or T for at
 least half of the gaps that C1 relabels.
@@ -68,11 +71,19 @@ N-terminal pyro-Glu (E) and Asp succinimide (`PREREG-dha.md`, "Reported, not gat
 Every RAW run of an eligible project is in the pool, except runs that the SDRF or the file name marks as DIA,
 blank, standard or QC. At most 40 runs per project are drawn, so that no single study dominates.
 
-**Draw.** At the freeze, `draw.py` (the optins-common tool, `acceptance/1.22/optins-common/draw.py` on PR #376)
-orders the pool with `random.Random(20261217)` over the runs sorted by (PXD, file name), with the per-project cap.
-Runs are fetched and processed in that order in batches of 20.
+**Order.** At the freeze, `dehydrated-st/order.py` (to be written; frozen) fixes the processing order:
+1. Per project, the eligible runs are sorted by file name as UTF-8 bytes. A project with more than 40 keeps 40, at
+   evenly spaced positions round(k (N − 1) / 39), k = 0 … 39, rounding halves up (the `positions` rule of the
+   optins-common `draw.py`, PR #376). A project with fewer runs keeps all of them, even one.
+2. The kept runs of all projects are ordered by the sha256 of the text `20261217/<PXD>/<file name>` (lower-case hex,
+   ascending). This is a seeded order without a random-number generator, so it does not depend on the Python
+   version.
 
-**Stop rule (count only).** `count.py` reads only the candidate's `-delta_spectra_out` and the MSFragger PSM table.
+Runs are fetched and processed in that order in batches of 20. The optins-common `draw.py` itself is not used: it
+has no seed and no random order (it takes evenly spaced runs within each study), and it rejects a study that yields
+fewer than 3 runs, while a lens project with one or two runs is eligible here.
+
+**Stop rule (count only).** `count.py` reads only arm on's `-delta_spectra_out` and the MSFragger PSM table.
 It counts the joined C1 calls (§5) without comparing sites. Processing stops after the batch in which the count
 reaches 30, after 300 runs, or when the pool is exhausted, whichever comes first. With the development rate (0.25
 S/T calls per run, about half joined), 30 joined calls need about 240 runs, so the 300-run cap may stop the test
@@ -98,9 +109,14 @@ happens if it is.
 
 Per drawn run, on dax `/scratch` (inputs, outputs and binaries on local NVMe):
 - **Conversion.** OpenMS FileConverter (the mirror's converter version at the freeze), centroided MS2.
-- **FASTag arms.** Candidate A, the first build with C1-C3, and base B, the last release without it. Both run the
-  GUI's Mass-shift survey command (`-recon_fasta <reference proteome of the organism> -recon_out -delta_out
-  -delta_spectra_out -delta_counts_out -extension 3`), defaults otherwise, no variable modifications.
+- **FASTag arms.** One binary: A, the first FASTag release with C1-C4 (switch off by default), hashed. Arm **on**
+  sets the switch; arm **off** leaves it at its default (1.23 behaviour). Every comparison is within A, so text that
+  the release changes for other reasons (for example option descriptions in `params.ini`) cannot fail I1-I3. Both
+  arms run the GUI's Mass-shift survey command (`-in <mzML> -out tags.tsv -recon_fasta <reference proteome of the
+  organism> -recon_out recon.tsv -delta_out delta.tsv -delta_spectra_out delta_spectra.tsv -delta_counts_out
+  delta_counts.tsv -extension 3 -params_out params.ini`), arm on with the switch added, defaults otherwise, no
+  variable modifications. Each arm runs in its own directory with these relative output names and the same
+  absolute input path.
 - **Independent search.** MSFragger 4.4.1 open search with the 1.16 parameters (`acceptance/1.16/dha/freeze1/
   open.params`: precursor window −150 to +500 Da, `localize_delta_mass = 1`), on the same proteome plus reversed
   decoys, at 1 % PSM FDR by the 1.16 route (`opensearch.sh`, `compare_open.py`).
@@ -109,15 +125,15 @@ Per drawn run, on dax `/scratch` (inputs, outputs and binaries on local NVMe):
 
 ## 5. Endpoints (`dehydrated-st/score.py`, to be written)
 
-**C1 call.** A line of A's `-delta_spectra_out` with |delta + 18.010565| ≤ 0.01 Da, class `residue` with detail
+**C1 call.** A line of arm on's `-delta_spectra_out` with |delta + 18.010565| ≤ 0.01 Da, class `residue` with detail
 `Dehydrated`, loc_class `fragment`, charge given (not assumed).
 
 **Joined.** The same spectrum (run, native scan) has an MSFragger PSM at 1 % FDR with the same peptide sequence as
-A's placement (I = L) and a mass difference within 0.02 Da of −18.0106 (or of −18.0106 + k × 1.00336 for an
+arm on's placement (I = L) and a mass difference within 0.02 Da of −18.0106 (or of −18.0106 + k × 1.00336 for an
 isotope error k ∈ {1, 2}).
 
-**Agreement (G3 rule of `RESULT-dha.md`).** MSFragger's `best_locs` (its lower-case residues) contains A's site
-position.
+**Agreement (G3 rule of `RESULT-dha.md`).** MSFragger's `best_locs` (its lower-case residues) contains arm on's
+site position.
 
 ### 5.1 Primary
 
@@ -130,19 +146,22 @@ worth shipping only if the relabelled gap is a dehydrated S/T more often than no
 
 ### 5.2 Integrity (all must hold for a PASS)
 
-- I1. Relabel only: the set of (run, scan, site) of A's C1 calls equals B's −18.011 `loss` lines localized on S/T
-  (fragment, charge given). Every A line outside that set is byte-identical to B's.
-- I2. Outputs other than `-delta_out`, `-delta_spectra_out` and `-delta_counts_out` are byte-identical between A
-  and B (after removing version and timing lines).
-- I3. `-delta_out` rows differ only at deltas within the name tolerance of −18.0106 or of a composite that holds
-  Dehydrated. `-delta_counts_out` differs only in the class, family and credit keys of those rows.
+- I1. Relabel only: the set of (run, scan, site) of arm on's C1 calls equals arm off's −18.011 `loss` lines
+  localized on S/T (fragment, charge given). Every line of on outside that set is byte-identical to off's.
+- I2. `tags.tsv` and `recon.tsv` are byte-identical between on and off; they hold no path, version or time
+  (checked on 1.23.2 outputs), so nothing is removed from them. `params.ini` is byte-identical except for the
+  switch's line. The log is compared after removing timing lines and reported, not gating.
+- I3. Between on and off, `-delta_out` rows differ only at deltas within the name tolerance of −18.0106 or of a
+  composite that holds Dehydrated. `-delta_counts_out` differs only in the class, family and credit keys of those
+  rows.
 
 ### 5.3 Secondary (reported, no verdict)
 
 - S1. S/T enrichment of fragment-localized −18.011 calls (G6 method of `RESULT-dha.md`: random-region-residue null,
   10,000 draws, seed 20261217).
 - S2. D1 on the Sage closed search: Sage puts Dehydrated on the same S/T.
-- S3. Null agreement: the same join and test with A's site replaced by a random residue of the gap region (G3 null).
+- S3. Null agreement: the same join and test with arm on's site replaced by a random residue of the gap region
+  (G3 null).
 - S4. D1 per project and with a project-level bootstrap (2,000 resamples, seed 20261217), against clustering.
 - S5. −18.011 calls localized on D or E (kept `loss`): MSFragger agreement, for comparison.
 - S6. Rows whose composition or family changes (−18.011, −2.016, +13.979 and the others C3 allows), with their
@@ -150,8 +169,8 @@ worth shipping only if the relabelled gap is a dehydrated S/T more often than no
 
 ## 6. Outcome
 
-- **PASS**: D1 holds with ≥ 20 joined calls, and I1-I3 hold. C1-C3 may become the default in a minor release.
-  README "Mass-shift survey" and the GUI Help then describe the class and the family.
+- **PASS**: D1 holds with ≥ 20 joined calls, and I1-I3 hold. The switch may then be turned on by default in a
+  later minor release. README "Mass-shift survey" and the GUI Help then describe the class and the family.
 - **FAIL**: D1's lower bound is below 0.50 with ≥ 20 joined calls, or any of I1-I3 fails. Nothing ships.
 - **INCONCLUSIVE**: fewer than 20 joined calls when the stop rule ends processing. Nothing ships; the data are spent.
 - **INVALID**: a frozen hash differs, or a binary is not the frozen one.
@@ -166,17 +185,29 @@ worth shipping only if the relabelled gap is a dehydrated S/T more often than no
 
 ## 8. Cost
 
-At 0.35 GB a run (the 1.16 average) and 300 runs at most: about 100 GB of RAW, fetched in batches of 20
-(about 7 GB) and moved to `.to-delete-<date>` after each batch is processed, so that dax `/scratch` never holds more
-than about 15 GB. MSFragger and FASTag: about 10 min per run on 32 threads.
+At 0.35 GB a run (the 1.16 average) and 300 runs at most: about 100 GB of RAW. The RAW files are fetched into the
+group mirror on `/ceph` (pxd tool, PRIDE checksums) and converted there; they stay there. dax `/scratch` holds only
+staged copies of the mzMLs (about 1.3 × the RAW, 0.47 GB a run), five at a time, plus the database, MSFragger's
+index and the batch's outputs: about 5 GB at most. After a run is processed, its outputs (a few MB) are copied to
+`/ceph`, and its staged mzML is removed from `/scratch`.
+
+Moving the staged files to a `.to-delete-<date>` folder would free nothing, because that folder is on the same
+`/scratch` file system: 300 runs would leave about 140 GB there. Removing a staged copy deletes no data (the RAW and
+the mzML stay in the mirror, checksummed), but it is a deletion on `/scratch` and needs the owner's OK at the freeze
+(§10 Q6). MSFragger and FASTag: about 10 min per run on 32 threads.
 
 ## 9. Freeze checklist
 
-1. Owner answers §10 Q1-Q4 and approves this draft.
-2. Candidate code merged behind its default; ctest and the GUI tests green; I2 checked on the CLI fixtures.
+1. Owner answers §10 Q1-Q6 and approves this draft.
+2. Candidate code merged with the switch off by default (C4). With the switch off, the CLI outputs on the test
+   fixtures, `-massgap_out` included, are byte-identical to the 1.23.2 base build; ctest and the GUI tests green.
+   Positive control on spent development data: `run.sh` and `count.py` on the PXD045734 development runs
+   `ah_4068_ZW_032115_UIF_IC_57yo` and `..._UIF_N_57yo` (1.23.2: one −18.011 `loss` gap each, fragment-localized on
+   S, charge given) give one C1 call per run in arm on and none in arm off. Its numbers are reported in the freeze
+   notes, not used.
 3. The exclusion tool with the `acceptance/1.24` globs; `exclusions.tsv` from the repository, `output/`, `work/`
    and the mirror dump.
-4. Pool and draw order by rule; `runs.tsv` written. No RAW fetched.
+4. Pool and processing order by rule (`order.py`); `runs.tsv` written. No RAW fetched.
 5. Adversarial review; `FROZEN.sha256`; tag `prereg/dehydrated-st-1`; push.
 6. Fetch, run and count in batches; score once.
 
@@ -192,3 +223,7 @@ than about 15 GB. MSFragger and FASTag: about 10 min per run on 32 threads.
 - Q4. Is the G5 hand-check of `RESULT-dha.md` (pending) to be finished first? Its 42 S/T items would show whether
   these calls are right by eye. Recommendation: yes; it costs no data. It does not replace this test, because its
   runs are spent.
+- Q5. Switch name and form. Recommendation: a flag `-delta_st_dehydrated`, off by default until this test passes.
+- Q6. May `run.sh` remove a staged mzML from dax `/scratch` once its outputs are copied to `/ceph` (the RAW and the
+  mzML stay in the mirror)? Recommendation: yes. Otherwise the `.to-delete` folder must be emptied after every
+  batch, which is the same deletion with a delay.

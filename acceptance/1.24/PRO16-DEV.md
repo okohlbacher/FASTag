@@ -12,16 +12,16 @@ The blind spot is mostly in the reference, not in FASTag.
 1. **Most of Sage's P+16 PSMs are not proline oxidation.** The closed Sage search allowed +15.995 only on M, W and
    P. In a P-containing peptide, oxidation of Tyr, Phe or His then lands on P. When Sage may also put +15.995 on
    Y, F and H, 126 of the 261 P+16 PSMs of D. Tabb's run move off P (68 to Y). On the development runs, 912 of
-   1,653 move off P (588 to Y). MSFragger's open search (any residue) puts +15.995 uniquely on P in 19 of 1,010
-   P-containing peptides (1.9 %), on Y in 103 and on M in 432.
+   1,653 move off P (588 to Y). MSFragger's open search (any residue) puts +15.995 uniquely on P in 19 of the 1,010
+   PSMs of P-containing peptides (1.9 %; 91 distinct peptides), on Y in 103 and on M in 432.
 2. **FASTag's own tags say the same.** For 63 of the 93 single-site P+16 PSMs of D. Tabb's run (68 %), a tag of the
    spectrum reads Sage's proline unmodified, and both of its flanks fit the peptide only with the +16 outside the
    tag. For M+16 the rate is 14 %, and 0 of 10 where M is the only oxidizable residue. In 36 of the 63 the tags put
    the shift on a stretch with a Tyr. Of the 39 single-site PSMs that move to Y in the wider search, the tags
    contradict P in 33.
-3. **So FASTag usually excludes P before it localizes.** Of the 16 single-site P+16 spectra sampled on Sage's
-   peptide and shift, 10 have the P outside the gap region: the selected tag covers the P. Development runs: 35 of
-   92.
+3. **In D. Tabb's run, FASTag mostly excludes P before it localizes.** Of the 16 single-site P+16 spectra sampled
+   on Sage's peptide and shift, 10 have the P outside the gap region: the selected tag covers the P. In the
+   development runs it is 35 of 92 (38 %); the other 57 have P inside the region (point 4).
 4. **Where P is inside the gap region, the spectra do not single it out.** P is among the best-scoring sites in all
    6 (development: 49 of 57), but never with a lead of 2 peaks. The ions that separate P from its N-terminal
    neighbour never favour P (development: 0 of 25). They are seen in both the shifted and the unshifted form (68 %)
@@ -82,8 +82,8 @@ Steps (scripts in `pro16-dev/`):
 | +15.995 sites, closed → wide | P 289 → 156; Y 0 → 310 | P 1,825 → 800; Y 0 → 1,663 |
 
 MSFragger open search, development runs: 1,519 PSMs at +15.995 ± 0.02 Da (of 40,244 at q ≤ 0.01). Unique sites:
-M 608, Y 194, W 126, E 73, F 69, S 45, ..., P 19. On P-containing peptides (1,010), P is among the best sites in 39
-(3.9 %) and the unique site in 19 (1.9 %).
+M 608, Y 194, W 126, E 73, F 69, S 45, ..., P 19. On the 1,010 PSMs of P-containing peptides (91 distinct
+peptides), P is among the best sites in 39 (3.9 %) and the unique site in 19 (1.9 %).
 
 Sage's choice between positional variants is not a localization score. The PSMs that stay on P in the wide search
 are not confirmed either: for 24 of the 39 single-site ones in D. Tabb's run, a FASTag tag reads that P unmodified.
@@ -105,7 +105,7 @@ D. Tabb's run: a stretch with Y 36, W 8, H 2, C 2, F or M 2; no M/W/Y/F/H/C 13 (
 that disagree, e.g. isomer mixtures). Development runs: Y 138, W 24, H 12, other 13, none 116. In D. Tabb's run the
 two lines of evidence meet: of the 39 single-site PSMs that move to Y in the wide search, 33 are tag-contradicted.
 
-### 3. Sampled on Sage's peptide and shift: P mostly outside the region
+### 3. Sampled on Sage's peptide and shift: P often outside the region (D. Tabb 10 of 16, development 35 of 92)
 
 D. Tabb's run, all P+16 PSMs: 53 of 261 sampled, 26 on Sage's peptide and net shift. None was localized on P. One
 was localized elsewhere: sequence-constrained on M1 of `MEFTSSCPNVSERSFDNVR`, where the tag `EFTSSCPN` reads P8

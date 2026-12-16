@@ -3,9 +3,9 @@
 Status: **DRAFT r1, not frozen, not reviewed** (2026-12-17). No candidate data have been selected, fetched or opened.
 No PRIDE description or file listing of a candidate project has been read. Whether reading PRIDE metadata spends a
 PXD is an open owner question (§10 Q1). No candidate code exists yet. Frozen when the tag `prereg/survey-varmods-1`
-names a commit that holds this file, `survey-varmods/` (run.sh, suggest.py, score.py, `fixed-exclusions.txt`,
-`exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once. Later changes are dated
-amendments, and an amendment written after any held-out output was opened says so.
+names a commit that holds this file, `survey-varmods/` (run.sh, suggest.py, score.py, pool.py,
+`fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once.
+Later changes are dated amendments, and an amendment written after any held-out output was opened says so.
 
 Origin: D. Tabb's notes on the 1.23.2 GUI, "Characterize suggests only Oxidation (M)"
 (`output/dave-usability-2026-12-16/science.md` §5, measure 5b; flow M10). The critique (`critique.md`, point 18)
@@ -68,30 +68,40 @@ open search.
 - D. Tabb's run (PXD045734, spent): survey families Deamidated 289, Oxidation 166 (all residues), Dioxidation 137
   (`science.md` §1 and §5), against a fixed suggestion of Oxidation (M). The rule has not been run on it.
 - Before any freeze, a development dry run of `suggest.py` plus both engines on the spent item17r runs and the DEV
-  runs (PXD003531, PXD004541; §9 step 3) checks the pipeline end to end. Its numbers motivate nothing; they are
-  reported in the freeze notes.
+  runs (PXD003531, PXD004541, PXD010744; §9 step 3) checks the pipeline end to end. Its numbers motivate nothing;
+  they are reported in the freeze notes.
 
 ## 3. Held-out data (selection by rule; nothing selected yet)
 
 **Pool rule.** PRIDE Archive projects with:
-- DDA MS2 and Thermo `.raw` or Bruker `.d` files;
-- a deposited search result;
+- DDA MS2 in Thermo `.raw` files;
+- a deposited search result (present in the file listing; selection does not open it, and `run.sh` reads its
+  enzyme only after the draw);
 - an organism with a UniProt reference proteome;
 - 1-200 RAW files, ≤ 100 GB;
 - a publication date before the freeze;
 - not excluded (below).
 
+Thermo only, as in item17r. Comet does not read Bruker `.d`, and the one mzML route from `.d` available here
+(mzpeak-convert 0.18 `--to mzml`) writes a selected-ion m/z of 0 for every precursor that Bruker stored without a
+monoisotopic m/z (README, "A selected ion m/z of 0"). FASTag replaces such a 0 by the isolation window's target
+m/z, while other readers may keep it (OpenMS's `MzMLFile` does), so FASTag and the engines would not see the same
+precursors.
+
 **Strata, one project each.**
 - (1), (2) Orbitrap HCD, label-free, human, not enriched;
 - (3) Orbitrap HCD, label-free, another organism;
-- (4) Orbitrap HCD, TMT (the stratum where item17r failed);
-- (5) Orbitrap HCD, PTM-enriched (phospho or glyco);
-- (6) timsTOF DDA-PASEF.
+- (4), (5) Orbitrap HCD, TMT or iTRAQ (the label class of PXD037999, where item17r's P2 failed);
+- (6) Orbitrap HCD, PTM-enriched (phospho or glyco).
 
-**Draw.**
-- Within a stratum, projects are taken in an order fixed at the freeze by `draw.py` with seed 20261217.
+**Draw** (`survey-varmods/pool.py`, to be written; frozen).
+- Within a stratum, projects are ordered by the sha256 of the text `20261217/<PXD>` (lower-case hex, ascending): a
+  seeded order without a random-number generator. The first project is drawn. Strata with one definition, (1)-(2)
+  and (4)-(5), draw the first two projects, one each.
+- Reserves: the next three projects of a stratum, in that order; the next six for a pair, used in order by either.
 - Within a project, the first RAW file in byte order of the file name.
-- Reserves: the next three projects per stratum.
+- The optins-common `draw.py` of PR #376 is not used: it takes evenly spaced runs within each study and rejects a
+  study that yields fewer than 3 runs, so one run per project cannot pass through it.
 
 **Eligibility of a drawn run.** The survey must suggest at least one modification. This is checked on FASTag's
 output alone, before any search. A run without a suggestion is replaced by the stratum's next reserve, and the
@@ -106,7 +116,7 @@ excluded. Implemented with the shared exclusion tool of the 1.21 opt-in preregis
    - the item17 runs (PXD000001, PXD004541, PXD014764, PXD063151);
    - the item17r runs and backups (PXD037999, PXD049248, PXD065251, PXD073763; PXD058584, PXD082747, PXD074990,
      PXD045115, PXD055818);
-   - the DEV runs (PXD003531, PXD010744);
+   - the DEV runs (PXD003531, PXD004541, PXD010744; PXD004541 is also an item17 run);
    - every PXD of a FASTag development, test or benchmark record that the owner names before the freeze.
 2. Run record: any PXD in a FASTag run record under the repository, `output/` and `work/` (the tool's rule 2).
 3. Mirror: any PXD with a RAW file in the group mirror.
@@ -117,6 +127,10 @@ copy, reviewed with this draft. `exclusions.tsv` and the tool are hashed into `F
 ## 4. Pipeline (`survey-varmods/run.sh`, to be written; frozen)
 
 Per run, on dax `/scratch`:
+0. **Conversion.** Thermo `.raw` to mzML by the group mirror's converter (OpenMS FileConverter, vendor build; its
+   version and deployment sha256 from the mirror's catalogue, fixed at the freeze). FASTag, Sage, Comet and
+   MSFragger all read that one mzML. item17r used ThermoRawFileParser 2.0.0, which the mirror no longer registers
+   (it writes wrong index offsets).
 1. **FASTag** (the release under test, fixed at the freeze): the GUI's Mass-shift survey command with the organism's
    reference proteome, then `suggest.py`. The output is `suggested.tsv` (modification, residues, credit).
 2. **Database.** The reference proteome, plus a shuffled entrapment copy (r = 1, prefix `ENTRAP_`, item17r
@@ -144,17 +158,17 @@ Per run, on dax `/scratch`:
 
 | # | endpoint | criterion |
 |---|---|---|
-| P2 | entrapment FDP, every run and both engines | FDP(cand) ≤ FDP(base) + 0.003 **and** FDP(cand) ≤ 0.020 |
+| P2 | entrapment FDP, every scored run and both engines | FDP(cand) ≤ FDP(base) + 0.003 **and** FDP(cand) ≤ 0.020 |
 
 ### 5.2 Other gating endpoints
 
 | # | endpoint | criterion |
 |---|---|---|
-| P1 | gain | PSMs(cand) ≥ 1.02 × PSMs(base) on ≥ 4 of the 6 runs, for each engine |
-| P3 | no loss | PSMs(cand) ≥ 0.99 × PSMs(base) on every run and both engines |
+| P1 | gain | PSMs(cand) ≥ 1.02 × PSMs(base) on ≥ 75 % of the scored runs (5 of 6; 4 of 5), for each engine |
+| P3 | no loss | PSMs(cand) ≥ 0.99 × PSMs(base) on every scored run and both engines |
 
-P2 and P3 have the limits of item17r, unchanged. P1 keeps item17r's 2 % and asks for the same share of runs (3 of 4
-there, 4 of 6 here).
+P2 and P3 have the limits of item17r, unchanged. P1 keeps item17r's 2 % and at least its share of runs: 3 of 4 there
+is 75 %, which needs 5 of 6 here (4 of 6 would be 67 %, a relaxation).
 
 ### 5.3 Secondary (reported, no verdict)
 
@@ -171,12 +185,17 @@ there, 4 of 6 here).
 - **PASS**: P2, P1 and P3 pass for both engines. A GUI suggestion table built on the rule may ship, marked as
   suggestions; no CLI search configuration changes by default.
 - **FAIL**: any of P1-P3 fails for either engine. Nothing ships, and the README records the third failure.
-- **INCONCLUSIVE**: fewer than 5 runs scored after reserves (technical losses), or fewer than 4 strata with an
-  eligible run.
+- **INCONCLUSIVE**: fewer than 5 runs scored after restarts and reserves, or fewer than 4 strata with an eligible
+  run.
 - **INVALID**: a frozen hash differs, or a binary is not the frozen one.
 
-A run where the base search fails technically counts as failed for P1-P3 of that engine and is not replaced (as in
-item17r).
+Failures follow item17r ("Technical failure after the freeze" in `PREREG-item17r.md`):
+- **Technical**: a step ends with a non-zero exit or a missing output for a reason outside the tested change (node,
+  file system, memory, a checksum pre-check, or a crash that also occurs in the base arm or in the reference search).
+  The run is restarted once, unchanged, in a fresh directory. If the restart fails too, the run is replaced by its
+  stratum's next reserve. With no reserve left it is dropped, and P1-P3 are evaluated over the scored runs.
+- **Not technical**: an engine fails on the candidate configuration while the same engine's base search of that run
+  works. The run then counts as failed for P1-P3 of that engine and is not replaced.
 
 ## 7. Analysis plan
 
@@ -187,13 +206,20 @@ item17r).
 
 ## 8. Cost
 
-Six runs plus at most 18 reserves, about 2 GB each: at most 5 GB on dax `/scratch` at any time (runs are processed
-one at a time and moved to `.to-delete-<date>` after scoring). Four searches per run: about 1 h per run on 32
-threads.
+Six runs plus at most 18 reserves, about 2 GB of RAW each. The RAW files are fetched into the group mirror on
+`/ceph` and converted there; they stay there. dax `/scratch` holds one run at a time: its staged mzML (about
+1.3 × the RAW, 2.6 GB), the databases with the engines' indexes, and the searches' outputs, about 6 GB at most (to be
+measured in the dry run, §9 step 3). After scoring, the outputs are copied to `/ceph` and the staged mzML is removed
+from `/scratch`.
+
+Moving the staged files to a `.to-delete-<date>` folder would free nothing, because that folder is on the same
+`/scratch` file system: 24 runs would leave about 60 GB there. Removing a staged copy deletes no data (the RAW and the
+mzML stay in the mirror), but it is a deletion on `/scratch` and needs the owner's OK at the freeze (§10 Q4). Four
+searches per run: about 1 h per run on 32 threads.
 
 ## 9. Freeze checklist
 
-1. Owner answers §10 Q1-Q3 and approves this draft.
+1. Owner answers §10 Q1-Q4 and approves this draft.
 2. `suggest.py` (or the code that replaces it) written and unit-checked on the survey fixtures.
 3. Development dry run on the spent item17r and DEV runs: pipeline end to end, numbers reported, not used.
 4. The exclusion tool with the `acceptance/1.24` globs; `exclusions.tsv`; pool and draw order by rule; `runs.tsv`.
@@ -206,5 +232,9 @@ threads.
   no, for the fields this rule reads.
 - Q2. Should this be pursued at all after two failures? The critique recommends deferring it. Recommendation: keep
   it as a draft. The GUI's suggestion row stays "default, not measured" (critique point 5) until this test passes.
-- Q3. Is ≥ 4 of 6 for P1 right, or should P1 be per engine and per stratum (TMT separately)? Recommendation: ≥ 4 of
-  6 per engine. P2 is per run anyway, so the TMT run cannot hide a rise in error.
+- Q3. Is P1 at ≥ 75 % of the scored runs (5 of 6) right, or should P1 be per engine and per stratum (TMT
+  separately)? Recommendation: 5 of 6 per engine, item17r's share. P2 is per run anyway, so a TMT run cannot hide a
+  rise in error.
+- Q4. May `run.sh` remove a staged mzML from dax `/scratch` once its outputs are copied to `/ceph` (the RAW and the
+  mzML stay in the mirror)? Recommendation: yes. Otherwise the `.to-delete` folder must be emptied after every run,
+  which is the same deletion with a delay.
