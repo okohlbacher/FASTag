@@ -506,8 +506,8 @@ GitHub assigned no runner to it in attempts 1 and 2 (each cancelled after
 (`needs.version.outputs.macos_runner == 'studio'`: the label of
 `macos_legs_test`), else on `macos-15` (`MACOS_RUNNER=github`,
 `macos_runner=github`, a run that is not the owner's). A self-hosted job
-waits for its runner instead of being cancelled; the job's 30 minutes count
-from its start.
+waits for its runner instead of being cancelled; the job's 45 minutes count
+from its start (the download may take 22 of them: 4 tries of 300 s).
 
 The hosted runner was a clean machine; the Studio has the Command Line
 Tools, the account's signing identities, older FASTag installs and a second
@@ -562,6 +562,18 @@ checks the images as a user gets them:
    with read access; the token is passed (`GH_TOKEN`) only to the download
    step (checkout gets the default read-only token, `persist-credentials:
    false`). The hooks detach an image a hard-killed job left mounted.
+
+**Bounded disk images** (`.github/scripts/dmg.sh`, tested by `dmg_test.sh`
+against a stand-in hdiutil and, on macOS, a real 2 MB image). On 1.23.2's
+tag run (49640078303, attempt 1) `hdiutil attach` of the CLI image never
+returned on mac-studio-test: the job's then 30-minute timeout cancelled it,
+the release stayed a draft, and the image was left attached without a mount
+point, which step 4 (detaching by mount point) did not remove; a rerun of the
+failed jobs passed. Now an attach gets two tries of 180 s, between them the
+image's devices are detached by force; a detach that fails or exceeds 120 s
+is followed by a forced one; `ditto` gets 600 s and each `--help` 120 s
+(`dmg.sh run`: TERM, then KILL 10 s later); step 4 also detaches by device
+every image whose file is under the clean room.
 
 **What remains outside the clean room.** WebKit keeps an app's website data
 under the account's home whatever `HOME` says (its networking process is

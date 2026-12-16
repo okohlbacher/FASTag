@@ -307,6 +307,10 @@ runs = "\n".join(st.get("run") or "" for st in psteps)
 check(all(re.match(r"codesign --verify ", l.strip()) for l in runs.splitlines() if l.strip().startswith("codesign")),
       "ci.yml: promoted-smoke-macos's codesign only verifies")
 names = [st.get("name") for st in psteps]
+# Disk images only through dmg.sh (bounded: 1.23.2's tag run hung in hdiutil attach), leftovers detached by device.
+check("hdiutil attach" not in runs and runs.count('bash "$DMG" attach ') == 2 and runs.count('bash "$DMG" detach ') == 2
+      and "dmg.sh devices" in psteps[-1]["run"] and ps["timeout-minutes"] >= 45,
+      "ci.yml: promoted-smoke-macos attaches and detaches its images through dmg.sh, the last step detaches by device")
 check("The clean room" in names and names.index("The clean room") < names.index("Fetch the promoted images"),
       "ci.yml: promoted-smoke-macos makes its clean room before anything is fetched")
 cr = psteps[names.index("The clean room")]["run"]
