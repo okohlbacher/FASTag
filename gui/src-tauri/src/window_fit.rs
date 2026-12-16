@@ -20,9 +20,14 @@
 //!
 //! On Linux a frame too large for the work area is still fitted, from what
 //! tao reports before the first configure event: the window's position then
-//! (usually 0,0, so the move is to the work area's origin on a shrunk axis)
-//! and no frame (fit() counts it as 0), so the content shrinks to the work
-//! area and a title bar the window manager draws comes on top of that.
+//! (usually 0,0, from before the window manager placed it) and no frame
+//! (fit() counts it as 0), so the content shrinks to the work area and a
+//! title bar the window manager draws comes on top of that. apply() sets
+//! both coordinates: a shrunk axis goes to the work area's origin, and an
+//! axis that fits is pinned to the reported position clamped into the work
+//! area (from 0,0: the work area's left or top edge), not where the window
+//! manager would have placed it. On a 1366x768 screen the 1200x800 window
+//! is too tall and fits in width, and it opens at the left edge.
 
 use tauri::{PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
 
@@ -227,7 +232,8 @@ mod tests {
     fn a_frame_reported_smaller_than_the_content_counts_as_the_content() {
         // Linux right after build: tao 0.35 knows no frame before the
         // window's first configure event and can report one smaller than the
-        // content; the content's size still decides.
+        // content; the content's size still decides. The width fits, but x is
+        // pinned to the reported 0 (the work area's left edge).
         assert_eq!(fit(r(0, 0, 0, 0), (1200, 800), r(0, 27, 1920, 1053), MIN, false), None);
         let f = shrunk(r(0, 0, 0, 0), (1200, 800), r(0, 27, 1366, 741), MIN);
         assert_eq!(f, Fit { inner: (1200, 741), pos: (0, 27) });
