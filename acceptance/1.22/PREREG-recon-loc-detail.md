@@ -69,7 +69,8 @@ of the 1.13 hybrid tag test (`doc/HYBRID-IONS.md`, `acceptance/archive/acc113r/h
 `results/verdict.log`, `output/backlog-1.13/hybrid/RESULT-heldout.md`): excluded. #376's r3d tool (PRIDE file listings
 also selection records; `--allow`) gives the same at 16:48 CET, run with this branch's comments-only
 `allow-exclusions.txt` (`work/scratch/wave-1216/prereg-trio/exclusions-r4/r4-c-report.tsv`); none of the five is in a
-reclassified file listing. The tool counts PRIDE project records (r3c) and file records (r3d) as selection records;
+reclassified file listing. A rescan at 17:08 CET gave the same list, with PXD007058 in 67 run records: four worktrees
+created at 17:05-17:06 hold three more copies each of the same hybrid tag-test files. The tool counts PRIDE project records (r3c) and file records (r3d) as selection records;
 if the owner answers PREREG-extension-da-stop's Q6 "yes" (PRIDE metadata spends a PXD), L1, L2 and NU leave with it
 (the PRIDE records among the alkylation inputs below). By hand, over every branch
 of the repo (the remote ones and the local-only ones): no FASTag run, staged or selected list, or result names L1, L2,
@@ -228,9 +229,9 @@ tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions
    0.80; N3 ≤ 3 %), with pass probabilities 0.88, 0.115 and 0.19 at the development values. Since r3b these are the
    `value` column of `recon-loc/thresholds.tsv` until the owner answers (step 1).
 3. Owner: accept PXD068672/PXD068397 as held-out; L3 depends on a supplement not on PRIDE (without it the claim
-   rests on L1 + L2) and on an exception to the shared exclusion tool, which excludes PXD007058 (55 run records of
-   the 1.13 hybrid tag test, §3): granted only as a line in `recon-loc/allow-exclusions.txt` (8.1); proposed: no
-   exception, L3 left out; `pep_start` on removal (§6); the D2 threshold change of §10 (and N2, N3 of
+   rests on L1 + L2) and on an exception to the shared exclusion tool, which excludes PXD007058 (run records of the
+   1.13 hybrid tag test, §3; every new worktree adds copies): granted only as a line in
+   `recon-loc/allow-exclusions.txt` (8.1); proposed: no exception, L3 left out; `pep_start` on removal (§6); the D2 threshold change of §10 (and N2, N3 of
    PREREG-recon-loc-neutral-loss §9), against r2's "thresholds do not move" (8.2); N5 after the dry run, and whether
    N5's floor of 60 units is reachable: the author tables bound N5 at 218 units before any placement
    (PREREG-recon-loc-neutral-loss §9).
