@@ -257,6 +257,12 @@ export const FAQ: FaqEntry[] = [
     ],
     fixes: [
       <>Generate <L to="gloss-acquisition">pseudo-DDA spectra</L> first with DIAspeXtract (for Bruker .d also diaTracer), then run FASTag on the .pseudo.mzML file it writes; that file passes the check. The app shows the DIAspeXtract command to copy.</>,
+      <>
+        DIAspeXtract is free. Its releases on GitHub (github.com/okohlbacher/diaspextract) have the command-line program and a desktop app with installers for Windows, macOS and Linux; the check and the failure banner link there too.{' '}
+        <button type="button" className="link" onClick={() => void window.fastag.openDiaspextract()}>
+          Open download page
+        </button>
+      </>,
       <>Experts who want to tag the raw DIA spectra anyway can set <L to="param-acquisition_check">{humanName('acquisition_check')}</L> (Advanced › {groupOf('acquisition_check')}) to warn, or run the command line with <C>-acquisition_check warn</C>; the flanks and complements are then wrong.</>
     ]
   },

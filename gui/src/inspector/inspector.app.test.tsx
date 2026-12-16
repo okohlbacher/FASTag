@@ -350,6 +350,9 @@ describe('inspector before a run', () => {
     expect(within(block).queryByRole('button', { name: 'Run anyway' })).toBeNull()
     expect(within(block).getByRole('button', { name: 'Copy DIAspeXtract command' })).toBeDefined()
     expect(block.textContent).toContain('DIAspeXtract -in /data/PXD006096/100815_MM_ABPP_H1993_DMSO_DIA1_new.mzML')
+    // Where DIAspeXtract comes from (D. Tabb, 2026-12-16).
+    await click(within(block).getByRole('button', { name: 'Open download page' }))
+    expect(mock.diaspextractOpened).toBe(1)
     expect(runHeld()).toBe(true)
     await pickSingle(mock, '/data/ms1only.mzML')
     await flush()
@@ -545,7 +548,11 @@ describe('the exit-11 raw-DIA refusal (real 1.12 output)', () => {
     expect(more).not.toBeNull()
     expect(more!.open).toBe(false)
     expect(more!.querySelector('summary')?.textContent).toBe("FASTag's full message")
-    expect(alert.querySelectorAll('.refusal p')).toHaveLength(1)
+    // The explanation, and where DIAspeXtract comes from (D. Tabb, 2026-12-16).
+    expect(alert.querySelectorAll('.refusal p')).toHaveLength(2)
+    expect(alert.querySelector('.refusal .dia-get')!.textContent).toMatch(/^DIAspeXtract is free: its releases on GitHub \(okohlbacher\/diaspextract\) have .* installers for Windows, macOS and Linux\. Open download page$/)
+    await click(within(alert).getByRole('button', { name: 'Open download page' }))
+    expect(mock.diaspextractOpened).toBe(1)
     expect(alert.querySelector('.why-label')).toBeNull()
     expect(alert.textContent).not.toContain('FASTAG_REFUSED')
     expect(within(alert).getByRole('button', { name: 'What to do' }).getAttribute('data-help')).toBe('faq-raw-dia')

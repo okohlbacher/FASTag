@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest'
 import { parseReport } from '../digestReport'
 import { parseProbe } from './probe'
 import { failureReason } from '../testing/mockBridge'
+import capabilities from '../../src-tauri/capabilities/default.json'
+import { DIASPEXTRACT_RELEASES } from '../releaseAssets'
 import { electronReadAsBy, noActivationMeta, NOT_CHECKED_NO_PROBE, NOT_CHECKED_VENDOR, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
 import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
 import orbitrapProbe from '../fixtures/probe/orbitrap.probe.jsonl?raw'
@@ -285,6 +287,15 @@ const refusal = (name: string): string => {
 }
 const checkOf = (input: string, probeError: string | null, probe: string | null = null) =>
   preStartChecks({ input, values: ppm, supported: true, probe: probe == null ? null : parseProbe(probe), probeError })
+
+// The DIAspeXtract download page the app opens is the one URL besides
+// NCBI's that the opener allows (D. Tabb, 2026-12-16).
+describe('DIAspeXtract download page', () => {
+  it('is allowed by the app capability, exactly', () => {
+    const opener = capabilities.permissions.find((p) => typeof p === 'object' && p.identifier === 'opener:allow-open-url') as { allow: { url: string }[] }
+    expect(opener.allow.map((a) => a.url)).toContain(DIASPEXTRACT_RELEASES)
+  })
+})
 
 describe('vendor, compressed and broken inputs (Dave Tabb, 2026-12-16)', () => {
   it('a gzip-compressed MGF has no activation metadata, as an MGF', () => {

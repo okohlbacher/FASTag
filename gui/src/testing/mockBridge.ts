@@ -179,6 +179,8 @@ export interface MockBridge extends FastagApi {
   // (the reason is taken from it as inspect.rs failure_reason does). An
   // input with neither an output nor a failure is "not found", as TOPP says.
   probeFailures: Record<string, { code: number; stderr: string }>
+  // openDiaspextract() calls.
+  diaspextractOpened: number
   probeCalls: { input: string; fasta?: string | null }[]
   // Held probes answer only when releaseProbes() is called.
   holdProbes: boolean
@@ -488,6 +490,7 @@ export function installMockBridge(): MockBridge {
     cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_fasta', 'gaps'], ok: true, detail: '7 options' },
     probeOutputs: {},
     probeFailures: {},
+    diaspextractOpened: 0,
     probeCalls: [],
     holdProbes: false,
     releaseProbes: () => {
@@ -665,6 +668,10 @@ export function installMockBridge(): MockBridge {
       return new Promise((resolve) => heldProbes.push(() => resolve(reply)))
     },
     openTaxon: () => Promise.resolve(true),
+    openDiaspextract: () => {
+      mock.diaspextractOpened++
+      return Promise.resolve(true)
+    },
     pickInput: () => Promise.resolve(mock.nextPickInput),
     pickInputs: () => Promise.resolve(mock.nextPickInputs),
     exampleInput: () =>

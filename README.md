@@ -420,7 +420,11 @@ window scheme and recommends generating pseudo-DDA spectra first, for example
 `DIAspeXtract -in run.mzML -out run.pseudo.mzML` (diaTracer also works for
 Bruker .d), and one machine-readable line on stderr,
 `FASTAG_REFUSED reason=raw_dia windows=<n> median_width=<Th>`. FASTag then
-tags the pseudo-DDA file as any DDA run.
+tags the pseudo-DDA file as any DDA run. DIAspeXtract is free:
+[its releases](https://github.com/okohlbacher/diaspextract/releases) have the
+command-line program and a desktop app with installers for Windows, macOS and
+Linux; the desktop app's raw-DIA block and failure banner have an
+"Open download page" button for them.
 
 The check reads the metadata of the first 4000 MS2 (`-acquisition_probe_spectra`)
 before tagging, through the reader the run uses, and logs one

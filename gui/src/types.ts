@@ -432,6 +432,8 @@ export interface FastagApi extends FeedbackApi {
   // a wide table (P4c) from a long-form report without reading it whole.
   reportHead: (path: string) => Promise<string | null>
   openTaxon: (taxid: number) => Promise<boolean>
+  // DIAspeXtract's releases page in the browser (a fixed URL).
+  openDiaspextract: () => Promise<boolean>
   probe: () => Promise<BinaryInfo>
   // The options of the CLI (--helphelp), cached per binary by the backend.
   cliCapabilities: () => Promise<CliOptions>

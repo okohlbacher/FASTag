@@ -311,6 +311,22 @@ mod command_acl_tests {
         assert_eq!(perms, want, "capabilities grant exactly the app's commands");
     }
 
+    /// The app's capability opens two URLs: NCBI's taxonomy pages and
+    /// DIAspeXtract's releases (raw DIA needs it first; D. Tabb, 2026-12-16).
+    #[test]
+    fn the_app_opener_is_scoped_to_taxonomy_and_diaspextract() {
+        let app = granted(include_str!("../capabilities/default.json"));
+        let opener: Vec<&serde_json::Value> = app.iter().filter(|p| p.get("identifier").is_some_and(|i| i == "opener:allow-open-url")).collect();
+        assert_eq!(opener.len(), 1);
+        assert_eq!(
+            opener[0]["allow"],
+            serde_json::json!([
+                { "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/*" },
+                { "url": "https://github.com/okohlbacher/diaspextract/releases/latest" }
+            ])
+        );
+    }
+
     /// The feedback capability opens one URL pattern: the issue form.
     #[test]
     fn the_feedback_opener_is_scoped_to_the_issue_form() {

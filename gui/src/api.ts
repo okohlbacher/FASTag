@@ -5,6 +5,7 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { DIASPEXTRACT_RELEASES } from './releaseAssets'
 import type {
   PathStatus,
   BinaryInfo,
@@ -207,6 +208,12 @@ const api: FastagApi = {
     const id = Number(taxid)
     if (!Number.isInteger(id) || id <= 0) return false
     await openUrl(`https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=${id}`)
+    return true
+  },
+
+  // A fixed URL (releaseAssets.ts), the only other one the opener allows.
+  openDiaspextract: async () => {
+    await openUrl(DIASPEXTRACT_RELEASES)
     return true
   },
 
