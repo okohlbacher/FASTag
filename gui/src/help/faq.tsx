@@ -396,6 +396,31 @@ export const FAQ: FaqEntry[] = [
 
   // Mass shifts tab (D. Tabb's report on 1.23.2)
   {
+    id: 'faq-mass-shift-lines',
+    group: 'Mass shifts tab',
+    question: 'A tall peak in the mass-shift chart has no bronze line, or a dotted one',
+    symptoms: <>The gap chart of the Mass shifts tab draws gray sticks; some carry a full or a dotted bronze line, others, tall ones among them, none.</>,
+    causes: [
+      <>
+        A bronze line is one of the 68 known masses of a bundled list (the mass-gap report&apos;s 38 modifications and 30 more common deltas; exact isobars among them are named together), drawn when a row of 2
+        spectra or more lies within the matching window. It matches on mass alone and shows the site the modification usually has, not the site observed. A mass the list does not hold gets no line: a
+        fixed-modification replacement (−43.0 Da is Methyl in place of Carbamidomethyl on C), an extension or truncation, an unknown shift.
+      </>,
+      <>A dotted line is not a modification: an isotope error (+1.003 or +2.007 Da, the precursor&apos;s 13C peak was picked) or the residue of a missed cleavage (K +128.095 Da, R +156.101 Da).</>,
+      <>At ±650 Da dozens of rows share a pixel, so a small shift sits beside the tall zero stick.</>
+    ],
+    fixes: [
+      <>
+        Read the row&apos;s <strong>Best name</strong> in the Mass-shift table or in the chart&apos;s tooltip: it is FASTag&apos;s own reading. A name with sites (Oxidation@W/M) rests on localized spectra: the row&apos;s own,
+        whose Sites column says how many spectra a site rests on, or for a 13C isotope variant its parent row&apos;s. A name without sites comes from the mass alone: an isotope error, or a composition of the mass-gap
+        report&apos;s list. So a row without localized spectra can have a name.
+      </>,
+      <>
+        Zoom in: <strong>±25 Da</strong> for small shifts, or drag across the chart; the Bins table then lists the gaps of the zoom. See <L to="workflow-shift-reading">Reading the mass-shift chart and tables</L>.
+      </>
+    ]
+  },
+  {
     // On an aged-lens run: no beta-elimination in the survey.
     id: 'faq-shift-dha',
     group: 'Mass shifts tab',

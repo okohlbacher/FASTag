@@ -2,14 +2,45 @@
 
 ## Unreleased
 
-GUI only: the CLI and every file it writes are unchanged.
-
 ### Changed
 
-- **GUI: Overview › Suggested search settings.** The variable-modification row reads "Variable modifications:
-  Oxidation (M) only" with "default, not measured; FASTag does not suggest modifications from data", in the panel and
-  in Copy as text. Without a mass-shift survey, the row offers the Mass shifts tab's own action (Choose a FASTA and run
-  again, or Write these reports and run again).
+- **GUI: the mass-shift chart can be zoomed, and its marks and labels are easier to read** (D. Tabb's notes on the
+  1.23.2 Windows app, items 7-11). Only the desktop app changes: no command-line source changed, so every FASTag
+  output is unchanged.
+  - Drag across the chart to zoom in on a gap range; double-click, Reset zoom or `0` resets it. The plot group keys
+    `+` and `-` zoom about the selected row, Shift with the arrows pans, and a range bar under the axis (a slider:
+    arrows, Page Up/Down, Home/End, or drag) moves the window and announces the range shown. A ±25 Da button zooms to
+    small shifts. The zoom also applies on the Bins view, which then lists only the rows in the range; two fields
+    there set the range by number, as typed. The range bar spans every gap, or the range chosen when that is wider.
+  - Central 98 % now takes the 1-99 % quantiles of the shifted spectra (|gap| ≥ 0.5 Da) within ±650 Da, so far gaps
+    no longer widen it past ±650 Da; only when no shift lies within ±650 Da does it take every shifted spectrum (its
+    tooltip says so). The y axis scales to the shifted rows, so only the zero bin is cut.
+  - The bronze marks are drawn over the gray sticks, and labels of cut sticks no longer print over each other.
+  - The legend names what a line is: a known mass (bundled list) within ±W Da of a row with ≥ 2 spectra; a dotted
+    line is an isotope error or missed-cleavage residue, not a modification; no line means the mass is not in the
+    bundled list (see Best name in the Mass-shift table).
+  - The window comes from the report; without a mass-gap report it comes from the fragment tolerance unit of the run
+    shown (0.02 Da for ppm, 0.5 Da for Da), as FASTag sets it. Only a mass-shift table opened on its own, whose run
+    the app does not know, still assumes 0.5 Da, and the caption says so.
+  - Hover and the keyboard pick the tallest row within 3 px, a shift before the zero bin (at ±650 Da deamidation
+    shares its pixels), and say how many rows and unshifted spectra share that spot. The tooltip shows the best name,
+    Localized and the sites. Range buttons are announced to screen readers as the zoom is.
+  - Labels use the report's best name, else a reading most spectra of the row share; a minority `sub:` reading never
+    labels a stick. Exact isobars are named together (`Dehydrated (S, T) / Glu->pyro-Glu (N-term E)`) on the chart,
+    on Bins and in the Mass-shift table.
+  - Bins: every column header has a tooltip that ends with its source, as in the Mass-shift table; "Unimod delta
+    within window" is now "Nearest known mass (usual site, not observed)", the Mass-shift table's name for the same
+    column. Bins lists the rows of a zoom (a drag, the zoom buttons or keys, ±25 Da, its range fields), not of a range
+    button (±650 Da, Central 98 %, All gaps).
+  - Tests: `massGapZoom.test.tsx` (geometry, picking, labels, legend, zoom, the window) on a new fixture,
+    `gui/src/fixtures/cli-1.23/pxd045734-s4_93-survey` (FASTag 1.23.2 survey outputs of a public PXD045734 run;
+    development data, not for a preregistration), and the Playwright spec `mass-shift-zoom.spec.ts` (drag, keys,
+    hover).
+- **GUI: Overview › Suggested search settings** (GUI only, as the three entries after it: the CLI and every file it
+  writes are unchanged). The variable-modification row reads "Variable modifications: Oxidation (M) only" with
+  "default, not measured; FASTag does not suggest modifications from data", in the panel and in Copy as text.
+  Without a mass-shift survey, the row offers the Mass shifts tab's own action (Choose a FASTA and run again, or
+  Write these reports and run again).
 - **GUI: Mass shifts › Mass-shift table.** Sites and Localized stand next to Best name; the bundled-list column is now
   "Nearest known mass (usual site, not observed)"; the table's "Export shown rows…" follows both (column order and header).
   Every header's tooltip names its source (the survey's localization, the survey on the localized sites, the
@@ -22,10 +53,27 @@ GUI only: the CLI and every file it writes are unchanged.
   spectra to localized, ambiguous and unlocalized ones, with its breakdowns in a line under it. "Pool rows by family"
   pools the rows of one `family`; pooled tables merge by mass first, so a table without the column (1.21.5 or older)
   joins the family at its mass. A table without a shift of 0.5 Da or more says so.
-- **GUI Help and FAQ.** A section "Reading the mass-shift chart and tables" (marks, cut sticks, labels, the four name
-  sources and why the tables differ, residues from localized spectra only); the Help said the Bins table lists the
-  plotted bins, it lists every bin with a shift; a FAQ entry on dehydroalanine and dehydrobutyrine (beta-elimination)
-  in the Mass-shift survey.
+- **GUI Help and FAQ.** A section "Reading the mass-shift chart and tables" describes the chart as it now works
+  (sticks and cut sticks, the lines and the legend, the matching window, labels, picking, the ranges, zoom, and which
+  rows Bins lists), the four name sources and why the tables differ, and residues from localized spectra only;
+  "Working with mass gaps and reconciliation" points to it. The Help said the Bins table lists the plotted bins; it
+  lists every bin with a shift. FAQ entries on the chart's lines (a tall peak with no line, or a dotted one) and on
+  dehydroalanine and dehydrobutyrine (beta-elimination) in the Mass-shift survey.
+
+### Fixed
+
+- **GUI: the first window fits small screens.** The window opens at 1200x800 (a frame of 1202x832 on Windows at
+  100 %), and Windows keeps a new window on the screen but not clear of the taskbar, so on small screens the Setup
+  page's footer with "Continue with Generate tags" opened under the taskbar until the window was maximised. Where
+  the screen is less than about 880 px high after scaling (1024x768, 1366x768, or 1920x1080 at 125 % or more), the
+  frame is taller than the work area (the screen without the taskbar): at 1024x768 and 1366x768, 61 px of it lay
+  under the taskbar. At 1440x900 and 1600x900 it fits, but Windows placed it 61 px down, and 41 px lay under the
+  taskbar. A window larger than its monitor's work area is now shrunk to fit, but not below its minimum size of
+  960x600, and moved inside it (to its left edge if it was too wide, to its top edge if it was too tall), on every
+  platform. On Linux, where the window's position is not known yet when it opens, the content is fitted to the work
+  area (a title bar the window manager draws comes on top), and the window usually opens at the work area's top-left
+  corner, also on an axis where it fits, instead of where the window manager would place it. On Windows, a window
+  that fits but sticks out of the work area is moved inside it too. A window inside the work area opens as before.
 
 ## 1.23.2 (2026-12-15)
 

@@ -16,7 +16,7 @@ import type { ParamValue } from '../ParamField'
 import type { SpeciesReport } from '../types'
 import { electronReadAsBy, noActivationMeta } from '../inspector/checks'
 import { alkylationExtension, alkylationTagOnly, alkylationShipped, alkylationShort, alkylationTarget } from '../setup/products'
-import { longestSeed, reportOn } from '../paramLayout'
+import { PARAM_BY_NAME, longestSeed, reportOn } from '../paramLayout'
 import { noOrganismReason, speciesLowEvidence, suggestedOrganism } from './speciesRule'
 import { bestShiftNames } from './shiftName'
 import { profileLine, shortTime, type SpectrumTypes } from './qcModel'
@@ -750,6 +750,19 @@ export function addNote(note: string, more: string): string {
 export function runTolerance(reports: readonly Report[], params: Record<string, unknown> | null | undefined): { value: number; unit: 'ppm' | 'Da' } | null {
   const r = reports.find((x) => x.kind === 'digest') ?? reports.find((x) => x.kind === 'label') ?? reports.find((x) => x.kind === 'massgap')
   return runFacts(r).tolerance ?? paramTolerance(params ?? {})
+}
+
+/// The fragment tolerance unit of a run: runTolerance's, else the unit it
+/// was sent, else (sent none) the CLI's default, which the run then used;
+/// null when the run's parameters are not known (a file opened from disk).
+/// The Mass shifts chart takes the CLI's gap window for it from this.
+export function runToleranceUnit(reports: readonly Report[], params: Record<string, unknown> | null | undefined): 'ppm' | 'Da' | null {
+  const tol = runTolerance(reports, params)
+  if (tol) return tol.unit
+  if (!params) return null
+  const sent = params['fragment_tolerance_unit']
+  const u = sent == null || sent === '' ? PARAM_BY_NAME.get('fragment_tolerance_unit')?.default : sent
+  return u === 'ppm' || u === 'Da' ? u : null
 }
 
 /// The species caveat of a run at a fragment tolerance in Da (the Overview's

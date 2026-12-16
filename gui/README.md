@@ -103,7 +103,8 @@ gui/
                        overview.ts (tiles, checks, suggested settings) and calls.ts (the
                        parser of the calls FASTag wrote); P4c: ReconView.tsx (Mass gaps &
                        recon), MassGapChart.tsx (the gap sticks with the bundled Unimod
-                       deltas of unimod.ts), GlycoTable.tsx, DataTable.tsx (the shared
+                       deltas of unimod.ts drawn over them, the zoom and its range bar,
+                       the Bins table), GlycoTable.tsx, DataTable.tsx (the shared
                        keyboard table) and tables.ts (readers of -recon_out, -delta_out,
                        the mzTab -recon_id_out and -glyco_out), tableStore.ts (the parsed
                        tables and their filters and sort, kept across tab switches)
@@ -721,7 +722,10 @@ orchestration), `results/digest.app.test.tsx` (the Digest tab),
 `results/viewers.app.test.tsx` (Mass gaps & recon and Glyco; the component
 and parser tests `results/viewers.test.tsx`, `results/tables.test.ts` and
 `results/unimod.test.ts` read the real recon, delta, mzTab and glyco output
-in `src/fixtures/cli/`),
+in `src/fixtures/cli/`; `results/massGapZoom.test.tsx` the chart's geometry,
+picking, labels, legend and zoom on a 1.23.2 survey run in
+`src/fixtures/cli-1.23/`, and `e2e-web/specs/mass-shift-zoom.spec.ts` its
+drag-to-zoom in a browser),
 `results/overview.app.test.tsx` (the Overview and the running state; the
 parser and model tests `results/calls.test.ts` and `results/overview.test.ts`
 read real CLI output on the gate PXDs from `src/fixtures/cli/`),
