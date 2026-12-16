@@ -121,8 +121,9 @@ reference for its GUI run (7.4). The auxiliary modes are `-probe_input`,
 ### 4.2 Inputs
 
 Each spectra format runs either against its contract or into its documented
-refusal. Compressed inputs are refused with a reason; FASTag reads
-uncompressed input only.
+refusal. Of compressed spectra, gzip-compressed mzML and MGF (`.mzML.gz`,
+`.mgf.gz`) are read, with the outputs of the decompressed file; every other
+compressed input is refused with a reason.
 
 | ID | Item |
 |---|---|

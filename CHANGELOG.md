@@ -5,32 +5,43 @@
 ### Added
 
 - **gzip-compressed mzML and MGF input** (`.mzML.gz`, `.mgf.gz`; D. Tabb's usability report, 2026-12-16). `-in`,
-  `-probe_input` and `-dump_spectrum` read them directly: the file is decompressed once, front to back, into memory
-  (zlib, no temporary file; several gzip members are one stream) and that text is read as the plain file is, by the
-  same reader and the file's own index, so every output is byte-identical to the plain file's at any `-threads`
-  (checked on every mzML and MGF fixture), except where the file's own name or path is recorded. The log says once,
-  on stderr, that the file was read this way. Names drop `.gz` (the `-usi_collection` run, the mzQC label, the run
-  metadata, the shortlist header); paths that must find the file keep it (the mzQC `inputFiles` entry,
-  `-recon_id_out`'s spectra data, the recorded parameters, the source file `-out_spectra` records for MGF input).
-  With `-out_spectra`, a `.mzML.gz` is loaded whole by OpenMS, as a plain mzML is read through OpenMS then. A
-  truncated or damaged file exits 3 before any output is opened ("the gzip stream ends early: the file is
-  truncated", "the gzip data are damaged"). Memory grows by the uncompressed size: on an Apple M4 Max, 8 threads,
-  tags only, medians of 5 runs, PXD000001_01.mzML (118 MB, 7,534 spectra; 36 MB as gzip) took 0.26 s and peaked at
-  115 MiB plain, 0.50 s and 226 MiB as `.mzML.gz`; an MGF of 100 copies of the Ecoli_MS2_small fixture (132 MB,
-  13,900 spectra; 53 MB as gzip) took 1.19 s and 124 MiB plain, 1.43 s and 250 MiB as `.mgf.gz`. The probe record
-  of a compressed file adds `"compression":"gzip"`. The desktop app does not offer compressed files yet.
+  `-probe_input` and `-dump_spectrum` read them directly: the file is decompressed front to back into memory (zlib, no
+  temporary file; several gzip members, as `pigz` or `bgzip` write them, are one stream) and that text is read as the
+  plain file is, by the same reader and the file's own index, so every output is byte-identical to the plain file's at
+  any `-threads` (checked on every mzML and MGF fixture), except where the file's own name or path is recorded. The log
+  says once, on stderr, that the file was read this way, with its decompressed size. Names drop `.gz` (the
+  `-usi_collection` run, the mzQC label, the run metadata, the shortlist header); paths that must find the file keep it
+  (the mzQC `inputFiles` entry, `-recon_id_out`'s spectra data, the recorded parameters, the source file
+  `-out_spectra` records for MGF input). With `-out_spectra`, a `.mzML.gz` is loaded whole by OpenMS, as a plain mzML
+  is read through OpenMS then. A truncated or damaged file exits 3 before any output is opened ("the gzip stream ends
+  early: the file is truncated", "the gzip data are damaged"). Memory grows by the uncompressed size and no more: the
+  text is written once into memory reserved up front, whose pages are used only as they are filled, so it is never
+  copied, also above 4 GiB (a 4.5 GiB text read in one pass peaked at 4.6 GiB); a file whose content shrank more than
+  16 times and whose gzip trailer understates its size (several members, 4 GiB and more) is decompressed twice, once
+  to measure it. On an Apple M4 Max, 8 threads, tags only, medians of 5 runs: PXD000001_01.mzML (118 MB, 7,534
+  spectra; 36 MB as gzip) took 0.21 s and peaked at 113 MiB plain, 0.40 s and 225 MiB as `.mzML.gz`; an MGF of 100
+  copies of the Ecoli_MS2_small fixture (132 MB, 13,900 spectra; 53 MB as gzip) took 0.99 s and 123 MiB plain,
+  1.30 s and 250 MiB as `.mgf.gz`. The probe record of a compressed file adds `"compression":"gzip"`; the probe
+  decompresses the whole file, as it counts every spectrum. The desktop app does not offer compressed files yet.
 - **Mass-shift survey: decoys and the derived floor are said.** With a `-recon_fasta` (or `-fasta`) that holds
   decoys (by `-shortlist_decoy_affix`) and no search hand-off, one warning gives their number, says they are placed
   like targets, and gives the shortest placed tag derived from the database size with and without them. A database
-  large enough (above 54.5 M residues) to derive a floor above 8 under `-recon_min_length 0` gets a warning too.
-  Log text only: every output is unchanged.
+  large enough to derive a floor above 8 under `-recon_min_length 0` (9 above 54.5 M residues, 10 above 801 M) gets a
+  warning too. Log text only: every output is unchanged. The FAQ has an entry on both warnings.
 
 ### Changed
 
 - **`-probe_input` on vendor input.** A Thermo `.raw` or Bruker `.d` / `.d.zip` that this build can read now exits 0
-  with the probe record (`"status":"not_probed"`, a `reason`), the `fasta` record with `-fasta`, and `end`; the file
-  is not opened. A build that cannot read the format exits 6 with a message that starts "this build cannot read".
-  Before, both exited 6.
+  with the probe record (`"status":"not_probed"`, a `reason`), the `fasta` record with `-fasta`, and `end`; its
+  spectra are not read. What the name promises is checked by the layout alone: a `.raw` must start with the Thermo
+  RAW header, a `.d` or `.d.zip` must hold an `analysis.tdf`; a Waters `.raw` folder, an Agilent `.d` or a file
+  that is no Thermo RAW exits 3 with the reason, as the run does. A build that cannot read the format exits 6 with a
+  message that starts "this build cannot read". Before, all of them exited 6.
+- **A gzip file under a plain `.mzML` or `.mgf` name** is detected by its content and read as a `.mzML.gz` or
+  `.mgf.gz` is, so its outputs are those of the decompressed file. Before, OpenMS loaded such an mzML whole, and some
+  outputs differed from the plain file's (on the ddapasef_empty fixture: 55 MS2 spectra instead of 53, and the digest
+  row `ms2_first_peak` `yes` instead of `no`; on census_edge, a `precursor_mz` of `nan` instead of `0` in `-census_out`); such an MGF
+  exited 4 (no `BEGIN IONS`).
 - **Compressed input refusals.** `.bz2` and `.zip` of mzML and MGF are still refused (exit 6), now with "FASTag reads
   compressed spectra only as gzip-compressed mzML or MGF (.mzML.gz, .mgf.gz). Decompress it first."; a `.mzpeak.gz`
   gets the same message instead of the mzPeak reader's "Not a zip archive", and a `.gz` name whose content is not

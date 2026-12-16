@@ -19,7 +19,9 @@
 //   - vendor input (1.24): a Thermo .raw or Bruker .d/.d.zip this build can
 //     read exits 0 with the probe record ("status":"not_probed", a
 //     "reason"), the fasta record with -fasta, and end: every check is
-//     "not checked". A build that cannot read the format exits 6, stderr
+//     "not checked". One that is no such run by its layout (no Thermo RAW
+//     header, no analysis.tdf: a Waters .raw folder, an Agilent .d) exits 3
+//     with the reason. A build that cannot read the format exits 6, stderr
 //     starting "this build cannot read";
 //   - stdout holds JSON lines only, one object per line, each with a
 //     "record" key. The first is {"record":"probe","format":1,...}, the last

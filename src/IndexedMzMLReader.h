@@ -99,6 +99,8 @@
 
 namespace FASTag
 {
+  class MemoryText;  // bytes in memory read as a file's (src/MemoryStream.h)
+
   /**
     @brief Random access over an indexed mzML that also fills spectrum metadata.
 
@@ -134,7 +136,7 @@ namespace FASTag
       @param[in] path The file's path: used only in messages.
       @param[in] text The file's content.
     */
-    IndexedMzMLReader(const std::string& path, std::shared_ptr<const std::string> text);
+    IndexedMzMLReader(const std::string& path, std::shared_ptr<const MemoryText> text);
     /**
       @brief A per-thread reader over the same file.
 
@@ -349,7 +351,7 @@ namespace FASTag
     OpenMS::MSSpectrum read_(OpenMS::Size i, bool want_peaks, unsigned fields, bool any_level = false);
     /// scanSpectrumOffsets over @p text when it is given, else over the file.
     static std::vector<std::uint64_t> scanOffsets_(const std::string& path,
-                                                   const std::shared_ptr<const std::string>& text,
+                                                   const std::shared_ptr<const MemoryText>& text,
                                                    std::size_t chunk_bytes);
 
     struct Impl;

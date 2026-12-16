@@ -8,7 +8,9 @@
 #   masked, recon and delta with a FASTA, census), at 1 and 4 threads; also on
 #   ddapasef_empty and census_edge, where FASTag's mzML reader and OpenMS's
 #   read some precursors differently; a multi-member gzip reads the same;
-# - the run name drops .gz (USI, mzQC label, log line);
+# - the run name drops .gz (USI, mzQC label, log line); the log line comes
+#   after the read, and says how it was read (into memory, or by OpenMS with
+#   -out_spectra);
 # - a truncated and a damaged .gz fail with exit 3 and a clear message, and
 #   leave no output; bzip2, zip, a misnamed .gz and .mzpeak.gz are refused
 #   (exit 6) with the reason;
@@ -92,20 +94,35 @@ for f in noindex stale; do
      "$(grep -o '"record":"index","state":"[a-z_]*"' "$TMP/p_$f.gz")" "$(grep -o '"record":"index","state":"[a-z_]*"' "$TMP/p_$f.plain")"
 done
 
-# A file of several gzip members (as pigz or a concatenation writes) is one stream.
+# A file of several gzip members (as pigz or a concatenation writes) is one
+# stream; so is one whose last member is short (its trailer states that
+# member's size only) and one with zero bytes after the last member.
 M="$TMP/in/Ecoli_MS2_small.mzML"
 half=$(( $(wc -c < "$M") / 2 ))
 { head -c "$half" "$M" | gzip -c; tail -c +$((half + 1)) "$M" | gzip -c; } > "$TMP/in/multi.mzML.gz"
-"$BIN" -in "$TMP/in/multi.mzML.gz" -out "$TMP/multi.tsv" -tag_length 4 -threads 1 < /dev/null > /dev/null 2>&1
-ck "multi-member gzip: exit 0" "$?" "0"
+{ head -c $(( $(wc -c < "$M") - 1000 )) "$M" | gzip -c; tail -c 1000 "$M" | gzip -c; } > "$TMP/in/short_last.mzML.gz"
+{ gzip -c "$M"; head -c 4096 /dev/zero; } > "$TMP/in/padded.mzML.gz"
 "$BIN" -in "$M" -out "$TMP/multi_plain.tsv" -tag_length 4 -threads 1 < /dev/null > /dev/null 2>&1
-ck "multi-member gzip: the plain file's tags" "$(cmp -s "$TMP/multi.tsv" "$TMP/multi_plain.tsv" && echo same)" "same"
+for f in multi short_last padded; do
+  "$BIN" -in "$TMP/in/$f.mzML.gz" -out "$TMP/$f.tsv" -tag_length 4 -threads 1 < /dev/null > /dev/null 2>&1
+  ck "$f gzip: exit 0" "$?" "0"
+  ck "$f gzip: the plain file's tags" "$(cmp -s "$TMP/$f.tsv" "$TMP/multi_plain.tsv" && echo same)" "same"
+done
 
 # ---- the run name drops .gz
 g="$TMP/o/Ecoli_MS2_small.mzML t1/gz.err"
 has "log names the run without .gz" "The run is named 'Ecoli_MS2_small.mzML'." "$g"
 has "log line says gzip input once" "gzip input: '" "$g"
 ck "gzip input said once" "$(grep -c '^gzip input: ' "$g")" "1"
+has "log line: decompressed into memory, with the size" "was decompressed into memory (" "$g"
+# With -out_spectra OpenMS loads a .mzML.gz whole, and the log says that instead.
+"$BIN" -in "$TMP/in/Ecoli_MS2_small.mzML.gz" -out "$TMP/os.tsv" -out_spectra "$TMP/os.mzML" -tag_length 4 \
+  < /dev/null > /dev/null 2> "$TMP/os.err"
+ck "-out_spectra .mzML.gz: exit 0" "$?" "0"
+has "-out_spectra .mzML.gz: the log says OpenMS loaded it" "was loaded whole by OpenMS, which decompresses it as it parses (-out_spectra)" "$TMP/os.err"
+"$BIN" -in "$TMP/in/Ecoli_MS2_small.mzML" -out "$TMP/os_plain.tsv" -out_spectra "$TMP/os_plain.mzML" -tag_length 4 \
+  < /dev/null > /dev/null 2>&1
+ck "-out_spectra .mzML.gz: the plain file's tags" "$(cmp -s "$TMP/os.tsv" "$TMP/os_plain.tsv" && echo same)" "same"
 grep -q '"label": *"Ecoli_MS2_small"' "$TMP/o/Ecoli_MS2_small.mzML t4/gz/r.qc.mzQC" && ok "mzQC label without .mzML.gz" \
   || bad "mzQC label: $(grep -o '"label": *"[^"]*"' "$TMP/o/Ecoli_MS2_small.mzML t4/gz/r.qc.mzQC" | head -1)"
 grep -q '"name": *"Ecoli_MS2_small.mzML.gz"' "$TMP/o/Ecoli_MS2_small.mzML t4/gz/r.qc.mzQC" && ok "mzQC inputFile is the real file" \
@@ -133,6 +150,9 @@ head -c $(( $(wc -c < "$Z") / 2 )) "$Z" > "$TMP/in/cut.mzML.gz"
 fails "truncated .mzML.gz" 3 "the gzip stream ends early: the file is truncated" "$TMP/in/cut.mzML.gz"
 has "truncated .mzML.gz: no output written" "No output was written." "$TMP/f/truncated .mzML.gz.err"
 fails "truncated .mzML.gz, 4 threads" 3 "the gzip stream ends early" "$TMP/in/cut.mzML.gz" -threads 4
+grep -q '^gzip input: ' "$TMP/f/truncated .mzML.gz.err" && bad "truncated .mzML.gz: the read was said before it failed"
+fails "truncated .mzML.gz, -out_spectra" 3 "the gzip stream ends early" "$TMP/in/cut.mzML.gz" -out_spectra "$TMP/f/cut.mzML"
+grep -q '^gzip input: ' "$TMP/f/truncated .mzML.gz, -out_spectra.err" && bad "truncated .mzML.gz, -out_spectra: the read was said"
 G="$TMP/in/Ecoli_MS2_small.mgf.gz"
 head -c $(( $(wc -c < "$G") - 100 )) "$G" > "$TMP/in/cut.mgf.gz"
 fails "truncated .mgf.gz" 3 "the gzip stream ends early" "$TMP/in/cut.mgf.gz"

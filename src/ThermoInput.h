@@ -61,6 +61,15 @@ namespace FASTag::Thermo
   bool isThermoPath(const std::string& path);
 
   /**
+    @brief Why @p path is not a Thermo .raw file, by its first 18 bytes alone: a
+    directory (a Waters .raw run), or no Thermo RAW header (01 A1 and
+    "Finnigan" in UTF-16LE). Empty when the header is there; that does not
+    say the file is complete (the reader finds that out). For -probe_input
+    (1.24); the run lets the reader decide.
+  */
+  std::string layoutError(const std::string& path);
+
+  /**
     @brief The text RawFileReader's distribution licence (section 3.2) requires in
     the About text of software that includes it, verbatim.
   */

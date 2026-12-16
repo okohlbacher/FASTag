@@ -59,8 +59,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::probeInputMode_()
   // "status" is "not_probed", with the "reason", and the end record. The run
   // reads the file, and its reports give what the probe would have. A build
   // that cannot read the format exits 6 (ILLEGAL_PARAMETERS) with a message
-  // that starts "this build cannot read". Whether the .NET runtime of the
-  // Thermo reader is there is found out by the run, not here.
+  // that starts "this build cannot read". What the name promises is checked
+  // by the layout alone, as the run would find it: a .raw must start with
+  // the Thermo RAW header (a Waters .raw directory does not), a .d or .d.zip
+  // must hold an analysis.tdf (an Agilent .d does not); otherwise exit 3
+  // (INPUT_FILE_CORRUPT) with the run's reason. Whether the .NET runtime of
+  // the Thermo reader is there, and whether the file is complete, is found
+  // out by the run, not here.
   const bool bruker = FASTag::Bruker::isBrukerPath(file), thermo = !bruker && FASTag::Thermo::isThermoPath(file);
   if (bruker || thermo)
   {
@@ -76,7 +81,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::probeInputMode_()
                           "WITH_THERMO_RAW. Convert the file to mzML first (ThermoRawFileParser)." << std::endl;
       return ILLEGAL_PARAMETERS;
     }
-    // Not opened: as the run, the file is checked when the run reads it.
+    const std::string bad = thermo ? FASTag::Thermo::layoutError(file) : FASTag::Bruker::layoutError(file);
+    if (!bad.empty())
+    {
+      OPENMS_LOG_ERROR << "-probe_input: " << bad << std::endl;  // as the other probe failures
+      return INPUT_FILE_CORRUPT;
+    }
+    // Its spectra are not read: the run reads them.
     const std::string reason =
         std::string("-probe_input does not read ") + (thermo ? "Thermo .raw files" : "Bruker timsTOF runs") +
         "; this build reads them when it tags them (-in), and the run's reports give the instrument, the "

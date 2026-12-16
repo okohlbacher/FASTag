@@ -72,6 +72,8 @@
 
 namespace FASTag
 {
+  class MemoryText;  // bytes in memory read as a file's (src/MemoryStream.h)
+
   /**
     @brief Random access over a Mascot Generic Format (MGF) peak list.
 
@@ -143,7 +145,7 @@ namespace FASTag
       @throw OpenMS::Exception::ParseError as scanBlocks(path)
       @throw OpenMS::Exception::FileEmpty when @p text has no block
     */
-    static Blocks scanBlocks(const std::string& path, const std::shared_ptr<const std::string>& text,
+    static Blocks scanBlocks(const std::string& path, const std::shared_ptr<const MemoryText>& text,
                              std::size_t chunk_bytes = std::size_t{4} << 20, std::uint64_t max_block = MAX_BLOCK_BYTES);
 
     /**
@@ -206,7 +208,7 @@ namespace FASTag
       @throw OpenMS::Exception::FileEmpty as scanBlocks
       @throw OpenMS::Exception::FileNotReadable as scanBlocks
     */
-    MgfReader(const std::string& path, std::shared_ptr<const std::string> text,
+    MgfReader(const std::string& path, std::shared_ptr<const MemoryText> text,
               std::size_t chunk_bytes = std::size_t{4} << 20, std::uint64_t max_block = MAX_BLOCK_BYTES);
     /**
       @brief A per-thread reader over the same file.

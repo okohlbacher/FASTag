@@ -279,7 +279,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setMaxInt_("recon_missed_cleavages", 10);
   registerIntOption_("recon_min_length", "<n>", 0,
                      "Shortest tag worth reconciling; 0 derives it from database size, decoys included "
-                     "(the length where chance matches fall below 5%; 9 above 54.5 M residues). Overridable "
+                     "(the length where chance matches fall below 5%; 8 up to 54.5 M residues, 9 up to 801 M, 10 above). Overridable "
                      "because the floor is a noise gate, not a correctness rule", false, true);
   setMinInt_("recon_min_length", 0);
   registerFlag_("recon_localize",
@@ -882,7 +882,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "centroid/profile, mzML index state, the acquisition check's call and, with "
                      "-fasta, its protein and decoy counts. A FASTA file (.fasta, .fa, .faa, .fas) alone gives "
                      "only those counts. A Thermo .raw or Bruker .d / .d.zip this build reads is not probed: status "
-                     "not_probed, exit 0. Reads metadata only; needs no -in or -out",
+                     "not_probed, exit 0 (exit 3 when it is no such run: no Thermo header, no analysis.tdf). "
+                     "Reads metadata only (a .mzML.gz or .mgf.gz is decompressed whole, into memory); needs no -in or -out",
                      false, true);
   registerStringOption_("dump_spectrum", "<nativeId>", "",
                         "Print the peaks FASTag tags of the spectrum of -in with this native ID (after "

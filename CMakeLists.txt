@@ -1422,6 +1422,14 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
   set_tests_properties(mgf_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
+  # 1.24: the gzip layer alone: names and verdicts, readAll on every layout a
+  # .gz can have (one pass unless the content shrank > 16x and the trailer
+  # understates it), truncated and damaged files, readUntil, MemoryStream.
+  add_executable(gzip_input_test test/gzip_input_test.cpp)
+  target_link_libraries(gzip_input_test PRIVATE fastag_core ZLIB::ZLIB)
+  target_include_directories(gzip_input_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  add_test(NAME gzip_input_test COMMAND gzip_input_test)
+
   # 1.24: .mzML.gz and .mgf.gz (gzipped at test time) give the plain file's
   # outputs byte for byte; a truncated or damaged .gz fails with no output;
   # other compression refused; -probe_input/-dump_spectrum; the decoy WARN.

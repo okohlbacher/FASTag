@@ -573,18 +573,22 @@ fixtures are `src/fixtures/probe/`):
     FASTag -probe_input <file> [-acquisition_probe_spectra <n>] [-fasta <file>]
 
 - Reads metadata only, through FASTag's own mzML, mzPeak and MGF readers
-  (also gzip-compressed: `.mzML.gz`, `.mgf.gz`, from 1.24); writes no file
-  and needs no `-in` or `-out`.
+  (also gzip-compressed: `.mzML.gz`, `.mgf.gz`, from 1.24, decompressed whole
+  into memory first); writes no file and needs no `-in` or `-out`.
 - Exit 0 whenever the file could be read, whatever it holds (raw DIA too:
   the probe never refuses); an unreadable file exits as a run would (3, 4 or
   5) with the reason on stderr.
-- Vendor input (1.24): a Thermo `.raw` or a Bruker `.d` / `.d.zip` that this
-  build can read is not probed. The probe exits 0 with the `probe` record
-  (`file_format` `Thermo RAW` or `Bruker TDF`, `status` `not_probed`, and a
-  `reason`), the `fasta` record with `-fasta`, and `end`; the other records
-  are absent, so their checks say "not checked". A build that cannot read the
-  format exits 6 with a message on stderr that starts "this build cannot
-  read", and prints nothing on stdout. Before 1.24 both exited 6.
+- Vendor input (1.24): the spectra of a Thermo `.raw` or a Bruker `.d` /
+  `.d.zip` that this build can read are not probed. The probe checks the
+  layout alone (a `.raw` starts with the Thermo RAW header; a `.d` or `.d.zip`
+  holds an `analysis.tdf`) and exits 0 with the `probe` record (`file_format`
+  `Thermo RAW` or `Bruker TDF`, `status` `not_probed`, and a `reason`), the
+  `fasta` record with `-fasta`, and `end`; the other records are absent, so
+  their checks say "not checked". A `.raw` or `.d` that fails the layout
+  check (a Waters `.raw` folder, an Agilent `.d`) exits 3 with the reason on
+  stderr, as the run would. A build that cannot read the format exits 6 with
+  a message on stderr that starts "this build cannot read", and prints
+  nothing on stdout. Before 1.24 every `.raw` and `.d` exited 6.
 - stdout is JSON lines only, one object per line with a `record` key, first
   `{"record":"probe","format":1,...}`, last `{"record":"end"}`:
 

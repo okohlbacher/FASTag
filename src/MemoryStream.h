@@ -1,6 +1,7 @@
-// A read-only, seekable std::istream over bytes in memory (1.24): the
-// decompressed text of a gzip-compressed input (src/GzipInput.h), read by the
-// same stream code that reads a file. No copy of the bytes is made.
+// Bytes held in memory for a run, and a read-only, seekable std::istream
+// over them (1.24): the decompressed text of a gzip-compressed input
+// (src/GzipInput.h), read by the same code that reads a file. No copy of
+// the bytes is made.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -10,10 +11,57 @@
 
 #include <cstddef>
 #include <istream>
+#include <memory>
 #include <streambuf>
+#include <string>
+#include <string_view>
 
 namespace FASTag
 {
+  /**
+    @brief Read-only bytes in memory, which the readers read as a file's (a
+    gzip-compressed input, decompressed: Gzip::readAll()). Shared by every
+    reader copy; the bytes live as long as the object.
+  */
+  class MemoryText
+  {
+  public:
+    MemoryText(const MemoryText&) = delete;
+    MemoryText& operator=(const MemoryText&) = delete;
+    virtual ~MemoryText() = default;
+
+    /// @brief The first byte.
+    const char* data() const noexcept { return data_; }
+    /// @brief The number of bytes.
+    std::size_t size() const noexcept { return size_; }
+    /// @brief Whether there are none.
+    bool empty() const noexcept { return size_ == 0; }
+    /// @brief The bytes as a view.
+    std::string_view view() const noexcept { return {data_, size_}; }
+
+    /// @brief Bytes held in a string (for tests, and text that is a string already).
+    /// @param[in] s the bytes, taken over
+    /// @return the text
+    static std::shared_ptr<const MemoryText> of(std::string s)
+    {
+      struct Held final : MemoryText
+      {
+        explicit Held(std::string t) : s(std::move(t))
+        {
+          data_ = s.data();
+          size_ = s.size();
+        }
+        std::string s;
+      };
+      return std::make_shared<const Held>(std::move(s));
+    }
+
+  protected:
+    MemoryText() = default;
+    const char* data_ = nullptr;  ///< set by the subclass that owns the bytes
+    std::size_t size_ = 0;
+  };
+
   /// @brief The stream buffer of MemoryStream: a get area over the bytes, seekable within them.
   class MemoryBuf : public std::streambuf
   {

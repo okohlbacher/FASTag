@@ -1764,10 +1764,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // fewer tags are long enough to place.
     if (recon_min_length == 0 && rmin > 8)
     {
-      const double step = std::pow(FASTag::EFF_ALPHABET, 8) / 40.0;  // autoMinFilterLen() steps to 9 here
+      // autoMinFilterLen() steps to k + 1 above 14.7^k / 40 residues: 9 above 54.5 M, 10 above 801.3 M.
+      const auto step = [](int k) { return std::round(std::pow(FASTag::EFF_ALPHABET, k) / 40.0 / 1e5) / 10.0; };
       OPENMS_LOG_WARN << "'" << recon_db << "' holds " << pindex.residueCount() << " residues, so the shortest "
-                      << "placed tag is derived as " << rmin << " residues (8 up to "
-                      << std::round(step / 1e5) / 10.0 << " M residues): only tags of " << rmin
+                      << "placed tag is derived as " << rmin << " residues (8 up to " << step(8)
+                      << " M residues, 9 up to " << step(9) << " M, 10 above): only tags of " << rmin
                       << " or more residues place, and fewer spectra place than on a smaller database. "
                          "-recon_min_length sets the floor; a shorter one lets more tags place by chance."
                       << std::endl;
@@ -2541,9 +2542,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   //            decodes the scans it tags through its own clone, like the
   //            mzML index; vendor-centroided (Thermo's peak picking).
   //   .mzML.gz, .mgf.gz (1.24): a gzip stream cannot be read by index, so
-  //            the file is decompressed once, front to back, through zlib
-  //            into memory, and IndexedMzMLReader or MgfReader reads that
-  //            text as it reads the plain file (by the file's own index).
+  //            the file is decompressed front to back through zlib into
+  //            memory reserved once, never copied (Gzip::readAll), and
+  //            IndexedMzMLReader or MgfReader reads that text as it reads the
+  //            plain file (by the file's own index).
   //            With -out_spectra, or an mzML that reader cannot read, OpenMS
   //            loads it whole, decompressing as it parses. Nothing is written
   //            to disk; memory grows by the uncompressed size.
@@ -2606,13 +2608,18 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   const bool mzpeak_in = !bruker_in && !thermo_in && !gz_in && is_mzpeak(in);
   const bool mgf_in = !bruker_in && !thermo_in && !mzpeak_in && is_mgf(in_name);
-  if (gz_in)
-  {
-    // Once, on stderr (stdout's summary is digested), as the vendor readers say how they read.
-    std::cerr << "gzip input: '" << in << "' is decompressed once, front to back, into memory (a "
-                 "compressed file cannot be read by index), then read as the plain file is. "
-                 "The run is named '" << File::basename(in_name) << "'." << std::endl;
-  }
+  // gzip input says how it was read once, on stderr (stdout's summary is
+  // digested), as the vendor readers do, and only once the read succeeded.
+  const auto say_gz = [&](const std::string& how) {
+    std::cerr << "gzip input: '" << in << "' " << how << " The run is named '" << File::basename(in_name) << "'."
+              << std::endl;
+  };
+  const auto gz_in_memory = [](const FASTag::MemoryText& text) {
+    std::ostringstream o;
+    o << "was decompressed into memory (" << std::round(static_cast<double>(text.size()) / 1e5) / 10.0
+      << " MB; a compressed file cannot be read by index) and is read as the plain file is.";
+    return o.str();
+  };
   // 1.13 item 15: the auto probe reads spectra by index before the tagging
   // pass; FASTag does not measure the window on mzPeak input (streamed, it is
   // read once, in file order).
@@ -2873,17 +2880,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // block's content is parsed when it is read. Also with
   // -out_spectra: the reader is random access and carries the run-level
   // settings an MGF supports (its SourceFile).
-  // A gzip-compressed MGF or mzML (1.24), decompressed once: every reader
+  // A gzip-compressed MGF or mzML (1.24), decompressed into memory: every reader
   // copy shares this text and reads it as it reads a plain file. A truncated
   // or damaged stream fails here, before any output is opened. With
   // -out_spectra, OpenMS loads a compressed mzML instead (below), as it
   // reads a plain one then.
-  std::shared_ptr<const std::string> gz_text;
+  std::shared_ptr<const FASTag::MemoryText> gz_text;
   if (gz_in && (mgf_in || out_spectra.empty()))
   {
     try
     {
-      gz_text = std::make_shared<const std::string>(FASTag::Gzip::readAll(in));
+      gz_text = FASTag::Gzip::readAll(in);
     }
     catch (const Exception::FileNotReadable& e)
     {
@@ -2904,6 +2911,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       const auto a = std::chrono::steady_clock::now();
       mgf = std::make_unique<FASTag::MgfReader>(in, gz_text);
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+      if (gz_text) say_gz(gz_in_memory(*gz_text));
     }
     catch (const Exception::FileEmpty&)
     {
@@ -3096,6 +3104,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     auto candidate = std::make_unique<FASTag::IndexedMzMLReader>(in, gz_text);
     if (candidate->ok() && candidate->reportsSpectrumMetadata()) fastmz = std::move(candidate);
     else gz_text.reset();  // a gzip-compressed mzML: OpenMS loads it below
+    if (fastmz && gz_text) say_gz(gz_in_memory(*gz_text));
     if (fastmz && fastmz->indexRebuilt())
     {
       const double secs =
@@ -3134,6 +3143,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       const auto a = std::chrono::steady_clock::now();
       FileHandler().loadExperiment(in, exp, {FileTypes::MZML});
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+      say_gz(std::string("was loaded whole by OpenMS, which decompresses it as it parses (") +
+             (out_spectra.empty() ? "FASTag's mzML reader could not read it" : "-out_spectra") + ").");
     }
     catch (const Exception::BaseException& e)
     {

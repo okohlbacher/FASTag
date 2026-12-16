@@ -340,7 +340,7 @@ namespace FASTag::Probe
     std::unique_ptr<FASTag::MgfReader> openMgf(const std::string& in, bool gzip)
     {
       if (!gzip) return std::make_unique<FASTag::MgfReader>(in);
-      return std::make_unique<FASTag::MgfReader>(in, std::make_shared<const std::string>(Gzip::readAll(in)));
+      return std::make_unique<FASTag::MgfReader>(in, Gzip::readAll(in));
     }
 
     /// The mzML readers, chosen as a run without -out_spectra chooses them.
@@ -352,11 +352,11 @@ namespace FASTag::Probe
       PeakMap exp;
       std::size_t n = 0;
       /// gzip (1.24): the decompressed file, which fast reads as a plain file.
-      std::shared_ptr<const std::string> text;
+      std::shared_ptr<const MemoryText> text;
 
       void open(const std::string& in, bool gzip = false)
       {
-        if (gzip) text = std::make_shared<const std::string>(Gzip::readAll(in));
+        if (gzip) text = Gzip::readAll(in);
         auto candidate = std::make_unique<FASTag::IndexedMzMLReader>(in, text);
         if (candidate->ok() && candidate->reportsSpectrumMetadata())
         {
@@ -610,7 +610,7 @@ namespace FASTag::Probe
         // The index; of a gzip-compressed file, that of the decompressed text,
         // which the run reads by it as it reads a plain file.
         const bool has_index =
-            mz.text ? mz.text->find("<indexListOffset>", mz.text->size() - std::min<std::size_t>(mz.text->size(), 4096)) !=
+            mz.text ? mz.text->view().find("<indexListOffset>", mz.text->size() - std::min<std::size_t>(mz.text->size(), 4096)) !=
                           std::string::npos
                     : !gzip && hasIndexListOffset(in);
         if (!has_index) index_state = "absent";

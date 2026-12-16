@@ -722,7 +722,7 @@
       "name": "probe_input",
       "type": "input-file",
       "default": "",
-      "description": "Print the metadata of this spectra file (mzML, mzpeak or MGF, also .mzML.gz and .mgf.gz) as JSON lines and exit: instrument and MS2 analyzer, activation, spectrum counts, centroid/profile, mzML index state, the acquisition check's call and, with -fasta, its protein and decoy counts. A FASTA file (.fasta, .fa, .faa, .fas) alone gives only those counts. A Thermo .raw or Bruker .d / .d.zip this build reads is not probed: status not_probed, exit 0. Reads metadata only; needs no -in or -out",
+      "description": "Print the metadata of this spectra file (mzML, mzpeak or MGF, also .mzML.gz and .mgf.gz) as JSON lines and exit: instrument and MS2 analyzer, activation, spectrum counts, centroid/profile, mzML index state, the acquisition check's call and, with -fasta, its protein and decoy counts. A FASTA file (.fasta, .fa, .faa, .fas) alone gives only those counts. A Thermo .raw or Bruker .d / .d.zip this build reads is not probed: status not_probed, exit 0 (exit 3 when it is no such run: no Thermo header, no analysis.tdf). Reads metadata only (a .mzML.gz or .mgf.gz is decompressed whole, into memory); needs no -in or -out",
       "required": false,
       "toppAdvanced": true
     },
@@ -853,7 +853,7 @@
       "name": "recon_min_length",
       "type": "int",
       "default": "0",
-      "description": "Shortest tag worth reconciling; 0 derives it from database size, decoys included (the length where chance matches fall below 5%; 9 above 54.5 M residues). Overridable because the floor is a noise gate, not a correctness rule",
+      "description": "Shortest tag worth reconciling; 0 derives it from database size, decoys included (the length where chance matches fall below 5%; 8 up to 54.5 M residues, 9 up to 801 M, 10 above). Overridable because the floor is a noise gate, not a correctness rule",
       "required": false,
       "toppAdvanced": true,
       "min": 0

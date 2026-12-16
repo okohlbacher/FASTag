@@ -104,6 +104,10 @@ ck ".d.zip same tags as .d" "$(cmp -s "$W/d.tsv" "$W/z.tsv" && echo same)" "same
 has ".d.zip unpacked under OPENMS_TMPDIR" "$(basename "$OPENMS_TMPDIR")" "$W/z.err"
 has ".d.zip says where it unpacked" "unpacked under" "$W/z.err"
 ck ".d.zip temp space released" "$(find "$OPENMS_TMPDIR" -mindepth 1 | head -1)" ""
+"$BIN" -probe_input "$W/PXD040281_SA_02_trim.d.zip" > "$W/pz.out" 2> "$W/pz.err"
+ck "-probe_input .d.zip exit 0" "$?" "0"
+has "-probe_input .d.zip status not_probed" '"file_format":"Bruker TDF","status":"not_probed"' "$W/pz.out"
+ck "-probe_input .d.zip unpacks nothing" "$(find "$OPENMS_TMPDIR" -mindepth 1 | head -1)" ""
 
 # USI: the msRun is the run name without .d / .d.zip; OpenMS's merged
 # per-precursor native IDs are no PSI format, so the index is the position.
@@ -168,6 +172,21 @@ mkdir -p "$W/empty.d"
 "$BIN" -in "$W/empty.d" -out "$W/e.tsv" "${A[@]}" > /dev/null 2> "$W/e.err"
 ck "empty .d exit code (INPUT_FILE_CORRUPT)" "$?" "3"
 has "empty .d message" "no analysis.tdf" "$W/e.err"
+# The probe checks the layout as the run does (1.24): an Agilent .d (AcqData),
+# a zip without a .d holding analysis.tdf, and TSF data exit 3 with the reason.
+mkdir -p "$W/agilent.d/AcqData"
+"$BIN" -probe_input "$W/agilent.d" > "$W/pa.out" 2> "$W/pa.err"
+ck "-probe_input Agilent .d: exit 3" "$?" "3"
+has "-probe_input Agilent .d: the run's reason" "has no analysis.tdf: not a timsTOF .d directory" "$W/pa.err"
+ck "-probe_input Agilent .d: no record" "$(wc -c < "$W/pa.out" | tr -d ' ')" "0"
+mkdir -p "$W/tsf.d"; : > "$W/tsf.d/analysis.tsf"
+"$BIN" -probe_input "$W/tsf.d" > /dev/null 2> "$W/pt.err"
+ck "-probe_input TSF .d: exit 3" "$?" "3"
+has "-probe_input TSF .d: says TSF" "without ion mobility (analysis.tsf)" "$W/pt.err"
+printf 'x' > "$W/notzip.d.zip"
+"$BIN" -probe_input "$W/notzip.d.zip" > /dev/null 2> "$W/pn.err"
+ck "-probe_input a .d.zip that is no zip: exit 3" "$?" "3"
+has "-probe_input a .d.zip that is no zip: says so" "cannot be read as a ZIP archive" "$W/pn.err"
 
 [ $fail -eq 0 ] && echo PASS
 exit $fail

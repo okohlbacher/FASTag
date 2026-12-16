@@ -248,7 +248,7 @@ namespace FASTag
   struct MgfReader::Source
   {
     std::string path;  ///< the file, also the name in messages
-    std::shared_ptr<const std::string> text;  ///< the content, when it is held in memory
+    std::shared_ptr<const MemoryText> text;  ///< the content, when it is held in memory
 
     std::unique_ptr<std::istream> open() const
     {
@@ -278,7 +278,7 @@ namespace FASTag
     return scan_(Source{path, nullptr}, chunk_bytes, max_block);
   }
 
-  MgfReader::Blocks MgfReader::scanBlocks(const std::string& path, const std::shared_ptr<const std::string>& text,
+  MgfReader::Blocks MgfReader::scanBlocks(const std::string& path, const std::shared_ptr<const MemoryText>& text,
                                           std::size_t chunk_bytes, std::uint64_t max_block)
   {
     return scan_(Source{path, text}, chunk_bytes, max_block);
@@ -666,7 +666,7 @@ namespace FASTag
   {
   }
 
-  MgfReader::MgfReader(const std::string& path, std::shared_ptr<const std::string> text, std::size_t chunk_bytes,
+  MgfReader::MgfReader(const std::string& path, std::shared_ptr<const MemoryText> text, std::size_t chunk_bytes,
                        std::uint64_t max_block)
     : impl_(std::make_unique<Impl>())
   {

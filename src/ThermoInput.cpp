@@ -18,6 +18,8 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <iterator>
 #include <mutex>
 #include <string>
 
@@ -136,6 +138,24 @@ namespace FASTag::Thermo
     std::string tail = path.substr(path.size() - 4);
     std::transform(tail.begin(), tail.end(), tail.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return tail == ".raw";
+  }
+
+  std::string layoutError(const std::string& path)
+  {
+    if (File::isDirectory(path))
+      return "'" + path + "' is a directory, not a Thermo .raw file (a Waters .raw run is a directory; FASTag "
+             "does not read it). Convert it to mzML first.";
+    // Every Thermo RAW file starts with 01 A1 and "Finnigan" in UTF-16LE.
+    static constexpr unsigned char HEAD[18] = {0x01, 0xA1, 'F', 0, 'i', 0, 'n', 0, 'n', 0,
+                                               'i',  0,    'g', 0, 'a', 0, 'n', 0};
+    unsigned char got[sizeof(HEAD)] = {};
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return "Cannot read '" + path + "'.";
+    f.read(reinterpret_cast<char*>(got), sizeof(got));
+    if (f.gcount() != static_cast<std::streamsize>(sizeof(HEAD)) || !std::equal(std::begin(HEAD), std::end(HEAD), got))
+      return "'" + path + "' does not start as a Thermo .raw file does (01 A1 \"Finnigan\"): it is no Thermo "
+             ".raw file, or a damaged one. Convert the run to mzML first.";
+    return {};
   }
 
   const char* copyrightNotice()

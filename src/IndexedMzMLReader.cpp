@@ -340,7 +340,7 @@ namespace FASTag
 
       /// Opens @p path, or, when @p text is given, reads that instead: the
       /// file's content held in memory (a gzip-compressed mzML, 1.24).
-      bool open(const std::string& path, const std::shared_ptr<const std::string>& text = nullptr)
+      bool open(const std::string& path, const std::shared_ptr<const MemoryText>& text = nullptr)
       {
         close_();
         if (text)
@@ -441,7 +441,7 @@ namespace FASTag
 #else
       int fd_ = -1;
 #endif
-      std::shared_ptr<const std::string> text_;  ///< the content in memory, instead of the file
+      std::shared_ptr<const MemoryText> text_;  ///< the content in memory, instead of the file
       std::string error_;
     };
 
@@ -493,7 +493,7 @@ namespace FASTag
     /// first spectrum (@p head_len of them, the run header). Empty when the
     /// file has none or the head cannot be read; never throws.
     std::shared_ptr<const ParamGroups> read_param_groups(const std::string& path, std::uint64_t head_len,
-                                                         const std::shared_ptr<const std::string>& text)
+                                                         const std::shared_ptr<const MemoryText>& text)
     {
       auto groups = std::make_shared<ParamGroups>();
       try
@@ -553,7 +553,7 @@ namespace FASTag
     std::string path;
     /// The file's content in memory (a gzip-compressed mzML, 1.24), shared
     /// by every per-thread copy; null for a file read from disk.
-    std::shared_ptr<const std::string> text;
+    std::shared_ptr<const MemoryText> text;
     /// Byte offset of each spectrum, ascending, plus a terminator: the offset
     /// one past the last spectrum, so every spectrum has an end.
     std::shared_ptr<const std::vector<std::uint64_t>> offsets;
@@ -744,7 +744,7 @@ namespace FASTag
   /****************************************************************************/
   IndexedMzMLReader::IndexedMzMLReader(const std::string& path) : IndexedMzMLReader(path, nullptr) {}
 
-  IndexedMzMLReader::IndexedMzMLReader(const std::string& path, std::shared_ptr<const std::string> text)
+  IndexedMzMLReader::IndexedMzMLReader(const std::string& path, std::shared_ptr<const MemoryText> text)
     : impl_(std::make_unique<Impl>(path))
   {
     impl_->text = std::move(text);
@@ -785,7 +785,7 @@ namespace FASTag
   }
 
   std::vector<std::uint64_t> IndexedMzMLReader::scanOffsets_(const std::string& path,
-                                                             const std::shared_ptr<const std::string>& text,
+                                                             const std::shared_ptr<const MemoryText>& text,
                                                              std::size_t chunk_bytes)
   {
     constexpr std::string_view OPEN = "<spectrum";

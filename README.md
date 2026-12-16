@@ -683,19 +683,28 @@ MGF→mzML direction is exact.
 ### Compressed input (.mzML.gz, .mgf.gz)
 
 From 1.24, `-in` reads gzip-compressed mzML and MGF directly (`.mzML.gz`,
-`.mgf.gz`, as `gzip` or `pigz` writes them; a file of several gzip members is
-one stream). A compressed file cannot be read by index, so it is decompressed
-once, front to back, into memory (no temporary file is written), and that text
-is then read as the plain file is: the same reader and the file's own index.
-Every output is the same as for the decompressed file, byte for byte, at any
-`-threads`, except where the file's own name or path is recorded (Names,
-below); the log says once, on stderr, that the file was read this way.
-Memory grows by the uncompressed size of the file (a plain mzML is read with
-a fixed buffer): decompress a very large file first when memory is short.
+`.mgf.gz`, as `gzip`, `pigz` or `bgzip` writes them; a file of several gzip
+members is one stream). A compressed file cannot be read by index, so it is
+decompressed front to back into memory (no temporary file is written), and
+that text is then read as the plain file is: the same reader and the file's
+own index. Every output is the same as for the decompressed file, byte for
+byte, at any `-threads`, except where the file's own name or path is recorded
+(Names, below); the log says once, on stderr, that the file was read this
+way, with its decompressed size.
+Memory grows by the uncompressed size of the file, and no more (a plain mzML
+is read with a fixed buffer): the text goes into memory reserved once, whose
+pages are used only as they are filled, so it is never copied, also above
+4 GiB. Decompress a very large file first when memory is short. A file whose
+content shrank more than 16 times under gzip and whose gzip trailer
+understates its size (several members, or 4 GiB and more) is decompressed
+twice, once to measure it; mzML and MGF shrink 2 to 6 times.
 
 - **Detection.** By the gzip bytes at the start of the file and the name: a
   `.gz` name whose content is not gzip is refused (exit 6), and a gzip file
-  named `.mzML` or `.mgf` is read as well.
+  named `.mzML` or `.mgf` is read as well, with the outputs of the
+  decompressed file. Before 1.24, OpenMS loaded such an mzML whole, and some
+  outputs differed from the plain file's; such an MGF was refused (no
+  `BEGIN IONS` block, exit 4).
 - **Names.** The run is named without `.gz`: the `-usi_collection` run, the
   mzQC run label, the run metadata and the shortlist header. Where a path must
   find the file it stays the `.gz` file: the mzQC `inputFiles` entry,
@@ -711,8 +720,9 @@ a fixed buffer): decompress a very large file first when memory is short.
 - **Not read:** `.bz2` and `.zip` of mzML or MGF, and a compressed mzPeak
   (`.mzpeak.gz`; an mzPeak is already a compressed archive), each refused
   with exit 6 and "Decompress it first". `-probe_input` and `-dump_spectrum`
-  read `.mzML.gz` and `.mgf.gz` as `-in` does. The desktop app does not offer
-  compressed files yet: decompress them, or run the CLI.
+  read `.mzML.gz` and `.mgf.gz` as `-in` does (the probe also decompresses
+  the whole file into memory: it counts every spectrum). The desktop app does
+  not offer compressed files yet: decompress them, or run the CLI.
 
 ### Bruker timsTOF (.d, .d.zip)
 
@@ -894,7 +904,7 @@ vendored.
 | `-recon_out <file>` | none | Reconcile reported tags against a protein database: one row per placement with protein, peptide, position, flank agreement, localized mass gap and its interpretation (see Reconciliation). Requires `-recon_fasta` (a file or a shipped proteome's name) or `-fasta` |
 | `-recon_fasta <file\|name>` | `-fasta` | Database for `-recon_out`; independent of the membership filter, so a proteome-scale reconciliation never forces the filter's per-length index build. Or a shipped proteome by its name (`-recon_proteome` until 1.20): `human`, `mouse`, `yeast` or `ecoli`, the UniProt reference proteomes of `-alkylation_proteome` (`share/FASTag/alkylation`, checked against their sha256), a file of that name in the working directory is refused as ambiguous (exit 6; give `./human` for the file); the database of `-recon_out` (and `-delta_out`, `-massgap_out`, `-recon_id_out`). Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli): at `-tag_length 3`, give `-extension 3` or 2. A name is ignored, with a warning, without `-recon_out` and with `-shortlist_out`, `-fasta_out` or `-search_config_out` (they need a FASTA file). Decoy entries are placed like targets; without a hand-off a warning counts them (1.24; see Mass-shift survey) |
 | `-recon_missed_cleavages <n>` | 1 | Missed tryptic cleavages in reconciliation windows; 2 under `-preset db_reduction` |
-| `-recon_min_length <n>` | 0 | Shortest tag worth reconciling; 0 derives the chance-match floor from database size, decoys included (9 above 54.5 M residues, with a warning); 6 under `-preset db_reduction` |
+| `-recon_min_length <n>` | 0 | Shortest tag worth reconciling; 0 derives the chance-match floor from database size, decoys included (8 up to 54.5 M residues, 9 up to 801 M, 10 above; a warning above 8); 6 under `-preset db_reduction` |
 | `-recon_localize` | off | Localize each reconciliation's mass gap to one residue of its region by the b/y fragments it shifts; appends `loc_site` (residue + 1-based protein position, the first on a tie), `loc_score` (b/y ion/charge matches) and `loc_ties` (sites sharing that score; 1 = unique) to `-recon_out`. Requires `-recon_out` |
 | `-recon_loc_detail` | off | Advanced: with `-recon_localize`, also append `loc_evidence` (`loc_score` less the best score of any other site of the region; 0 on a tie or a one-residue region), `loc_sites` (every site sharing `loc_score`, `;`-separated, the first = `loc_site`) and `pep_start` (the peptide's first residue, 1-based in the protein, so `loc_site` less `pep_start` is the site's 0-based index in `peptide`, without the FASTA) to `-recon_out`. The other columns are unchanged. Requires `-recon_localize` |
 | `-recon_loc_neutral_loss` | off | Advanced: with `-recon_localize`, a phosphorylation gap (+79.966 Da within `-fragment_tolerance` of the flank it is on, as the flank match: the peptide's mass for the precursor-derived flank) also counts, for a site on S or T, each b/y ion it shifts at that ion's mass less H3PO4 (97.977 Da), the loss that dominates pS/pT spectra in HCD and CID. `loc_score` and `loc_evidence` then count these ions too, so their scale differs from a run without it. The gap is judged by mass alone: sulfation (+79.957 Da) passes at a tolerance above 9.5 mDa, and a loss ion of a shifted ion sits where the water loss of the unshifted one does, which then counts for S/T sites only (a pY can lose to an S/T rival). Only the `loc_*` columns of gaps of that mass change; `-delta_out` is not affected. Development data only (see CHANGELOG); off by default. Requires `-recon_localize` |
@@ -978,7 +988,7 @@ vendored.
 | `-precursor_isotope_errors <k> ...` | 0 | Precursor isotope offsets (-1..3) to consider, for every precursor: the neutral mass is lowered by k x 1.00336 Da, and each charge is tagged at the offset its complement pairs support best. Needs a fragment tolerance below 0.05 Da (or the ppm equivalent at m/z 1000); refused otherwise (advanced) |
 | `-check_header_charge <off\|warn\|both>` | off | 1.13, experimental (held-out test passed, about one flag in three wrong; see Validation). Check every precursor charge the file gives. The evidence is the isotope spacing of the precursor in the preceding MS1 scan (mzML only) and, where that gives no charge, the complement pairs (the charge-inference call over `-charge_min`..`-charge_max` plus the header charge, with 1+/(z-1)+ pairs for z >= 3). `warn` counts and reports agreements and disagreements and tags as before (every other output unchanged); `both` tags a disagreeing spectrum under its header charge and under the charge the check found (TSV `charge_src` `check_call`, with the four hypothesis columns; the header charge stays the selected one, and the E-values of such a spectrum are doubled). A disagreement needs evidence against the header: the MS1 spacing gives another charge and the header's own isotope peak is missing, the call's complement-pair excess beats the header's by 6 (fixed since 1.21), or the 1+ test. One summary line per run; the census summary gains `check_header_charge` and `header_charge_*` run rows. Not with `-stream` (see doc/HEADER-CHARGE-CHECK.md) |
 | `-check_header_out <file>` | (none) | With `-check_header_charge`: one row per header-charged MS2 spectrum (header charge, call, evidence, verdict, the charge tagged) |
-| `-probe_input <file>` | (none) | Print the metadata of a spectra file (or a FASTA alone) as JSON lines and exit; writes no file, needs no `-in`/`-out`; a `.raw` or `.d` is answered `"status":"not_probed"` (advanced; see Probe and spectrum dump) |
+| `-probe_input <file>` | (none) | Print the metadata of a spectra file (or a FASTA alone) as JSON lines and exit; writes no file, needs no `-in`/`-out`; a Thermo `.raw` or timsTOF `.d` is answered `"status":"not_probed"`, one that is no such run exits 3 (advanced; see Probe and spectrum dump) |
 | `-dump_spectrum <nativeId>` | (none) | Print the peaks FASTag tags of one spectrum of `-in` as JSON lines and exit; writes no file (advanced; see Probe and spectrum dump) |
 | `-data_paths` | off | Print the folders this FASTag reads its shipped data from, the shipped proteomes present and what `-alkylation_proteome auto` reads without a database, as one JSON line, and exit; needs no `-in`/`-out` (advanced; the desktop app's capability check; see Probe and spectrum dump) |
 
@@ -1025,7 +1035,7 @@ CHANGELOG's "Removed" sections list the same names.
 |---|---|---|
 | 0 | EXECUTION_OK | Success |
 | 2 | INPUT_FILE_NOT_READABLE | The input cannot be opened or read |
-| 3 | INPUT_FILE_CORRUPT | The input cannot be decoded (a `.raw` also when no .NET 8 runtime is found), the `-digest_models` table or a shipped digest table is invalid, or the species index or taxonomy cannot be loaded |
+| 3 | INPUT_FILE_CORRUPT | The input cannot be decoded (a `.raw` also when no .NET 8 runtime is found; a truncated or damaged `.mzML.gz` or `.mgf.gz`; for `-probe_input`, a `.raw` or `.d` that is no Thermo or timsTOF run), the `-digest_models` table or a shipped digest table is invalid, or the species index or taxonomy cannot be loaded |
 | 4 | INPUT_FILE_EMPTY | The `-fasta` or `-entrapment_fasta` file has no usable sequence, or an MGF input has no `BEGIN IONS` block |
 | 5 | CANNOT_WRITE_OUTPUT_FILE | An output cannot be written, for example because the disk is full |
 | 6 | ILLEGAL_PARAMETERS | A removed option or value is given (see Removed options), options conflict, a value is out of range, or the input is not mzML, mzPeak or MGF (or is compressed other than as `.mzML.gz` or `.mgf.gz`), or is a `.raw` and the build has no Thermo support; `-probe_input` on a `.raw` or `.d` the build cannot read |
@@ -1452,9 +1462,9 @@ precursor's less one) it explains carrying the gap.
   tag derived from the database size with and without them; give a
   target-only FASTA to place on targets alone. The derived length grows with
   the database (`-recon_min_length 0`): 7 residues on the E. coli proteome,
-  8 on the human one and up to 54.5 M residues, 9 above. Above 8, fewer tags
-  are long enough to place, and a warning says so; `-recon_min_length` sets
-  the floor.
+  8 on the human one and up to 54.5 M residues, 9 up to 801 M, 10 above.
+  Above 8, fewer tags are long enough to place, and a warning says so;
+  `-recon_min_length` sets the floor.
 
 - **Combined shifts, isotope variants and families (1.21.6).** A shift is often
   several modifications at once: on a TMT-labelled phosphopeptide sample
@@ -1787,7 +1797,8 @@ is detectable. Readers ignore records and fields they do not know. Both are
 listed in `--helphelp`, which is how the GUI detects them.
 
 - `-probe_input <file>` reads metadata only (mzML, mzPeak or MGF, also
-  gzip-compressed `.mzML.gz` and `.mgf.gz`) and prints the
+  gzip-compressed `.mzML.gz` and `.mgf.gz`, which it decompresses whole into
+  memory first) and prints the
   records `probe` (format, version, input, file_format, and `"compression":"gzip"`
   for a compressed file), `instrument` (name,
   model, ms2_analyzer, ms2_analyzer_from, ion_mobility, and (1.16.4) ms2_filter_itms and ms2_filter_ftms, the probed MS2 whose filter string names ITMS or FTMS), `spectra` (MS1 and MS2 counts, the
@@ -1800,15 +1811,21 @@ listed in `--helphelp`, which is how the GUI detects them.
   `.fas`) given alone prints only `probe`, `fasta` and `end`. The exit code is 0
   whenever the file could be read, also for raw DIA.
 
-  **Vendor input** (1.24). The probe does not read a Thermo `.raw` or a Bruker
-  `.d` / `.d.zip`. When this build can read the format (`-in` tags it), the
-  probe exits 0 and prints `probe` with `file_format` `Thermo RAW` or
-  `Bruker TDF`, `"status":"not_probed"` and a `reason`, then `fasta` (with
-  `-fasta`) and `end`: the file is not opened, and the run's own reports give
-  the instrument, the spectra and the acquisition check. A build that cannot
-  read the format exits 6 (ILLEGAL_PARAMETERS) with a message on stderr that
-  starts "this build cannot read", and nothing on stdout. Before 1.24 both
-  exited 6.
+  **Vendor input** (1.24). The probe does not read the spectra of a Thermo
+  `.raw` or a Bruker `.d` / `.d.zip`. When this build can read the format
+  (`-in` tags it), the probe checks what the name promises, by the layout
+  alone: a `.raw` must start with the Thermo RAW header (a Waters `.raw`
+  folder does not), a `.d` folder or `.d.zip` must hold an `analysis.tdf` (an
+  Agilent `.d` does not). If it does, the probe exits 0 and prints `probe`
+  with `file_format` `Thermo RAW` or `Bruker TDF`, `"status":"not_probed"`
+  and a `reason`, then `fasta` (with `-fasta`) and `end`, and the run's own
+  reports give the instrument, the spectra and the acquisition check; if it
+  does not, it exits 3 (INPUT_FILE_CORRUPT) with the reason on stderr, as the
+  run would. Whether the file is complete, and whether the .NET runtime the
+  Thermo reader needs is there, the run finds out. A build that cannot read
+  the format exits 6 (ILLEGAL_PARAMETERS) with a message on stderr that starts
+  "this build cannot read", and nothing on stdout. Before 1.24 every `.raw`
+  and `.d` exited 6.
 - `-dump_spectrum <nativeId>` prints one `spectrum` record for the spectrum of
   `-in` with that native ID (MGF: `index=<i>`): `mz` and `int`, the peaks
   after the reader's centroiding (`-pick_profile`), the precursor cut, the m/z

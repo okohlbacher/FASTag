@@ -9,8 +9,9 @@
 #   - a build with it prints RawFileReader's required notice, verbatim, in
 #     --version and --help; refuses a missing and a corrupt .raw with a
 #     message; -dump_spectrum refuses .raw; -probe_input answers a .raw
-#     with status "not_probed" and exit 0 (1.24; a build without the reader
-#     exits 6, "this build cannot read").
+#     with status "not_probed" and exit 0 when it starts with the Thermo RAW
+#     header, and exits 3 for a file that does not or a Waters .raw folder
+#     (1.24; a build without the reader exits 6, "this build cannot read").
 # With FASTAG_THERMO_RAW=<run.raw> (a DDA run with MS2):
 #   - tags it; Thermo native IDs "controllerType=0 controllerNumber=1 scan=N";
 #     1 and 3 threads give byte-identical tags, -qc_out reports and probe
@@ -68,11 +69,23 @@ has "corrupt .raw: names the file" "fake.raw'" "$W/fake.err"
 ck "corrupt .raw: no tag file left" "$([ -e "$W/fake.tsv" ] && echo exists)" ""
 "$BIN" -in "$W/missing.raw" -out "$W/m.tsv" -threads 1 > /dev/null 2> "$W/m.err"
 ck "missing .raw: non-zero exit" "$([ $? -ne 0 ] && echo nonzero)" "nonzero"
-# The probe contract for vendor input (1.24): not probed, exit 0, a reason.
-"$BIN" -probe_input "$W/fake.raw" > "$W/p.out" 2> "$W/p.err"
+# The probe contract for vendor input (1.24): a file that starts with the
+# Thermo RAW header is not probed (exit 0, a reason); one that does not, and a
+# directory named .raw (a Waters run), exit 3 with the reason, as the run.
+printf '\001\241F\000i\000n\000n\000i\000g\000a\000n\000' > "$W/head.raw"
+head -c 4096 /dev/zero >> "$W/head.raw"
+"$BIN" -probe_input "$W/head.raw" > "$W/p.out" 2> "$W/p.err"
 ck "-probe_input exit 0" "$?" "0"
 has "-probe_input status not_probed" '"file_format":"Thermo RAW","status":"not_probed","reason":"' "$W/p.out"
 has "-probe_input end record" '{"record":"end"}' "$W/p.out"
+"$BIN" -probe_input "$W/fake.raw" > "$W/pf.out" 2> "$W/pf.err"
+ck "-probe_input on a file that is no Thermo .raw: exit 3" "$?" "3"
+has "-probe_input on a file that is no Thermo .raw: the reason" "does not start as a Thermo .raw file does" "$W/pf.err"
+ck "-probe_input on a file that is no Thermo .raw: no record" "$(wc -c < "$W/pf.out" | tr -d ' ')" "0"
+mkdir -p "$W/waters.raw"; : > "$W/waters.raw/_FUNC001.DAT"
+"$BIN" -probe_input "$W/waters.raw" > /dev/null 2> "$W/pw.err"
+ck "-probe_input on a Waters .raw folder: exit 3" "$?" "3"
+has "-probe_input on a Waters .raw folder: the reason" "is a directory, not a Thermo .raw file" "$W/pw.err"
 
 RAW="${FASTAG_THERMO_RAW:-}"
 if [ -z "$RAW" ] || [ ! -f "$RAW" ]; then

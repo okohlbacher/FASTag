@@ -1,12 +1,15 @@
 // gzip-compressed spectra input (1.24): x.mzML.gz and x.mgf.gz.
 //
-// A gzip stream cannot be read by index, so a compressed run is read once,
-// front to back, through zlib, and held in memory: an mzML through OpenMS's
-// XML layer (MzMLFile, which recognises gzip by its magic bytes and
-// decompresses as it parses), an MGF through Reader below into one buffer
-// that MgfReader then scans and parses as it does a file. Nothing is written
-// to disk. The run is named as the file without ".gz" (plainName), so its
-// outputs carry the names and labels the plain file gives.
+// A gzip stream cannot be read by index, so a compressed run is decompressed
+// front to back through zlib (readAll below) into memory, held for the run;
+// nothing is written to disk.
+// IndexedMzMLReader or MgfReader then reads that text as it reads the plain
+// file, by the file's own index (src/MemoryStream.h), so the outputs are the
+// plain file's. OpenMS's XML layer, which decompresses gzip as it parses,
+// loads a .mzML.gz only with -out_spectra (as a plain mzML is loaded then)
+// and when IndexedMzMLReader cannot read the text. The run is named as the
+// file without ".gz" (plainName), so its outputs carry the names and labels
+// the plain file gives.
 //
 // bzip2, zip and the other compressions are not read: the run refuses them.
 //
@@ -15,6 +18,8 @@
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #pragma once
+
+#include "MemoryStream.h"
 
 #include <cstddef>
 #include <memory>
@@ -59,7 +64,8 @@ namespace FASTag::Gzip
     For a file that is neither a Bruker run (.d, .d.zip) nor a Thermo .raw
     (the caller has ruled those out):
     - .mzML.gz, .mgf.gz (any letter case): gzip, when the file starts with
-      the gzip magic bytes; otherwise refused (named .gz, but not gzip);
+      the gzip magic bytes or cannot be opened (the reader then says so);
+      otherwise refused (named .gz, but not gzip);
     - a .zip that is an mzPeak archive (@p is_mzpeak): read as mzPeak, not as
       compressed (an mzPeak archive is a zip), as before 1.24;
     - every other .gz, .bz2 or .zip (x.mzpeak.gz, x.mzML.bz2, x.mgf.zip):
@@ -111,13 +117,23 @@ namespace FASTag::Gzip
   };
 
   /**
-    @brief The whole decompressed content of the gzip file @p path.
+    @brief The whole decompressed content of the gzip file @p path, in memory.
+
+    Memory grows by the uncompressed size and no more: the content is
+    written, once, into address space reserved up front (16 times the
+    compressed size, or the size the gzip trailer states when that is
+    larger), whose pages are used only as they are written; the rest is
+    given back. Content that shrank more than 16 times and whose trailer
+    understates its size (several members, 4 GiB and more) is decompressed
+    twice: measured, then read into space of that size.
+
     @param[in] path the gzip file
+    @param[out] passes when not null: how often the file was decompressed (1 or 2)
     @return the content
     @throw OpenMS::Exception::FileNotReadable when it cannot be opened
-    @throw OpenMS::Exception::BaseException as Reader::read()
+    @throw OpenMS::Exception::BaseException as Reader::read(); when the content does not fit in memory; when the file changes between two passes
   */
-  std::string readAll(const std::string& path);
+  std::shared_ptr<const MemoryText> readAll(const std::string& path, int* passes = nullptr);
 
   /**
     @brief The decompressed content of @p path before the first @p stop, read no further than that.
