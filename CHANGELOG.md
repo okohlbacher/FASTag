@@ -10,9 +10,10 @@
   from a search with Carbamidomethyl fixed and now also give the numbers with the C forms variable; none changes a
   conclusion. `acceptance/alkylation-label-corrections.tsv`, which doc/ALKYLATION-REPORT.md has named since
   2026-12-02, is now in the repository, with a column that says what each correction rests on: evidence independent
-  of FASTag (2 of the 7), partly FASTag's own readings (2) or FASTag's readings only (3). That report gives its
-  development result rescored with the independent corrections only, with the partly-FASTag ones added, and with all,
-  and the 1.13 item 23 results carry an erratum. No output changes.
+  of FASTag (2 of the 7), partly FASTag's own readings (2) or FASTag's readings only (3); four relabels are marked
+  disputed between FASTag's readings and the record, PXD000900 among them. That report gives its two development
+  results (the 1.13 database-free tag call and the alias budget) rescored with the independent corrections only,
+  with the partly-FASTag ones added, and with all, and the 1.13 item 23 results carry an erratum. No output changes.
 
 ## 1.23.2 (2026-12-15)
 
