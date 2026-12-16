@@ -1,9 +1,9 @@
 # PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
 
-Status: **DRAFT r1e, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
+Status: **DRAFT r1f, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
 exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7; r1d: the shared tool's r3d
 changes and a date error in §3; r1e: the shared tool's r3e changes and §3's RAW-count rule against the recorded
-search lists). Not reviewed yet. No
+search lists; r1f: the owner's PRIDE rule of 2026-12-16, §3, §11 Q3 and Q8). Not reviewed yet. No
 held-out file of any kind has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the
 tag `prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
 `runs.tsv`, `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
@@ -123,6 +123,18 @@ fewer than 6: PXD080235 and PXD083032 (4 each) in the first search, PXD062363, P
 PXD038660 (5) in the second. None is a study or a reserve: S1-S4 have 21, 12, 18 and 7 RAWs, R1 and R2 8 and 6, and
 the rule's reserves on the recorded lists, PXD074919 and PXD074273, 24 and 8 (PXD074288, next, 8); the selection does
 not change. Q7's pool redo starts from a new search with the committed `pride_search.py` (6-60), not from these lists.
+**r1f: the owner's PRIDE rule of 2026-12-16** (PREREG-extension-da-stop §11 Q6, decided): "Reading the fields a frozen
+selection rule reads (description, organism part, instrument, file list) keeps a PXD eligible; reading result or
+search files, or browsing a project by hand (an agent reading its text to develop a rule counts), spends it." For this
+pool: S1-S4, R1, R2 and the rule's reserves PXD074919 and PXD074273 were seen only as rows of `pride_search.py`'s
+output (published date, organism, instruments, RAW count and size, MaxQuant file names, title), while the script was
+written on 2026-12-16. No description, protocol, result or search file of any of them was printed or read: the session
+records of the 2026-12-16 agents were checked, and the PSM-v2 agent's record names none of them. The PSM-v2 listings
+that name them are metadata (selection records). So they stay eligible, unless the owner counts rows seen while the
+script was being written as reading by hand (§11 Q8). PXD085156 was set aside by hand from a file name
+(`Robbins-pY-TXT.zip`), a field the rule reads; it stays in `fixed-exclusions.txt`. Q7's redo, the committed
+`pride_search.py` run unchanged, is the frozen metadata rule the owner's rule names. The eligibility step below reads
+author tables before the freeze, which under the rule spends the candidates: §11 Q3.
 
 **Eligibility, on the author files only, at the freeze** (`optins-common/eligibility.py --analyzer FTMS
 --fragmentation any`, output `eligibility.tsv`, hashed; MaxQuant labels HCD on some Orbitraps as "CID", so the
@@ -242,8 +254,8 @@ whose paths are not under `$P`, and nothing when they agree (added in r1c, after
 awk -F'\t' -v p="$P/" 'NR > 1 && (index($3, p) != 1 || index($7, p) != 1)' extension-ppm-stop/controls.tsv
 ```
 
-1. Owner: OK of this draft after a review (codex, kimi), and to read the candidates' author files (§11 Q3); answers
-   to the other questions of §11.
+1. Owner: OK of this draft after a review (codex, kimi), and the answer to §11 Q3 (when the author files may be
+   read, under the PRIDE rule of 2026-12-16); answers to the other questions of §11.
 2. A FASTag release with `-extension_ppm_stop` exists (`V`).
 3. Exclusions (laptop). A study with `excluded` = 1 in `exclusions-report.tsv` is left out of `studies.tsv` in step
    5; the draw then takes the next reserve.
@@ -324,7 +336,9 @@ as selection records, a longer `sd_stem` extension list with `selftest_sd_stem.p
 (2026-12-16):** the shared tool's r3e changes (each scanned file counted once, by real path; vendor and peak-list
 `sd_stem` extensions; PREREG-extension-da-stop §9 r3e; the same excluded PXDs, and the six studies still pass); §3:
 PXD080235 has 4 RAWs and fails the 6-60 rule, the recorded search lists were built with 4-60 RAWs, and Q7's redo
-starts from a 6-60 search (S1-S4 and the reserves all have 6-60 RAWs).
+starts from a 6-60 search (S1-S4 and the reserves all have 6-60 RAWs). **r1f (2026-12-16, night):** the owner's PRIDE
+rule (§3 r1f): the six studies and the rule's reserves stay eligible (seen as metadata rows only); Q3 now reads against
+the rule; new Q8 (rows seen while the selection script was written). No tool, threshold, gate or study changed.
 
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
@@ -371,7 +385,10 @@ byte-identical to the dry run's (14:27-14:31).
 - **Q2. Binary: the flag is not in a release yet.** **Recommended: ship it opt-in in the next minor release (1.24.0),
   freeze this draft on that release; PREREG-extension-da-stop may use the same release.**
 - **Q3. Read the candidates' author tables for eligibility before the freeze?** Same as PREREG-extension-da-stop Q1.
-  **Recommended: yes, only through `eligibility.py`.**
+  **Recommended: yes, only through `eligibility.py`.** **Since 2026-12-16:** under the owner's PRIDE rule, reading
+  author result or search files before the freeze spends the candidates. As in PREREG-extension-da-stop Q1: (a) move
+  §8 step 5 after the tag, as part of the frozen protocol, or (b) an owner exception for the committed
+  `eligibility.py`. **Recommended: (a).** No author file of this pool has been read.
 - **Q4. S1 and S3 will probably fail (dry run).** **Recommended: keep them; the option stays opt-in either way; a
   default change would need the shortlist recipe and Characterize carved out, which is the owner's call later.**
 - **Q5. Pool thinness:** r1b's list counted 25 of the first 26 candidates as used by other selections (alkylation,
@@ -391,3 +408,11 @@ byte-identical to the dry run's (14:27-14:31).
   recorded lists came from a 4-60 copy, §3 r1e; PRIDE metadata only) with the r1c `exclusions.tsv` and apply the §3
   rule as written; on the recorded lists that keeps S1-S4 and makes the reserves PXD074919, then PXD074273.** The
   alternative, keeping the six as selected, departs from the written rule and needs a dated note.
+- **Q8 (r1f). Do metadata rows seen while the selection script was written spend a PXD?** The owner's rule of
+  2026-12-16 keeps a PXD eligible when only the fields a frozen selection rule reads were read, and spends it when an
+  agent reads its text to develop a rule. This pool's projects were seen as rows of `pride_search.py`'s output (title,
+  date, organism, instruments, RAW count and size, MaxQuant file names) before the script was final; no description,
+  protocol or author file was read (§3 r1f). Options: (a) eligible: the rows hold only fields the rule reads, and Q7
+  reruns the committed script unchanged before the freeze; (b) spent: every PXD in the recorded lists
+  (`pride-candidates-4pages.tsv`, `-15pages.tsv`) is excluded, and the pool comes from a later run of the frozen script.
+  **Recommended: (a).** The same answer decides PREREG-extension-da-stop Q8's 117 screening rows of 2026-12-08.

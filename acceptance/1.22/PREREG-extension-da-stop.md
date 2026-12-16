@@ -1,10 +1,13 @@
 # PREREG: `-extension_da_stop` on fresh ion-trap data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3e, freeze-ready once §11 is answered, not frozen** (2026-12-16; r2 2026-12-08, review §9; dev dry run
-and freeze-checklist test §10; r3c the same day: selection records, mzid binding, `P`; r3d: PRIDE file listings, more
-`sd_stem` extensions, owner exceptions; r3e: each scanned file counted once, vendor and peak-list `sd_stem`
-extensions; §9). No held-out file of any kind
-has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the tag
+Status: **DRAFT r3f, not frozen and not freeze-ready: under the owner's PRIDE rule of 2026-12-16 (§11 Q6, decided)
+the six candidates of §3 are spent, so the pool must be drawn again (§3 r3f, §11 Q8)** (2026-12-16; r2 2026-12-08,
+review §9; dev dry run and freeze-checklist test §10; r3c the same day: selection records, mzid binding, `P`; r3d:
+PRIDE file listings, more `sd_stem` extensions, owner exceptions; r3e: each scanned file counted once, vendor and
+peak-list `sd_stem` extensions; r3f: the owner's PRIDE rule; §9). No RAW of a held-out project has been fetched and
+no FASTag run of a held-out project exists. Author result files were read once: on 2026-12-08 the research for draft
+r1 downloaded and read S2's and S3's `msms.txt` and one S4 mzid (§3 r3f). r2-r3e said that no held-out file of any
+kind had been fetched or opened; that was wrong. Frozen when the tag
 `prereg/extension-da-stop-1` names a commit that holds this file, `extension-da-stop/` (run.sh, score.py, `runs.tsv`,
 `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
 `exclusions-report.tsv`, `studies.tsv`, `eligibility.tsv`, `drawn.tsv`, `FROZEN.sha256`; `*.tsv` is gitignored, so each
@@ -88,8 +91,16 @@ their dated copies, and the localization preregistration's author-table sizing; 
 of a work wave only their report, selection, sizing, review, PRIDE-listing, exclusion and mirror files, so a PXD of a
 development dry run there counts as used. A file that is neither still counts as a run record (conservative): a
 screen's output under another name, such as PSM-v2's A5-L `stage1.tsv` (a metadata-only screen), is a run record for
-the tool. Author tables fetched for eligibility (no RAW) do not count. The only way past rules (2) and (3) is an owner exception, a `PXD  # reason`
-line in a file given to `--allow` (r3d; hashed at the freeze); this draft has none.
+the tool. Author tables fetched for eligibility (no RAW) do not count for the tool, which reads file contents, not
+who read what (under the owner's rule of 2026-12-16 reading them before the freeze spends the PXD: §11 Q1). The only
+way past rules (2) and (3) is an owner exception, a `PXD  # reason` line in a file given to `--allow` (r3d; hashed at
+the freeze); this draft has none.
+**Owner rule of 2026-12-16 (r3f; §11 Q6, decided):** "Reading the fields a frozen selection rule reads (description,
+organism part, instrument, file list) keeps a PXD eligible; reading result or search files, or browsing a project by
+hand (an agent reading its text to develop a rule counts), spends it." The tool's PRIDE-metadata rule (PRIDE project
+and file records, keyword and file listings are selection records; r3c, r3d) agrees with it and stays. The tool
+cannot see who read a project by hand or opened its author files; such reads go into `fixed-exclusions.txt`, with the
+date and what was read (r3f adds those of 2026-12-08, below).
 **Scan of 2026-12-16, 16:18 CET (r3c, the §8 step 2 command):** 3,638 PXDs excluded (19 fixed, 3,577 in run records, 600
 with RAWs in the mirror). S1-S4, R1 and R2 are in no run record and have no RAW in the mirror. **What r3c changed:**
 r3b's globs missed most selection records of other work, so its scan (14:08) counted 18,498 PXDs as run records (18,504
@@ -101,7 +112,8 @@ leaving PXDs has a manifest, run list, log or output in the scanned trees (each 
 files). For this draft:
 **R1 PXD059520 is no longer excluded** (its only other record was the PSM-v2 work's PRIDE keyword listing
 `work/scratch/wave-1216/psm-v2/a5l-search/kw/longitudinal.json`, metadata only; §11 Q6); S1-S4 and R2 pass as before.
-The 14:08 scan excluded R1; the first scan (10:31) predated that listing.
+The 14:08 scan excluded R1; the first scan (10:31) predated that listing. (R1 is spent all the same, by the reading of
+2026-12-08 below; r3f.)
 **Scan of 2026-12-16, 16:48 CET (r3d tool, same trees and a fresh mirror dump with the same 600 PXDs):** the same 3,638
 PXDs as the r3c tool on the same trees and as the 16:18 scan. r3d reclassifies 198 PRIDE file listings (83 in PSM-v2's
 `a5l-search/fcache/`, 51 in `fcache-sens-performance/`, 63 in `psm-v2/fl/`, 1 in a DirecTag provenance folder) naming
@@ -119,6 +131,27 @@ or other run records. S1-S4, R1 and R2 pass.
 | S3 | PXD068462 | Velos; *Borrelia burgdorferi* | MaxQuant `msms.txt` (4,712 PSMs) | 10 × ~0.3 GB | 8 | 64895, 138 |
 | S4 | PXD054592 | Orbitrap Elite, 0.5 Da; mouse lung | Scaffold-exported Mascot mzid + MGF | 24 × ~0.9 GB | 8 | 10088 |
 | R1, R2 | PXD059520, then PXD060631 | Velos CID; rat retina / *Fagus* | mzid + MGF / `msms.txt` | | 8 each, reserves in this order | |
+
+**r3f: the six candidates are spent** (owner rule of 2026-12-16, above). The session record of the research
+subagent that prepared draft r1 (2026-12-08, 04:45-04:50 CET; the project's Claude session store) shows that it:
+- printed, for 19 PRIDE projects, the sentences of the sample and data processing protocols that name CID, ion trap,
+  HCD, tolerances or FDR, with title, organism and instrument, and picked S1-S4, R1 and R2 from them. That is reading
+  a project's text by hand to select it; it spends all six and the 13 others it printed (PXD056779, PXD056329,
+  PXD044648, PXD061858, PXD067392, PXD058617, PXD030623, PXD050875, PXD053326, PXD075406, PXD073136, PXD055838,
+  PXD049472);
+- downloaded and read author result files: S3 PXD068462 `msms.txt` and S2 PXD059094 `msms.txt` (PSMs per RAW file,
+  fragmentation and analyser, reverse hits; the table's "4,712 PSMs") and S4 PXD054592
+  `20160429_RL_MR_120min_LC01__FR1_PBS1_LC01_.mzid.gz` (PSM count, the first results). That alone spends S2-S4;
+- fetched the PRIDE keyword search pages and the file listings of 13 projects (metadata; eligible under the rule).
+
+No RAW of these projects was fetched and no FASTag run touched them. §2's thresholds come from development data
+(#151); the files gave the table's PSM count and format checks for the readers. r3f lists the 19 projects in
+`fixed-exclusions.txt` ("read by hand 2026-12-08"), so §8 step 2 reports all six candidates as excluded, step 4 has
+no study left and stops (fewer than 3 usable studies). Still valid: the harness, the exclusion, eligibility, draw and freeze tools, the gates, thresholds and
+controls, and the development dry run (§10). Not valid: the study table above, the study rows of `planned.tsv` and the
+`--candidates` list of §8 step 2. Before a freeze a new pool is drawn by a rule that is written and committed first,
+then run unchanged on PRIDE metadata only, with §3's exclusions; nobody reads a candidate's description, protocols or
+files by hand (§11 Q8).
 
 **Eligibility, on the author files only, at the freeze** (`optins-common/eligibility.py --analyzer ITMS
 --fragmentation CID`, output `eligibility.tsv`, hashed; result tables, `parameters.txt`/`mqpar.xml` and MGFs may be
@@ -260,7 +293,9 @@ whose paths are not under `$P`, and nothing when they agree (added in r3c, after
 awk -F'\t' -v p="$P/" 'NR > 1 && (index($3, p) != 1 || index($7, p) != 1)' extension-da-stop/controls.tsv
 ```
 
-1. Owner: OK to read the candidates' author files (§11 Q1); answers to Q5, Q6 and Q7.
+1. Owner: answers to Q1 (now under the rule of 2026-12-16), Q5, Q7 and Q8 (Q6 decided 2026-12-16). Then the new pool
+   of Q8, written into §3's table, `planned.tsv` and the `--candidates` list below (r3f: the six listed there are
+   spent, and step 2 reports them as excluded).
 2. Exclusions (laptop). A study with `excluded` = 1 in `exclusions-report.tsv` is left out of `studies.tsv` in step
    4; the draw then takes the next reserve.
    ```
@@ -445,6 +480,16 @@ uniform re-search (independent of FASTag; the gates are paired on/off).
   SpectraData binds, a `.xyz` one keeps its extension) and passes; on r3d's `common.py` 194 fail.
 - `common.py` and `exclusions.py` changed hash; the dev dry runs were not rerun (§10).
 
+**r3f (2026-12-16, night): the owner's PRIDE rule** (§11 Q6, decided; no tool, threshold or gate changed):
+- §3 quotes the rule. The tool's PRIDE-metadata rule stays as it is.
+- The session record of 2026-12-08 shows that S1-S4, R1 and R2 were picked by reading their protocols by hand, and
+  that S2's and S3's `msms.txt` and one S4 mzid were read (§3 r3f). All six are spent; the study table is void until a
+  new pool is drawn (Q8). The status line of r2-r3e ("no held-out file of any kind has been fetched or opened") was
+  wrong and is corrected.
+- `fixed-exclusions.txt` adds the 19 projects whose protocols the 2026-12-08 research printed, among them the six.
+  It is an input of `exclusions.py` only, so no run changes.
+- Q1 now reads against the rule (reading author files before the freeze spends a PXD); new Q8 (the new pool).
+
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
 Purpose: prove the frozen harness end to end with the production truth readers; its numbers do not move
@@ -498,6 +543,12 @@ byte-identical to the dry run's (14:19-14:23). **Limits of this test (r3c):** th
   general rule says not to open result files of a held-out set before its freeze; this protocol's design (reviewed by
   codex and kimi in r2) needs them to decide eligibility, and they carry no FASTag outcome. **Recommended: yes, only
   through `eligibility.py` (counts per run, no peptide look-up), recorded in `eligibility.tsv`.**
+  **Since 2026-12-16 (Q6):** the owner's rule says that reading result or search files spends a PXD, so step 4 as
+  written would spend the new pool's candidates before the freeze. The question is now: (a) move step 4 (author files,
+  `eligibility.py`, `draw.py`, `runs_tsv.py`) after the tag, as part of the frozen protocol, its outputs and the
+  author files hashed in an amendment file checked by the runner, like `FROZEN-RAW.sha256`; or (b) an owner exception
+  for reads through the committed `eligibility.py` only. **Recommended: (a).** The scripts are deterministic, so
+  nothing is chosen after the tag; the cost is a new order of §8 and a new freeze-checklist test.
 - **Q2. Which binary?** **Recommended: the newest release at the freeze (1.23.2 now, or the release that ships
   `-extension_ppm_stop`), so this test and PREREG-extension-ppm-stop run on one binary.**
 - **Q3. Freeze together with PREREG-extension-ppm-stop?** The two share the harness and the node session; their pools
@@ -511,7 +562,8 @@ byte-identical to the dry run's (14:19-14:23). **Limits of this test (r3c):** th
   (3,577 PXDs in run records in the r3c scan of 16:18 CET; 18,498 in r3b's scan of 14:08, before draw orders, pools,
   PRIDE records and other harnesses' exclusion lists became selection records, §3).** Conservative: an unlisted note can
   only shrink the pool. **Recommended: keep it conservative.** In the r3c scan S1-S4, R1 and R2 pass.
-- **Q6. Does PRIDE metadata spend a PXD?** R1 PXD059520 occurs, besides selection records, only in a PRIDE keyword
+- **Q6. Does PRIDE metadata spend a PXD? Decided 2026-12-16 (owner; text and consequences at the end of this item).**
+  R1 PXD059520 occurs, besides selection records, only in a PRIDE keyword
   listing written by the PSM-v2 work at 10:35 (`work/scratch/wave-1216/psm-v2/a5l-search/kw/longitudinal.json`:
   titles, instruments, file names; no file of the project was fetched or read). r3b's scan counted it as a run record
   and excluded R1. r3c's `exclusions.py` treats every PRIDE project record or list of them as a selection record (by
@@ -523,6 +575,20 @@ byte-identical to the dry run's (14:19-14:23). **Limits of this test (r3c):** th
   should cover all three drafts and PSM-v2. **Recommended: no, PRIDE metadata does not spend a PXD (r3c's default).**
   If yes, the PRIDE-metadata rule is removed from `exclusions.py` before any freeze; then R1 is out (R2 PXD060631 is
   the only reserve) and the localization draft loses L1, L2 and NU.
+  **Decided 2026-12-16 (owner):** "Reading the fields a frozen selection rule reads (description, organism part,
+  instrument, file list) keeps a PXD eligible; reading result or search files, or browsing a project by hand (an
+  agent reading its text to develop a rule counts), spends it." Consequences for this draft (r3f):
+  - The tool's PRIDE-metadata rule stays: PRIDE project and file records and listings are selection records, as
+    recommended. Outputs of metadata screens under other names (`stage1.tsv`) stay run records for the tool (Q5).
+  - R1's case as asked no longer decides anything: the session record of 2026-12-08 shows that S1-S4, R1 and R2 were
+    picked by reading their protocols by hand and that S2's and S3's `msms.txt` and one S4 mzid were read (§3 r3f).
+    All six are spent; the study table is void.
+  - Reading by hand and reading author files leave no trace the scan can see. They are listed in
+    `fixed-exclusions.txt`; r3f adds the 19 projects of 2026-12-08.
+  - Q1 changes (above); the new pool is Q8.
+  - The localization draft (#373): its L1 and L2 are spent by the same kind of reading on 2026-12-08 (their
+    `msms.txt` rows and protocols were printed), whatever PRIDE records name them; see its §3. The PSM-v2 item's A5-L
+    Q2 has the same answer.
 - **Q7. G1 and G3 compare the flag only with greedy extension (codex finding 7, open since r2).** They pass if the
   flag merely brings back three-residue seeds: in the dry run `-extension 0` agreed more often than the stopped walk
   (best tag @1 e0 50.2 % against e6on 47.0 %; best length at e6on 3.37). The option's purpose is an extension that
@@ -530,3 +596,13 @@ byte-identical to the dry run's (14:19-14:23). **Limits of this test (r3c):** th
   option. **Recommended: keep G1 and G3 as they are and keep e0 vs e6on reported (§5.4), as PREREG-extension-ppm-stop
   Q1 does;** a gate against `-extension 0` would test whether extension is worth having on ion-trap data at all,
   which is a question about `-extension`, not about this flag.
+- **Q8 (r3f). How is the new pool drawn?** The six candidates are spent (Q6, §3 r3f). **Recommended:** a committed
+  `extension-da-stop/pride_search.py` in the form of PREREG-extension-ppm-stop's: PRIDE v3 keyword search on the
+  ion-trap instrument terms; every instrument an ion trap or an ion-trap hybrid; CID or ion trap named in the
+  metadata; a MaxQuant `msms.txt` or txt archive, or mzid with MGF, in the file list; 6-60 RAWs; newest first; four
+  studies with distinct instrument models, then two reserves. It is written and committed before it is run, run once
+  unchanged, and its output is the selection record; the rows it prints are the fields a frozen selection rule reads.
+  Nobody reads a candidate's description, protocols or files by hand. §3's exclusions apply, with the 19 projects of
+  2026-12-08 in `fixed-exclusions.txt`. If the owner counts metadata rows seen in a screening list while a rule was
+  being written as reading by hand (PREREG-extension-ppm-stop Q8), the 117 projects of the 2026-12-08 screening table
+  (ion-trap projects with result files, newest first) are spent too; the session record lists them.

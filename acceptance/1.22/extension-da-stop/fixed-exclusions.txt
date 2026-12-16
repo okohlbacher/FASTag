@@ -18,3 +18,22 @@ PXD076514  # PREREG-extension-ppm-stop S3
 PXD064734  # PREREG-extension-ppm-stop S4
 PXD074273  # PREREG-extension-ppm-stop R1
 PXD064460  # PREREG-extension-ppm-stop R2
+PXD071827  # read by hand 2026-12-08 (draft r1 research: protocol sentences printed; picked as S1); owner rule 2026-12-16
+PXD059094  # read by hand 2026-12-08 (protocol sentences; author msms.txt read: PSMs per RAW); picked as S2; owner rule 2026-12-16
+PXD068462  # read by hand 2026-12-08 (protocol sentences; author msms.txt read: PSMs per RAW); picked as S3; owner rule 2026-12-16
+PXD054592  # read by hand 2026-12-08 (protocol sentences; author mzid LC01 read); picked as S4; owner rule 2026-12-16
+PXD059520  # read by hand 2026-12-08 (protocol sentences printed; picked as R1); owner rule 2026-12-16
+PXD060631  # read by hand 2026-12-08 (protocol sentences printed; picked as R2); owner rule 2026-12-16
+PXD056779  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD056329  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD044648  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD061858  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD067392  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD058617  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD030623  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD050875  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD053326  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD075406  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD073136  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD055838  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
+PXD049472  # read by hand 2026-12-08 (protocol sentences printed in the draft r1 research); owner rule 2026-12-16
