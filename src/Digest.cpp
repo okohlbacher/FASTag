@@ -188,7 +188,9 @@ namespace FASTag::Digest
       lab_bg_c[l] += near_(cterm, mb);
     }
     // 1.17 silac2: the two routes per key, and the ends a dipeptide explains.
-    // Read only by silac2Call(); no other count depends on them.
+    // Read only by silac2Call(); no other count depends on them. Only a
+    // counter made with silac2 (FASTAG_LABEL_FORMAT=5) counts them.
+    if (s2_on_)
     {
       if (!s2_alias_)
       {

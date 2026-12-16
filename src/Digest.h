@@ -164,8 +164,10 @@ namespace FASTag::Digest
       @brief Creates an empty counter.
 
       @param[in] window Half-width w of the mass window (Da).
+      @param[in] silac2 Count the silac2 ends (s2_y, s2_b and their alias counts; FASTAG_LABEL_FORMAT=5, development
+                 only). Off (the default) add() leaves them 0 and does no work for them.
     */
-    explicit TerminusCounter(double window = 0.008) : w_(window) {}
+    explicit TerminusCounter(double window = 0.008, bool silac2 = false) : w_(window), s2_on_(silac2) {}
 
     /**
       @brief Counts one filtered b/y tag.
@@ -228,7 +230,7 @@ namespace FASTag::Digest
     /// nq the same for P2'..P4' by the P1' residue.
     std::array<std::array<std::uint64_t, NUM_AA>, NUM_AA> cq{}, nq{};
     // ---- end 1.13 digqual ----
-    // ---- 1.17 silac2: read by silac2Call() only (-label_format 2) ----
+    // ---- 1.17 silac2: read by silac2Call() only (FASTAG_LABEL_FORMAT=5); counted only by a counter made with silac2 ----
     /// Per silac2Keys() entry: tags whose C-terminal flank mass is near the
     /// key mass (s2_y, the y1-anchored route; c_near for the keys both
     /// tables hold) and whose N-terminal flank mass is near the key mass +
@@ -263,7 +265,9 @@ namespace FASTag::Digest
     void add_(double nterm, double cterm, std::string_view seq, const double* reversed_offset);
     bool near_(double v, double m) const { return v >= m - w_ && v <= m + w_; }
     double w_;
-        /// 1.17 silac2: per silac2Keys() entry the dipeptideAliases() end masses
+    /// 1.17 silac2: add() counts s2_y, s2_b and their alias counts (the constructor's silac2).
+    bool s2_on_ = false;
+    /// 1.17 silac2: per silac2Keys() entry the dipeptideAliases() end masses
     /// at w_; built on first use, shared by copies.
     std::shared_ptr<const std::array<std::vector<double>, NUM_SILAC2_KEYS>> s2_alias_;
   };

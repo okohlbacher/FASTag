@@ -386,8 +386,12 @@ namespace FASTag::SilacPairs
     std::size_t y1_both = 0;        ///< format 5: heavy-form MS2 of pairs showing both y1 ions (confirming under y1_both_confirms)
     std::size_t y1_lowres = 0;      ///< format 5: heavy-form MS2 of pairs read in an ion trap (not counted under y1_hires_only)
     std::size_t pro6 = 0;           ///< format 4, Arg6: de-duplicated pairs set apart as heavy proline (Settings::split_pro)
-    double shift_median = -1;       ///< median measured mass difference of the pairs (Da); < 0 without pairs
-    std::string shift_check;        ///< format 5 (Settings::shift_tol > 0): pass, fail (median further than shift_tol from the label), "" else
+    double shift_median = -1;       ///< median measured mass difference of the pairs (Da); < 0 without pairs. Arg6: of every
+                                    ///< Arg6-window pair, heavy-proline pairs (pro6) included (format 3's measure; the median guard)
+    double pairs_shift_median = -1; ///< format 5: the median of the pairs counted in @c pairs only (Arg6: pro6 left out; the
+                                    ///< other labels: shift_median); < 0 without a measured shift. The shift check reads it
+    std::string shift_check;        ///< format 5 (Settings::shift_tol > 0): pass, fail (pairs_shift_median further than shift_tol
+                                    ///< from the label), "" else
     // format 4, the MS1 check of a heavy-only (tag-end) call: de-duplicated features whose MS2 has a tag ending in
     // the label's heavy residue, and how many of them show MS1 support.
     std::size_t he_features = 0;    ///< heavy-end features

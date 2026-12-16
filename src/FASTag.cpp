@@ -4316,7 +4316,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::vector<std::pair<double, size_t>> s3_ms1;
   };
   std::vector<PerThread> per_thread(static_cast<size_t>(std::max(1, omp_get_max_threads())));
-  for (PerThread& q : per_thread) q.digest = FASTag::Digest::TerminusCounter(digest_settings.window);
+  // The silac2 ends are counted only under FASTAG_LABEL_FORMAT=5 (silac3_on); otherwise add() does no work for them.
+  for (PerThread& q : per_thread) q.digest = FASTag::Digest::TerminusCounter(digest_settings.window, silac3_on);
   // 1.12 D #3g: -alkylation_out's Cys forms and settings; placements are
   // read for every tag only when another reader needs them all.
   const bool place_every = recon_on || handoff_on || delta_on;

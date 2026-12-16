@@ -50,7 +50,7 @@ static constexpr double FAR = 900.0;  // a flank mass that matches no key
 /// (nterm = residue + H2O) per silac2 key, each a tag of its own.
 static D::TerminusCounter table(const std::map<std::string, int>& y, const std::map<std::string, int>& b = {})
 {
-  D::TerminusCounter tc;
+  D::TerminusCounter tc(0.008, true);
   for (const auto& [k, n] : y)
     for (int i = 0; i < n; ++i) tc.add(FAR, mass(k.c_str()), "GSG");
   for (const auto& [k, n] : b)
@@ -134,16 +134,32 @@ int main()
     m.merge(tc);
     check(m.s2_y[K] == 8 && m.s2_b[K] == 11 && m.s2_b[R10] == 3 && m.s2_b_alias[R10] == 3, "rule 1: merge");
     // a c/z-dot read: the b route takes the series' reversed-read offset
-    D::TerminusCounter cz;
+    D::TerminusCounter cz(0.008, true);
     cz.add(mass("K+8") - 15.0347, FAR, "GSG", -15.0347);
     check(cz.s2_b[K8] == 1 && cz.s2_y[K8] == 0, "rule 1: b route at the c/z-dot offset");
+    // a counter made without silac2 (no FASTAG_LABEL_FORMAT=5) counts no silac2 end; every other count is the same
+    D::TerminusCounter off;
+    for (int i = 0; i < 7; ++i) off.add(FAR, mass("K"), "GSG");
+    for (int i = 0; i < 11; ++i) off.add(mass("K") + D::H2O_MASS, FAR, "GSG");
+    for (int i = 0; i < 2; ++i) off.add(mass("R+10") + D::H2O_MASS, FAR, "GSG");
+    D::TerminusCounter on(0.008, true);
+    for (int i = 0; i < 7; ++i) on.add(FAR, mass("K"), "GSG");
+    for (int i = 0; i < 11; ++i) on.add(mass("K") + D::H2O_MASS, FAR, "GSG");
+    for (int i = 0; i < 2; ++i) on.add(mass("R+10") + D::H2O_MASS, FAR, "GSG");
+    bool zero = true;
+    for (std::size_t k = 0; k < D::NUM_SILAC2_KEYS; ++k)
+      zero = zero && off.s2_y[k] == 0 && off.s2_b[k] == 0 && off.s2_y_alias[k] == 0 && off.s2_b_alias[k] == 0;
+    check(zero && on.s2_y[K] == 7 && on.s2_b[K] == 11 && on.s2_b[R10] == 2, "rule 1: silac2 ends only in a silac2 counter");
+    check(off.tags == on.tags && off.c_near == on.c_near && off.n_h2o == on.n_h2o && off.n_near == on.n_near &&
+              off.lab_n == on.lab_n && off.lab_c == on.lab_c && off.cpos == on.cpos && off.npos == on.npos,
+          "rule 1: the silac2 flag changes no other count");
   }
 
   // ---- rule 2: dipeptide aliases; Arg10 on the y route alone
   {
     // peptide N-termini A+L (b2 = 184.1212 Da) land on the b route of R+10;
     // G+F N-termini on that of W; an AL b2 read as y1 on the y route of R+10
-    D::TerminusCounter tc;
+    D::TerminusCounter tc(0.008, true);
     for (int i = 0; i < 40; ++i) tc.add(A + L, FAR, "VDW");
     for (int i = 0; i < 6; ++i) tc.add(G + F, FAR, "SSK");
     for (int i = 0; i < 4; ++i) tc.add(FAR, A + L - D::H2O_MASS, "SSK");

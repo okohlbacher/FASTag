@@ -319,6 +319,28 @@ int main()
       const SP::Call c = SP::summarise(ev, s4, nullptr);
       check(c.labels[1].pro6 == 60 && c.labels[1].pairs == 40, "60 pro6, 40 Arg6 pairs");
       check(c.labels[1].call == "not_assessable" && c.labels[1].reason == "pro_conversion", "median guard: Arg6 not assessable");
+      // format 5: the shift check reads the 40 Arg6 pairs' median (6.0200), not the window's (6.0140, heavy proline
+      // included), so it passes and the median guard is still reached
+      SP::Settings s5 = s4;
+      SP::setV6(s5);
+      const SP::Call c5 = SP::summarise(ev, s5, nullptr);
+      check(std::fabs(c5.labels[1].shift_median - 6.0140) < 1e-9 && std::fabs(c5.labels[1].pairs_shift_median - 6.0200) < 1e-9,
+            "format 5: the window median 6.0140, the Arg6 pairs' median 6.0200");
+      check(c5.labels[1].shift_check == "pass" && c5.labels[1].call == "not_assessable" && c5.labels[1].reason == "pro_conversion",
+            "format 5: Arg6 pairs at 6.0200 pass the shift check; the median guard makes Arg6 not assessable");
+      // with no heavy proline in the window the two medians agree
+      std::vector<SP::Evaluated> ev40(ev.begin() + 60, ev.end());
+      const SP::Call c40 = SP::summarise(ev40, s5, nullptr);
+      check(c40.labels[1].pro6 == 0 && c40.labels[1].shift_median == c40.labels[1].pairs_shift_median &&
+                c40.labels[1].shift_check == "pass" && c40.labels[1].call == "present",
+            "format 5: 40 Arg6 pairs alone: present");
+      // a true Arg6 culture next to Arg10 (triple SILAC): the heavy-proline pairs do not pull the Arg6 pairs' shift check
+      std::vector<SP::Evaluated> ev3 = ev;
+      for (int i = 0; i < 60; ++i) ev3[static_cast<std::size_t>(i)].matches[0].measured = 6.0138;
+      for (int i = 60; i < 100; ++i) ev3[static_cast<std::size_t>(i)].matches[0].measured = 6.0201;
+      const SP::Call c3p = SP::summarise(ev3, s5, nullptr);
+      check(c3p.labels[1].shift_check == "pass" && std::fabs(c3p.labels[1].pairs_shift_median - 6.0201) < 1e-9,
+            "format 5: triple SILAC, the Arg6 pairs' median passes");
     }
   }
 
@@ -518,6 +540,23 @@ int main()
         check(v6.labels[3].y1_both == 40 && v6.labels[3].y1_contradict == 20 && v6.labels[3].y1_check == "pass" &&
                   v6.labels[3].call == "present",
               "format 5: both y1 ions confirm (40 of 60)");
+        // the y1_check row counts what the check counted: format 5 the 60 MS2 (40 with both y1 ions), format 4 the 20
+        SP::Call c6 = v6;
+        c6.format = 5;
+        const auto r6 = SP::rows(c6, s6);
+        auto row = [](const std::vector<D::Row>& rs, const std::string& key) {
+          for (const D::Row& r : rs)
+            if (r.section == "ms1pair" && r.key == key) return r;
+          return D::Row{};
+        };
+        const D::Row y6 = row(r6, "Arg10.y1_check");
+        check(y6.value == "pass" && y6.n == "60" && y6.description.find("40 of 60") != std::string::npos,
+              "format-5 y1_check row: n 60, 40 of 60 confirm (" + y6.n + ": " + y6.description + ")");
+        SP::Call c4 = v5;
+        c4.format = 4;
+        const D::Row y4 = row(SP::rows(c4, sc), "Arg10.y1_check");
+        check(y4.value == "fail" && y4.n == "20" && y4.description == "Fewer than 0.5 of them show the heavy y1: the heavy forms are not Arg10-labelled.",
+              "format-4 y1_check row unchanged: n 20 (" + y4.n + ": " + y4.description + ")");
       }
       {
         // (b) the shift check: median 10.0083 passes, 10.0123 (4 mDa off) fails, no measured shift is not checked

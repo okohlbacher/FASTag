@@ -574,7 +574,7 @@ namespace FASTag::SilacPairs
       L.name = labels()[static_cast<std::size_t>(l)].name;
       const char res = labels()[static_cast<std::size_t>(l)].residue;
       double decoy_sum = 0, decoy_sum2 = 0, hsum = 0, tsum = 0;
-      std::vector<double> measured;
+      std::vector<double> measured, measured_pairs;  // every Arg6-window pair (pro6 included); the pairs of L.pairs only
       for (int n = 1; n <= MAX_N; ++n)
         for (int kind = 0; kind < NUM_KINDS; ++kind)
         {
@@ -624,7 +624,11 @@ namespace FASTag::SilacPairs
             if (rep[i] != i) continue;
             ++cnt;
             if (kind != 0 || n != 1) continue;
-            if (ms[i]->measured > 0) measured.push_back(ms[i]->measured);
+            if (ms[i]->measured > 0)
+            {
+              measured.push_back(ms[i]->measured);
+              measured_pairs.push_back(ms[i]->measured);
+            }
             hsum += ms[i]->heavy;
             tsum += ms[i]->heavy + ms[i]->light;
             if (heavy_seen[i]) ++L.pairs_heavy_prec;
@@ -643,12 +647,14 @@ namespace FASTag::SilacPairs
         }
       L.decoys = decoy_sum / 2.0;
       L.decoys_n2 = decoy_sum2 / 2.0;
-      if (!measured.empty())
-      {
-        std::sort(measured.begin(), measured.end());
-        const std::size_t h = measured.size() / 2;
-        L.shift_median = measured.size() % 2 ? measured[h] : (measured[h - 1] + measured[h]) / 2.0;
-      }
+      auto median = [](std::vector<double>& v) {
+        if (v.empty()) return -1.0;
+        std::sort(v.begin(), v.end());
+        const std::size_t h = v.size() / 2;
+        return v.size() % 2 ? v[h] : (v[h - 1] + v[h]) / 2.0;
+      };
+      L.shift_median = median(measured);
+      L.pairs_shift_median = median(measured_pairs);
       // y1 of the heavy-form MS2 (every such MS2, not de-duplicated).
       {
         // bit of the light and heavy y1 of label l: K 0, Lys4 1, Lys8 2, R 3, Arg6 4, Arg10 5
@@ -680,9 +686,11 @@ namespace FASTag::SilacPairs
         L.ci = Digest::wilson(L.pairs, c.features);
       }
       L.heavy_fraction = tsum > 0 ? hsum / tsum : -1.0;
-      // Format 5 (b): the pairs' median measured shift against the label's exact mass.
-      if (s.shift_tol > 0 && L.shift_median > 0)
-        L.shift_check = std::fabs(L.shift_median - labels()[static_cast<std::size_t>(l)].delta) <= s.shift_tol ? "pass" : "fail";
+      // Format 5 (b): the median measured shift of the pairs the call counts (L.pairs; Arg6: heavy-proline pairs left
+      // out, so the pro_conversion guard below still reads its own median) against the label's exact mass.
+      if (s.shift_tol > 0 && L.pairs_shift_median > 0)
+        L.shift_check =
+            std::fabs(L.pairs_shift_median - labels()[static_cast<std::size_t>(l)].delta) <= s.shift_tol ? "pass" : "fail";
       // Format 4: the MS1 check of a heavy-only call. The de-duplicated features whose MS2 has a tag ending in the
       // label's heavy residue; per feature (any of its duplicates): a light partner at the label shift (the
       // precursor the heavy form), or at a decoy shift; an enrichment peak one spacing below the monoisotopic peak,
@@ -906,11 +914,18 @@ namespace FASTag::SilacPairs
       add("ms1pair", L.name + ".y1_confirm", u(L.y1_confirm), u(L.y1_confirm + L.y1_contradict),
           u(L.y1_confirm) + " MS2 of the heavy form of a pair show the heavy y1 and not the light one; " + u(L.y1_contradict) +
               " show the light y1 and not the heavy one.");
-      add("ms1pair", L.name + ".y1_check", L.y1_check.empty() ? "-" : L.y1_check, u(L.y1_confirm + L.y1_contradict),
-          L.y1_check == "few"    ? "Fewer than " + u(s.y1_min) + " heavy-form MS2 show one of the two y1 ions: not checked."
-          : L.y1_check == "pass" ? "At least " + g(s.y1_confirm_min) + " of them show the heavy y1."
-          : L.y1_check == "fail" ? "Fewer than " + g(s.y1_confirm_min) + " of them show the heavy y1: the heavy forms are not " + L.name + "-labelled."
-                                 : "Not checked.");
+      {
+        // the MS2 the check counts: format 5 (y1_both_confirms) adds those with both y1 ions, as confirming
+        const std::size_t y1_conf = L.y1_confirm + (s.y1_both_confirms ? L.y1_both : 0), y1_n = y1_conf + L.y1_contradict;
+        const std::string of = s.y1_both_confirms ? " (alone or with the light y1: " + u(y1_conf) + " of " + u(y1_n) + ")" : "";
+        add("ms1pair", L.name + ".y1_check", L.y1_check.empty() ? "-" : L.y1_check, u(y1_n),
+            L.y1_check == "few"    ? "Fewer than " + u(s.y1_min) + " heavy-form MS2 show " +
+                                         (s.y1_both_confirms ? "a y1 ion" : "one of the two y1 ions") + ": not checked."
+            : L.y1_check == "pass" ? "At least " + g(s.y1_confirm_min) + " of them show the heavy y1" + of + "."
+            : L.y1_check == "fail" ? "Fewer than " + g(s.y1_confirm_min) + " of them show the heavy y1" + of + ": the heavy forms are not " +
+                                         L.name + "-labelled."
+                                   : "Not checked.");
+      }
       if (c.format >= 5)
       {
         add("ms1pair", L.name + ".y1_both", u(L.y1_both), u(L.y1_confirm + L.y1_contradict + L.y1_both),
@@ -919,11 +934,16 @@ namespace FASTag::SilacPairs
         add("ms1pair", L.name + ".y1_low_res", u(L.y1_lowres), "-",
             u(L.y1_lowres) + " MS2 of the heavy form were read in an ion trap" +
                 (s.y1_hires_only ? std::string(" and do not vote (a 20 ppm y1 there is chance).") : std::string(".")));
+        const std::string pro = L.name == "Arg6" && s.split_pro ? " (heavy-proline pairs left out)" : "";
+        add("ms1pair", L.name + ".pairs_shift_median", L.pairs_shift_median > 0 ? num(L.pairs_shift_median) : "-", u(L.pairs),
+            L.pairs_shift_median > 0 ? "The measured mass difference of the " + u(L.pairs) + " pairs" + pro + " has a median of " +
+                                           g(L.pairs_shift_median, 7) + " Da; the shift check reads it."
+                                     : "No pair has a measured shift.");
         add("ms1pair", L.name + ".shift_check", L.shift_check.empty() ? "-" : L.shift_check, u(L.pairs),
-            L.shift_check == "pass"   ? "The median shift lies within " + g(s.shift_tol) + " Da of " + g(lab.delta, 7) + " Da."
-            : L.shift_check == "fail" ? "The median shift lies further than " + g(s.shift_tol) + " Da from " + g(lab.delta, 7) +
-                                            " Da: the pairs are not " + L.name + "."
-                                      : "Not checked (no pair).");
+            L.shift_check == "pass"   ? "The pairs' median shift" + pro + " lies within " + g(s.shift_tol) + " Da of " + g(lab.delta, 7) + " Da."
+            : L.shift_check == "fail" ? "The pairs' median shift" + pro + " lies further than " + g(s.shift_tol) + " Da from " +
+                                            g(lab.delta, 7) + " Da: the pairs are not " + L.name + "."
+                                      : "Not checked (no pair with a measured shift).");
       }
       if (c.format >= 4 && s.heavy_ms1)
       {

@@ -42,12 +42,21 @@ def wilson(k, n):
 
 
 def report(path):
+    """(section, key) -> value; (section, key, "n") -> the n column."""
     out = {}
     if path and os.path.exists(path):
         with open(path) as f:
             for r in csv.DictReader(f, delimiter="\t"):
                 out[(r["section"], r["key"])] = r["value"]
+                out[(r["section"], r["key"], "n")] = r["n"]
     return out
+
+
+def y1_contradict(rp, L):
+    """The heavy-form MS2 showing the light y1 only: the report has no row of its own; the <L>.y1_confirm row's n is
+    confirm + contradict."""
+    v, n = rp.get(("ms1pair", f"{L}.y1_confirm"), ""), rp.get(("ms1pair", f"{L}.y1_confirm", "n"), "")
+    return str(int(n) - int(v)) if v.isdigit() and n.isdigit() else ""
 
 
 def main():
@@ -92,10 +101,11 @@ def main():
                             v3_status=v3_status, v3_silac=v3_silac,
                             v3_reason=rp.get((sec, "reason"), "task_failed" if not ok_task else ""),
                             **{f"y1c_{L}": rp.get(("ms1pair", f"{L}.y1_confirm"), "") for L in LABELS},
-                            **{f"y1x_{L}": rp.get(("ms1pair", f"{L}.y1_contradict"), "") for L in LABELS},
+                            **{f"y1x_{L}": y1_contradict(rp, L) for L in LABELS},
                             **{f"y1b_{L}": rp.get(("ms1pair", f"{L}.y1_both"), "") for L in LABELS},
                             **{f"y1lr_{L}": rp.get(("ms1pair", f"{L}.y1_low_res"), "") for L in LABELS},
                             **{f"shiftck_{L}": rp.get(("ms1pair", f"{L}.shift_check"), "") for L in LABELS},
+                            **{f"pshift_{L}": rp.get(("ms1pair", f"{L}.pairs_shift_median"), "") for L in LABELS},
                             v1_label=rp.get(("label_call", "label"), ""), v1_silac=v1_silac,
                             labelled=labelled, light_only=light_only, v3_ok=v3_ok, v1_ok=v1_ok,
                             v3_false=v3_false, v1_false=v1_false))
