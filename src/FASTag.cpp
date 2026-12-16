@@ -2728,16 +2728,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // The reader by index is not destroyed when main_() returns: it is kept to the end of the process, which follows
   // at once (main() commits the outputs and returns). Destroying it frees its metadata map, the readers of every
   // thread and the decoded row groups, block by block on one thread, after every output was written and before
-  // main() commits them: 0.7-1.2 s on PXD047793's 3.1 M spectra and 0.05-0.16 s on PXD064064's 166,697 (kim,
-  // 1.23.1, FASTAG_TIMING teardown, against 0.02-0.13 s on the same run's mzML). The system takes the memory back
-  // when the process ends. Only the reader by index: it has no thread of its own (the stream's reader thread is
-  // joined by its destructor), and nothing in main() uses it.
+  // main() commits them. FASTAG_TIMING teardown on kim (2026-12-16, 1.23.2's source, medians at 16-128 threads):
+  // 0.65-1.15 s on PXD047793 (3.1 M MS2 spectra) and 0.07-0.08 s on PXD064064 (166,697 spectra), against
+  // 0.02-0.04 s on PXD064064's mzML. The system takes the memory back when the process ends. Nothing in main() uses
+  // the reader.
+  // Only the reader by index, and only when its archive has a spectrum. The stream is destroyed as before: its
+  // destructor joins its reader thread. OnDiscMzPeakExperiment::openFile() starts a read of the spectrum extras on a
+  // thread of its own (std::async) that can outlast the open, and the archive's shared state waits for it when it is
+  // destroyed. MzPeakRandomAccess's constructor then reads the metadata of the first spectra (up to 64): the first
+  // of them waits for that read and takes its result, even a failed one. So when the archive has a spectrum, that
+  // thread is done before main_() returns, and keeping the reader skips no wait.
   struct KeepToExit
   {
     std::unique_ptr<FASTag::MzPeakInput>& in;
     ~KeepToExit()
     {
-      if (in && std::strcmp(in->name(), "random") == 0) g_mzpeak_kept_to_exit = in.release();
+      if (in && std::strcmp(in->name(), "random") == 0 && in->size() > 0) g_mzpeak_kept_to_exit = in.release();
     }
   } keep_mzs_to_exit{mzs};
   bool mzpeak_random = false;
