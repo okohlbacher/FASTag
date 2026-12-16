@@ -6,7 +6,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
 import { clearRing, recent } from '../feedback/consoleRing'
-import { click, pickSingle, renderApp, runButton, runHeld, showStep } from '../testing/render'
+import { click, currentStep, goTo, pickSingle, renderApp, runButton, runHeld, showStep } from '../testing/render'
 
 /// The path checks answered so far (each list of paths asked), with the
 /// files @p gone reports as not there.
@@ -88,6 +88,35 @@ describe('the spectra file is checked before Run', () => {
     await focusThenClickRun(answered)
     await waitFor(() => expect(screen.getByText(/\/d\/run01\.mzML is not there \(moved or deleted\?\)/)).toBeDefined())
     expect(mock.runCalls).toHaveLength(0)
+  })
+
+  // Review of PR 384: an action that runs again from Results (an Overview
+  // tile's, Re-run to add Residue conf.) is held as Run is; it says why in
+  // Setup instead of doing nothing on Results.
+  it('a re-run from Results held by an input not found says why in Setup, with the focus on it, and runs nothing', async () => {
+    const mock = installMockBridge()
+    let gone: string | null = null
+    countPathAnswers(mock, () => gone)
+    await renderApp(mock)
+    await pickSingle(mock, '/d/run01.mzML')
+    await click(runButton())
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    await goTo('results')
+    const again = await screen.findByRole('button', { name: 'Re-run to add Residue conf. (%)' })
+    // The file moved away; the app learns it when the window gets the focus.
+    gone = '/d/run01.mzML'
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(document.querySelector('#run-preflight')?.textContent).toContain('Not found: /d/run01.mzML'))
+    expect(again.hasAttribute('disabled')).toBe(false)
+    clearRing()
+    await click(again)
+    await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
+    expect(mock.runCalls).toHaveLength(1)
+    expect(document.querySelector<HTMLElement>('.view[data-view="setup"]')!.hidden).toBe(false)
+    expect(currentStep()).toBe(2)
+    expect(document.activeElement?.id).toBe('run-preflight')
+    expect(recent().map((e) => e.text)).toEqual(['Re-run to add Residue conf. (%) click did nothing: Not found: /d/run01.mzML. Choose it again in Inputs.'])
   })
 
   it('a held Run says why in its tooltip, moves focus to the reason and logs the click for a feedback report', async () => {

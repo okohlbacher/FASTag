@@ -604,15 +604,13 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   async function overviewAction(a: TileAction): Promise<void> {
     // Not over a value the CLI would refuse, a file not found or a check
     // that holds Run: Run is held for them too (review round 1). Never
-    // silently (D. Tabb, 2026-12-16): the log says why, and a held check is
-    // shown.
+    // silently (D. Tabb, 2026-12-16; review of PR 384): the log says why,
+    // and Setup shows the reason, with the focus on it. While a run goes the
+    // actions are disabled, and the run status pill says why.
     if (busy || run.rerunChecking || blocked || notFound.length > 0 || inspector.held) {
-      deadClick(a.label, runHold?.text ?? 'a run is starting or going')
-      if (inspector.held && !busy) {
-        setView('setup')
-        session.setStep(2)
-        focusHeldCheck()
-      }
+      const hold = runHold ?? { text: 'A run is starting or going.', kind: 'busy' as const }
+      deadClick(a.label, hold.text)
+      showHold(hold)
       return
     }
     let set: Record<string, ParamValue>
@@ -629,6 +627,28 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     )
     session.setValues((v) => ({ ...v, ...over }))
     await run.runWith(over)
+  }
+
+  // Setup at the step that clears what holds a run, with the focus on the
+  // line that says why, as a click on a held Run moves it (RunBar): an
+  // Overview action asked from Results.
+  function showHold(hold: RunHold): void {
+    if (hold.kind === 'busy' || hold.kind === 'done') return
+    setView('setup')
+    if (hold.kind === 'checks') {
+      session.setStep(2)
+      focusHeldCheck()
+      return
+    }
+    const first = Object.keys(session.invalid)[0] ?? refused.find((c) => c.params.length > 0)?.params[0]
+    const st = hold.kind === 'fix' && first ? stepOfParam(first, session.task ? (taskById(session.task) ?? null) : null, values) : hold.kind === 'out' ? 4 : null
+    session.setStep(st ?? (session.step >= 2 ? session.step : 2))
+    const at = { note: '#run-hold', fix: '#run-preflight', missing: '.runbar .still-missing, #run-hold', out: '#run-output-required' }[hold.kind]
+    focusLater(() => {
+      const el = document.querySelector<HTMLElement>(at)
+      if (el && !el.hasAttribute('tabindex')) el.tabIndex = -1
+      return el
+    })
   }
 
   // Not behind a batch queue, nor in Batch mode with an empty queue: the
@@ -1357,7 +1377,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                   run.results?.input && run.results.input === input && run.shownRerunnable && jobs.length === 0 && bin?.ok && !sentColumn(shown?.params, 'res_conf')
                     ? {
                         run: () => void overviewAction({ kind: 'enable', label: 'Re-run to add Residue conf. (%)', values: { columns: withColumn(values['columns'], 'res_conf') } }),
-                        disabled: busy || !!blocked
+                        disabled: busy
                       }
                     : null
                 }
@@ -1366,7 +1386,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                   shown && overview && !overview.locked && bin?.ok
                     ? (() => {
                         const a = reconRerun(shown.params)
-                        return { label: a.label, run: () => void overviewAction(a), disabled: busy || !!blocked }
+                        return { label: a.label, run: () => void overviewAction(a), disabled: busy }
                       })()
                     : null
                 }
@@ -1375,7 +1395,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                   shown && overview && !overview.locked && bin?.ok
                     ? (() => {
                         const a = reconExtend(shown.params)
-                        return a ? { label: a.label, run: () => void overviewAction(a), disabled: busy || !!blocked } : null
+                        return a ? { label: a.label, run: () => void overviewAction(a), disabled: busy } : null
                       })()
                     : null
                 }

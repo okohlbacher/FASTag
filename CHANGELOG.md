@@ -17,8 +17,8 @@
 - **Run never ignores a click.** Run no longer waits for the check of the files on disk that runs when the window
   gets the focus back (a run looks for its files as it starts). A held Run, and a batch's Run n files and Retry
   failed, take the click: the tooltip and a line in the bar say why, and focus moves there (to the red flag on
-  Inputs). Every Run click, shortcut or Overview action that did nothing is logged with its reason for feedback
-  reports.
+  Inputs). A held Overview action, or Re-run to add Residue conf., opens Setup at the reason. Every Run click,
+  shortcut or Overview action that did nothing is logged with its reason for feedback reports.
 - **The overwrite question names the earlier run** that wrote each file (when, on which input, which workflow), says
   that its other files stay but no longer match, and offers **Run under a new name** (`<run>.<workflow>`, the first
   free name).
