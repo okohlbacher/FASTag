@@ -30,10 +30,11 @@
 #       census and a list of "identified" scans: the rates are those of the
 #       list, the estimate follows them; refusals (no match, too few spectra)
 #       (skipped without python3)
-#   (m) qc_version 6, the tag descriptors: best_tag_length_q1/_median/_q3 are the
-#       R type 7 quartiles of the census best_len over the MS2 with best_evalue
-#       <= 0.01; tag_end_kr_share is the -digest_out share.kr of the same run
-#       (ppm), n/a on a Da run and when most tags are Da-tagged (ion trap)
+#   (m) qc_version 6, tag_end_kr_share: the row after cycle_time_median_ms1
+#       (the last row without -qc_psm_calibration; the PSM estimate rows of (j)
+#       follow it); the -digest_out share.kr of the same run to four decimals,
+#       with its n (ppm); n/a on a Da run and when most tags are Da-tagged
+#       (ion trap)
 #   (h) run metadata: the fixture's instrument model, serial number
 #       (MS:1000529) and run startTimeStamp; MGF: all three n/a
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -137,24 +138,10 @@ run "$TMP/sp" -in "$SYN" -out "$TMP/sp.tsv" -fragment_tolerance 10 -fragment_tol
 qcd "$TMP/sqcp.tsv" reporter_family_evidence | grep -q "too few tag ends" \
   || fail "(i) ppm run: $(qcd "$TMP/sqcp.tsv" reporter_family_evidence)"
 
-# ---- (m) qc_version 6: the tag descriptors ------------------------------------------
-# The quartiles of the census best_len (MS2 with best_evalue <= 0.01), R type 7, from the census of (d).
-read -r q1 q2 q3 nt < <(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "best_evalue") e = i; if ($i == "best_len") l = i }; next }
-  { sub(/\r$/, "") } $e != "" && $e + 0 <= 0.01 { v[++n] = $l + 0 }
-  function q(p,   h, lo) { h = (n - 1) * p; lo = int(h); return lo + 1 < n ? v[lo + 1] + (h - lo) * (v[lo + 2] - v[lo + 1]) : v[lo + 1] }
-  END { for (i = 2; i <= n; ++i) { x = v[i]; for (j = i - 1; j >= 1 && v[j] > x; --j) v[j + 1] = v[j]; v[j + 1] = x }
-        printf "%.10g %.10g %.10g %d\n", q(0.25), q(0.5), q(0.75), n }' "$TMP/on/c.census.tsv")
-[ "$nt" -gt 3 ] || fail "(m) too few tagged MS2 in the census ($nt)"
-for kq in "best_tag_length_q1 $q1" "best_tag_length_median $q2" "best_tag_length_q3 $q3"; do
-  set -- $kq
-  awk -v g="$(qcv "$TMP/on/qc.tsv" "$1")" -v w="$2" 'BEGIN { exit !(g != "n/a" && g + 0 == w + 0) }' \
-    || fail "(m) $1 $(qcv "$TMP/on/qc.tsv" "$1") != census $2"
-done
-[ "$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "best_tag_length_median" { print $4 }' "$TMP/on/qc.tsv")" = "$nt" ] \
-  || fail "(m) best_tag_length_median n is not the tagged MS2 ($nt)"
-# The last four rows, in order.
-[ "$(tail -n 4 "$TMP/on/qc.tsv" | tr -d '\r' | cut -f2 | tr '\n' ' ')" = "best_tag_length_q1 best_tag_length_median best_tag_length_q3 tag_end_kr_share " ] \
-  || fail "(m) the qc_version 6 rows do not end the report"
+# ---- (m) qc_version 6: the tag-end K/R share --------------------------------------
+# One row after the run-level rows; without -qc_psm_calibration it ends the report ((j) checks the PSM rows follow it).
+[ "$(tail -n 2 "$TMP/on/qc.tsv" | tr -d '\r' | cut -f2 | tr '\n' ' ')" = "cycle_time_median_ms1 tag_end_kr_share " ] \
+  || fail "(m) tag_end_kr_share does not follow cycle_time_median_ms1 at the end of the report"
 # K/R share: n/a on the Da run, with the reason.
 [ "$(qcv "$TMP/on/qc.tsv" tag_end_kr_share)" = "n/a" ] && qcd "$TMP/on/qc.tsv" tag_end_kr_share | grep -q "fragment tolerance is in Da" \
   || fail "(m) Da run: tag_end_kr_share $(qcv "$TMP/on/qc.tsv" tag_end_kr_share)"
@@ -162,18 +149,22 @@ done
 run "$TMP/on/kd" -in "$IN" -out "$TMP/on/kd.tsv" -threads 2 -qc_out "$TMP/on/qckd.tsv"
 qcd "$TMP/on/qckd.tsv" tag_end_kr_share | grep -q "tagged at a Da tolerance" \
   || fail "(m) ion trap: $(qcv "$TMP/on/qckd.tsv" tag_end_kr_share) $(qcd "$TMP/on/qckd.tsv" tag_end_kr_share)"
-# ppm on every MS2 (-uniform_tolerance): the value and n are -digest_out's share.kr, and the report adds nothing else.
+# ppm on every MS2 (-uniform_tolerance): the value is -digest_out's share.kr with four decimals (like the other
+# shares of the report), and n is its n.
 for k in "fix -uniform_tolerance" "syn"; do
   set -- $k
   if [ "$1" = fix ]; then src="$IN"; else src="$SYN"; fi
   run "$TMP/on/k$1" -in "$src" -out "$TMP/on/k$1.tsv" -fragment_tolerance 10 -fragment_tolerance_unit ppm ${2:-} -threads 2 \
     -qc_out "$TMP/on/qck$1.tsv" -digest_out "$TMP/on/dk$1.tsv"
-  dv=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "share" && $2 == "kr" { print $3 "|" $4 }' "$TMP/on/dk$1.tsv")
-  qv="$(qcv "$TMP/on/qck$1.tsv" tag_end_kr_share)|$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "tag_end_kr_share" { print $4 }' "$TMP/on/qck$1.tsv")"
-  if [ "${dv%%|*}" = "-" ]; then
-    [ "$qv" = "n/a|0" ] || fail "(m) $1: no tag end matches, but tag_end_kr_share $qv"
+  read -r dv dn < <(awk -F'\t' '{ sub(/\r$/, "") } $1 == "share" && $2 == "kr" { print $3, $4 }' "$TMP/on/dk$1.tsv")
+  qv=$(qcv "$TMP/on/qck$1.tsv" tag_end_kr_share)
+  qn=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "tag_end_kr_share" { print $4 }' "$TMP/on/qck$1.tsv")
+  if [ "$dv" = "-" ]; then
+    [ "$qv|$qn" = "n/a|0" ] || fail "(m) $1: no tag end matches, but tag_end_kr_share $qv|$qn"
   else
-    [ "$qv" = "$dv" ] || fail "(m) $1: tag_end_kr_share $qv != -digest_out share.kr $dv"
+    [ "$qn" = "$dn" ] || fail "(m) $1: tag_end_kr_share n $qn != -digest_out share.kr n $dn"
+    [ "$(awk -v d="$dv" 'BEGIN { printf "%.4f", d }')" = "$qv" ] \
+      || fail "(m) $1: tag_end_kr_share $qv != -digest_out share.kr $dv to four decimals"
     kr_seen=1
   fi
 done
@@ -201,6 +192,9 @@ cmp -s "$TMP/on/tags.tsv" "$TMP/on/psm.tsv" || fail "(j) the tag TSV changes wit
 keys=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 ~ /^psm_estimate/ { printf "%s ", $2 }' "$TMP/on/qcpsm.tsv")
 [ "$keys" = "psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated " ] \
   || fail "(j) rows: $keys"
+# The optional rows come last, after the qc_version 6 row (tag_end_kr_share).
+[ "$(tail -n 8 "$TMP/on/qcpsm.tsv" | tr -d '\r' | cut -f2 | tr '\n' ' ')" = "tag_end_kr_share $keys" ] \
+  || fail "(j) the PSM estimate rows do not follow tag_end_kr_share at the end of the report"
 [ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_class)" = ITMS ] || fail "(j) class $(qcv "$TMP/on/qcpsm.tsv" psm_estimate_class)"
 [ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_validated)" = 0 ] || fail "(j) validated"
 [ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_calibration)" = test-v1 ] || fail "(j) calibration version"

@@ -32,9 +32,8 @@
 //               one, and a binned cosine >= 0.8 over >= 6 shared fragment bins
 //               after the reporter, immonium and precursor peaks are removed;
 //               and a tag-driven variant (same best tag instead of the cosine).
-//   tag descriptors (qc_version 6, TSV only: no PSI-MS term) the quartiles of
-//               the best tag's length over the MS2 with a tag at E <= 0.01,
-//               and the K/R share of the tag ends that match a residue (the
+//   tag-end K/R share (qc_version 6, TSV only: no PSI-MS term) the share of
+//               the tag ends that match a residue that are K or R (the
 //               -digest_out share.kr), a tag-based cleavage specificity.
 //
 // Every field a metric reads is in ScanFacts (counts, resolution stated,
@@ -90,9 +89,8 @@ namespace FASTag::RunQC
   ///    ms2_rate, empty_ms2, peak_density_median_ms2,
   ///    injection_time_median_ms1/_ms2 and cycle_time_median_ms1 (1.18).
   ///    The PSM estimate's rows (-qc_psm_calibration) follow them; being optional, they do not count.
-  /// 6: tag descriptors after the run-level rows, TSV only (no PSI-MS term yet):
-  ///    best_tag_length_q1, best_tag_length_median, best_tag_length_q3 and
-  ///    tag_end_kr_share (CleavageEvidence).
+  /// 6: tag_end_kr_share after the run-level rows, TSV only (no PSI-MS term yet; CleavageEvidence).
+  ///    The optional PSM estimate rows still come last, after it.
   inline constexpr int QC_VERSION = 6;
 
   // ---- run metadata ---------------------------------------------------------
@@ -451,7 +449,7 @@ namespace FASTag::RunQC
 
   /// The tag-based cleavage specificity of a run (qc_version 6): the K/R share
   /// of the tag ends that match a residue, over the tag ends counted in the
-  /// tagging loop (Digest::krShare(), the -digest_out share.kr).
+  /// tagging loop (kr_ends / ends: Digest::krShare(), the -digest_out share.kr).
   struct CleavageEvidence
   {
     bool counted = false;         ///< tag ends were counted; false: no evidence
@@ -461,7 +459,7 @@ namespace FASTag::RunQC
     bool da_tagged = false;       ///< low_resolution because most tags were Da-tagged on a ppm run
     std::uint64_t tags = 0;       ///< filtered tags counted (ungapped, E <= 1)
     std::uint64_t ends = 0;       ///< tag ends that match a residue (Digest::TerminusCounter::tot())
-    double kr_share = std::numeric_limits<double>::quiet_NaN();  ///< Digest::krShare(); NaN without ends
+    std::uint64_t kr_ends = 0;    ///< of them, the ends at K or R (labelled K and Arg10 included)
   };
   /**
     @brief The tag-based cleavage specificity from tag-end counts.
@@ -741,7 +739,7 @@ namespace FASTag::RunQC
       @param[in] index Its input index (scan() must have been called for it).
       @param[in] s The spectrum as read (not preprocessed).
       @param[in] best_evalue Its best reported tag's E-value (infinity when none).
-      @param[in] best_tag That tag's sequence (its residues give the best_tag_length rows, qc_version 6).
+      @param[in] best_tag That tag's sequence.
     */
     void ms2(std::size_t tid, std::size_t index, const OpenMS::MSSpectrum& s, double best_evalue,
              const std::string& best_tag);
@@ -914,7 +912,6 @@ namespace FASTag::RunQC
     {
       ReporterTally reporters;
       std::uint64_t ms2_read = 0, ms2_tagged = 0;
-      std::vector<std::uint64_t> tag_length;  ///< MS2 tagged at E <= TAG_EVALUE by their best tag's residues
       std::vector<RedundancyRecord> records;
       std::vector<long long> selected_keys;  ///< extras_: rounded selected-ion m/z, unsorted
     };
@@ -926,7 +923,6 @@ namespace FASTag::RunQC
     std::vector<Thread> threads_;
     ReporterTally reporters_;
     std::uint64_t ms2_read_ = 0, ms2_tagged_ = 0;
-    std::vector<std::uint64_t> tag_length_;  ///< merged Thread::tag_length (finish())
     std::vector<RedundancyRecord> records_;
     /// Measured points per (analyser, MS level 1..3) and band.
     std::map<std::pair<int, int>, std::array<std::vector<double>, BAND_LOW.size()>> measured_;

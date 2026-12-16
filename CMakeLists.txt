@@ -863,6 +863,13 @@ if(FASTAG_BUILD_TESTS)
   add_test(NAME gate_appended_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gate_appended_test.sh
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_compat.sh)
+  # The identity gate's -qc_out upgrade rule (tools/baseline_identity.sh qc_up): a qc_version 5 report against
+  # a 6 one, with and without the optional PSM estimate rows, on reports the binary writes.
+  add_test(NAME qc_up_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/qc_up_test.sh
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_identity.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  set_tests_properties(qc_up_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.12 CLI tests against the real binary, one anchored block per cluster in
   # the order E, A, D, F. A cluster adds its add_test calls only inside its
