@@ -11,6 +11,7 @@
     "allow-example-input",
     "allow-cli-capabilities",
     "allow-probe-input",
+    "allow-fasta-stats",
     "allow-run",
     "allow-cancel",
     "allow-outputs-check",

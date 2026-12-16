@@ -8,6 +8,7 @@ mod drop;
 mod events;
 mod examples;
 mod fasta;
+mod fasta_stats;
 mod fastag;
 mod guard;
 mod feedback;
@@ -153,6 +154,7 @@ pub fn run() {
             examples::example_input,
             inspect::cli_capabilities,
             inspect::probe_input,
+            fasta_stats::fasta_stats,
             fastag::run,
             fastag::cancel,
             fastag::outputs_check,

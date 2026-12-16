@@ -440,6 +440,9 @@ export interface FastagApi extends FeedbackApi {
   // The metadata probe of a spectra file; refused (supported: false) when
   // the CLI has no -probe_input. fasta: probed too, when given.
   probeInput: (input: string, fasta?: string | null) => Promise<ProbeRun>
+  // The entries, residues and decoys of a FASTA (fasta_stats.rs), counted
+  // as the CLI counts them; rejects when the file cannot be read.
+  fastaStats: (path: string, affixes: string[]) => Promise<FastaStats>
   pickInput: () => Promise<string | null>
   pickInputs: () => Promise<string[]>
   // File > Open Example Data: the example run shipped with the app, copied to
@@ -616,4 +619,14 @@ export interface SpectrumDump {
   // The last stderr line when it failed.
   reason: string | null
   cached: boolean
+}
+
+// A FASTA's size and decoys (fasta_stats.rs), for the placement floor.
+export interface FastaStats {
+  entries: number
+  residues: number
+  decoys: number
+  decoyResidues: number
+  // The decoy affix that marked the most entries, as given; null without decoys.
+  affix: string | null
 }

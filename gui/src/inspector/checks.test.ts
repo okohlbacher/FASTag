@@ -7,7 +7,7 @@ import { parseProbe } from './probe'
 import { failureReason } from '../testing/mockBridge'
 import capabilities from '../../src-tauri/capabilities/default.json'
 import { DIASPEXTRACT_RELEASES } from '../releaseAssets'
-import { electronReadAsBy, noActivationMeta, NOT_CHECKED_NO_PROBE, NOT_CHECKED_VENDOR, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
+import { derivedFloor, electronReadAsBy, noActivationMeta, placementDb, placementDbChecks, NOT_CHECKED_NO_PROBE, NOT_CHECKED_VENDOR, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
 import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
 import orbitrapProbe from '../fixtures/probe/orbitrap.probe.jsonl?raw'
 import diaRawProbe from '../fixtures/probe/dia_raw.probe.jsonl?raw'
@@ -287,6 +287,54 @@ const refusal = (name: string): string => {
 }
 const checkOf = (input: string, probeError: string | null, probe: string | null = null) =>
   preStartChecks({ input, values: ppm, supported: true, probe: probe == null ? null : parseProbe(probe), probeError })
+
+// D. Tabb, 2026-12-16: a Mass-shift survey on a target-decoy FASTA placed
+// tags on decoys, and the decoys raised the derived floor; nothing said so
+// before the run.
+describe('the database tags are placed on', () => {
+  it('derives the floor as the CLI does (Recon index lines of the 1.23.2 build)', () => {
+    // human+mouse+yeast+ecoli with reversed decoys: 51,070,368 residues, "min tag length 8 (derived)";
+    // that twice: 102,140,736 residues, 9.
+    expect(derivedFloor(51_070_368)).toBe(8)
+    expect(derivedFloor(102_140_736)).toBe(9)
+    expect(derivedFloor(25_535_184)).toBe(8)
+    expect(derivedFloor(54_500_000)).toBe(8)
+    expect(derivedFloor(54_600_000)).toBe(9)
+    expect(derivedFloor(0)).toBe(1)
+  })
+
+  const ms = { recon_out: 'recon.tsv', recon_fasta: '/db/td.fasta', recon_min_length: '0' }
+  it('is -recon_fasta, else -fasta, for the mass shifts; none for a shipped proteome, a .gz or a hand-off', () => {
+    expect(placementDb(ms)).toBe('/db/td.fasta')
+    expect(placementDb({ ...ms, recon_fasta: '', fasta: '/db/t.fa' })).toBe('/db/t.fa')
+    expect(placementDb({ ...ms, recon_fasta: 'human' })).toBe('')
+    expect(placementDb({ ...ms, recon_fasta: '/db/td.fasta.gz' })).toBe('')
+    expect(placementDb({ ...ms, shortlist_out: 'sl.tsv' })).toBe('')
+    expect(placementDb({ recon_fasta: '/db/td.fasta' })).toBe('')
+  })
+
+  it('warns of decoys placed like targets, and of a floor above 8; never blocks', () => {
+    const big = { entries: 192652, residues: 102_140_736, decoys: 96326, decoyResidues: 51_070_368, affix: 'rev_' }
+    const c = placementDbChecks(ms, '/db/td.fasta', big)
+    expect(c.map((x) => [x.id, x.level])).toEqual([['recon-decoys', 'warn'], ['recon-floor', 'warn']])
+    expect(c[0].detail).toBe(
+      'td.fasta holds 96,326 decoy entries (prefix rev_): tags are placed on them as on targets, in the mass shifts and the reports built on the placements. Derived from the database size, the shortest placed tag is 9 residues with the decoys and 8 without them. Give a target-only FASTA to place on targets alone.'
+    )
+    expect(c[1].title).toBe('A large database: tags place from 9 residues')
+    expect(c[1].detail).toMatch(/^td\.fasta holds 102,140,736 residues, so the shortest placed tag is derived as 9 residues \(8 up to 54\.5 million residues\)/)
+    // A floor set by hand: no floor warning; the decoy one says what the run places from.
+    const set = placementDbChecks({ ...ms, recon_min_length: '7' }, '/db/td.fasta', big)
+    expect(set.map((x) => x.id)).toEqual(['recon-decoys'])
+    expect(set[0].detail).toContain('9 residues with the decoys and 8 without them; this run places from 7 (')
+    // A small target-decoy database: the floor is the same either way.
+    const td = placementDbChecks(ms, '/db/td.fasta', { entries: 96326, residues: 51_070_368, decoys: 48163, decoyResidues: 25_535_184, affix: '_rev' })
+    expect(td.map((x) => x.id)).toEqual(['recon-decoys'])
+    expect(td[0].detail).toContain('(suffix _rev)')
+    expect(td[0].detail).toContain('the shortest placed tag is 8 residues, with or without them.')
+    // No decoys, a small database: nothing to say.
+    expect(placementDbChecks(ms, '/db/t.fasta', { entries: 4, residues: 1000, decoys: 0, decoyResidues: 0, affix: null })).toEqual([])
+  })
+})
 
 // The DIAspeXtract download page the app opens is the one URL besides
 // NCBI's that the opener allows (D. Tabb, 2026-12-16).

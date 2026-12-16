@@ -11,6 +11,7 @@ import type {
   BinaryInfo,
   CliOptions,
   ProbeRun,
+  FastaStats,
   BrowserEvent,
   Cleanup,
   ExportEvent,
@@ -84,6 +85,7 @@ const api: FastagApi = {
   probe: () => invoke<BinaryInfo>('probe'),
   cliCapabilities: () => invoke<CliOptions>('cli_capabilities'),
   probeInput: (input: string, fasta?: string | null) => invoke<ProbeRun>('probe_input', { input, fasta: fasta || null }),
+  fastaStats: (path: string, affixes: string[]) => invoke<FastaStats>('fasta_stats', { path, affixes }),
 
   // Native dialogs live in the frontend via the dialog plugin; the backend only
   // ever receives already-chosen paths.

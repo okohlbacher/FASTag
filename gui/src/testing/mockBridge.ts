@@ -37,7 +37,7 @@ import type {
   TaxdbInfo,
   TaxonomyStatus,
   DataStatus,
-  TaxonomyDump, InputCheck } from '../types'
+  TaxonomyDump, InputCheck, FastaStats } from '../types'
 import runStartedFixture from './fixtures/run-started.json'
 import manifest from '../params.generated.json'
 import { tagsToDenovo } from '../export/denovo'
@@ -181,6 +181,9 @@ export interface MockBridge extends FastagApi {
   probeFailures: Record<string, { code: number; stderr: string }>
   // openDiaspextract() calls.
   diaspextractOpened: number
+  // fastaStats(path) answers (fastaStatsOf), by path; a path not there rejects.
+  fastaStatsOf: Record<string, FastaStats>
+  fastaStatsCalls: { path: string; affixes: string[] }[]
   probeCalls: { input: string; fasta?: string | null }[]
   // Held probes answer only when releaseProbes() is called.
   holdProbes: boolean
@@ -491,6 +494,8 @@ export function installMockBridge(): MockBridge {
     probeOutputs: {},
     probeFailures: {},
     diaspextractOpened: 0,
+    fastaStatsOf: {},
+    fastaStatsCalls: [],
     probeCalls: [],
     holdProbes: false,
     releaseProbes: () => {
@@ -651,6 +656,11 @@ export function installMockBridge(): MockBridge {
       return Promise.resolve(mock.dataStatusResult)
     },
     cliCapabilities: () => Promise.resolve(mock.cliOptions),
+    fastaStats: (path, affixes) => {
+      mock.fastaStatsCalls.push({ path, affixes })
+      const st = mock.fastaStatsOf[path]
+      return st ? Promise.resolve({ ...st }) : Promise.reject(new Error(`${path}: No such file or directory`))
+    },
     probeInput: (input, fasta) => {
       mock.probeCalls.push({ input, fasta })
       const supported = mock.cliOptions.options.includes('probe_input')

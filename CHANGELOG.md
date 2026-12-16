@@ -1,5 +1,32 @@
 # Changelog
 
+## Unreleased
+
+### Desktop app (D. Tabb's notes on 1.23.2, 2026-12-16)
+
+- **Vendor input is "Not checked before the run", not a red flag.** The input check (`-probe_input`) does not read
+  Thermo `.raw` or timsTOF `.d` / `.d.zip` yet. 1.23.2 showed "FASTag could not read this file" for them, with TOPP's
+  timing line as the reason, although the run reads them. The app now says "Not checked before the run", holds
+  nothing, and takes both 1.23's refusal (exit 6) and a `"status":"not_probed"` record. A FASTag without the vendor
+  reader ("this build cannot read") keeps a red flag with its reason. The reason of a failed check never is the
+  timing line, and exit 5 no longer reads as "cannot read". Batch checks list the files not checked.
+- **`.mzML.gz` and `.mgf.gz` inputs.** The file dialog, drag and drop, Add folder and Add files take gzip-compressed
+  mzML and MGF (`run.mzML.gz` writes `run.tags.tsv`). Another compressed spectra file (`.bz2`, a zipped mzML, MGF or
+  `.raw`, `.mzpeak.gz`) is named with its compression and "decompress it first" instead of "Not a file FASTag
+  opens"; a batch pick names the files it does not add.
+- **Run never ignores a click.** Run no longer waits for the check of the files on disk that runs when the window
+  gets the focus back (a run looks for its files as it starts). A held Run takes the click: its tooltip and a line
+  in the bar say why, and focus moves there (to the red flag on Inputs). Every Run click, shortcut or Overview
+  action that did nothing is logged with its reason for feedback reports.
+- **The overwrite question names the earlier run** that wrote each file (when, on which input, which workflow), says
+  that its other files stay but no longer match, and offers **Run under a new name** (`<run>.<workflow>`, the first
+  free name).
+- **Where DIAspeXtract comes from.** The raw-DIA block, the exit-11 banner and the FAQ link its GitHub releases
+  (command-line program, and desktop installers for Windows, macOS and Linux) with an **Open download page** button.
+- **Decoys and a large database before a Mass-shift survey.** The checks before the run count the FASTA tags are
+  placed on and warn when it holds decoys (placed like targets; the shortest placed tag with and without them) or
+  more than 54.5 million residues (the derived floor rises from 8 to 9). Warnings only; no setting changes.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in

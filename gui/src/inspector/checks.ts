@@ -9,12 +9,12 @@
 // fix), warn (shown, Run unaffected), info.
 
 import type { ParamValue } from '../ParamField'
-import { inertBecause, isActive, PARAM_BY_NAME, reportOn, reconFastaFile, sentValues, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
+import { humanName, inertBecause, isActive, PARAM_BY_NAME, reportOn, reconFastaFile, sentValues, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
 import { value, type Report } from '../digestReport'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { familyOf, instrumentFromReports, instrumentText, presetFor, type Family } from './instrument'
 import { PROBE_FORMAT, type ProbeInstrument, type ProbeReport } from './probe'
-import type { DataStatus, TaxonomyStatus } from '../types'
+import type { DataStatus, FastaStats, TaxonomyStatus } from '../types'
 import { PRODUCT_OF } from '../setup/products'
 import { TAXONOMY_ASSET } from '../releaseAssets'
 
@@ -229,6 +229,77 @@ export function missingDataChecks(values: Record<string, ParamValue>, data: Data
     })
   }
   return checks
+}
+
+// ---- The database tags are placed on (D. Tabb, 2026-12-16) ----
+
+/// The floor -recon_min_length 0 derives from @p residues (FastaFilter.cpp
+/// autoMinFilterLen, both orientations): ceil(ln(40 R) / ln 14.7), 1 to 25.
+export function derivedFloor(residues: number): number {
+  if (residues <= 0) return 1
+  return Math.max(1, Math.min(25, Math.ceil(Math.log(40 * residues) / Math.log(14.7))))
+}
+
+/// The FASTA file a run with @p values places its tags on (FASTag.cpp:
+/// -recon_fasta, else -fasta) for the mass shifts, when the app counts it:
+/// not a shipped proteome or a .gz, and no hand-off (the shortlist says
+/// what its decoys do itself). '' when there is none.
+export function placementDb(values: Record<string, ParamValue>): string {
+  const on = (n: string): boolean => isActive(n, values) && !inertBecause(n, values)
+  if (!on('recon_out') || HANDOFF.some(on)) return ''
+  const recon = String(values['recon_fasta'] ?? '').trim()
+  if (SHIPPED_PROTEOMES.includes(recon)) return ''
+  const db = recon || String(values['fasta'] ?? '').trim()
+  return /\.(fasta|fa|faa)$/i.test(db) ? db : ''
+}
+
+/// The decoy affixes of @p values (-shortlist_decoy_affix, else its default).
+export function decoyAffixes(values: Record<string, ParamValue>): string[] {
+  const v = values['shortlist_decoy_affix']
+  const list = Array.isArray(v) ? v.map(String) : String(v ?? '').split(/[\s,]+/)
+  const given = list.map((a) => a.trim()).filter(Boolean)
+  if (given.length) return given
+  const d = PARAM_BY_NAME.get('shortlist_decoy_affix')?.default
+  return Array.isArray(d) ? d.map(String) : []
+}
+
+/// Before a run that places tags on @p db (placementDb): its decoys are
+/// placed like targets and raise the floor, and a large database raises it
+/// above 8. Warnings, never a block; the CLI logs the same (1.24).
+export function placementDbChecks(values: Record<string, ParamValue>, db: string, st: FastaStats): Check[] {
+  const name = db.slice(Math.max(db.lastIndexOf('/'), db.lastIndexOf('\\')) + 1)
+  const set = Number(String(values['recon_min_length'] ?? '0').trim()) || 0
+  const floor = derivedFloor(st.residues)
+  const out: Check[] = []
+  if (st.decoys > 0) {
+    const without = derivedFloor(st.residues - st.decoyResidues)
+    const how = st.affix ? ` (${st.affix.startsWith('_') && !st.affix.endsWith('_') ? 'suffix' : 'prefix'} ${st.affix})` : ''
+    out.push({
+      id: 'recon-decoys',
+      level: 'warn',
+      title: 'Decoys in the database tags are placed on',
+      detail:
+        `${name} holds ${st.decoys.toLocaleString('en-US')} decoy ${st.decoys === 1 ? 'entry' : 'entries'}${how}: tags are placed on them as on targets, in the mass shifts and the reports built on the placements. ` +
+        (floor === without
+          ? `Derived from the database size, the shortest placed tag is ${floor} residues, with or without them`
+          : `Derived from the database size, the shortest placed tag is ${floor} residues with the decoys and ${without} without them`) +
+        (set > 0 ? `; this run places from ${set} (${humanName('recon_min_length')})` : '') +
+        '. Give a target-only FASTA to place on targets alone.',
+      faq: 'faq-placement-db',
+      source: 'the database file'
+    })
+  }
+  if (set === 0 && floor > 8) {
+    out.push({
+      id: 'recon-floor',
+      level: 'warn',
+      title: `A large database: tags place from ${floor} residues`,
+      detail: `${name} holds ${st.residues.toLocaleString('en-US')} residues, so the shortest placed tag is derived as ${floor} residues (8 up to 54.5 million residues): only tags of ${floor} or more residues place, and fewer spectra place than on a smaller database. ${humanName('recon_min_length')} sets the floor; a shorter one lets more tags place by chance.`,
+      faq: 'faq-placement-db',
+      source: 'the database file'
+    })
+  }
+  return out
 }
 
 /// ETD/ECD spectra are read as b/y ions, so their tags are unreliable:

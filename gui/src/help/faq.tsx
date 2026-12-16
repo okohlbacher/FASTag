@@ -222,6 +222,20 @@ export const FAQ: FaqEntry[] = [
     ]
   },
   {
+    id: 'faq-placement-db',
+    group: 'Running',
+    question: 'The checks warn about decoys or a large database for the mass shifts',
+    symptoms: <>Under Checks before the run: &quot;Decoys in the database tags are placed on&quot;, or &quot;A large database: tags place from N residues&quot;. The log of the run says the same.</>,
+    causes: [
+      <>The database the Mass-shift survey places tags on (<L to="param-recon_fasta">{humanName('recon_fasta')}</L>, else <L to="param-fasta">{humanName('fasta')}</L>) holds decoy entries, by the affixes of <L to="param-shortlist_decoy_affix">{humanName('shortlist_decoy_affix')}</L>. Tags are placed on decoys as on targets, so shifts and placements may come from decoys, and the decoys count toward the database size.</>,
+      <>The shortest tag worth placing is derived from the database size (<L to="param-recon_min_length">{humanName('recon_min_length')}</L> 0): 8 residues up to 54.5 million residues, 9 above. Only longer tags then place, and fewer spectra place than on a smaller database. A target-decoy database doubles the size.</>
+    ],
+    fixes: [
+      <>Give a target-only FASTA (the same proteins without the decoy entries) as the database for the placements.</>,
+      <>Or set {humanName('recon_min_length')} yourself: a shorter floor places more tags, and more of them by chance.</>
+    ]
+  },
+  {
     id: 'faq-incomplete',
     group: 'Running',
     question: 'The Tags tab says Outdated, Removed or Incomplete',

@@ -60,7 +60,7 @@ import BatchChecks from './run/BatchChecks'
 // Generate tags and Species keep the Tags/Species rule of useRun.
 const LANDING_TAB: Partial<Record<TaskId, Tab>> = { 'run-qc': 'qc', 'mass-shift': 'recon', 'db-reduction': 'shortlist', triage: 'triage', characterize: 'overview' }
 // The checks of the settings and the install alone (inspector/checks.ts).
-const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|da-species|cz-species)/
+const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|da-species|cz-species|recon-decoys|recon-floor)/
 // Focus @p el, and again on the next frame when the closing search dialog
 // gave focus back to the page (its own focus restore can land after ours).
 function focusStays(el: HTMLElement): void {
