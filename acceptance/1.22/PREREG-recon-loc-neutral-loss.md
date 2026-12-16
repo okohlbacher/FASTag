@@ -1,10 +1,11 @@
 # PREREG: `-recon_loc_neutral_loss` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3b, not frozen** (2026-12-16; r2 2026-12-08 after review, §8; r3 after the development dry run,
+Status: **DRAFT r3c, not frozen** (2026-12-16; r2 2026-12-08 after review, §8; r3 after the development dry run,
 §9, which found development moving 3 of 4 true pY units: an owner question before the freeze; corrected the same day
 after an independent review: N5 counted in (run, peptide, site) units throughout, N5's author-table bound, §7 cost,
 r2's "thresholds do not move"; r3b the same day: thresholds read from `recon-loc/thresholds.tsv`, r2's by default;
-r2's history corrected, §9). Frozen and run together with
+r2's history corrected, §9; r3c the same day: the r2 values and r3 proposals pinned in `score.py`, PREREG-recon-loc-detail
+§8.1, §10). Frozen and run together with
 PREREG-recon-loc-detail (tag `prereg/recon-loc-1`; same runs, arms, scorer, `recon-loc/`, `optins-common/`). Scored
 once; later changes are dated amendments.
 
@@ -59,7 +60,8 @@ Unit, truth, join (INVALID otherwise) and evaluability as PREREG-recon-loc-detai
 the NL row at the same index (N7 asserts the same rows and placements). **Per evaluable spectrum and arm one class:**
 CU (correct unique), WU (wrong unique), T (tied), N (no call). Studies = L1, L2 (and L3 when in the manifest).
 Every threshold below comes from `recon-loc/thresholds.tsv` (PREREG-recon-loc-detail §5): r2's values unless the
-owner accepts r3's proposals for N2 and N3 (§9; PREREG-recon-loc-detail §8.1-8.3).
+owner accepts r3's proposals for N2 and N3 (§9; PREREG-recon-loc-detail §8.1-8.3). `score.py` pins both columns
+(r3c): the table can only choose, per key, between the r2 value and the r3 proposal shown here.
 
 | gate | measure (paired NL vs DET) | threshold | dev |
 |---|---|---|---|

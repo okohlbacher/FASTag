@@ -21,7 +21,8 @@ Development dry run (PREREG-recon-loc-detail §8.2): RECON_LOC_DRY_RUN=1 relaxes
 two-study rule, and marks result.json "dry_run": true; refused when FROZEN.sha256 sits next to this file.
 Gate thresholds: thresholds.tsv beside this file, column `value` (r2 by default; the owner's answer to the r3
 proposals is set there before the freeze, PREREG-recon-loc-detail §8.1); result.json reports them and the table's
-sha256. Exit 2 = invalid input.
+sha256. The r2 values and the r3 proposals are pinned in this file (PINNED, r4): the table's `r2` and `r3_proposal`
+columns must equal them, so an edit of the table can only choose, per key, between the two. Exit 2 = invalid input.
 """
 import hashlib, json, math, os, re, sys
 from collections import Counter, defaultdict
@@ -42,15 +43,20 @@ H14 = ["spectrum", "tag", "protein", "peptide", "pos", "reversed", "nterm_match"
 H17 = H14 + ["loc_evidence", "loc_sites", "pep_start"]
 TRUTH_FLOOR = 200
 THRESHOLDS = os.path.join(HERE, "thresholds.tsv")
-TH_KEYS = ("D1_n_ev2", "D1_n_ev1", "D1_acc_ev2", "D1_wilson_lo", "D1_lift", "D1_study_acc", "D1_study_n", "D2_n",
-           "D2_coverage", "D2_lift", "N1_n_hard", "N1_pooled", "N1_study", "N1_study_n", "N2_n", "N2_accuracy",
-           "N3_lost_share", "N4_ratio", "N5_units", "N5_moved_share")
+# (r2 value, r3 proposal) per key: r2's gate tables (detail §5, neutral-loss §5) and r3's proposals (detail §10,
+# neutral-loss §9). Pinned here (r4, 2026-12-16) so that editing thresholds.tsv cannot move r2 silently.
+PINNED = {"D1_n_ev2": (250, 250), "D1_n_ev1": (50, 50), "D1_acc_ev2": (0.95, 0.95), "D1_wilson_lo": (0.92, 0.92),
+          "D1_lift": (0.03, 0.03), "D1_study_acc": (0.90, 0.90), "D1_study_n": (30, 30), "D2_n": (100, 100),
+          "D2_coverage": (0.80, 0.75), "D2_lift": (0.15, 0.15), "N1_n_hard": (300, 300), "N1_pooled": (0.05, 0.05),
+          "N1_study": (0.02, 0.02), "N1_study_n": (50, 50), "N2_n": (30, 100), "N2_accuracy": (0.80, 0.70),
+          "N3_lost_share": (0.03, 0.05), "N4_ratio": (1.15, 1.15), "N5_units": (60, 60), "N5_moved_share": (0.08, 0.08)}
+TH_KEYS = tuple(PINNED)
 
 
 def thresholds(path=THRESHOLDS):
     """{key: value} from the threshold table, and per key 'r2' or 'r3' (which column the value equals; 'r2' when both
     are the same). Invalid: the table missing, a key missing, repeated or unknown, a number that does not parse or is
-    not finite, or a value that is neither the r2 value nor the r3 proposal."""
+    not finite, an `r2` or `r3_proposal` cell that differs from PINNED, or a value that is neither."""
     rows = C.rows(path)
     if not rows or [c for c in ("key", "value", "r2", "r3_proposal") if c not in rows[0]]:
         raise C.Invalid(f"{path}: needs columns key, value, r2, r3_proposal")
@@ -63,6 +69,9 @@ def thresholds(path=THRESHOLDS):
             v, a, b = (float(r[c]) for c in ("value", "r2", "r3_proposal"))
         except (TypeError, ValueError):
             raise C.Invalid(f"{path}: {r['key']}: not a number")
+        if (a, b) != PINNED[r["key"]]:
+            raise C.Invalid(f"{path}: {r['key']}: r2 {r['r2']}, r3_proposal {r['r3_proposal']} differ from the "
+                            f"scorer's pinned {PINNED[r['key']]}")
         if not all(math.isfinite(x) for x in (v, a, b)) or v not in (a, b):
             raise C.Invalid(f"{path}: {r['key']} = {r['value']} is neither the r2 value nor the r3 proposal")
         th[r["key"]], src[r["key"]] = v, "r2" if v == a else "r3"

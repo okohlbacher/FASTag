@@ -1,11 +1,12 @@
 # PREREG: `-recon_loc_detail` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3b, not frozen** (2026-12-16; freeze-ready except the owner answers of §8.3; r2 2026-12-08 after
+Status: **DRAFT r3c, not frozen** (2026-12-16; freeze-ready except the owner answers of §8.3; r2 2026-12-08 after
 review, §9; r3 after the development dry run, §10, corrected the same day after an independent review: exclusion
 audit, L1 truth-scan range, r2's "thresholds do not move" (§8.2), N5's unit bound, residual risks; r3b the same day:
 every gate threshold in one table, `recon-loc/thresholds.tsv`, r2's values by default; the exclusion audit by the shared
-tool; r2's history corrected, §8.2). No held-out RAW has been fetched and no FASTag run of a held-out
-project exists; only the author tables of §3.1 were read (counts, before the freeze, as §3.1 prescribes). Frozen together with PREREG-recon-loc-neutral-loss (one run set, one
+tool; r2's history corrected, §8.2; r3c the same day: the r2 values and r3 proposals pinned in `score.py`, how an owner
+exception for L3 is applied (§3, §8.1, §8.3), the audit's local branches). No held-out RAW has been fetched and no
+FASTag run of a held-out project exists; only the author tables of §3.1 were read (counts, before the freeze, as §3.1 prescribes). Frozen together with PREREG-recon-loc-neutral-loss (one run set, one
 scorer) when the tag `prereg/recon-loc-1` names a commit that holds both files, `recon-loc/` with `runs.tsv` and
 `FROZEN.sha256`, and `optins-common/`. Scored once; later changes are dated amendments.
 
@@ -48,7 +49,10 @@ that is not a selection record: run manifests and lists, run logs, FASTag and dr
 in the group mirror. PXD068672/PXD068397 appear only in selection records (alkylation candidate lists, pools and draw
 orders; never drawn, fetched or run): eligible under the owner's rule, to be confirmed (§8). PXD007058 (L3) is in run
 records of the 1.13 hybrid-ion **tag** test (its EThcD U2OS runs; no localization work), so the tool excludes it: L3
-needs the owner's exception as well as the supplement (§8.3; proposed: left out).
+needs the owner's exception as well as the supplement (§8.3; proposed: left out). An exception is applied only through
+the tool: a `PXD007058  # <owner, date>: <reason>` line in `recon-loc/allow-exclusions.txt` (comments only until then),
+which the freeze step passes as `--allow` (§8.1); the tool then reports L3 as allowed, with the run records that
+would have excluded it, and the file is hashed in `FROZEN.sha256`.
 
 | study | PXD | content | truth | runs | role |
 |---|---|---|---|---|---|
@@ -62,14 +66,21 @@ needs the owner's exception as well as the supplement (§8.3; proposed: left out
 `output/` and `work/` at 15:27 CET, `work/scratch/wave-1216/prereg-trio/exclusions-r3c-*`) finds L1, L2, NU and NY in
 0 run records and none with a RAW in the mirror: they pass. PXD007058 (L3) is in 55 run records, copies of four files
 of the 1.13 hybrid tag test (`doc/HYBRID-IONS.md`, `acceptance/archive/acc113r/hybrid/1.13/PREREG-hybrid.md`, its
-`results/verdict.log`, `output/backlog-1.13/hybrid/RESULT-heldout.md`): excluded. The tool's r3c version counts PRIDE
-project records as selection records; if the owner answers PREREG-extension-da-stop's Q6 "yes" (PRIDE metadata spends a
-PXD), L1, L2 and NU leave with it (the PRIDE records among the alkylation inputs below). By hand, over every branch
-of the repo: no FASTag run, staged or selected list, or result names L1, L2, NU or NY. Every place they do appear
+`results/verdict.log`, `output/backlog-1.13/hybrid/RESULT-heldout.md`): excluded. #376's r3d tool (PRIDE file listings
+also selection records; `--allow`) gives the same at 16:48 CET, run with this branch's comments-only
+`allow-exclusions.txt` (`work/scratch/wave-1216/prereg-trio/exclusions-r4/r4-c-report.tsv`); none of the five is in a
+reclassified file listing. The tool counts PRIDE project records (r3c) and file records (r3d) as selection records;
+if the owner answers PREREG-extension-da-stop's Q6 "yes" (PRIDE metadata spends a PXD), L1, L2 and NU leave with it
+(the PRIDE records among the alkylation inputs below). By hand, over every branch
+of the repo (the remote ones and the local-only ones): no FASTag run, staged or selected list, or result names L1, L2,
+NU or NY. Every place they do appear
 (branch in brackets; candidate, pool, draw-order, exclusion and PRIDE-record files only, none drawn, selected or
 staged):
 - **PXD068908 (L1):** the 1.12 candidate list `acceptance/1.12/inputs/h2r_pride_candidates.tsv` (10 `acc113r/*` branches
-  plus `acc114/acqcheck3`, `acc114/compltol3`, `acceptance/1.12` and `acceptance/1.13`) and its copies in
+  plus `acc114/acqcheck3`, `acc114/compltol3`, `acceptance/1.12` and `acceptance/1.13`; also eight local branches
+  that were never pushed, `acc/b113-digqual`, `acc113-chimeric`, `acc113-compltol-local`, `acc113-hdrcharge`,
+  `acc113-labelcall`, `acc113/ax`, `acc113/census` and `acc113/shifts`, where it is the only file naming L1, L2 or NU
+  and none names NY; selection records only) and its copies in
   `acceptance/1.13/msfragger2/` [`post1131/msfragger-heldout2`], `acceptance/1.14/exactonly/` [`acc114/exactonly`] and
   `acceptance/1.15/msfcalib/` [`acc115/msfcalib`]; the PRIDE record of its sibling data set PXD069112
   (`output/wave-2026-12-02/alkylation-dbfree/heldout3/inputs/records/`).
@@ -190,13 +201,19 @@ tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions
    `/scratch/kohlbach/prereg-recon-loc-1/`; passes the scorer's manifest check). OPEN: the L3 decision (proposed:
    left out, 8.3); **the thresholds** (r3b): set `value` in `recon-loc/thresholds.tsv` from the owner's answer to
    8.3 (`r3_proposal` for the rows accepted, r2 for the rest), commit it with `git add -f` (`*.tsv` is gitignored)
-   and check it with `python3 -I -B recon-loc/score.py --thresholds`; **the exclusion check** (r3b), with #376's
-   `optins-common/`: `exclusions.py --roots <checkout> <output> <work> --fixed recon-loc/fixed-exclusions.txt
-   --mirror <catalogue dump> --out recon-loc/exclusions.tsv --report recon-loc/exclusions-report.tsv --candidates
-   PXD068908,PXD068672,PXD068397,PXD009449` (and PXD007058 if L3 stays); an excluded candidate stops the freeze;
-   fetch and stage the 12 RAWs, the truth files and FASTAs to those paths; `FROZEN.sha256` (binary, `runs.tsv`,
-   `recon-loc/*` with `thresholds.tsv` and `exclusions.tsv`, `optins-common/*`, every RAW, truth file and FASTA);
-   the tag.
+   and check it with `python3 -I -B recon-loc/score.py --thresholds` (since r3c `score.py` pins the r2 values and the
+   r3 proposals itself and refuses a table whose `r2` or `r3_proposal` column differs from them, so only `value`
+   can change, and only to one of the two); **the L3 exception** (r3c), only if the owner grants it (8.3): add the
+   line `PXD007058  # <owner, date>: <reason of the grant>` to `recon-loc/allow-exclusions.txt` and commit it; without
+   that line the tool excludes PXD007058 and L3 stays out, whatever else is answered; **the exclusion check** (r3b),
+   with #376's `optins-common/`: `exclusions.py --roots <checkout> <output> <work> --fixed
+   recon-loc/fixed-exclusions.txt --allow recon-loc/allow-exclusions.txt --mirror <catalogue dump> --out
+   recon-loc/exclusions.tsv --report recon-loc/exclusions-report.tsv --candidates
+   PXD068908,PXD068672,PXD068397,PXD009449` (with `,PXD007058` added if L3 stays); a candidate with `excluded` 1
+   stops the freeze, and an allowed L3 must show `excluded` 0 with the reason `allowed: ...` and the run records that
+   would have excluded it; fetch and stage the 12 RAWs, the truth files and FASTAs to those paths; `FROZEN.sha256`
+   (binary, `runs.tsv`, `recon-loc/*` with `thresholds.tsv`, `allow-exclusions.txt` and `exclusions.tsv`,
+   `optins-common/*`, every RAW, truth file and FASTA); the tag.
 2. DONE 2026-12-16: **dry run** end to end with these scripts on PXD003531 T_NO_02/03/04 (truth: the dev Sage PSMs
    in the `library` format, `dev_truth_sage.py`, and the same PSMs as an `msms.txt`, `dev_truth_msms.py`) plus three
    PXD045734 runs as the unenriched role, and the `msms` reader on the real L1 and L2 author tables (§3.1) and the NY
@@ -211,7 +228,9 @@ tier, evidence ≥ 3, overall unique-call accuracy, per-study tables, exclusions
    0.80; N3 ≤ 3 %), with pass probabilities 0.88, 0.115 and 0.19 at the development values. Since r3b these are the
    `value` column of `recon-loc/thresholds.tsv` until the owner answers (step 1).
 3. Owner: accept PXD068672/PXD068397 as held-out; L3 depends on a supplement not on PRIDE (without it the claim
-   rests on L1 + L2); `pep_start` on removal (§6); the D2 threshold change of §10 (and N2, N3 of
+   rests on L1 + L2) and on an exception to the shared exclusion tool, which excludes PXD007058 (55 run records of
+   the 1.13 hybrid tag test, §3): granted only as a line in `recon-loc/allow-exclusions.txt` (8.1); proposed: no
+   exception, L3 left out; `pep_start` on removal (§6); the D2 threshold change of §10 (and N2, N3 of
    PREREG-recon-loc-neutral-loss §9), against r2's "thresholds do not move" (8.2); N5 after the dry run, and whether
    N5's floor of 60 units is reachable: the author tables bound N5 at 218 units before any placement
    (PREREG-recon-loc-neutral-loss §9).
@@ -279,3 +298,15 @@ All 24 jobs exit 0; the scorer runs to the end.
   (r2) values: detail PASS (D2 0.830 ≥ 0.80), neutral_loss FAIL on N2, N3 and N5; every other value equals `dry5/`.
   Rescored with every `value` set to `r3_proposal`: equal to `dry5/` (neutral_loss FAIL on N5 only). Without
   `RECON_LOC_DRY_RUN=1` the runner refused before any job, with either `run_lib.sh`.
+- **r3c: thresholds pinned in `score.py`** (`PINNED`: the r2 value and the r3 proposal of each of the 20 keys, as
+  in the gate tables of §5 and PREREG-recon-loc-neutral-loss §5). r3b checked `value` only against the table's own
+  `r2` and `r3_proposal` columns, so setting a row's `value` and `r2` both to 0.70 passed (round-3 review). Test in a
+  `/tmp` copy (`output/w1216-prereg-localization/dry-r4/pin-test.log`): that table, an `r2` or `r3_proposal` cell edited
+  alone, and a value that is neither are refused (exit 2; `run.sh` stops before any job); the default table, every
+  `value` at `r3_proposal`, and `0.750` for 0.75 are accepted; missing, repeated or NaN rows and a missing table are
+  refused as before. r3b's scorer accepted the review's table (`pin-test-r3b-score.log`). `thresholds.tsv` is
+  unchanged. Dev dry run with the r3c scripts and #376's r3d `optins-common/` (dax, 17:02-17:03, `dry-r4/`): 24
+  jobs, `PREREG_DONE`, `result.json` byte-identical to the r3b rerun's (default table: detail PASS, neutral_loss FAIL
+  on N2, N3 and N5); the 108 FASTag output files other than the `run.out` logs byte-identical to `dry5/`. Rescored
+  with every `value` at `r3_proposal`: byte-identical to the r3b rescore. Rescored with the review's table: refused
+  (exit 2, no `result.json`). Without `RECON_LOC_DRY_RUN=1` the runner refused before any job.
