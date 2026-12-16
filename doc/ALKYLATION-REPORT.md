@@ -682,12 +682,12 @@ alkylating step; partly FASTag), and PXD003531 (below). It marks four as
 disputed between FASTag's readings and the record. PXD000900 reads as
 Nethylmaleimide (the NEM immonium ion in 0.77 to 0.94 of its NEM readings),
 but its record names no alkylating step and its PRIDE PTM list names an
-iodoacetamide-derivatized residue. PXD062749 (annotated none; its record names no reduction or
-alkylation step) and the two "iodoacetic acid" projects PXD022290 and
-PXD024031 read as Carbamidomethyl; PXD022290's record contradicts itself
-(its own search fixed carbamidomethyl). No independent search of these four
-exists. The evidence and each PRIDE record's wording are in the table; the
-frozen 1.13 files carry a correction note
+iodoacetamide-derivatized residue. PXD062749 (annotated none; its record
+names no reduction or alkylation step) and the two "iodoacetic acid" projects
+PXD022290 and PXD024031 read as Carbamidomethyl; PXD022290's record
+contradicts itself (its own search fixed carbamidomethyl). No independent
+search of these four exists. The evidence and each PRIDE record's wording are
+in the table; the frozen 1.13 files carry a correction note
 (acceptance/archive/acc113r/alknodb/1.13/CORRECTIONS-2026-12-02.md).
 
 *Rescored (2026-12-16).* PXD003531, annotated CAM and counted above as a CAM
@@ -966,7 +966,7 @@ Rescored from the stored per-run results, in the same three variants:
 |---|---|---|---|---|
 | recorded (table above) | 74, 40, 1 none, 33 | 10, 1, 1 | Carboxymethyl, both called CAM | 4 |
 | independent corrections only (PXD003531, PXD020401) | 73, 40, 1 none, 32 | 10, 1, 1 | Carboxymethyl, both called CAM | 4 |
-| plus partly FASTag (PXD040230, PXD022290) | 72, 40, 0, 32 | 11, 2, 1 (PXD062749) | PXD022290 CAM, called CAM; PXD024031 Carboxymethyl, called CAM | 2 |
+| plus partly FASTag (PXD040230; PXD022290, disputed) | 72, 40, 0, 32 | 11, 2, 1 (PXD062749) | PXD022290 CAM, called CAM; PXD024031 Carboxymethyl, called CAM | 2 |
 | plus FASTag only, disputed (PXD000900, PXD024031, PXD062749): all | 68, 41, 0, 27 | 10, 2, 0 | CAM, both called CAM | 0 |
 
 1.17.0 names Carbamidomethyl on none of the CAM runs in every variant (0 of
