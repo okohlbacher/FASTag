@@ -106,9 +106,11 @@ test('without a mouse: + and − on the plot zoom, the range bar pans with the a
   // Small shifts in one press: the axis in 10 Da steps.
   await chart.getByRole('button', { name: '±25 Da' }).click()
   await expect(chart.locator('.mg-axis')).toHaveText(['−20', '−10', '0', '+10', '+20'])
-  // Drag the range bar's window to pan.
-  const win = (await chart.locator('.mg-nav-win').boundingBox())!
-  await page.mouse.move(win.x + win.width / 2, win.y + win.height / 2)
+  // Drag the range bar's window to pan. The bar sits below the fold at
+  // 1200 x 800 (under the Log panel): hover scrolls it into view first.
+  const nav = chart.locator('.mg-nav-win')
+  await nav.hover()
+  const win = (await nav.boundingBox())!
   await page.mouse.down()
   await page.mouse.move(win.x + win.width / 2 + 40, win.y + win.height / 2, { steps: 4 })
   await page.mouse.up()
