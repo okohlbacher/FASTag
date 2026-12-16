@@ -38,7 +38,17 @@
 
   Each phase writes <Out>\<phase>.json and adds lines to the job summary
   ($env:GITHUB_STEP_SUMMARY) when there is one. Exits 1 on the first failure.
-  Runs in Windows PowerShell 5.1 and PowerShell 7.
+
+  Shells: the phases install, inspect, launch, close, cli and uninstall run
+  in Windows PowerShell 5.1, which every Windows 10 and 11 PC has
+  (windows-installer-smoke.yml runs them all in it on its two 1024x768
+  legs). PowerShell 7 runs screen, install, inspect, cli and uninstall (the
+  1920x1080 leg); launch and close are tested in 5.1 only (they use UI
+  Automation from the .NET Framework). By hand on a stock PC, which allows no
+  scripts by default, from the repository folder:
+    Unblock-File tools\*.ps1     (if the files came as a download)
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows_desktop_smoke.ps1 -Phase install -Out $env:TEMP\smoke -Installer <setup.exe>
+  and the same for inspect, launch, close, cli and uninstall.
 #>
 param(
   [Parameter(Mandatory = $true)][ValidateSet('screen', 'install', 'inspect', 'launch', 'close', 'cli', 'uninstall')][string]$Phase,
@@ -59,7 +69,9 @@ $StateFile = Join-Path $Out 'state.json'
 function Save-State($s) { $s | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 $StateFile }
 function Get-State {
   if (-not (Test-Path $StateFile)) { Fail "no ${StateFile}: run -Phase install first" }
-  return (Get-Content -Raw $StateFile | ConvertFrom-Json)
+  # UTF-8 with or without a BOM: 5.1 writes one, 7 does not, and 5.1 reads a
+  # file without one in the ANSI code page unless told.
+  return (Get-Content -Raw -Encoding UTF8 $StateFile | ConvertFrom-Json)
 }
 function Save-Record([string]$name, $rec) {
   $rec | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 (Join-Path $Out "$name.json")

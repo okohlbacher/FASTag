@@ -1532,18 +1532,22 @@ a key, a partial set and a missing file refused).
 
 # CI: The published Windows installer on a desktop (windows-installer-smoke.yml)
 
-windows.yml's installed-app jobs test a release candidate's installer before it ships, mostly without its window.
-**windows-installer-smoke.yml** takes the installer a release has published (checked against the release's sha256
-digest) and does what a user does, on GitHub-hosted `windows-2025` (x64) and `windows-11-arm` (Windows 11, the x64
-app emulated), whose desktops are interactive: install per user (`/S /CurrentUser`), check the files, the Start-menu
-shortcut, the Apps entry, the bundled CLI's `--version` and WebView2, open the shortcut through the desktop shell,
-wait for the window and for "FASTag ready" in its UI Automation tree, take desktop and window screenshots, close the
-window, run the bundled CLI once, check share locks (`tools/windows_share_lock_check.ps1`: readers holding an
-output while FASTag commits to it; FASTag holding its input while others rename, delete, replace or write it),
-uninstall and list what stays. The phases are `tools/windows_desktop_smoke.ps1 -Phase ...`.
+windows.yml's installed-app jobs test a release candidate's installer before it ships: they install it silently and
+drive the installed app's window through tauri-driver (`gui/e2e-tauri/windows.test.mjs`, with screenshots) on x64
+and ARM64, but tauri-driver starts the app itself, never the Start-menu shortcut. **windows-installer-smoke.yml**
+takes the installer a release has published (checked against the release's sha256 digest) and does what a user
+does, on GitHub-hosted `windows-2025` (x64) and `windows-11-arm` (Windows 11, the x64 app emulated), whose desktops
+are interactive: install per user (`/S /CurrentUser`), check the files, the Start-menu shortcut, the Apps entry, the
+bundled CLI's `--version` and WebView2, open the shortcut through the desktop shell, wait for the window and for
+"FASTag ready" in its UI Automation tree, take desktop and window screenshots, close the window, run the bundled CLI
+once, check share locks (`tools/windows_share_lock_check.ps1`: readers holding an output while FASTag commits to
+it; FASTag holding its input while others rename, delete, replace or write it), uninstall and list what stays. The
+phases are `tools/windows_desktop_smoke.ps1 -Phase ...`. They run in Windows PowerShell 5.1, the only PowerShell a
+stock Windows PC has, on the two 1024x768 legs, and in PowerShell 7 on the 1920x1080 leg (launch and close always
+in 5.1; the share-lock script needs 7).
 
 - Started by hand: `gh workflow run windows-installer-smoke.yml -f release_tag=vX.Y.Z` (empty: the latest
-  release); about 8 minutes. It changes no release. A window larger than the work area (the screen less the
-  taskbar) is a warning, not a failure.
-- What a runner cannot show (SmartScreen, Defender as shipped, OneDrive, scaling, a second monitor, a standard
-  user) is in `doc/WINDOWS-DESKTOP-CHECK.md`, a ten-minute check by hand.
+  release); a run takes about 6-9 minutes. It changes no release. A window larger than the work area (the screen
+  less the taskbar) is a warning, not a failure.
+- What a runner cannot show (SmartScreen and Smart App Control, Defender as shipped, OneDrive, scaling, a second
+  monitor, a standard user) is in `doc/WINDOWS-DESKTOP-CHECK.md`, a ten-minute check by hand.

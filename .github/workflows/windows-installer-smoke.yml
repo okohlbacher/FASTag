@@ -4,8 +4,9 @@ name: windows-installer-smoke
 # Windows runners with an interactive desktop: Windows Server 2025 (x64)
 # and Windows 11 on ARM64 (the only Windows 11 client image; the x64 app
 # runs emulated). windows.yml's installed-app jobs test the release
-# CANDIDATE's artifact before it ships; this tests the asset users download,
-# after it shipped, and the parts a user does by hand:
+# CANDIDATE's artifact before it ships (tauri-driver starts the app and
+# drives its window); this tests the asset users download, after it
+# shipped, and the parts a user does by hand:
 #   - download the release's installer (checked against the release's own
 #     sha256 digest), install silently per user (/S /CurrentUser);
 #   - the files, the Start-menu shortcut, the Apps entry, the bundled CLI's
@@ -21,10 +22,10 @@ name: windows-installer-smoke
 #     its input while another process renames, deletes, replaces or writes it;
 #   - uninstall silently and list what stays.
 # Not covered (needs a real desktop, doc/WINDOWS-DESKTOP-CHECK.md):
-# SmartScreen on the unsigned installer (a download from the release page
-# carries the mark of the web; gh does not set it), Defender real-time
-# scanning as shipped, OneDrive folders, HiDPI and a second monitor, a
-# standard (non-admin) user.
+# SmartScreen and Smart App Control on the unsigned installer (a download
+# from the release page carries the mark of the web; gh does not set it),
+# Defender real-time scanning as shipped, OneDrive folders, HiDPI and a
+# second monitor, a standard (non-admin) user.
 #
 # Started by hand (release_tag, default the latest release) and by pushes
 # to its own branch ci/windows-installer-smoke (so it runs before it is on
@@ -58,21 +59,31 @@ concurrency:
 
 jobs:
   smoke:
-    name: installer smoke (${{ matrix.os }}, ${{ matrix.screen || 'runner screen' }})
+    name: installer smoke (${{ matrix.os }}, ${{ matrix.screen || 'runner screen' }}, ${{ matrix.ps }})
     strategy:
       fail-fast: false
       matrix:
         # The runners' screen is 1024x768 (smaller than the window FASTag
         # opens); one leg at 1920x1080, the usual desktop at 100 %.
+        # ps: the shell of the smoke phases without one of their own
+        # (screen, install, inspect, cli, uninstall). Windows PowerShell 5.1
+        # (powershell), the only one a stock Windows PC has, on the 1024x768
+        # legs; PowerShell 7 (pwsh) on the 1920x1080 leg.
         include:
           - os: windows-2025
             screen: ''
+            ps: powershell
           - os: windows-11-arm
             screen: ''
+            ps: powershell
           - os: windows-2025
             screen: 1920x1080
+            ps: pwsh
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    defaults:
+      run:
+        shell: ${{ matrix.ps }}
     env:
       OUT: ${{ github.workspace }}\smoke-out
     steps:
@@ -116,20 +127,17 @@ jobs:
           { echo "tag=$tag"; echo "version=$ver"; echo "installer=$RUNNER_TEMP/rel/$name"; } >> "$GITHUB_OUTPUT"
       - name: Screen ${{ matrix.screen }}
         if: ${{ matrix.screen != '' }}
-        shell: pwsh
         env:
           SCREEN: ${{ matrix.screen }}
         run: ./tools/windows_desktop_smoke.ps1 -Phase screen -Out $env:OUT -Screen $env:SCREEN
       - name: Install (silent, per user)
         id: install
-        shell: pwsh
         env:
           INSTALLER: ${{ steps.rel.outputs.installer }}
           VERSION: ${{ steps.rel.outputs.version }}
         run: ./tools/windows_desktop_smoke.ps1 -Phase install -Out $env:OUT -Installer $env:INSTALLER -Version $env:VERSION
       - name: Inspect the install
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        shell: pwsh
         env:
           VERSION: ${{ steps.rel.outputs.version }}
         run: ./tools/windows_desktop_smoke.ps1 -Phase inspect -Out $env:OUT -Version $env:VERSION
@@ -148,8 +156,8 @@ jobs:
           Start-Sleep -Seconds 3
           (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')
           Start-Sleep -Seconds 1
-      # Windows PowerShell 5.1 (UI Automation from the .NET Framework, as on
-      # any Windows desktop); the other phases need PowerShell 7.
+      # Windows PowerShell 5.1 on every leg (UI Automation from the .NET
+      # Framework, as on any Windows desktop).
       - name: Launch from the Start menu, wait for the window, screenshots
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: powershell
@@ -160,8 +168,8 @@ jobs:
         run: ./tools/windows_desktop_smoke.ps1 -Phase close -Out $env:OUT
       - name: One tagging run with the bundled CLI
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        shell: pwsh
         run: ./tools/windows_desktop_smoke.ps1 -Phase cli -Out $env:OUT
+      # PowerShell 7 on every leg (the script needs it).
       - name: Share locks (outputs held by readers, inputs held by FASTag)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         shell: pwsh
@@ -172,7 +180,6 @@ jobs:
           ./tools/windows_share_lock_check.ps1 -Cli (Join-Path $s.dir 'resources\fastag\bin\FASTag.exe') -Out $env:OUT -Copies ([int]$env:COPIES) -Repeat gui/e2e-tauri/mzml.mjs
       - name: Uninstall (silent) and list what stays
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        shell: pwsh
         run: ./tools/windows_desktop_smoke.ps1 -Phase uninstall -Out $env:OUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
