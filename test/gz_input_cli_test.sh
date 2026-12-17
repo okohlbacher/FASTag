@@ -134,6 +134,7 @@ grep -q "into memory" "$g" && bad "log line: still says into memory"
 # what names the input itself (the -in parameter; an MGF's source file name
 # and SHA-1, of the .gz), and the index offsets these lengths shift.
 mask_mzml() { sed -E -e 's/\.(mzML|mgf)\.gz"/.\1"/g' -e 's/name="SHA-1" value="[0-9a-f]*"/SHA-1/' \
+  -e 's/name="completion time" value="[^"]*"/completion time/' \
   -e '/<offset |<indexListOffset>|<fileChecksum>/d' "$1"; }
 os_pair() {  # os_pair <label> <file> <threads>
   local v src
