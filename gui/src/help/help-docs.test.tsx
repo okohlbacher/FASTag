@@ -111,6 +111,17 @@ describe('help vs docs', () => {
       expect(pageText(page)).toContain(inHelp)
     })
   }
+
+  // PR #391: a .mzML.gz is tagged beside its index pass only when the code's
+  // gate lets it; Help names the settings of the app that make the run wait.
+  it('files: says when tagging of a .mzML.gz waits for the pass', () => {
+    expect(doc('src/FASTag.cpp')).toContain('bool gz_live = gz_in && !mgf_in && out_spectra.empty() && !compl_auto && ion_mode != FASTag::IonSeries::Mode::AUTO &&')
+    expect(readme).toContain('For an mzML whose spectrumList states its count')
+    expect(readme).toContain('runs with `-out_spectra`, runs whose probes measure the spectra before tagging (`-complement_window auto`, which `-fragment_tolerance_unit Da` implies, and `-ion_series auto`)')
+    const files = pageText('files')
+    expect(files).toContain('For an mzML whose spectrum list states how many spectra it holds, tagging starts while that pass is still running.')
+    expect(files).toContain('It waits for the pass when Ion series is “auto”, when Complement window is auto (as it is when left empty with a fragment tolerance in Da), and when Spectra with tags is checked.')
+  })
 })
 
 describe('settings groups in Help', () => {
