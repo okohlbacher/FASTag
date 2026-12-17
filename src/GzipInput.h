@@ -310,8 +310,9 @@ namespace FASTag::Gzip
 
       @param[in] path the gzip file
       @param[in] sink when given, sees the text as it comes (on the pass's thread)
-      @param[in] finished when given, called on the pass's thread once it ended, before wait() returns
-        to anyone (the readers' last checks)
+      @param[in] finished when given, called on the pass's thread once it ended (the readers' last checks).
+        It runs after the end is published: wait(), size() and the other waits for the end may return
+        before it has run or while it runs; wait for what it sets instead
       @param[in] pace when given, may hold the pass back (see Pace); must outlive the pass
       @param[in] first_span the first span (tests)
       @return the index

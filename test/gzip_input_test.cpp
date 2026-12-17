@@ -16,10 +16,10 @@
 //  4. a Consumer ends the pass early; readUntil;
 //  5. a live pass (Index::start, 1.24.x): cursors on four threads read while
 //     it runs and get the content; the sink sees it in order; finished() runs
-//     before wait() returns; a Pace holds the pass at its window and lets it
-//     go when a counted reader waits; a truncated file fails every read past
-//     the damage and wait() with build()'s message; destroying a held pass
-//     ends it.
+//     once the pass ended (wait() may return before it); a Pace holds the
+//     pass at its window and lets it go when a counted reader waits; a
+//     truncated file fails every read past the damage and wait() with
+//     build()'s message; destroying a held pass ends it.
 //
 //   gzip_input_test                    the checks above
 //   gzip_input_test --big <dir> <GiB>  by hand only: writes <dir>/big.txt.gz
@@ -69,6 +69,13 @@ namespace
     ++failures;
   }
   bool has(const std::string& hay, const std::string& needle) { return hay.find(needle) != std::string::npos; }
+  /// The value a live pass's finished() stored in @p f (-1 before it ran): it runs after the end wait() sees
+  /// (GzipInput.h), so it is waited for (up to a minute) itself.
+  int finished_value(const std::atomic<int>& f)
+  {
+    for (int k = 0; f.load() == -1 && k < 60000; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return f.load();
+  }
 
   std::filesystem::path dir;
   std::string at(const std::string& name) { return (dir / name).string(); }
@@ -246,7 +253,7 @@ namespace
       for (auto& r : readers) r.join();
       check(bad == 0, label + ": reads while the pass runs (" + std::to_string(bad.load()) + " wrong)");
       ix->wait();
-      check(finished == 1, label + ": finished(true) before wait() returned");
+      check(finished_value(finished) == 1, label + ": finished(true) once the pass ended");
       check(ix->ended() && !ix->failed() && ix->whole() && ix->size() == want.size() && ix->members() == want_members,
             label + ": size " + std::to_string(ix->size()) + ", members " + std::to_string(ix->members()));
       check(in_order && seen == want, label + ": the sink sees the content in order");
@@ -573,7 +580,8 @@ int main(int argc, char** argv)
     {
       e = x.what();
     }
-    check(e == read_error(at("cut.gz")) && ix->failed() && finished == 0, "live, truncated: wait() throws as build(): " + e);
+    check(e == read_error(at("cut.gz")) && ix->failed() && finished_value(finished) == 0,
+          "live, truncated: wait() throws as build(): " + e);
   }
   try
   {
