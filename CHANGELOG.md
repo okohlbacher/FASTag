@@ -2,8 +2,74 @@
 
 ## Unreleased
 
+### Added
+
+- **gzip-compressed mzML and MGF input** (`.mzML.gz`, `.mgf.gz`; D. Tabb's usability report, 2026-12-16). `-in`,
+  `-probe_input` and `-dump_spectrum` read them directly, streamed through zlib: neither the decompressed text nor an
+  uncompressed copy is ever made. One pass decompresses the file front to back in one thread, checks every member (CRC
+  and length; several members, as `pigz` or `bgzip` write them, are one stream) and keeps an access point about every
+  MiB of text (the compressed position and the 32 KiB window before it, as zlib's `examples/zran.c`; at most 2,048
+  points, 64 MiB, the span doubling for files above 2 GiB). The readers then read the text at the offsets a plain file
+  has, by the same code as for the plain file (the mzML reader with the file's own index, the MGF reader, and for
+  `-out_spectra` an OnDiscMSExperiment equivalent over OpenMS's spectrum decoder), each read decompressing from the
+  access point before it, so every output is byte-identical to the plain file's at any `-threads` (checked on the
+  mzML and MGF fixtures, PXD000001_01 and a 132 MB MGF at 1, 8 and 32 threads for tags, digest, label, alkylation,
+  glyco, species, census, mzQC, run QC, recon and delta with a FASTA, `-out_spectra`, `-check_header_out` and
+  `-params_out`: `test/gz_identity_sweep.sh`), except where the file's own name or path is recorded. Memory: the plain
+  file's, plus the windows (at most 64 MiB), plus per thread a reader copy of about 130 KiB (zlib's state, a 32 KiB
+  buffer and a 64 KiB ring; the first copies take a 1 MiB ring, at most 32 MiB of them in all). On PXD047793 (a
+  24.7 GB diaTracer mzML, 8.57 GB as gzip; kim) the plain file peaked at 567, 663 and 284-287 MiB at 64, 192 and 384
+  threads and took 15.6, 6.8 and 5.4 s; the `.mzML.gz` peaked at 703, 745 and 909-974 MiB and took 66.8, 58.1 and
+  55.2 s, most of it the one-thread pass; the tags were identical. At 384 threads the gap is mostly rows the tagging
+  loop holds to write them in input order while the compressed reads, slower there, catch up: with `-max_tags 1` it
+  was 287 against 347 MiB. On an Apple M4 Max, 8 threads, tags only, medians of 5 runs: PXD000001_01.mzML (118 MB;
+  36 MB as gzip) took 0.23 s and peaked at 113 MiB plain, 0.52 s and 125 MiB as `.mzML.gz`; an MGF of 100 copies of
+  the Ecoli_MS2_small fixture (132 MB; 53 MB as gzip) took 0.97 s and 124 MiB plain, 1.40 s and 137 MiB as
+  `.mgf.gz`. An MGF (its block scan), an mzML with no index or a
+  stale one (the offset scan) and the run metadata of `-out_spectra` (OpenMS parses the file once more, streaming it)
+  read the text a second time, as for the plain file; an mzML neither FASTag's reader nor OpenMS's index can read is
+  loaded whole by OpenMS, as such a plain file is. The log says once, on stderr, that the file was streamed, with its
+  decompressed size and access points. Names drop `.gz` (the `-usi_collection` run, the mzQC label, the run metadata,
+  the shortlist header); paths that must find the file keep it (the mzQC `inputFiles` entry, `-recon_id_out`'s
+  spectra data, the recorded parameters, the source file `-out_spectra` records for MGF input). A truncated or
+  damaged file exits 3 in the first pass, before any output is opened ("the gzip stream ends early: the file is
+  truncated", "the gzip data are damaged"). Files above 4 GiB decompressed read as any other. `-probe_input`
+  decompresses only as far as the spectra it reads (the acquisition probe's, and for mzML at least the first 5,000):
+  when the file has more, `spectra` gives `ms1` and `ms2` as null with `"whole_file":false` and `"spectra_read"`, and
+  `index` is `"not_checked"` (on the PXD047793 `.mzML.gz`: 0.84 s and 125 MiB; the plain probe, which counts all
+  3.1 million spectra, 20.5 s and 259 MiB). A file that ends earlier is probed as the plain file, its spectrum heads
+  read a second time in parallel through the access points (PXD000001, 450 MB of text: 1.7 s on an Apple M4 Max; the
+  plain file 0.24 s). The probe record of a compressed file adds `"compression":"gzip"`.
+- **Mass-shift survey: decoys and the derived floor are said.** With a `-recon_fasta` (or `-fasta`) that holds
+  decoys (by `-shortlist_decoy_affix`) and no search hand-off, one warning gives their number, says they are placed
+  like targets, and gives the shortest placed tag derived from the database size with and without them. A database
+  large enough to derive a floor above 8 under `-recon_min_length 0` (9 above 54.5 M residues, 10 above 801 M) gets a
+  warning too. Log text only: every output is unchanged. The FAQ has an entry on both warnings.
+
 ### Changed
 
+- **`-probe_input` on vendor input.** A Thermo `.raw` or Bruker `.d` / `.d.zip` that this build can read now exits 0
+  with the probe record (`"status":"not_probed"`, a `reason`), the `fasta` record with `-fasta`, and `end`; its
+  spectra are not read. What the name promises is checked by the layout alone: a `.raw` must start with the Thermo
+  RAW header, a `.d` or `.d.zip` must hold an `analysis.tdf`; a Waters `.raw` folder, an Agilent `.d` or a file
+  that is no Thermo RAW exits 3 with the reason, as the run does. A build that cannot read the format exits 6 with a
+  message that starts "this build cannot read". Before, all of them exited 6.
+- **A Thermo reader without its managed files or .NET runtime** (`openms_thermo_bridge/managed` not where OpenMS and
+  the bridge look, or no .NET 8 or newer runtime where the bridge looks: hostfxr in `DOTNET_ROOT`, else where the .NET
+  host looks, `DOTNET_ROOT_<ARCH>`, else `DOTNET_ROOT`, else the install locations; the runtime in `DOTNET_ROOT` when
+  that is a folder, else beside hostfxr; so a stale `DOTNET_ROOT_<ARCH>` beside a good `DOTNET_ROOT` is no refusal)
+  is found before the file is opened: `-probe_input` on a `.raw` and a run on one exit 6
+  (ILLEGAL_PARAMETERS) with the same message, "this build cannot read Thermo .raw files: ..." saying what is missing
+  and where it was looked for. Before, the run exited 3 when it tried to start the runtime.
+- **A gzip file under a plain `.mzML` or `.mgf` name** is detected by its content and read as a `.mzML.gz` or
+  `.mgf.gz` is, so its outputs are those of the decompressed file. Before, OpenMS loaded such an mzML whole, and some
+  outputs differed from the plain file's (on the ddapasef_empty fixture: 55 MS2 spectra instead of 53, and the digest
+  row `ms2_first_peak` `yes` instead of `no`; on census_edge, a `precursor_mz` of `nan` instead of `0` in `-census_out`); such an MGF
+  exited 4 (no `BEGIN IONS`).
+- **Compressed input refusals.** `.bz2` and `.zip` of mzML and MGF are still refused (exit 6), now with "FASTag reads
+  compressed spectra only as gzip-compressed mzML or MGF (.mzML.gz, .mgf.gz). Decompress it first."; a `.mzpeak.gz`
+  gets the same message instead of the mzPeak reader's "Not a zip archive", and a `.gz` name whose content is not
+  gzip is refused as such. The message for an unsupported input keeps its wording and adds the gzip forms.
 - **GUI: the mass-shift chart can be zoomed, and its marks and labels are easier to read** (D. Tabb's notes on the
   1.23.2 Windows app, items 7-11). Only the desktop app changes: no command-line source changed, so every FASTag
   output is unchanged.

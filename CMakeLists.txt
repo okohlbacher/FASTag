@@ -150,6 +150,8 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # ---- 1.16: core sources ----
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
+# 1.24: gzip-compressed spectra input (.mzML.gz, .mgf.gz), streamed through zlib (access points).
+set(FASTAG_CORE_SOURCES_124 src/GzipInput.cpp src/GzipMzML.cpp)
 # ---- 1.16 QC: core sources ----
 set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
@@ -157,11 +159,20 @@ set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
             ${FASTAG_CORE_SOURCES_E} ${FASTAG_CORE_SOURCES_A} ${FASTAG_CORE_SOURCES_D} ${FASTAG_CORE_SOURCES_F}
             ${FASTAG_CORE_SOURCES_113} ${FASTAG_CORE_SOURCES_116} ${FASTAG_CORE_SOURCES_QC}
-            ${FASTAG_CORE_SOURCES_TERM})
+            ${FASTAG_CORE_SOURCES_TERM} ${FASTAG_CORE_SOURCES_124})
 target_include_directories(fastag_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(fastag_core PUBLIC OpenMS)
+# The Thermo bridge OpenMS loads, linked here too so that the reader check
+# (Thermo::readerMissing) asks it where it looks for its managed half.
+if(TARGET OpenMS::openms_thermo_bridge)
+  get_target_property(FASTAG_THERMO_BRIDGE_TYPE OpenMS::openms_thermo_bridge TYPE)
+  if(FASTAG_THERMO_BRIDGE_TYPE STREQUAL "SHARED_LIBRARY")
+    target_link_libraries(fastag_core PRIVATE OpenMS::openms_thermo_bridge)
+    target_compile_definitions(fastag_core PRIVATE FASTAG_THERMO_BRIDGE=1)
+  endif()
+endif()
 # Boost.Math (header-only) for the scoring tails. Named here rather than
 # taken through OpenMS's target, which carries no Boost include path on
 # Windows.
@@ -196,7 +207,7 @@ else()
 endif()
 message(STATUS "zstd for the packed taxonomy index: ${FASTAG_ZSTD}")
 find_package(Threads REQUIRED)
-target_link_libraries(fastag_core PRIVATE ${FASTAG_ZSTD} Threads::Threads)
+target_link_libraries(fastag_core PRIVATE ${FASTAG_ZSTD} Threads::Threads ZLIB::ZLIB)
 if(WIN32)
   # The cache folder's owner check (GetSecurityInfo, the process token).
   target_link_libraries(fastag_core PRIVATE advapi32)
@@ -1419,6 +1430,27 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
   set_tests_properties(mgf_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  # 1.24: the gzip layer alone: names and verdicts; the access-point index,
+  # cursors and streams on every layout a .gz can have (members, bgzip blocks,
+  # bytes after the last member, more points than MAX_POINTS), read front to
+  # back and at random offsets; truncated, damaged and changed files; a
+  # Consumer that ends the pass; readUntil.
+  add_executable(gzip_input_test test/gzip_input_test.cpp)
+  target_link_libraries(gzip_input_test PRIVATE fastag_core ZLIB::ZLIB)
+  target_include_directories(gzip_input_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  add_test(NAME gzip_input_test COMMAND gzip_input_test)
+
+  # 1.24: .mzML.gz and .mgf.gz (gzipped at test time, also multi-member and
+  # bgzip) give the plain file's outputs byte for byte, -out_spectra included;
+  # a truncated or damaged .gz fails with no output; other compression
+  # refused; -probe_input (whole, and stopped early) and -dump_spectrum; the
+  # decoy WARN.
+  add_test(NAME gz_input_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gz_input_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
+  set_tests_properties(gz_input_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # SCIEX MS Data Converter mzML: MS levels in param groups, the converter's
   # index, the exit when no MS2 can be read, and -census_ids_accept on the

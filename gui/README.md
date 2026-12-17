@@ -575,21 +575,39 @@ fixtures are `src/fixtures/probe/`):
 
     FASTag -probe_input <file> [-acquisition_probe_spectra <n>] [-fasta <file>]
 
-- Reads metadata only, through FASTag's own mzML, mzPeak and MGF readers;
-  writes no file and needs no `-in` or `-out`.
+- Reads metadata only, through FASTag's own mzML, mzPeak and MGF readers
+  (also gzip-compressed: `.mzML.gz`, `.mgf.gz`, from 1.24, streamed and
+  decompressed only as far as the spectra the probe reads: the acquisition
+  probe's, and for mzML at least the first 5,000); writes no file and needs
+  no `-in` or `-out`. A `.gz` probe that stops before the end gives `spectra`
+  `ms1` and `ms2` null with `whole_file` false and `spectra_read`, and
+  `index` `not_checked`; its other records are those of the plain file.
 - Exit 0 whenever the file could be read, whatever it holds (raw DIA too:
   the probe never refuses); an unreadable file exits as a run would (3, 4 or
   5) with the reason on stderr.
+- Vendor input (1.24): the spectra of a Thermo `.raw` or a Bruker `.d` /
+  `.d.zip` that this build can read are not probed. The probe checks the
+  layout alone (a `.raw` starts with the Thermo RAW header; a `.d` or `.d.zip`
+  holds an `analysis.tdf`) and exits 0 with the `probe` record (`file_format`
+  `Thermo RAW` or `Bruker TDF`, `status` `not_probed`, and a `reason`), the
+  `fasta` record with `-fasta`, and `end`; the other records are absent, so
+  their checks say "not checked". A `.raw` or `.d` that fails the layout
+  check (a Waters `.raw` folder, an Agilent `.d`) exits 3 with the reason on
+  stderr, as the run would. A build that cannot read the format (no Thermo
+  reader or timsTOF support; 1.24: the Thermo reader's managed files or its
+  .NET runtime missing, as in the Linux AppImage) exits 6 with a message on
+  stderr that starts "this build cannot read", the run's own message, and
+  prints nothing on stdout. Before 1.24 every `.raw` and `.d` exited 6.
 - stdout is JSON lines only, one object per line with a `record` key, first
   `{"record":"probe","format":1,...}`, last `{"record":"end"}`:
 
 | record | fields |
 |---|---|
-| `probe` | `format`, `version`, `input`, `file_format` (`mzML`, `mzPeak`, `MGF`) |
+| `probe` | `format`, `version`, `input`, `file_format` (`mzML`, `mzPeak`, `MGF`; `Thermo RAW`, `Bruker TDF` when not probed), `compression` (`gzip`, for a `.mzML.gz` or `.mgf.gz`; absent otherwise), `status` and `reason` (vendor input only: `not_probed`) |
 | `instrument` | `name`, `model` (CV names or null), `ms2_analyzer` (CV name of the analyser of the instrument configuration most MS2 reference, or null), `ms2_analyzer_from` (`spectra`, `run_default` or null), `ion_mobility` (`1/K0`, `drift`, `FAIMS` or null), `ms2_filter_itms`, `ms2_filter_ftms` (1.16.4: probed MS2 whose filter string names ITMS / FTMS) |
-| `spectra` | `ms1`, `ms2` (whole file), `ms2_probed`, `ms2_centroid`, `ms2_profile`, `ms2_type_unknown` (of the probed MS2) |
+| `spectra` | `ms1`, `ms2` (whole file; null when a `.gz` probe stopped early, 1.24), `ms2_probed`, `ms2_centroid`, `ms2_profile`, `ms2_type_unknown` (of the probed MS2); `whole_file` (false) and `spectra_read` only when a `.gz` probe stopped early |
 | `activation` | `of`, `collisional`, `electron`, `hybrid`, `unknown` (the RunMeta activation classes, of the probed MS2) |
-| `index` | `state`: `ok`, `stale`, `absent` or `not_applicable` |
+| `index` | `state`: `ok`, `stale`, `absent` or `not_applicable`; `not_checked` (1.24) when a `.gz` probe stopped early, which the app reads as not checked |
 | `acquisition` | `mode` (Acquisition::modeName), `why` (the reason of the "Acquisition check:" line), `warn`, `refuse` (true exactly when `-acquisition_check refuse` would exit 11), `windows`, `median_width` (as in the `FASTAG_REFUSED` sentinel) |
 | `fasta` | with `-fasta` only: `path`, `proteins`, `decoys`, `decoy_affix` |
 

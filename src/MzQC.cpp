@@ -772,6 +772,10 @@ namespace FASTag::MzQC
 
   std::string labelOf(const std::string& name)
   {
+    // gzip input (1.24): x.mzML.gz and x.mgf.gz are labelled x, as x.mzML and x.mgf are.
+    for (const char* ext : {".mzml.gz", ".mgf.gz"})
+      if (endsWithNoCase(name, ext) && name.size() > std::string_view(ext).size())
+        return name.substr(0, name.size() - std::string_view(ext).size());
     for (const char* ext : {".d.zip", ".mzml", ".mgf", ".mzpeak", ".raw", ".d"})
       if (endsWithNoCase(name, ext) && name.size() > std::string_view(ext).size())
         return name.substr(0, name.size() - std::string_view(ext).size());

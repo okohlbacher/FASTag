@@ -1440,7 +1440,7 @@ export const FILES: HelpPage = {
         <>
           <ul>
             <li>
-              <strong>mzML</strong>, uncompressed, with or without an index. A file with no index, or an outdated one, is read once
+              <strong>mzML</strong>, with or without an index. A file with no index, or an outdated one, is read once
               more to rebuild it, with a warning in the log (<L to="faq-stale-index">what to do</L>).
             </li>
             <li>
@@ -1448,11 +1448,19 @@ export const FILES: HelpPage = {
               as they are read.
             </li>
             <li>
-              <strong>MGF</strong>, uncompressed. Each spectrum gets the ID index=&lt;k&gt;, its position counted from
+              <strong>MGF</strong>. Each spectrum gets the ID index=&lt;k&gt;, its position counted from
               0; its TITLE is kept but not used as the ID. An MGF carries no instrument information, so the Digest tab
               uses other rules for it (<L to="digest-nocall">no-call reasons</L>).
             </li>
           </ul>
+          <p>
+            mzML and MGF files may be gzip-compressed (.mzML.gz, .mgf.gz), with the same results as the uncompressed
+            file. FASTag reads such a file as a stream and never holds it whole: one pass through the file checks it
+            first (a cut-short or damaged file stops there, before anything is written) and keeps a few small access
+            points, so a compressed file needs little more memory than the uncompressed one (136 MiB more for a
+            24.7 GB mzML tagged with 64 threads). That first pass runs in one thread, so a large compressed file takes
+            longer to tag. Other compressed files (.bz2, .zip) are refused: decompress them first.
+          </p>
           <p>
             The bundled FASTag also reads vendor files: a Bruker timsTOF <strong>.d</strong> folder (drop it on the
             window) or its <strong>.d.zip</strong> archive, and a Thermo <strong>.raw</strong> file in every download

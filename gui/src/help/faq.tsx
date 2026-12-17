@@ -318,6 +318,21 @@ export const FAQ: FaqEntry[] = [
     fixes: [<>Nothing is wrong with the results. To skip the extra pass next time, write the file again with an index, for example with OpenMS FileConverter.</>]
   },
 
+  {
+    id: 'faq-placement-floor',
+    group: 'Few or no tags',
+    question: 'The log warns about decoy entries, or about the shortest placed tag',
+    symptoms: <>A warning in the log of a run that places tags on a protein database (the Mass-shift survey, for one): the database &quot;holds N decoy entries&quot;, or &quot;the shortest placed tag is derived as 9 residues&quot;. The run still finishes.</>,
+    causes: [
+      <>The protein database is a target-decoy FASTA: its decoy entries are named by a decoy marker such as REV_ or DECOY_ ({humanName('shortlist_decoy_affix')}). Tags are placed on decoys as on targets, in the placements, the mass-gap table and the reports built on them, and the decoys count toward the database size from which the shortest placed tag is derived. The warning gives that length with and without the decoys. A run that writes a protein shortlist or a search configuration gives its own warning instead: decoys never enter the shortlist.</>,
+      <>The database is large. At {humanName('recon_min_length')} 0 (the default), the shortest placed tag is 8 residues up to 54.5 million residues, 9 up to 801 million and 10 above, so on a large database fewer tags are long enough to place and fewer spectra get a placement.</>
+    ],
+    fixes: [
+      <>For the survey, give a FASTA of the target proteins only; keep the target-decoy FASTA for the search engine.</>,
+      <>To place shorter tags, set <L to="param-recon_min_length">{humanName('recon_min_length')}</L> yourself. A shorter length lets more tags place, and more of them by chance.</>
+    ]
+  },
+
   // Species tab
   {
     id: 'faq-species-off',
@@ -464,13 +479,13 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>The run fails with exit code 1, 2, 3, 4 or 6, and the reason names the input.</>,
     causes: [
       <>The file was moved, renamed or deleted after it was chosen (&quot;File not found&quot;, exit code 1).</>,
-      <>The file is not mzML, mzPeak, MGF, Thermo .raw or a Bruker timsTOF .d folder or .d.zip archive. A .raw needs a FASTag build with Thermo support (every download but the Linux AppImage); other vendor formats need conversion to mzML first.</>,
-      <>The mzML or MGF file is compressed (.gz, .bz2, .zip); FASTag reads both only when uncompressed.</>,
+      <>The file is not mzML, mzPeak, MGF, Thermo .raw or a Bruker timsTOF .d folder or .d.zip archive. A .raw needs a FASTag build with Thermo support (every download but the Linux AppImage); other vendor formats need conversion to mzML first. A Waters .raw folder and an Agilent .d folder are such formats: the input checks say the file is no Thermo .raw file, or that the .d folder has no analysis.tdf.</>,
+      <>The mzML or MGF file is compressed. FASTag reads gzip-compressed mzML and MGF (.mzML.gz, .mgf.gz), but not .bz2 or .zip. A .gz file that is cut short (an incomplete download) fails with exit code 3.</>,
       <>The MGF file is cut short, or holds no BEGIN IONS block.</>,
       <>The mzPeak file uses an encoding OpenMS cannot decode.</>
     ],
     fixes: [
-      <>Convert vendor files first, for example with msconvert or ThermoRawFileParser (to mzML). Decompress mzML and MGF files. See <L to="files-inputs">Input files</L>.</>
+      <>Convert vendor files first, for example with msconvert or ThermoRawFileParser (to mzML). Decompress a .bz2 or .zip file, and download a cut-short .gz again. See <L to="files-inputs">Input files</L>.</>
     ]
   },
   {
@@ -629,7 +644,7 @@ export const CLASSES: [RegExp, string][] = [
   [/Cannot open output file|Failed writing|Cannot write|disk full|name the same file|is the input file/i, 'faq-cannot-write'],
   [/runs only with the program of its own version|does not match the app/, 'faq-version-mismatch'],
   [/could not start|cannot start|cannot (run|execute)/i, 'faq-will-not-start'],
-  [/^Input '|is neither|BEGIN IONS|File not found|not readable|does not exist|compressed|mzPeak support|cannot be (read|opened|decoded)/i, 'faq-input']
+  [/^Input '|is neither|BEGIN IONS|File not found|not readable|does not exist|compressed|mzPeak support|cannot be (read|opened|decoded)|this build cannot read|gzip stream ends early|gzip data are damaged|no Thermo \.raw file|not a Thermo \.raw file|no analysis\.tdf|no \.d directory with analysis\.tdf/i, 'faq-input']
 ]
 export function faqForMessage(text: string): string {
   return CLASSES.find(([re]) => re.test(text))?.[1] ?? 'faq-run-failed'

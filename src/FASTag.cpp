@@ -842,6 +842,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
 
   const std::string in = getStringOption_("in");
+  // The run's name: the input without ".gz" (1.24, gzip input), so that a
+  // run of x.mzML.gz is named and labelled as one of x.mzML (USI run, the
+  // reports' input row). Paths that must find the file keep `in`.
+  const std::string in_name = FASTag::Gzip::plainName(in);
   const std::string out = getStringOption_("out");
   const bool stream_mode = getFlag_("stream");
   if (dump_mode && in.empty())
@@ -1440,9 +1444,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // for MGF, whose run keeps it: USI 1.0 lets the msRun carry the
     // extension, and an MGF index points into the peak list, not into the
     // raw run it came from.
-    const std::string file = File::basename(in);
-    const bool mgf_run = FileHandler::getTypeByFileName(in) == FileTypes::MGF
-                         && !FileNameUtils::hasCompressionSuffix(in);
+    const std::string file = File::basename(in_name);
+    const bool mgf_run = FileHandler::getTypeByFileName(in_name) == FileTypes::MGF
+                         && !FileNameUtils::hasCompressionSuffix(in_name);
     const std::string run = FASTag::Bruker::isBrukerPath(in) ? FASTag::Bruker::runName(in)
                             : mgf_run ? file : file.substr(0, file.rfind('.'));
     // USI 1.0 3.6.1: a run starting with '[' reads as a [subFolder] prefix.
@@ -1730,6 +1734,45 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                         : preset_.count("recon_min_length") ? " (preset " + getStringOption_("preset") + ")"
                                                             : std::string(" (set)"))
                     << std::endl;
+    // 1.24 (D. Tabb's report): decoys in the placement database, without a
+    // hand-off (which says so itself). Their residues count toward the
+    // derived floor, and tags place on them as on targets. Log text only.
+    if (!handoff_on)
+    {
+      std::size_t n_decoy = 0, decoy_residues = 0;
+      for (std::size_t i = 0; i < rentries.size(); ++i)
+        if (FASTag::Shortlist::isDecoy(rentries[i].identifier, sl_affixes))
+        {
+          ++n_decoy;
+          decoy_residues += pindex.residueCountOf(static_cast<uint32_t>(i));
+        }
+      if (n_decoy > 0)
+      {
+        const int with = pindex.autoMinLen();
+        const int without = FASTag::autoMinFilterLen(pindex.residueCount() - decoy_residues, true);
+        OPENMS_LOG_WARN << "'" << recon_db << "' holds " << n_decoy << " decoy entries (by -shortlist_decoy_affix); "
+                        << "tags place on them as on targets (-recon_out, -delta_out and the reports built "
+                           "on them). Derived from the database size, the shortest placed tag is "
+                        << with << " residues with the decoys and " << without << " without them"
+                        << (recon_min_length == 0 ? std::string()
+                                                  : "; this run places from " + std::to_string(rmin) +
+                                                        " (-recon_min_length)")
+                        << ". Give a target-only FASTA to place on targets alone." << std::endl;
+      }
+    }
+    // A large database raises the derived floor above 8 (decoys or not):
+    // fewer tags are long enough to place.
+    if (recon_min_length == 0 && rmin > 8)
+    {
+      // autoMinFilterLen() steps to k + 1 above 14.7^k / 40 residues: 9 above 54.5 M, 10 above 801.3 M.
+      const auto step = [](int k) { return std::round(std::pow(FASTag::EFF_ALPHABET, k) / 40.0 / 1e5) / 10.0; };
+      OPENMS_LOG_WARN << "'" << recon_db << "' holds " << pindex.residueCount() << " residues, so the shortest "
+                      << "placed tag is derived as " << rmin << " residues (8 up to " << step(8)
+                      << " M residues, 9 up to " << step(9) << " M, 10 above): only tags of " << rmin
+                      << " or more residues place, and fewer spectra place than on a smaller database. "
+                         "-recon_min_length sets the floor; a shorter one lets more tags place by chance."
+                      << std::endl;
+    }
     // 1.13 (#24): a run whose tags cannot reach that length places nothing,
     // and -alkylation_out cannot call (the default -tag_length 3 on a
     // shipped proteome, which needs 7 or 8).
@@ -2266,7 +2309,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // The run rows every report starts with (src/RunMeta.h), filled once.
   FASTag::RunReport::RunMeta run_meta;
   run_meta.version = FASTAG_VERSION;
-  run_meta.input = File::basename(in);
+  run_meta.input = File::basename(in_name);
   run_meta.fragment_tolerance = p.frag_tol;
   run_meta.fragment_tolerance_unit = getStringOption_("fragment_tolerance_unit");
   run_meta.tag_lengths = lengths;
@@ -2498,8 +2541,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   //            (src/ThermoInput.h): scan headers indexed once, each worker
   //            decodes the scans it tags through its own clone, like the
   //            mzML index; vendor-centroided (Thermo's peak picking).
-  // Compressed input (.gz, .bz2, .zip) is refused: none of these seek. A
-  // zipped Bruker run (.d.zip) is the exception: the reader unpacks it.
+  //   .mzML.gz, .mgf.gz (1.24): streamed through zlib, never held whole
+  //            and never written to disk (src/GzipInput.h). One pass front
+  //            to back checks the file and keeps an access point every few
+  //            MiB (Gzip::Index); then the readers a plain file gets
+  //            (IndexedMzMLReader, MgfReader, and for -out_spectra or an mzML
+  //            that reader cannot read the OnDiscMSExperiment equivalent
+  //            Gzip::OnDiscMzML) read the decompressed bytes at the plain
+  //            file's offsets, each copy through a cursor of its own that
+  //            decompresses from the nearest access point. An mzML without
+  //            an index OpenMS reads is loaded whole, as a plain one is.
+  // Other compressed input (.bz2, .zip, and .gz of anything else) is
+  // refused. A zipped Bruker run (.d.zip) is the exception: the reader
+  // unpacks it.
   // -out_spectra's writer follows ITS extension, so mzML->mzpeak and
   // mzpeak->mzML both work as a side effect of tagging.
   const auto has_ext = [](const std::string& p, const char* ext) {
@@ -2523,14 +2577,20 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                      << std::endl;
     return ILLEGAL_PARAMETERS;
   }
-  if (!bruker_in && !is_mzpeak(in) && FileNameUtils::hasCompressionSuffix(in))
+  // Compression (src/GzipInput.h): gzip of an mzML or MGF is read, every
+  // other compressed input is refused here. x.mzpeak.gz is refused too
+  // (getTypeByFileName sees through ".gz"; before 1.24 the mzPeak reader
+  // then failed on it with "Not a zip archive").
+  bool gz_in = false;
+  if (!bruker_in)
   {
-    const FileTypes::Type c = FileNameUtils::compressionType(in);
-    OPENMS_LOG_ERROR << "Input '" << in << "' is "
-                     << (c == FileTypes::GZ ? "gzip" : c == FileTypes::BZ2 ? "bzip2" : "zip")
-                     << "-compressed; FASTag reads uncompressed input only. Decompress it first."
-                     << std::endl;
-    return ILLEGAL_PARAMETERS;
+    const FASTag::Gzip::Verdict gz = FASTag::Gzip::classify(in, is_mzpeak(in));
+    if (!gz.refusal.empty())
+    {
+      OPENMS_LOG_ERROR << gz.refusal << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    gz_in = gz.gzip;
   }
   const bool thermo_in = FASTag::Thermo::isThermoPath(in);
   if (thermo_in && !FASTag::Thermo::supported())
@@ -2541,14 +2601,37 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                         "WITH_THERMO_RAW=ON." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
-  if (!bruker_in && !thermo_in && !is_mzpeak(in) && !is_mzml(in) && !is_mgf(in))
+  // The reader's managed files and .NET runtime, before any output is opened;
+  // -probe_input gives the same message and exit code.
+  if (const std::string missing = thermo_in ? FASTag::Thermo::readerMissing() : std::string(); !missing.empty())
   {
-    OPENMS_LOG_ERROR << "Input '" << in << "' is neither .mzML, .mzpeak, .mgf, a Thermo .raw nor a Bruker "
-                        "timsTOF .d directory or .d.zip archive." << std::endl;
+    OPENMS_LOG_ERROR << missing << std::endl;
     return ILLEGAL_PARAMETERS;
   }
-  const bool mzpeak_in = !bruker_in && !thermo_in && is_mzpeak(in);
-  const bool mgf_in = !bruker_in && !thermo_in && !mzpeak_in && is_mgf(in);
+  if (!bruker_in && !thermo_in && !gz_in && !is_mzpeak(in) && !is_mzml(in) && !is_mgf(in))
+  {
+    OPENMS_LOG_ERROR << "Input '" << in << "' is neither .mzML, .mzpeak, .mgf, a Thermo .raw nor a Bruker "
+                        "timsTOF .d directory or .d.zip archive (.mzML and .mgf may be gzip-compressed: "
+                        ".mzML.gz, .mgf.gz)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  const bool mzpeak_in = !bruker_in && !thermo_in && !gz_in && is_mzpeak(in);
+  const bool mgf_in = !bruker_in && !thermo_in && !mzpeak_in && is_mgf(in_name);
+  // gzip input says how it was read once, on stderr (stdout's summary is
+  // digested), as the vendor readers do, and only once the read succeeded.
+  const auto say_gz = [&](const std::string& how) {
+    std::cerr << "gzip input: '" << in << "' " << how << " The run is named '" << File::basename(in_name) << "'."
+              << std::endl;
+  };
+  // Filled in below, once the index pass has read the file.
+  std::shared_ptr<const FASTag::Gzip::Index> gz_index;
+  const auto gz_streamed = [&](const std::string& reader) {
+    std::ostringstream o;
+    o << "is streamed through zlib (" << std::round(static_cast<double>(gz_index->size()) / 1e5) / 10.0
+      << " MB decompressed, never held whole; " << gz_index->points().size() << " access points, one every "
+      << gz_index->span() / (std::uint64_t{1} << 20) << " MiB) and read by " << reader << ", as the plain file is.";
+    return o.str();
+  };
   // 1.13 item 15: the auto probe reads spectra by index before the tagging
   // pass; FASTag does not measure the window on mzPeak input (streamed, it is
   // read once, in file order).
@@ -2809,14 +2892,36 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // block's content is parsed when it is read. Also with
   // -out_spectra: the reader is random access and carries the run-level
   // settings an MGF supports (its SourceFile).
+  // A gzip-compressed MGF or mzML (1.24): one pass front to back checks every
+  // member and keeps the access points every reader copy decompresses from
+  // (src/GzipInput.h). A truncated or damaged stream fails here, before any
+  // output is opened.
+  if (gz_in)
+  {
+    try
+    {
+      gz_index = FASTag::Gzip::Index::build(in);
+    }
+    catch (const Exception::FileNotReadable& e)
+    {
+      OPENMS_LOG_ERROR << e.what() << std::endl;
+      return INPUT_FILE_NOT_READABLE;
+    }
+    catch (const Exception::BaseException& e)
+    {
+      OPENMS_LOG_ERROR << e.what() << " No output was written." << std::endl;
+      return INPUT_FILE_CORRUPT;
+    }
+  }
   std::unique_ptr<FASTag::MgfReader> mgf;
   if (mgf_in)
   {
     try
     {
       const auto a = std::chrono::steady_clock::now();
-      mgf = std::make_unique<FASTag::MgfReader>(in);
+      mgf = std::make_unique<FASTag::MgfReader>(in, gz_index);
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+      if (gz_index) say_gz(gz_streamed("FASTag's MGF reader"));
     }
     catch (const Exception::FileEmpty&)
     {
@@ -3006,8 +3111,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (!mzpeak_in && !mgf_in && !bruker_in && !vra && out_spectra.empty())
   {
     const auto opened = std::chrono::steady_clock::now();
-    auto candidate = std::make_unique<FASTag::IndexedMzMLReader>(in);
+    auto candidate = std::make_unique<FASTag::IndexedMzMLReader>(in, gz_index);
     if (candidate->ok() && candidate->reportsSpectrumMetadata()) fastmz = std::move(candidate);
+    if (fastmz && gz_index) say_gz(gz_streamed("FASTag's mzML reader"));
     if (fastmz && fastmz->indexRebuilt())
     {
       const double secs =
@@ -3021,8 +3127,35 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
   }
 
-  auto ondisc = std::make_unique<OnDiscMSExperiment>();
-  const bool streaming = !mzpeak_in && !mgf_in && !bruker_in && !vra && !fastmz && ondisc->openFile(in);
+  // OnDiscMSExperiment over an indexed mzML; over a gzip-compressed one, its
+  // streamed equivalent (src/GzipMzML.h), which gives the same spectra. Each
+  // thread reads through a clone(); the metadata is shared.
+  std::unique_ptr<IMSExperimentRandomAccess> ondisc;
+  std::shared_ptr<PeakMap> ondisc_meta;
+  bool streaming = false;
+  if (!mzpeak_in && !mgf_in && !bruker_in && !vra && !fastmz)
+  {
+    if (gz_in)
+    {
+      auto od = std::make_unique<FASTag::Gzip::OnDiscMzML>();
+      if ((streaming = od->openFile(in, gz_index)))
+      {
+        ondisc_meta = od->getMetaData();
+        ondisc = std::move(od);
+        say_gz(gz_streamed(std::string("an OnDiscMSExperiment equivalent (") +
+                           (out_spectra.empty() ? "FASTag's mzML reader cannot read it" : "-out_spectra") + ")"));
+      }
+    }
+    else
+    {
+      auto od = std::make_unique<OnDiscMSExperiment>();
+      if ((streaming = od->openFile(in)))
+      {
+        ondisc_meta = od->getMetaData();
+        ondisc = std::move(od);
+      }
+    }
+  }
   // Spectrum i of an mzML input: the per-spectrum reader or the fully
   // loaded map. For the SERIAL callers only; the tagging loop gives each
   // thread its own reader. (mzPeak is read through mzs, MzPeakInput.)
@@ -3041,6 +3174,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                        "into memory. Run FileConverter to write an indexed mzML "
                        "if the file is large." << std::endl;
     FileHandler().loadExperiment(in, exp, {FileTypes::MZML});
+    // gzip: OpenMS's XML layer decompresses the file as it parses.
+    if (gz_in) say_gz("has no index OpenMS reads, so OpenMS loaded it whole, as it loads such a plain mzML.");
   }
   size_t n_total = streaming ? ondisc->getNrSpectra() : exp.size();
   if (mzs) n_total = mzs->size();
@@ -3144,7 +3279,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       src.fastmz = fastmz.get();
       src.ra = vra.get();
       src.bruker = bruker_in;
-      if (streaming) src.ondisc = ondisc.get();
+      if (streaming) src.ondisc_meta = ondisc_meta.get();
       else src.exp = &exp;
       src.n_total = n_total;
       const auto probe_spectra = static_cast<size_t>(getIntOption_("acquisition_probe_spectra"));
@@ -3204,7 +3339,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (ion_mode == FASTag::IonSeries::Mode::AUTO && FASTag::IonSeries::autoReadsActivation(mzpeak_in, mgf_in))
   {
     std::shared_ptr<PeakMap> od_meta;
-    if (!fastmz && streaming) od_meta = ondisc->getMetaData();
+    if (!fastmz && streaming) od_meta = ondisc_meta;
     FASTag::IonSeries::ActivationCounts scan;
     for (size_t i = 0; i < n_total && scan.of(FASTag::IonSeries::Activation::ELECTRON) == 0
                        && !(hybrid_both && scan.of(FASTag::IonSeries::Activation::HYBRID) > 0); ++i)
@@ -3335,7 +3470,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   };
   std::vector<std::unique_ptr<FASTag::IndexedMzMLReader>> probe_freaders(static_cast<size_t>(read_threads));
   std::vector<std::unique_ptr<FASTag::MgfReader>> probe_mreaders(static_cast<size_t>(read_threads));
-  std::vector<std::unique_ptr<OnDiscMSExperiment>> probe_oreaders(static_cast<size_t>(read_threads));
+  std::vector<std::unique_ptr<IMSExperimentRandomAccess>> probe_oreaders(static_cast<size_t>(read_threads));
   // Spectrum i as read_spectrum() reads it, from inside a parallel region
   // (not mzPeak, which the probes read in a pass of their own).
   const auto probe_read = [&](Size i) -> MSSpectrum {
@@ -3357,8 +3492,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     if (streaming)
     {
-      std::unique_ptr<OnDiscMSExperiment>& r = probe_oreaders.at(t);
-      if (!r) r = std::make_unique<OnDiscMSExperiment>(*ondisc);
+      std::unique_ptr<IMSExperimentRandomAccess>& r = probe_oreaders.at(t);
+      if (!r) r = ondisc->clone();
       return r->getSpectrum(i);
     }
     return exp[i];
@@ -4118,7 +4253,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   else if (streaming)
   {
-    if (auto meta = ondisc->getMetaData()) kept.getExperimentalSettings() = *meta;
+    if (ondisc_meta) kept.getExperimentalSettings() = *ondisc_meta;
   }
   else kept.getExperimentalSettings() = exp.getExperimentalSettings();
 
@@ -5604,7 +5739,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 
   // One reader per thread, built before the loop; for mzPeak a picker per
   // thread (profile MS2 is centroided on the reading thread).
-  std::vector<std::unique_ptr<OnDiscMSExperiment>> readers(read_threads);
+  std::vector<std::unique_ptr<IMSExperimentRandomAccess>> readers(read_threads);
   std::vector<std::unique_ptr<FASTag::IndexedMzMLReader>> freaders(read_threads);
   std::vector<std::unique_ptr<FASTag::MgfReader>> mreaders(read_threads);
   std::vector<std::unique_ptr<IMSExperimentRandomAccess>> vreaders(read_threads);
@@ -5612,10 +5747,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const auto t_readers_a = Clock::now();
   for (int t = 0; t < read_threads; ++t)
   {
-    // Copy-constructed, not assigned: OnDiscMSExperiment's operator= is
-    // private. Each copy keeps its own open streams and is used by one
-    // thread only, which is what both readers document as required.
-    if (streaming) readers[t] = std::make_unique<OnDiscMSExperiment>(*ondisc);
+    // Copy-constructed (clone()), not assigned: OnDiscMSExperiment's
+    // operator= is private. Each copy keeps its own open streams and is used
+    // by one thread only, which is what both readers document as required.
+    if (streaming) readers[t] = ondisc->clone();
     if (fastmz) freaders[t] = std::make_unique<FASTag::IndexedMzMLReader>(*fastmz);
     if (mgf) mreaders[t] = std::make_unique<FASTag::MgfReader>(*mgf);
     if (vra) vreaders[t] = vra->clone();
@@ -5628,7 +5763,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     ms1_read = [&](size_t tid, size_t j, bool peaks) -> MSSpectrum {
       if (freaders[tid]) return peaks ? freaders[tid]->getSpectrumAnyLevel(j) : freaders[tid]->getSpectrumMetadata(j);
       if (vreaders[tid]) return peaks ? vreaders[tid]->getSpectrum(j) : vreaders[tid]->getSpectrumMetadata(j);
-      if (readers[tid]) return peaks ? readers[tid]->getSpectrum(j) : readers[tid]->getMetaData()->operator[](j);
+      if (readers[tid]) return peaks ? readers[tid]->getSpectrum(j) : ondisc_meta->operator[](j);
       if (peaks) return exp[j];
       MSSpectrum m;
       m.setMSLevel(exp[j].getMSLevel());
@@ -5738,7 +5873,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 #pragma omp parallel num_threads(read_threads)
   {
     const size_t tid = static_cast<size_t>(omp_get_thread_num());
-    OnDiscMSExperiment* reader = readers[tid].get();
+    IMSExperimentRandomAccess* reader = readers[tid].get();
     FASTag::IndexedMzMLReader* freader = freaders[tid].get();
     FASTag::MgfReader* mreader = mreaders[tid].get();
     IMSExperimentRandomAccess* vreader = vreaders[tid].get();
@@ -7344,7 +7479,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           std::vector<std::string> header = {
               "FASTag " FASTAG_VERSION " protein shortlist: a search-space reduction from tag placements, "
               "NOT an identification, NOT protein inference and NOT FDR-controlled.",
-              "input: " + File::basename(in) + "; database: " + File::basename(recon_db),
+              "input: " + File::basename(in_name) + "; database: " + File::basename(recon_db),
               "settings: max_evalue " + shortest(sl_settings.max_evalue) + ", min_spectra " +
                   std::to_string(sl_settings.min_spectra) + ", gapped " + (sl_settings.gapped ? "yes" : "no") +
                   ", parsimony " + pars[static_cast<int>(sl_settings.parsimony)] + ", top " +
