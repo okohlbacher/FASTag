@@ -228,7 +228,9 @@ test('a refused job: the queue above one short explanation and one command; the 
       whyInDetails: !!details?.querySelector('code.why'),
       leads: count(shown, /FASTag did not tag this file/g),
       commands: count(shown, /DIAspeXtract -in /g),
-      paragraphs: banner.querySelectorAll('.refusal p').length,
+      // One explanation; the DIAspeXtract download line is apart from it.
+      paragraphs: banner.querySelectorAll('.refusal p:not(.dia-get)').length,
+      download: banner.querySelectorAll('.refusal p.dia-get button').length,
       failedJsLines: failedJs.getBoundingClientRect().height / lh,
       cue: getComputedStyle(wrap).backgroundImage,
       statusCut: status ? status.scrollWidth > status.clientWidth + 0.5 : null,
@@ -243,6 +245,7 @@ test('a refused job: the queue above one short explanation and one command; the 
   expect(m.leads).toBe(1)
   expect(m.commands).toBe(1)
   expect(m.paragraphs).toBe(1)
+  expect(m.download).toBe(1)
   expect(m.failedJsLines).toBeLessThanOrEqual(2.05)
   expect(m.cue).toMatch(/radial-gradient/)
   expect(m.statusText).not.toBeNull()

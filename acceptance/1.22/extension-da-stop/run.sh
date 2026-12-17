@@ -29,8 +29,9 @@ one_job() {  # arm role run raw proteome -> O
     d6|d6off) O=(-uniform_tolerance -fragment_tolerance 0.02 -fragment_tolerance_unit Da -extension 6 "${T[@]}") ;;
     *) return 1 ;;
   esac
-  # The census lists every MS2 read: the truth join check (adds no change to the other outputs).
-  case $arm in e6off|p6off|d6off) O+=(-census_out "$D/census.tsv") ;; esac
+  # The census lists every MS2 read: the truth join check; -qc_out counts the MS2 by analyser: the analyzer rules
+  # (neither changes the tags).
+  case $arm in e6off|p6off|d6off) O+=(-census_out "$D/census.tsv" -qc_out "$D/qc.tsv") ;; esac
   case $arm in *on) O+=(-extension_da_stop) ;; esac
 }
 run_all

@@ -4,6 +4,7 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "MgfReader.h"
+#include "GzipInput.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/DATASTRUCTURES/StringUtils.h>
@@ -16,6 +17,7 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <istream>
 #include <limits>
 #include <stdexcept>
 
@@ -181,7 +183,7 @@ namespace FASTag
     /// 4 KiB pages fetched around it when a line runs past the piece.
     struct Bytes
     {
-      std::ifstream& in;
+      std::istream& in;
       std::uint64_t size;
       std::string_view piece;
       std::uint64_t piece_at = 0;
@@ -238,15 +240,33 @@ namespace FASTag
       std::vector<Marker> markers;
       bool read = true;
     };
+  }
 
-    /// The first @p n bytes at @p offset, for a message about that block.
-    std::string read_some(const std::string& path, std::uint64_t offset, std::uint64_t n)
+  /// Where the MGF's bytes are: the file, or the decompressed content of a
+  /// .mgf.gz, streamed through zlib (src/GzipInput.h). Either way read
+  /// through a stream of each reader's own, the same reads.
+  struct MgfReader::Source
+  {
+    std::string path;  ///< the file, also the name in messages
+    std::shared_ptr<const Gzip::Index> gz;  ///< a gzip file's access points, when it is one
+
+    std::unique_ptr<std::istream> open() const
     {
-      std::ifstream in(path, std::ios::binary);
+      if (gz) return std::make_unique<Gzip::Stream>(gz);
+      return std::make_unique<std::ifstream>(path, std::ios::binary);
+    }
+  };
+
+  namespace
+  {
+    /// The first @p n bytes at @p offset, for a message about that block.
+    std::string read_some(const MgfReader::Source& src, std::uint64_t offset, std::uint64_t n)
+    {
+      const std::unique_ptr<std::istream> in = src.open();
       std::string s(static_cast<std::size_t>(n), '\0');
-      in.seekg(static_cast<std::streamoff>(offset));
-      in.read(s.data(), static_cast<std::streamsize>(n));
-      s.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, in.gcount())));
+      in->seekg(static_cast<std::streamoff>(offset));
+      in->read(s.data(), static_cast<std::streamsize>(n));
+      s.resize(static_cast<std::size_t>(std::max<std::streamsize>(0, in->gcount())));
       return s;
     }
   }
@@ -255,7 +275,21 @@ namespace FASTag
   MgfReader::Blocks MgfReader::scanBlocks(const std::string& path, std::size_t chunk_bytes,
                                           std::uint64_t max_block)
   {
+    return scan_(Source{path, nullptr}, chunk_bytes, max_block);
+  }
+
+  MgfReader::Blocks MgfReader::scanBlocks(const std::string& path, const std::shared_ptr<const Gzip::Index>& gz,
+                                          std::size_t chunk_bytes, std::uint64_t max_block)
+  {
+    return scan_(Source{path, gz}, chunk_bytes, max_block);
+  }
+
+  MgfReader::Blocks MgfReader::scan_(const Source& src, std::size_t chunk_bytes, std::uint64_t max_block)
+  {
+    const std::string& path = src.path;
     std::uint64_t size = 0;
+    if (src.gz) size = src.gz->size();
+    else
     {
       std::ifstream f(path, std::ios::binary | std::ios::ate);
       if (!f) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
@@ -266,10 +300,10 @@ namespace FASTag
     Blocks out;
     if (size == 0) throw Exception::FileEmpty(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
     {
-      std::ifstream f(path, std::ios::binary);
+      const std::unique_ptr<std::istream> f = src.open();
       char bom[3] = {0, 0, 0};
-      f.read(bom, 3);
-      if (f.gcount() == 3 && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF') out.data_start = 3;
+      f->read(bom, 3);
+      if (f->gcount() == 3 && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF') out.data_start = 3;
     }
 
     // Read past each piece's end by one needle length less a byte, so a marker
@@ -286,7 +320,8 @@ namespace FASTag
 #endif
 #pragma omp parallel num_threads(threads)
     {
-      std::ifstream in(path, std::ios::binary);
+      const std::unique_ptr<std::istream> in_owned = src.open();
+      std::istream& in = *in_owned;
       std::string buf;
 #pragma omp for schedule(dynamic, 1)
       for (std::int64_t p = 0; p < static_cast<std::int64_t>(n_pieces); ++p)
@@ -356,7 +391,7 @@ namespace FASTag
 
     // In file order, so an error names the lowest bad block.
     const auto structural = [&](std::uint64_t at, const std::string& reason) {
-      block_error(path, out.begin.size() - 1, at, read_some(path, at, HEADER_SCAN), reason);
+      block_error(path, out.begin.size() - 1, at, read_some(src, at, HEADER_SCAN), reason);
     };
     // Sized once (an upper bound: a block per BEGIN IONS), so the offsets do
     // not double while the markers are still held; each piece's markers are
@@ -414,7 +449,8 @@ namespace FASTag
     // markers) would be dropped without a word, so a stretch that looks like
     // one is counted. Most gaps are empty or one line break and cost nothing.
     {
-      std::ifstream in(path, std::ios::binary);
+      const std::unique_ptr<std::istream> in_owned = src.open();
+      std::istream& in = *in_owned;
       std::string text;
       const auto look = [&](std::uint64_t from, std::uint64_t to) {
         if (to <= from + 2) return;
@@ -616,26 +652,32 @@ namespace FASTag
   /****************************************************************************/
   struct MgfReader::Impl
   {
-    std::string path;
+    Source src;
     std::shared_ptr<const Blocks> blocks;
     std::shared_ptr<const ExperimentalSettings> settings;
-    std::ifstream in;
+    std::unique_ptr<std::istream> in;
     std::string buffer;
     Counts counts;
     bool header_charge = false;
   };
 
   MgfReader::MgfReader(const std::string& path, std::size_t chunk_bytes, std::uint64_t max_block)
+    : MgfReader(path, nullptr, chunk_bytes, max_block)
+  {
+  }
+
+  MgfReader::MgfReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz, std::size_t chunk_bytes,
+                       std::uint64_t max_block)
     : impl_(std::make_unique<Impl>())
   {
-    impl_->path = path;
-    impl_->blocks = std::make_shared<const Blocks>(scanBlocks(path, chunk_bytes, max_block));
+    impl_->src = Source{path, std::move(gz)};
+    impl_->blocks = std::make_shared<const Blocks>(scan_(impl_->src, chunk_bytes, max_block));
     // The text before the first block, at most HEADER_SCAN bytes of it: a
     // file-level CHARGE= there is a Mascot default this reader does not apply.
     {
       const Blocks& b = *impl_->blocks;
       const std::string head =
-          read_some(path, b.data_start, std::min<std::uint64_t>(b.begin[0] - b.data_start, HEADER_SCAN));
+          read_some(impl_->src, b.data_start, std::min<std::uint64_t>(b.begin[0] - b.data_start, HEADER_SCAN));
       std::size_t pos = 0;
       while (pos < head.size() && !impl_->header_charge)
       {
@@ -654,19 +696,19 @@ namespace FASTag
     sf.setNativeIDTypeAccession("MS:1000774");
     settings->getSourceFiles().push_back(sf);
     impl_->settings = settings;
-    impl_->in.open(path, std::ios::binary);
-    if (!impl_->in) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
+    impl_->in = impl_->src.open();
+    if (!*impl_->in) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
   }
 
   MgfReader::MgfReader(const MgfReader& other)
     : impl_(std::make_unique<Impl>())
   {
-    impl_->path = other.impl_->path;
+    impl_->src = other.impl_->src;
     impl_->blocks = other.impl_->blocks;
     impl_->settings = other.impl_->settings;
     impl_->header_charge = other.impl_->header_charge;
-    impl_->in.open(impl_->path, std::ios::binary);
-    if (!impl_->in) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, impl_->path);
+    impl_->in = impl_->src.open();
+    if (!*impl_->in) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, impl_->src.path);
   }
 
   MgfReader::~MgfReader() = default;
@@ -681,16 +723,17 @@ namespace FASTag
     const std::uint64_t n = b.end[i] - b.begin[i];
     std::string& buf = impl_->buffer;
     buf.resize(static_cast<std::size_t>(n));
-    impl_->in.clear();
-    impl_->in.seekg(static_cast<std::streamoff>(b.begin[i]));
-    impl_->in.read(buf.data(), static_cast<std::streamsize>(n));
-    if (!impl_->in)
+    std::istream& in = *impl_->in;
+    in.clear();
+    in.seekg(static_cast<std::streamoff>(b.begin[i]));
+    in.read(buf.data(), static_cast<std::streamsize>(n));
+    if (!in)
     {
-      throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, impl_->path,
+      throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, impl_->src.path,
                                   "MGF block " + std::to_string(i) + " (byte " + std::to_string(b.begin[i]) +
                                       "): its bytes could not be read (the file changed after it was scanned?)");
     }
-    parseBlock(buf, i, b.begin[i], impl_->path, spec, impl_->counts);
+    parseBlock(buf, i, b.begin[i], impl_->src.path, spec, impl_->counts);
     if (buf.capacity() > KEEP_BUFFER) std::string().swap(buf);
     return spec;
   }

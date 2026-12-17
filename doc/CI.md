@@ -1369,7 +1369,16 @@ Two workflows take a release from green candidates to a verified release without
 3. **Software Heritage**: a save request only if no request (any status) is younger than 7 days and the
    history is readable (SWH answered every save with HTTP 400, empty body, from 2026-12-04 on, after ~8 saves
    in 5 days). Never fails the job; says whether the swh:1:rel id resolves yet. ci.yml's per-tag save step is
-   gone: this is the only save.
+   gone: this is the only save. Every SWH request sends `Accept: application/json` (SWH's bot filter, Anubis,
+   lets API clients through by it), a User-Agent naming this repository and, if the optional secret `SWH_TOKEN`
+   (an SWH bearer token, from the profile page at archive.softwareheritage.org) exists, `Authorization: Bearer`
+   from a header file. A refusal is reported with its HTTP code and the first words of its body. **Since
+   2026-12-15 SWH answers GitHub-hosted runners HTTP 403 on every read** (the save list and the release lookup
+   alike; 1.23.2, 1.24.0, 1.24.1), while the same anonymous reads from other networks answer 200: the runner is
+   refused, not the URL or the save. Last save from CI: 2026-12-14 (1.23.0). SWH's own GitHub webhook
+   (`https://archive.softwareheritage.org/api/1/origin/save/webhook/github/`, content type application/json,
+   push events; at most one save per hour) asks for a save from GitHub's servers instead, with no runner involved;
+   its saves count for the 7-day rule here. Only this step's env holds `SWH_TOKEN` (`studio_runner_test.sh`).
 4. **Report**: a comment on the release PR (mentioning the owner on failure) and the job summary. Tap or website
    failed or did not finish: the job fails. The laptop's `brew upgrade` is not part of it.
 
@@ -1434,7 +1443,10 @@ token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (do
 that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads; the
 relay's step as written in release-label-relay.yml: which dispatch each branch name starts), `release_commit_test.sh`
 (version-bump commit or not; every skip path asks it, every merge gate re-checks it with the base's copy) and `studio_runner_test.sh` (no `pull_request_target` anywhere; both label hops' and
-the tag-run job's exact triggers, conditions, steps and permissions).
+the tag-run job's exact triggers, conditions, steps and permissions; the secrets each release workflow may name:
+none in either label hop or in release-notify.yml, `RELEASE_TOKEN` only in release-finish's job apply, and in
+post-release's one job, in Environment `release`, `RELEASE_TOKEN` once and besides it only the optional, low-privilege
+`SWH_TOKEN`, in the env of the Software Heritage step alone).
 
 # CI: One conda solve per run
 
@@ -1529,3 +1541,25 @@ a key, a partial set and a missing file refused).
    app-specific password at appleid.apple.com); the Apple ID branch then no longer runs.
 4. Revoking: App Store Connect, revoke the key, then `gh secret delete ASC_KEY_P8` (and the two IDs): the next
    run falls back to the Apple ID while `MACOS_NOTARY_PASSWORD` exists.
+
+# CI: The published Windows installer on a desktop (windows-installer-smoke.yml)
+
+windows.yml's installed-app jobs test a release candidate's installer before it ships: they install it silently and
+drive the installed app's window through tauri-driver (`gui/e2e-tauri/windows.test.mjs`, with screenshots) on x64
+and ARM64, but tauri-driver starts the app itself, never the Start-menu shortcut. **windows-installer-smoke.yml**
+takes the installer a release has published (checked against the release's sha256 digest) and does what a user
+does, on GitHub-hosted `windows-2025` (x64) and `windows-11-arm` (Windows 11, the x64 app emulated), whose desktops
+are interactive: install per user (`/S /CurrentUser`), check the files, the Start-menu shortcut, the Apps entry, the
+bundled CLI's `--version` and WebView2, open the shortcut through the desktop shell, wait for the window and for
+"FASTag ready" in its UI Automation tree, take desktop and window screenshots, close the window, run the bundled CLI
+once, check share locks (`tools/windows_share_lock_check.ps1`: readers holding an output while FASTag commits to
+it; FASTag holding its input while others rename, delete, replace or write it), uninstall and list what stays. The
+phases are `tools/windows_desktop_smoke.ps1 -Phase ...`. They run in Windows PowerShell 5.1, the only PowerShell a
+stock Windows PC has, on the two 1024x768 legs, and in PowerShell 7 on the 1920x1080 leg (launch and close always
+in 5.1; the share-lock script needs 7).
+
+- Started by hand: `gh workflow run windows-installer-smoke.yml -f release_tag=vX.Y.Z` (empty: the latest
+  release); a run takes about 6-9 minutes. It changes no release. A window larger than the work area (the screen
+  less the taskbar) is a warning, not a failure.
+- What a runner cannot show (SmartScreen and Smart App Control, Defender as shipped, OneDrive, scaling, a second
+  monitor, a standard user) is in `doc/WINDOWS-DESKTOP-CHECK.md`, a ten-minute check by hand.

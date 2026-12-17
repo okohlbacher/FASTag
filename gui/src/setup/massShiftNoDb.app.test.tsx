@@ -5,10 +5,10 @@
 // (C1) the database is one required choice of three (your FASTA, a shipped
 // proteome, None): Run waits for it, and None runs as "Run (tags only)".
 
-import { act, fireEvent, screen, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
-import { chooseTask, click, pickSingle, renderColdApp, runButton, showStep } from '../testing/render'
+import { chooseTask, click, pickSingle, renderColdApp, runButton, runHeld, showStep } from '../testing/render'
 import { proteomeHint, PROTEOME_HELP, topSpecies } from './proteomeHint'
 import { runValues, startValues, taskById } from './tasks'
 import { planLine } from './plan'
@@ -74,7 +74,7 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await chooseTask('Mass-shift survey')
     await pickSingle(mock, '/d/run01.mzML')
     expect(document.querySelector('.still-missing')!.textContent).toBe('Still missing: protein database (or None)')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     expect(document.querySelector('.preflight')!.textContent).toMatch(/your FASTA, a shipped proteome, or None \(tags only\)/)
     showStep(4)
     expect(screen.getByText(/No protein database chosen yet/)).toBeDefined()
@@ -82,7 +82,7 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await click(radio('none'))
     expect(radio('none').checked).toBe(true)
     expect(document.querySelector('.still-missing')).toBeNull()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     expect(runButton().textContent).toBe('Run (tags only)')
     showStep(4)
     for (const n of SHIFT) {
@@ -131,13 +131,13 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     expect(mg.checked).toBe(true)
     // With the placements on, the mass-gap report needs its file: held.
     expect(document.querySelector('li.check[data-check="no-shipped-data-massgap_out"]')).not.toBeNull()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     showStep(2)
     await click(radio('none'))
     expect(shippedSelect()!.value).toBe('')
     // No database: the run is the tags alone, the report is not sent.
     expect(document.querySelector('li.check[data-check="no-shipped-data-massgap_out"]')).toBeNull()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     await click(runButton())
     const sent = mock.runCalls[mock.runCalls.length - 1].params
     expect(String(sent['massgap_out'] ?? '')).toBe('')
@@ -177,9 +177,9 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     expect(shippedSelect()!.value).toBe('')
     expect(radio('fasta').checked).toBe(true)
     // A FASTA is still to be given: Run waits.
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     await change(field('recon_fasta')!, '/d/h.fasta')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     await change(shippedSelect()!, 'yeast')
     expect(field('recon_fasta')!.value).toBe('')
     expect(radio('shipped').checked).toBe(true)
@@ -193,10 +193,10 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     // Review round 3: the Filter database is no choice made here; Your FASTA
     // confirms it stands in.
     expect(radio('none').disabled).toBe(true)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     await click(radio('fasta'))
     expect(radio('fasta').checked).toBe(true)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
   })
 
   it('None belongs to the form it was chosen in: another workflow and back asks again', async () => {
@@ -213,7 +213,7 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await chooseTask('Run QC')
     await chooseTask('Mass-shift survey')
     expect(radio('none').checked).toBe(false)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     expect(sent.params['recon_out'] ?? '').toBe('')
   })
 
@@ -233,7 +233,7 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await click(screen.getByRole('button', { name: 'Undo' }))
     showStep(2)
     expect(radio('none').checked).toBe(true)
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     await click(radio('fasta'))
     expect(radio('fasta').checked).toBe(true)
     // Focus stays on the radio group for the arrow keys.
@@ -252,5 +252,28 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await change(screen.getByRole('combobox', { name: 'Add optional input' }), 'fasta')
     await change(field('fasta')!, '/d/filter.fasta')
     expect(radio('none').disabled).toBe(true)
+  })
+
+  // D. Tabb, 2026-12-16: a target-decoy FASTA as the Protein database placed
+  // tags on decoys and raised the derived floor, and nothing said so before
+  // the run. The input check now reads the database (fasta_stats) and warns.
+  it('a target-decoy FASTA: the checks before the run say decoys are placed and the floor they cause; Run is not held', async () => {
+    const mock = installMockBridge()
+    mock.fastaStatsOf['/d/td.fasta'] = { entries: 192652, residues: 102_140_736, decoys: 96326, decoyResidues: 51_070_368, affix: 'rev_' }
+    await renderColdApp(mock)
+    await chooseTask('Mass-shift survey')
+    await pickSingle(mock, '/d/run01.mzML')
+    showStep(2)
+    await click(radio('fasta'))
+    await change(field('recon_fasta')!, '/d/td.fasta')
+    await waitFor(() => expect(document.querySelector('li.check[data-check="recon-decoys"]')).not.toBeNull(), { timeout: 3000 })
+    const decoys = document.querySelector<HTMLElement>('li.check[data-check="recon-decoys"]')!
+    expect(decoys.textContent).toMatch(/^Warning: Decoys in the database tags are placed on/)
+    expect(decoys.textContent).toContain('td.fasta holds 96,326 decoy entries (prefix rev_): tags are placed on them as on targets')
+    expect(decoys.textContent).toContain('the shortest placed tag is 9 residues with the decoys and 8 without them')
+    expect(document.querySelector('li.check[data-check="recon-floor"]')!.textContent).toMatch(/A large database: tags place from 9 residues/)
+    // The default affixes of -shortlist_decoy_affix were sent.
+    expect(mock.fastaStatsCalls[mock.fastaStatsCalls.length - 1]).toEqual({ path: '/d/td.fasta', affixes: expect.arrayContaining(['rev_', 'DECOY_', '_rev']) })
+    expect(runHeld()).toBe(false)
   })
 })

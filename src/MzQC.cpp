@@ -772,6 +772,10 @@ namespace FASTag::MzQC
 
   std::string labelOf(const std::string& name)
   {
+    // gzip input (1.24): x.mzML.gz and x.mgf.gz are labelled x, as x.mzML and x.mgf are.
+    for (const char* ext : {".mzml.gz", ".mgf.gz"})
+      if (endsWithNoCase(name, ext) && name.size() > std::string_view(ext).size())
+        return name.substr(0, name.size() - std::string_view(ext).size());
     for (const char* ext : {".d.zip", ".mzml", ".mgf", ".mzpeak", ".raw", ".d"})
       if (endsWithNoCase(name, ext) && name.size() > std::string_view(ext).size())
         return name.substr(0, name.size() - std::string_view(ext).size());
@@ -949,7 +953,8 @@ namespace FASTag::MzQC
     w.str("creationDate", creation_date);
     std::string desc = "Run QC by FASTag " + version + " (qc_version " + std::to_string(RunQC::QC_VERSION) +
                        "): the metrics with a PSI-MS term. Tag yield, MS2 redundancy, the counts per analyser "
-                       "class, the resolution and the isobaric kit call are in the TSV report (-qc_out <name>.tsv).";
+                       "class, the resolution, the isobaric kit call and the tag-end K/R share (tag_end_kr_share) "
+                       "are in the TSV report (-qc_out <name>.tsv).";
     bool phase2_desc = false;
     w.key("runQualities");
     w.open('[');

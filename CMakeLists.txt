@@ -6,7 +6,7 @@
 # 3.28: the floor .github/env/openms.yml (and so every CI and release build)
 # guarantees; README, BUILDING.md and BOM.md state the same.
 cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
-project(FASTag VERSION 1.23.2 LANGUAGES CXX)
+project(FASTag VERSION 1.24.1 LANGUAGES CXX)
 # Policy CMP0155 (NEW from 3.28) would scan every C++23 source for module
 # imports, which needs clang-scan-deps beside clang; FASTag uses no modules.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -150,6 +150,8 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # ---- 1.16: core sources ----
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
+# 1.24: gzip-compressed spectra input (.mzML.gz, .mgf.gz), streamed through zlib (access points).
+set(FASTAG_CORE_SOURCES_124 src/GzipInput.cpp src/GzipMzML.cpp)
 # ---- 1.16 QC: core sources ----
 set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
@@ -157,11 +159,20 @@ set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
             ${FASTAG_CORE_SOURCES_E} ${FASTAG_CORE_SOURCES_A} ${FASTAG_CORE_SOURCES_D} ${FASTAG_CORE_SOURCES_F}
             ${FASTAG_CORE_SOURCES_113} ${FASTAG_CORE_SOURCES_116} ${FASTAG_CORE_SOURCES_QC}
-            ${FASTAG_CORE_SOURCES_TERM})
+            ${FASTAG_CORE_SOURCES_TERM} ${FASTAG_CORE_SOURCES_124})
 target_include_directories(fastag_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
 target_link_libraries(fastag_core PUBLIC OpenMS)
+# The Thermo bridge OpenMS loads, linked here too so that the reader check
+# (Thermo::readerMissing) asks it where it looks for its managed half.
+if(TARGET OpenMS::openms_thermo_bridge)
+  get_target_property(FASTAG_THERMO_BRIDGE_TYPE OpenMS::openms_thermo_bridge TYPE)
+  if(FASTAG_THERMO_BRIDGE_TYPE STREQUAL "SHARED_LIBRARY")
+    target_link_libraries(fastag_core PRIVATE OpenMS::openms_thermo_bridge)
+    target_compile_definitions(fastag_core PRIVATE FASTAG_THERMO_BRIDGE=1)
+  endif()
+endif()
 # Boost.Math (header-only) for the scoring tails. Named here rather than
 # taken through OpenMS's target, which carries no Boost include path on
 # Windows.
@@ -196,7 +207,7 @@ else()
 endif()
 message(STATUS "zstd for the packed taxonomy index: ${FASTAG_ZSTD}")
 find_package(Threads REQUIRED)
-target_link_libraries(fastag_core PRIVATE ${FASTAG_ZSTD} Threads::Threads)
+target_link_libraries(fastag_core PRIVATE ${FASTAG_ZSTD} Threads::Threads ZLIB::ZLIB)
 if(WIN32)
   # The cache folder's owner check (GetSecurityInfo, the process token).
   target_link_libraries(fastag_core PRIVATE advapi32)
@@ -585,12 +596,23 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/delta_sites.mgf)
   set_tests_properties(recon_loc_detail_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # F5 follow-up: pep_start when one peptide lies in several proteins (and twice in one).
+  add_test(NAME recon_pep_start_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_pep_start_cli_test.sh $<TARGET_FILE:FASTag>)
+  set_tests_properties(recon_pep_start_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # Feedback 422372a2: -recon_proteome, a shipped proteome as the -recon_out database.
   add_test(NAME recon_proteome_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_proteome_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta)
   set_tests_properties(recon_proteome_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # F2: a database above 4 GiB of text is indexed in parts; FASTAG_INDEX_PART_LIMIT
+  # splits the shipped E. coli proteome the same way, outputs byte-identical.
+  add_test(NAME index_parts_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/index_parts_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/alkylation)
+  set_tests_properties(index_parts_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.16: Bruker timsTOF input (.d, .d.zip, dia-PASEF refusal) on a trimmed
   # real run; a build without WITH_OPENTIMS checks its refusal instead.
@@ -701,6 +723,13 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
                    ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(cli_review_fixes_test PROPERTIES SKIP_RETURN_CODE 77)
+  # An mzML with a non-ASCII userParam name, which OpenMS refuses since
+  # OpenMS/OpenMS#11046: tagged without -out_spectra; with it, exit 3 and the
+  # hint to run again without it (other ParseErrors unchanged).
+  add_test(NAME nonascii_userparam_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/nonascii_userparam_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/nonascii_userparam.mzML)
+  set_tests_properties(nonascii_userparam_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # 1.16.6: atomic outputs (src/OutputGuard.h): earlier outputs survive a
   # failed run, a failed commit and SIGTERM/SIGINT; no temporary file left;
   # the written configuration names the final -fasta_out.
@@ -863,6 +892,13 @@ if(FASTAG_BUILD_TESTS)
   add_test(NAME gate_appended_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gate_appended_test.sh
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_compat.sh)
+  # The identity gate's -qc_out upgrade rule (tools/baseline_identity.sh qc_up): a qc_version 5 report against
+  # a 6 one, with and without the optional PSM estimate rows, on reports the binary writes.
+  add_test(NAME qc_up_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/qc_up_test.sh
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_identity.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  set_tests_properties(qc_up_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.12 CLI tests against the real binary, one anchored block per cluster in
   # the order E, A, D, F. A cluster adds its add_test calls only inside its
@@ -932,6 +968,10 @@ if(FASTAG_BUILD_TESTS)
   # -extension_da_stop (#151): on = the default; changes only -extension at a Da tolerance.
   add_test(NAME extension_da_stop_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/extension_da_stop_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  # -extension_ppm_stop (#151 follow-up): opt-in; changes only -extension at a ppm tolerance.
+  add_test(NAME extension_ppm_stop_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/extension_ppm_stop_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   add_test(NAME tolerance_by_analyzer_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/tolerance_by_analyzer_cli_test.sh $<TARGET_FILE:FASTag>
@@ -1238,6 +1278,16 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_removed_names.py
                    ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(removed_names_docs_test PROPERTIES SKIP_RETURN_CODE 77)
+  # Every .tsv/.csv path README.md, doc/ and acceptance/ cite is tracked, or
+  # listed with a reason in test/doc_cited_tables_allow.txt (.gitignore ignores
+  # *.tsv, and a cited table once lived only in its author's checkout), after a
+  # self-test on planted citations. Skips (77) without python3 or outside a git
+  # work tree.
+  add_test(NAME doc_cited_tables_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; \"\$PY\" \"\$0\" --self-test && exec \"\$PY\" \"\$0\" \"\$1\""
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/doc_cited_tables_test.py
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(doc_cited_tables_test PROPERTIES SKIP_RETURN_CODE 77)
   # The baseline harness's version masks (tools/baseline_canon.py --self-test):
   # the running version is masked, a release named in fixed text ("the default
   # since 1.21.3") is not, so a later candidate compares equal to the baseline.
@@ -1419,6 +1469,27 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
   set_tests_properties(mgf_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  # 1.24: the gzip layer alone: names and verdicts; the access-point index,
+  # cursors and streams on every layout a .gz can have (members, bgzip blocks,
+  # bytes after the last member, more points than MAX_POINTS), read front to
+  # back and at random offsets; truncated, damaged and changed files; a
+  # Consumer that ends the pass; readUntil.
+  add_executable(gzip_input_test test/gzip_input_test.cpp)
+  target_link_libraries(gzip_input_test PRIVATE fastag_core ZLIB::ZLIB)
+  target_include_directories(gzip_input_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  add_test(NAME gzip_input_test COMMAND gzip_input_test)
+
+  # 1.24: .mzML.gz and .mgf.gz (gzipped at test time, also multi-member and
+  # bgzip) give the plain file's outputs byte for byte, -out_spectra included;
+  # a truncated or damaged .gz fails with no output; other compression
+  # refused; -probe_input (whole, and stopped early) and -dump_spectrum; the
+  # decoy WARN.
+  add_test(NAME gz_input_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gz_input_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
+  set_tests_properties(gz_input_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # SCIEX MS Data Converter mzML: MS levels in param groups, the converter's
   # index, the exit when no MS2 can be read, and -census_ids_accept on the

@@ -308,6 +308,16 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'Off by default (the tags of earlier versions). At 0.5 Da almost every peak has a neighbour one residue away, and off often appends wrong residues: on 143 ion-trap runs (CPTAC) the best extended tag agreed with the database search in 5 % of identified spectra with it off, against about half with it on. Not yet tested on held-out data for species and database reduction.'
     }
   },
+  extension_ppm_stop: {
+    // #151 follow-up (2026-12-16): opt-in (off by default, the extension of 1.24 and earlier) until a preregistered
+    // held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md).
+    section: 'Tagging, advanced',
+    label: 'Careful extension in ppm',
+    help: {
+      text: 'With Extension above 0, for spectra tagged with a tolerance in ppm (Orbitrap and TOF spectra while One tolerance for every analyser is off, the default, or every spectrum when the fragment tolerance is in ppm), extension stops at a step that more than one residue fits within the tolerance, or whose peak has no complementary ion. Off appends the closest fit at every step. Spectra tagged in Da are not affected (Careful extension in Da).',
+      tip: 'Off by default (the tags of earlier versions). On 8 Orbitrap development runs the best extended tag agreed with the database search in 66 % of identified spectra with it off, against 82 % with it on. Not yet tested on held-out data, nor for species and database reduction.'
+    }
+  },
   max_tags: {
     section: 'Tagging',
     label: 'Tags per spectrum',
@@ -525,7 +535,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Shortest tag placed',
     depends: [DB_UNUSED],
     help: {
-      text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5 %.',
+      text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5 %: 8 residues up to 54.5 million database residues, 9 up to 801 million, 10 above. Decoy entries count toward the size.',
       tip: 'FASTag uses 0 by default. Database reduction sets 6 (the shortlist recipe); keep 6 there.'
     }
   },

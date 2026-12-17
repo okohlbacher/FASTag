@@ -987,12 +987,13 @@ dependencies = [
 
 [[package]]
 name = "fastag"
-version = "1.23.2"
+version = "1.24.1"
 dependencies = [
  "block2",
  "cairo-rs",
  "dunce",
  "getrandom 0.3.4",
+ "gtk",
  "libc",
  "muda",
  "objc2",

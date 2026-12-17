@@ -1,6 +1,6 @@
 [package]
 name = "fastag"
-version = "1.23.2"
+version = "1.24.1"
 description = "FASTag desktop GUI"
 authors = ["Oliver Kohlbacher and contributors"]
 license = "MIT"
@@ -46,6 +46,9 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "=2.0.2"
+# The Linux Edit menu's shortcut labels (menu.rs show_edit_keys); already in
+# the lock through tauri.
+gtk = "0.18"
 cairo-rs = { version = "0.18", features = ["png"] }
 
 [target.'cfg(windows)'.dependencies.webview2-com]

@@ -1,5 +1,309 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Run QC qc_version 6: the tag-end K/R share in the TSV** (`-qc_out <name>.tsv`). The QC report gains a row:
+  after the run-level rows comes `tag_end_kr_share`, which needs no database: the share of the
+  tag ends matching a residue that are K or R (the `-digest_out` `share.kr` of the same run, with four decimals like
+  the other shares; n = those ends), a tag-based cleavage specificity: 0.89-0.97 on 22 tryptic PXD000561 runs, about
+  0.11 for ends at random residues; `n/a` on a Da fragment tolerance and when most tags come from MS2 tagged at a Da
+  tolerance (ion trap). The optional PSM estimate rows (`-qc_psm_calibration`) still come last, after it. No PSI-MS
+  term exists for the row, so the mzQC file holds the same metrics as before; its description names qc_version 6
+  and the new TSV-only row. The row is not an identification metric and was not tested against identification
+  rates. The earlier rows, the tags and every other output are unchanged; the GUI lists the row under Run QC, All
+  values, Tags. The identity gate (`tools/baseline_identity.sh`) accepts a qc_version 5 report against a 6 one with
+  or without the PSM estimate rows.
+
+- `-extension_ppm_stop` (advanced, opt-in; app: Tagging, advanced, "Careful extension in ppm"): with `-extension`,
+  MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF) stop extending at a step that more than one residue mass
+  fits, or whose peak has no complementary ion: the rule `-extension_da_stop` applies at a Da tolerance. Off by
+  default, so every run without it writes what 1.24.1 wrote; MS2 tagged in Da are not affected. It changes the
+  shortlist recipe (`-preset db_reduction`, `-extension 6`) on Orbitrap data when given, so a default change awaits
+  a preregistered held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md, a draft).
+
+### Changed
+
+- **-out_spectra and a non-ASCII userParam name: a hint.** Since 1.22.0 (OpenMS/OpenMS#11046), a run with
+  `-out_spectra` stops with exit code 3 on an mzML (or, read since 1.24.0, an `.mzML.gz`) in which a userParam name
+  holds a non-ASCII character (`Column temperature (°C)`, say): it reads the input through OpenMS, which refuses such
+  a file. OpenMS's message on the `Error: Unable to read file (...)` line is unchanged; a second line now says to run
+  FASTag again without `-out_spectra` (FASTag's own mzML reader accepts such names) or, to write the spectra as well,
+  to replace those characters first. The exit code (3) and the outputs (none) are as before. Unlike before, stdout
+  now ends with TOPPBase's `FASTag took ...` timing line, as it does after FASTag's other handled read errors (a `.d`
+  without analysis.tdf, say). Every other read error is reported exactly as before (stdout, stderr and exit code),
+  and so is this one where the advice would not help (a file FASTag's own reader turns down, e.g. a truncated one).
+  OpenMS keeps the rule (OpenMS/OpenMS#11073, closed 2026-12-09). Tested by `nonascii_userparam_cli_test` on a new
+  6-spectrum fixture; `bruker_cli_test` now also checks that a stored `.d.zip` whose text names diaTracer is still
+  called DDA (its bytes are not read as an mzML header, #322).
+
+- **mzPeak input read by index: the reader is kept to the end of the process.** It is no longer destroyed when the
+  run is done (its metadata map, the reader of every thread and the decoded row groups, freed block by block on one
+  thread after every output was written); the process ends right after the run and the system takes its memory back.
+  Streamed archives (up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) are unchanged. The tags and every
+  other output are byte-identical; the `FASTAG_TIMING` teardown line no longer includes the reader.
+
+- **Databases above 4 GiB of text are indexed in parts (F2).** The suffix-array index of `-recon_out`, the shortlist
+  outputs and `-fasta_proteins` refused a database whose text (each protein plus one separator, plus one) exceeded
+  4,294,967,295 characters, with "Unexpected internal error (the value '...' was used but is not valid; Database
+  exceeds the index's 4 GiB text limit.)" and exit 8. Real databases do: the target-decoy UniProt bacteria database of
+  2016 (6.79 billion characters) and KEGG's prokaryote genes of 2021 (7.68 billion). Such a database is now split into
+  parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit positions, and the
+  prefix masses continue one running sum across the parts, so every output is the one a single index over the whole
+  database would give, however it is split, as long as that single index would stay within its per-tag search budget
+  (`LOCATE_BUDGET`, 10,000 refinement steps; only a pathological set of collapse rules exhausts it, and then the parts
+  can find more occurrences). A database below the limit is one part, built and queried as before: its
+  outputs are byte-identical to 1.24.1. Memory grows with the database, 8.4 to 9.0 bytes per character at the peak in
+  the runs measured, the database as read included: on Linux (32 threads) the 6.79-billion-character database took 3
+  min 41 s and peaked at 60.8 GB (56.6 GiB), in two parts. Flank masses come from that running sum, which at 6.8
+  billion characters reaches about 7.5e11 Da: there double precision moves a flank mass by up to about 1 mDa (0.6 mDa
+  measured between the same decoy placements near the end and near the start of a database), as it already did, by
+  about half that, at the end of a 3.4-billion-character one. Only a single protein of more than 4 GiB is refused, now
+  naming the limit (exit 6). The membership filter of `-fasta` keeps its own limit (4 GB projected) and refuses such
+  databases first; give them as `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>` (characters per part) splits a small
+  database the same way, for tests.
+
+- **Windows: the installer names OpenMS as publisher.** Settings > Apps showed "openms": with no publisher set, Tauri
+  takes the second part of the identifier `de.openms.fastag`. `bundle.publisher` is now "OpenMS". The installer also
+  keeps the install folder and the installer language under `Software\<publisher>\FASTag` (HKCU or HKLM); registry
+  names ignore case, so an upgrade from 1.24.x or earlier reads the same key and keeps the install folder. The Apps
+  entry (`...\Uninstall\FASTag`) and the app data folders do not depend on the publisher.
+
+### Fixed
+
+- **GUI on Linux: Undo and Redo in text fields.** Ctrl+Z and Ctrl+Shift+Z did nothing in the text fields of the
+  Linux app, because WebKitGTK binds no key to undo and redo. They now undo and redo in a text field, and the Linux
+  Edit menu has Undo and Redo, as on macOS; they run WebKitGTK's own undo and redo. The Edit items show their
+  shortcuts but take no key from the window, so the Feedback mark-up editor keeps Ctrl+Z for its shapes and the
+  Results table keeps Ctrl+C for the row. macOS and Windows are unchanged.
+
+### Documentation
+
+- **`-recon_out`: `protein` and `pep_start` described as written.** `protein` is the database entry's identifier,
+  the first word of its FASTA header (the README said "accession line"). `pep_start` (with `-recon_loc_detail`)
+  counts the protein's letters only, as `loc_site` does, so a `*` in a FASTA sequence is skipped; a peptide found in
+  several proteins, or twice in one, gives one row per occurrence with that occurrence's `protein`, `peptide`
+  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); the output is unchanged.
+
+- **Reference labels of PXD020401 and PXD003531.** PXD020401 was blocked with N-ethylmaleimide and then
+  carbamidomethylated, so it is not a Carbamidomethyl case; PXD003531 is TiO2 phospho-enriched and C-poor, with
+  mixed C forms. The README's held-out numbers on PXD020401 (terminal anchors, tag subsumption, glyco flags) came
+  from a search with Carbamidomethyl fixed and now also give the numbers with the C forms variable; none changes a
+  conclusion. `acceptance/alkylation-label-corrections.tsv`, which doc/ALKYLATION-REPORT.md has named since
+  2026-12-02, is now in the repository, with a column that says what each correction rests on: evidence independent
+  of FASTag (2 of the 7), partly FASTag's own readings (2) or FASTag's readings only (3); four relabels are marked
+  disputed between FASTag's readings and the record, PXD000900 among them. That report gives its two development
+  results (the 1.13 database-free tag call and the alias budget) rescored with the independent corrections only,
+  with the partly-FASTag ones added, and with all, and the 1.13 item 23 results carry an erratum. No output changes.
+
+## 1.24.1 (2026-12-17)
+
+### Changed
+
+- **gzip mzML input: tagging beside the index pass.** For a `.mzML.gz` whose spectrumList states its count (at most
+  one spectrum per 8 compressed bytes, more than real files hold), the tagging threads do not wait for the one-thread
+  pass that checks the stream and keeps its access points: the pass
+  finds each spectrum's start as it decompresses and keeps its last 32 MiB of text, a thread tags a spectrum as soon
+  as the pass is past it, and the pass waits while the slowest thread's next spectrum is about to leave those 32 MiB.
+  When the pass ends, the spectra found are checked against the file's index (without a usable one, against the
+  count); when they differ, the outputs begun are dropped and the file is read once more, the pass first, with a WARN.
+  A truncated or damaged file still exits 3 with no output. MGF, `-out_spectra`, `-complement_window auto` (which
+  `-fragment_tolerance_unit Da` implies), `-ion_series auto` and an output that is a device or pipe (`/dev/stdout`, a
+  FIFO: written directly, it could not be dropped) read after the pass; `FASTAG_GZ_OVERLAP=0` in the
+  environment does so for every file. For any gzip input the rows waiting to be written in input order are held to
+  about 64 MiB. Every output stays byte-identical to the plain file's (`test/gz_identity_sweep.sh` at 1, 8 and 32
+  threads; the tags of PXD047793 at 8, 64 and 384). On PXD047793 (kim, default options, `/usr/bin/time`) the plain
+  file peaked at 599, 590 and 251 MiB at 8, 64 and 384 threads and took 121.4, 15.5 and 5.4 s; the `.mzML.gz` peaked
+  at 743, 746 and 575 MiB and took 122.9, 54.9 and 55.3 s, from 64 threads on about the time of the pass itself.
+
+## 1.24.0 (2026-12-17)
+
+### Added
+
+- **gzip-compressed mzML and MGF input** (`.mzML.gz`, `.mgf.gz`; D. Tabb's usability report, 2026-12-16). `-in`,
+  `-probe_input` and `-dump_spectrum` read them directly, streamed through zlib: neither the decompressed text nor an
+  uncompressed copy is ever made. One pass decompresses the file front to back in one thread, checks every member (CRC
+  and length; several members, as `pigz` or `bgzip` write them, are one stream) and keeps an access point about every
+  MiB of text (the compressed position and the 32 KiB window before it, as zlib's `examples/zran.c`; at most 2,048
+  points, 64 MiB, the span doubling for files above 2 GiB). The readers then read the text at the offsets a plain file
+  has, by the same code as for the plain file (the mzML reader with the file's own index, the MGF reader, and for
+  `-out_spectra` an OnDiscMSExperiment equivalent over OpenMS's spectrum decoder), each read decompressing from the
+  access point before it, so every output is byte-identical to the plain file's at any `-threads` (checked on the
+  mzML and MGF fixtures, PXD000001_01 and a 132 MB MGF at 1, 8 and 32 threads for tags, digest, label, alkylation,
+  glyco, species, census, mzQC, run QC, recon and delta with a FASTA, `-out_spectra`, `-check_header_out` and
+  `-params_out`: `test/gz_identity_sweep.sh`), except where the file's own name or path is recorded. Memory: the plain
+  file's, plus the windows (at most 64 MiB), plus per thread a reader copy of about 130 KiB (zlib's state, a 32 KiB
+  buffer and a 64 KiB ring; the first copies take a 1 MiB ring, at most 32 MiB of them in all). On PXD047793 (a
+  24.7 GB diaTracer mzML, 8.57 GB as gzip; kim) the plain file peaked at 567, 663 and 284-287 MiB at 64, 192 and 384
+  threads and took 15.6, 6.8 and 5.4 s; the `.mzML.gz` peaked at 703, 745 and 909-974 MiB and took 66.8, 58.1 and
+  55.2 s, most of it the one-thread pass; the tags were identical. At 384 threads the gap is mostly rows the tagging
+  loop holds to write them in input order while the compressed reads, slower there, catch up: with `-max_tags 1` it
+  was 287 against 347 MiB. On an Apple M4 Max, 8 threads, tags only, medians of 5 runs: PXD000001_01.mzML (118 MB;
+  36 MB as gzip) took 0.23 s and peaked at 113 MiB plain, 0.52 s and 125 MiB as `.mzML.gz`; an MGF of 100 copies of
+  the Ecoli_MS2_small fixture (132 MB; 53 MB as gzip) took 0.97 s and 124 MiB plain, 1.40 s and 137 MiB as
+  `.mgf.gz`. An MGF (its block scan), an mzML with no index or a
+  stale one (the offset scan) and the run metadata of `-out_spectra` (OpenMS parses the file once more, streaming it)
+  read the text a second time, as for the plain file; an mzML neither FASTag's reader nor OpenMS's index can read is
+  loaded whole by OpenMS, as such a plain file is. The log says once, on stderr, that the file was streamed, with its
+  decompressed size and access points. Names drop `.gz` (the `-usi_collection` run, the mzQC label, the run metadata,
+  the shortlist header); paths that must find the file keep it (the mzQC `inputFiles` entry, `-recon_id_out`'s
+  spectra data, the recorded parameters, the source file `-out_spectra` records for MGF input). A truncated or
+  damaged file exits 3 in the first pass, before any output is opened ("the gzip stream ends early: the file is
+  truncated", "the gzip data are damaged"). Files above 4 GiB decompressed read as any other. `-probe_input`
+  decompresses only as far as the spectra it reads (the acquisition probe's, and for mzML at least the first 5,000):
+  when the file has more, `spectra` gives `ms1` and `ms2` as null with `"whole_file":false` and `"spectra_read"`, and
+  `index` is `"not_checked"` (on the PXD047793 `.mzML.gz`: 0.84 s and 125 MiB; the plain probe, which counts all
+  3.1 million spectra, 20.5 s and 259 MiB). A file that ends earlier is probed as the plain file, its spectrum heads
+  read a second time in parallel through the access points (PXD000001, 450 MB of text: 1.7 s on an Apple M4 Max; the
+  plain file 0.24 s). The probe record of a compressed file adds `"compression":"gzip"`.
+- **Mass-shift survey: decoys and the derived floor are said.** With a `-recon_fasta` (or `-fasta`) that holds
+  decoys (by `-shortlist_decoy_affix`) and no search hand-off, one warning gives their number, says they are placed
+  like targets, and gives the shortest placed tag derived from the database size with and without them. A database
+  large enough to derive a floor above 8 under `-recon_min_length 0` (9 above 54.5 M residues, 10 above 801 M) gets a
+  warning too. Log text only: every output is unchanged. The FAQ has an entry on both warnings.
+- **GUI: `.mzML.gz` and `.mgf.gz` inputs** (D. Tabb's notes on 1.23.2). The file dialog, drag and drop, Add folder
+  and Add files take gzip-compressed mzML and MGF, which FASTag streams (see above; `run.mzML.gz` writes
+  `run.tags.tsv`). Another compressed spectra file (`.bz2`, a zipped mzML, MGF or `.raw`, `.mzpeak.gz`) is named
+  with its compression and "decompress it first" instead of "Not a file FASTag opens"; a batch pick names the files
+  it does not add.
+- **GUI: where DIAspeXtract comes from** (D. Tabb's notes on 1.23.2). The raw-DIA block, the exit-11 banner and the
+  FAQ link its GitHub releases (command-line program, and desktop installers for Windows, macOS and Linux) with an
+  **Open download page** button.
+- **GUI: decoys and a large database before a Mass-shift survey** (D. Tabb's notes on 1.23.2). The checks before the
+  run count the FASTA tags are placed on and warn when it holds decoys (placed like targets; the shortest placed tag
+  with and without them) or more than 54.5 million residues (the derived floor rises from 8 to 9 residues, and to 10
+  above about 801 million). The wording follows the command line's warnings (above). Warnings only; no setting
+  changes.
+
+### Changed
+
+- **`-probe_input` on vendor input.** A Thermo `.raw` or Bruker `.d` / `.d.zip` that this build can read now exits 0
+  with the probe record (`"status":"not_probed"`, a `reason`), the `fasta` record with `-fasta`, and `end`; its
+  spectra are not read. What the name promises is checked by the layout alone: a `.raw` must start with the Thermo
+  RAW header, a `.d` or `.d.zip` must hold an `analysis.tdf`; a Waters `.raw` folder, an Agilent `.d` or a file
+  that is no Thermo RAW exits 3 with the reason, as the run does. A build that cannot read the format exits 6 with a
+  message that starts "this build cannot read". Before, all of them exited 6.
+- **A Thermo reader without its managed files or .NET runtime** (`openms_thermo_bridge/managed` not where OpenMS and
+  the bridge look, or no .NET 8 or newer runtime where the bridge looks: hostfxr in `DOTNET_ROOT`, else where the .NET
+  host looks, `DOTNET_ROOT_<ARCH>`, else `DOTNET_ROOT`, else the install locations; the runtime in `DOTNET_ROOT` when
+  that is a folder, else beside hostfxr; so a stale `DOTNET_ROOT_<ARCH>` beside a good `DOTNET_ROOT` is no refusal)
+  is found before the file is opened: `-probe_input` on a `.raw` and a run on one exit 6
+  (ILLEGAL_PARAMETERS) with the same message, "this build cannot read Thermo .raw files: ..." saying what is missing
+  and where it was looked for. Before, the run exited 3 when it tried to start the runtime.
+- **A gzip file under a plain `.mzML` or `.mgf` name** is detected by its content and read as a `.mzML.gz` or
+  `.mgf.gz` is, so its outputs are those of the decompressed file. Before, OpenMS loaded such an mzML whole, and some
+  outputs differed from the plain file's (on the ddapasef_empty fixture: 55 MS2 spectra instead of 53, and the digest
+  row `ms2_first_peak` `yes` instead of `no`; on census_edge, a `precursor_mz` of `nan` instead of `0` in `-census_out`); such an MGF
+  exited 4 (no `BEGIN IONS`).
+- **Compressed input refusals.** `.bz2` and `.zip` of mzML and MGF are still refused (exit 6), now with "FASTag reads
+  compressed spectra only as gzip-compressed mzML or MGF (.mzML.gz, .mgf.gz). Decompress it first."; a `.mzpeak.gz`
+  gets the same message instead of the mzPeak reader's "Not a zip archive", and a `.gz` name whose content is not
+  gzip is refused as such. The message for an unsupported input keeps its wording and adds the gzip forms.
+- **GUI: the mass-shift chart can be zoomed, and its marks and labels are easier to read** (D. Tabb's notes on the
+  1.23.2 Windows app, items 7-11). Desktop app only: every FASTag output is unchanged.
+  - Drag across the chart to zoom in on a gap range; double-click, Reset zoom or `0` resets it. The plot group keys
+    `+` and `-` zoom about the selected row, Shift with the arrows pans, and a range bar under the axis (a slider:
+    arrows, Page Up/Down, Home/End, or drag) moves the window and announces the range shown. A ±25 Da button zooms to
+    small shifts. The zoom also applies on the Bins view, which then lists only the rows in the range; two fields
+    there set the range by number, as typed. The range bar spans every gap, or the range chosen when that is wider.
+  - Central 98 % now takes the 1-99 % quantiles of the shifted spectra (|gap| ≥ 0.5 Da) within ±650 Da, so far gaps
+    no longer widen it past ±650 Da; only when no shift lies within ±650 Da does it take every shifted spectrum (its
+    tooltip says so). The y axis scales to the shifted rows, so only an unshifted row (the zero bin above all) is cut.
+  - The bronze marks are drawn over the gray sticks, and labels of cut sticks no longer print over each other.
+  - The legend names what a line is: a known mass (bundled list) within ±W Da of a row with ≥ 2 spectra; a dotted
+    line is an isotope error or missed-cleavage residue, not a modification; no line means the mass is not in the
+    bundled list (see Best name in the Mass-shift table).
+  - The window comes from the report; without a mass-gap report it comes from the fragment tolerance unit of the run
+    shown (0.02 Da for ppm, 0.5 Da for Da), as FASTag sets it. Only a mass-shift table opened on its own, whose run
+    the app does not know, still assumes 0.5 Da, and the caption says so.
+  - Hover and the keyboard pick the tallest row within 3 px, a shift before the zero bin (at ±650 Da deamidation
+    shares its pixels), and say how many rows and unshifted spectra share that spot. The tooltip shows the best name,
+    Localized and the sites. Range buttons are announced to screen readers as the zoom is.
+  - Labels use the report's best name, else a reading most spectra of the row share; a minority `sub:` reading never
+    labels a stick. Exact isobars are named together (`Dehydrated (S, T) / Glu->pyro-Glu (N-term E)`) on the chart,
+    on Bins and in the Mass-shift table.
+  - Bins: every column header has a tooltip that ends with its source, as in the Mass-shift table; "Unimod delta
+    within window" is now "Nearest known mass (usual site, not observed)", the Mass-shift table's name for the same
+    column. Bins lists the rows of a zoom (a drag, the zoom buttons or keys, ±25 Da, its range fields), not of a range
+    button (±650 Da, Central 98 %, All gaps).
+  - Tests: `massGapZoom.test.tsx` (geometry, picking, labels, legend, zoom, the window) on a new fixture,
+    `gui/src/fixtures/cli-1.23/pxd045734-s4_93-survey` (FASTag 1.23.2 survey outputs of a public PXD045734 run;
+    development data, not for a preregistration), and the Playwright spec `mass-shift-zoom.spec.ts` (drag, keys,
+    hover).
+- **GUI: Overview › Suggested search settings** (GUI only, as the three entries after it: the CLI and every file it
+  writes are unchanged). The variable-modification row reads "Variable modifications: Oxidation (M) only" with
+  "default, not measured; FASTag does not suggest modifications from data", in the panel and in Copy as text.
+  Without a mass-shift survey, the row offers the Mass shifts tab's own action (Choose a FASTA and run again, or
+  Write these reports and run again).
+- **GUI: Mass shifts › Mass-shift table.** Sites and Localized stand next to Best name; the bundled-list column is now
+  "Nearest known mass (usual site, not observed)"; the table's "Export shown rows…" follows both (column order and header).
+  Every header's tooltip names its source (the survey's localization, the survey on the localized sites, the
+  placements' interpretations, the bundled list or the mass-gap report); Best name says that a name without sites comes
+  from the mass alone, so a row without localized spectra can have one. In every sortable table of the app, a
+  heading's tooltip is also the description of its sort button, for the keyboard and screen readers.
+- **GUI: Mass shifts › By residue.** The summary gives the localized share of all shifted spectra (for example 419 of
+  3,042, 14 %) and the localized spectra with a gap under 0.5 Da that the matrix leaves out. When the run's
+  `-delta_counts_out` lies beside its `-delta_out` and agrees with it, a funnel shows the survey's count from placed
+  spectra to localized, ambiguous and unlocalized ones, with its breakdowns in a line under it. "Pool rows by family"
+  pools the rows of one `family`; pooled tables merge by mass first, so a table without the column (1.21.5 or older)
+  joins the family at its mass. A table without a shift of 0.5 Da or more says so.
+- **GUI Help and FAQ.** A section "Reading the mass-shift chart and tables" describes the chart as it now works
+  (sticks and cut sticks, the lines and the legend, the matching window, labels, picking, the ranges, zoom, and which
+  rows Bins lists), the four name sources and why the tables differ, and residues from localized spectra only;
+  "Working with mass gaps and reconciliation" points to it. The Help said the Bins table lists the plotted bins; it
+  lists every bin with a shift. FAQ entries on the chart's lines (a tall peak with no line, or a dotted one) and on
+  dehydroalanine and dehydrobutyrine (beta-elimination) in the Mass-shift survey.
+- **GUI: the overwrite question names the earlier run** that wrote each file (when, on which input, which workflow),
+  says that its other files stay but no longer match, and offers **Run under a new name** (`<run>.<workflow>`, the
+  first free name; D. Tabb's notes on 1.23.2).
+
+### Fixed
+
+- **GUI: the first window fits small screens.** The window opens at 1200x800 (a frame of 1202x832 on Windows at
+  100 %), and Windows keeps a new window on the screen but not clear of the taskbar, so on small screens the Setup
+  page's footer with "Continue with Generate tags" opened under the taskbar until the window was maximised. Where
+  the screen is less than about 880 px high after scaling (1024x768, 1366x768, or 1920x1080 at 125 % or more), the
+  frame is taller than the work area (the screen without the taskbar): at 1024x768 and 1366x768, 61 px of it lay
+  under the taskbar. At 1440x900 and 1600x900 it fits, but Windows placed it 61 px down, and 41 px lay under the
+  taskbar. A window larger than its monitor's work area is now shrunk to fit, but not below its minimum size of
+  960x600, and moved inside it (to its left edge if it was too wide, to its top edge if it was too tall), on every
+  platform. On Linux, where the window's position is not known yet when it opens, the content is fitted to the work
+  area (a title bar the window manager draws comes on top), and the window usually opens at the work area's top-left
+  corner, also on an axis where it fits, instead of where the window manager would place it. On Windows, a window
+  that fits but sticks out of the work area is moved inside it too. A window inside the work area opens as before.
+- **GUI: vendor input is "Not checked before the run", not a red flag** (D. Tabb's notes on 1.23.2). The input check
+  (`-probe_input`) does not read the spectra of a Thermo `.raw` or a timsTOF `.d` / `.d.zip`. 1.23.2 showed "FASTag
+  could not read this file" for them, with TOPP's timing line as the reason, although the run reads them. The app now
+  says "Not checked before the run", holds nothing, and takes both 1.23's refusal (exit 6) and the
+  `"status":"not_probed"` record of this version (see Changed). A FASTag that cannot read the file ("this build
+  cannot read", exit 6: built without the vendor reader, or a Thermo reader without its managed files or .NET
+  runtime) keeps a red flag with the command line's reason; a run stops with the same message. The reason of a failed
+  check is never the timing line, and exit 5 no longer reads as "cannot read". Batch checks list the files not
+  checked.
+- **GUI: Run never ignores a click** (D. Tabb's notes on 1.23.2). Run no longer waits for the check of the files on
+  disk that runs when the window gets the focus back (a run looks for its files as it starts). A held Run, and a
+  batch's Run n files and Retry failed, take the click: the tooltip and a line in the bar say why, and focus moves
+  there (to the red flag on Inputs). A held Overview action, or Re-run to add Residue conf., opens Setup at the
+  reason. Every Run click, shortcut or Overview action that did nothing is logged with its reason for feedback
+  reports.
+
+### Documentation
+
+- **Preregistration drafts for three survey changes** (`acceptance/1.24/`; not frozen, not reviewed, no data
+  selected): a targets-only placement index for the Mass-shift survey (decoys by affix not placed, tag floor from
+  target residues), −18.011 localized on Ser/Thr read as Dehydrated rather than a water loss, and variable
+  modifications suggested from the survey's sited families. The third states that the similar `-search_shifts`
+  failed two held-out tests, and it keeps the entrapment-FDP criterion that failed as its primary safety endpoint.
+  Each pool is built only by its frozen selection script, under the owner's rule of 2026-12-16: the PRIDE fields a
+  frozen rule reads keep a PXD eligible, while reading its result or search files, or browsing it by hand (an agent
+  too), spends it. No output or default changes.
+- **Pro+16 development note** (`acceptance/1.24/PRO16-DEV.md`, development data only). Why the survey localized
+  none of a closed search's proline oxidations on the aged-lens run: most of those sites are not proline. A wider
+  closed search with Tyr, Phe and His oxidation moves about half of them off proline, and the placed tags often
+  contradict the proline site. For the rest, the fragments do not tell proline from its neighbours. No
+  proline-specific change is proposed, and no preregistration.
+
 ## 1.23.2 (2026-12-15)
 
 mzPeak input above 8 threads is read by index by default (not under `-subsample`), which needed less memory there in

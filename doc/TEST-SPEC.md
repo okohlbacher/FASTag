@@ -68,9 +68,9 @@ files are described in `test/fixtures/README.md`.
 | ecoli-mzml, ecoli-mgf | `test/fixtures/Ecoli_MS2_small.{mzML,mgf}`, 139 MS2 spectra (OpenMS example data; LTQ Orbitrap XL, ITMS MS2) | every workflow; the format equivalence check |
 | ecoli-fasta, shortlist-fasta | `test/fixtures/Ecoli_MS2_small.fasta`, `Ecoli_shortlist.fasta` | filter, placement, shortlist, background |
 | shortlist-fasta-rev | derived: every sequence reversed | entrapment database |
-| ecoli-mzml-gz, ecoli-mgf-gz, shortlist-fasta-gz | derived: gzip with mtime 0 | the compressed-input refusals |
+| ecoli-mzml-gz, ecoli-mgf-gz, shortlist-fasta-gz | derived: gzip with mtime 0 | gzip-compressed spectra read; the FASTA.gz refusal |
 | ecoli-mzml-odd-name | derived: a copy named `E coli run (copy) é.mzML` | paths with spaces and non-ASCII characters |
-| ecoli-mzml-truncated, empty-mzml | derived | corrupt and empty inputs |
+| ecoli-mzml-truncated, ecoli-mzml-gz-truncated, ecoli-mzml-bz2, empty-mzml | derived | corrupt, compressed and empty inputs |
 | census-edge, dia-like, profile-ms2, prm-like, ddapasef-empty, sciex-mzml, sciex-mzid | `test/fixtures` | census statuses, the DIA refusal, profile MS2, PRM, a run with no MS2, SCIEX metadata and its deposited Mascot mzid |
 | bruker-d, bruker-dzip | `test/fixtures/bruker/PXD040281_SA_02_trim.d`, and a zip of it | timsTOF input |
 | mzpeak-small | OpenMS `MzPeakFile_small.mzpeak` at the commit ci.yml pins, sha256 `5af157f1…` | mzPeak input (34 MS2 spectra) |
@@ -121,8 +121,16 @@ reference for its GUI run (7.4). The auxiliary modes are `-probe_input`,
 ### 4.2 Inputs
 
 Each spectra format runs either against its contract or into its documented
-refusal. Compressed inputs are refused with a reason; FASTag reads
-uncompressed input only.
+refusal. Of compressed spectra, gzip-compressed mzML and MGF (`.mzML.gz`,
+`.mgf.gz`) are read, with the outputs of the decompressed file; every other
+compressed input is refused with a reason. A `.gz` is streamed through zlib:
+one checking pass keeps access points (a 32 KiB window about every MiB),
+the readers then decompress from the point before what they read, each
+through a cursor with a ring of its own (1 MiB while the 1 MiB rings in use
+stay within 32 MiB, else 64 KiB; random reads are checked through both);
+neither the whole text nor an uncompressed copy is held
+(`gz_input_cli_test`, `gzip_input_test`, and `test/gz_identity_sweep.sh` by
+hand).
 
 | ID | Item |
 |---|---|
@@ -131,9 +139,9 @@ uncompressed input only.
 | CLI-IN-03 | mzPeak (pinned OpenMS archive; FASTag's own archive) |
 | CLI-IN-04 | Thermo .raw (pinned OpenMS third-party file) |
 | CLI-IN-05 | Bruker timsTOF .d |
-| CLI-IN-06 | Bruker .d.zip |
-| CLI-IN-07 | mzML.gz is refused with its reason |
-| CLI-IN-08 | MGF.gz is refused with its reason |
+| CLI-IN-06 | Bruker .d.zip [the tags of the .d; a stored archive whose text names diaTracer is not read as an mzML header: DDA, not pseudo-DDA] |
+| CLI-IN-07 | mzML.gz is read, with the tags of the mzML |
+| CLI-IN-08 | MGF.gz is read, with the tags of the MGF |
 | CLI-IN-09 | FASTA (filter, entrapment, placement, shortlist background) |
 | CLI-IN-10 | FASTA.gz is refused with its reason |
 | CLI-IN-11 | Shipped proteomes (human, mouse, yeast, E. coli) |
@@ -202,6 +210,7 @@ must have.
 | CLI-OUT-42 | -qc_psm_calibration PSM estimate rows in the -qc_out TSV [v1 table: seven rows, two-bin value and interval from ms2_tagged_e001; v2 table: five more, the near-empty bin and the QC-failure flag; n/a for MGF and unreadable tables; a UTF-8 BOM and whitespace-only lines are skipped (the report equals the clean table's); an interval end that is not finite is n/a, never inf (TSV and app); psm_anchor.py tables; timsTOF class for Bruker .d; other rows and the tag TSV unchanged; ignored with an .mzQC -qc_out] |
 | CLI-OUT-43 | -qc_out qc_version 5 run-level rows (run_duration, ms2_rate, empty_ms2, peak_density_median_ms2, injection_time_median_ms1/ms2, cycle_time_median_ms1) [values = an independent reading of every mzML/MGF fixture; subsampled: the four run-wide rows n/a, the medians the sample's; a TSV-only run collects only what they read] |
 | CLI-OUT-44 | -out_spectra <name>.mzpeak with -qc_out <name>.mzQC: the run.mzQC member [stored at the root, listed in the index (other, MS:1003160), bytes = the -qc_out file; the other members unchanged; the archive still tags] |
+| CLI-OUT-45 | -qc_out qc_version 6 tag_end_kr_share (TSV only, no PSI-MS term) [= -digest_out share.kr with four decimals, n = its n; n/a on a Da tolerance and when most tags are Da-tagged; after cycle_time_median_ms1, before the optional PSM estimate rows; thread independent; the earlier rows unchanged] |
 
 ### 4.4 Parameter groups
 
@@ -251,16 +260,17 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-02 | Invalid value or choice: exit 6 and the option named |
 | CLI-E-03 | Unknown option: exit 6 |
 | CLI-E-04 | Raw DIA refused: exit 11, FASTAG_REFUSED line; -acquisition_check warn tags it |
-| CLI-E-05 | Compressed spectra refused: exit 6 with the reason |
+| CLI-E-05 | Compressed spectra other than gzip refused (exit 6), a truncated .gz fails (exit 3), each with the reason |
 | CLI-E-06 | Compressed FASTA refused with the reason |
 | CLI-E-07 | Unwritable output: exit 5 |
 | CLI-E-08 | Bruker input without OpenTIMS: the documented refusal |
-| CLI-E-09 | Thermo input without the runtime: the documented refusal |
+| CLI-E-09 | Thermo input without the reader (no WITH_THERMO_RAW, or its managed files or .NET runtime missing): exit 6, "this build cannot read Thermo .raw files", from -probe_input and the run alike; the runtime is looked for as OpenMS's bridge looks (hostfxr in DOTNET_ROOT first), so a stale DOTNET_ROOT_<ARCH> beside a good DOTNET_ROOT is accepted and one alone is refused, naming the variable |
 | CLI-E-10 | Empty or truncated spectra file: a clear error, no output |
 | CLI-E-11 | A run with no MS2: an empty table or a refusal, never a crash |
 | CLI-E-12 | Identifications without q-values: exit 11 with the accept options named |
 | CLI-E-13 | Filter database the tags cannot beat: exit 6 with the fix named |
 | CLI-E-14 | Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged (the ion-trap screen kept no candidate, so no peak pass ran before) |
+| CLI-E-15 | mzML with a non-ASCII userParam name, which OpenMS refuses since OpenMS/OpenMS#11046: tagged without -out_spectra (the tags of the same file with ASCII names); with -out_spectra exit 3, OpenMS's message on the `Error: Unable to read file (` line, then the hint to run again without -out_spectra, no output; another ParseError, and this one for a file FASTag's reader turns down, without the hint |
 
 ### 4.6 Cross-cutting properties
 
@@ -850,8 +860,10 @@ build, WebKitGTK and WebView2 are judged by the same code.
 ### 7.6 Keyboard, accessibility, themes, window sizes
 
 The app window defaults to 1200×800 with a minimum of 960×600
-(`tauri.conf.json`). The theme cycles System › Light › Dark through
-`<html data-theme>`.
+(`tauri.conf.json`); a window larger than its monitor's work area opens
+shrunk to it, not below the minimum, and on Windows one that sticks out of
+it opens moved inside (`window_fit.rs`, unit-tested). The theme cycles
+System › Light › Dark through `<html data-theme>`.
 
 | ID | Item |
 |---|---|

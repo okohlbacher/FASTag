@@ -12,8 +12,10 @@
 // Pure: the view (ResidueMatrix.tsx) renders and exports what this returns.
 
 import type { DeltaTable } from './tables'
-import { SHIFT_MIN_DA } from './overview'
+import { SHIFT_MIN_DA, keyValues } from './overview'
 import { bestShiftNames } from './shiftName'
+import { dirName } from '../app/paths'
+import { runStem } from './reports'
 
 /// The 20 amino acids, in the order of the matrix.
 export const AMINO_ACIDS = ['A', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'K', 'L', 'M', 'N', 'P', 'Q', 'R', 'S', 'T', 'V', 'W', 'Y'] as const
@@ -153,6 +155,9 @@ export interface SourceRow {
   sites: SiteCount[]
   name: string
   names: string
+  /// The CLI's family (1.21.6): n x one modification, its isotope variants
+  /// included; '' for none ('-') or a table without the column.
+  family: string
 }
 
 /// A mass-shift table as the matrix reads it (sourceOf).
@@ -176,6 +181,7 @@ export function sourceOf(t: DeltaTable): MatrixSource | null {
   const iso = col('isotope_error')
   const comp = col('composition')
   const isoOf = col('isotope_of')
+  const fam = col('family')
   const best = bestShiftNames(
     Array.from({ length: t.rows }, (_, i) => ({
       key: t.keys[i],
@@ -202,7 +208,8 @@ export function sourceOf(t: DeltaTable): MatrixSource | null {
       .map((v) => (v ?? '').trim())
       .filter((v) => v !== '' && v !== '-')
       .join('; ')
-    rows.push({ key: t.keys[i], delta: t.delta[i], spectra: t.spectra[i], localized, unlocalized: count(unloc, i) ?? 0, sites, name, names })
+    const f = (fam?.[i] ?? '').trim()
+    rows.push({ key: t.keys[i], delta: t.delta[i], spectra: t.spectra[i], localized, unlocalized: count(unloc, i) ?? 0, sites, name, names, family: f === '-' ? '' : f })
   }
   return { path: t.path, rows, unreadable: bad.n }
 }
@@ -276,18 +283,28 @@ export interface PoolPart {
   /// Rows and spectra with |gap| of SHIFT_MIN_DA or more: in the matrix.
   rows: number
   spectra: number
-  /// Rows and spectra nearer 0: unshifted placements, left out.
+  /// Rows and spectra nearer 0: unshifted placements, left out; and their
+  /// localized spectra (sequence-constrained on the residue the placement
+  /// ends on), which the survey's own count of localized gaps includes.
   unshiftedRows: number
   unshiftedSpectra: number
+  unshiftedLocalized: number
 }
 
 export interface PooledMatrix extends ResidueMatrix {
   parts: PoolPart[]
-  /// The unshifted rows and spectra of all tables, left out.
+  /// The unshifted rows, spectra and localized spectra of all tables, left out.
   unshiftedRows: number
   unshiftedSpectra: number
+  unshiftedLocalized: number
+  /// The shifted spectra of all tables, and the localized ones among them:
+  /// every row of the matrix, whatever a filter shows.
+  spectra: number
+  localized: number
   /// Rows within this many Da of a row's gap are one row (Da).
   tolerance: number
+  /// The rows of each family were pooled into one (poolTables byFamily).
+  byFamily: boolean
 }
 
 /// The sites a pooled best name shows.
@@ -356,18 +373,25 @@ function poolName(rs: readonly { r: SourceRow; s: number }[], detail: ReadonlyMa
 /// chaining. A pooled row has that first row's gap, the sums of the spectra,
 /// localized, unlocalized and site counts of its rows, and the best name of
 /// the entry the most of its spectra carry (poolName). One table pools to its own rows:
-/// at the default its gaps are more than 0.004 Da apart. Rows in order of gap.
-export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode = 'terminus', tolerance = DELTA_GROUP_DA, minAbs = SHIFT_MIN_DA): PooledMatrix {
+/// at the default its gaps are more than 0.004 Da apart. With @p byFamily the
+/// rows so merged are then one row per family (the CLI's family column: n x
+/// one modification, its isotope variants included), whatever their gaps,
+/// named "<family> (family)" when it joins more than one: a merged row's
+/// family is the one the most of its spectra carry, so a row of a table
+/// without the column (1.21.5 or older) joins the family of the rows at its
+/// mass, and mass pooling never splits a shift. Rows in order of gap.
+export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode = 'terminus', tolerance = DELTA_GROUP_DA, minAbs = SHIFT_MIN_DA, byFamily = false): PooledMatrix {
   const all: { r: SourceRow; s: number; i: number }[] = []
   let unreadable = 0
   const parts: PoolPart[] = sources.map((src, s) => {
     unreadable += src.unreadable
-    const part: PoolPart = { path: src.path, rows: 0, spectra: 0, unshiftedRows: 0, unshiftedSpectra: 0 }
+    const part: PoolPart = { path: src.path, rows: 0, spectra: 0, unshiftedRows: 0, unshiftedSpectra: 0, unshiftedLocalized: 0 }
     src.rows.forEach((r, i) => {
       if (Number.isNaN(r.delta)) return
       if (Math.abs(r.delta) < minAbs) {
         part.unshiftedRows++
         part.unshiftedSpectra += r.spectra
+        part.unshiftedLocalized += r.localized
         return
       }
       part.rows++
@@ -393,7 +417,7 @@ export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode 
   // The rows' gaps are printed to 4 decimals: a row 0.0040 Da away is within 0.004.
   const eps = 1e-9
   const taken = new Uint8Array(all.length)
-  const groups: number[][] = []
+  let groups: number[][] = []
   for (const k of seeds) {
     if (taken[k]) continue
     const d = all[k].r.delta
@@ -406,6 +430,32 @@ export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode 
       g.push(m)
     }
     groups.push(g)
+  }
+  // By family: the merged rows of one family are one, in the seeds' order
+  // (the row with the most spectra leads); a merged row without a family
+  // stays as it is. One table at tolerance 0: its own rows, by family.
+  const familyOf = new Map<number[], string>()
+  if (byFamily) {
+    const byName = new Map<string, number[][]>()
+    const kept: number[][] = []
+    for (const g of groups) {
+      const w = new Map<string, number>()
+      for (const k of g) if (all[k].r.family) w.set(all[k].r.family, (w.get(all[k].r.family) ?? 0) + all[k].r.spectra)
+      const f = [...w].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))[0]?.[0]
+      if (!f) {
+        kept.push(g)
+        continue
+      }
+      let list = byName.get(f)
+      if (!list) byName.set(f, (list = []))
+      list.push(g)
+    }
+    for (const [f, list] of byName) {
+      const g = list.flat()
+      if (list.length > 1) familyOf.set(g, f)
+      kept.push(g)
+    }
+    groups = kept
   }
   groups.sort((a, b) => all[a[0]].r.delta - all[b[0]].r.delta)
   const used = new Set<string>()
@@ -421,8 +471,9 @@ export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode 
       ''
     )
     const named = poolName(members, m.detail)
-    m.name = named.name
-    m.names = named.names
+    const family = familyOf.get(g)
+    m.name = family ? `${family} (family)` : named.name
+    m.names = family ? `Family ${family}: ${members.length} rows${named.names ? `. ${named.names}` : ''}` : named.names
     m.row = i
     if (term) terminal = true
     for (const c of m.counts.keys()) used.add(c)
@@ -438,7 +489,11 @@ export function poolTables(sources: readonly MatrixSource[], mode: TerminalMode 
     parts,
     unshiftedRows: parts.reduce((n, p) => n + p.unshiftedRows, 0),
     unshiftedSpectra: parts.reduce((n, p) => n + p.unshiftedSpectra, 0),
-    tolerance
+    unshiftedLocalized: parts.reduce((n, p) => n + p.unshiftedLocalized, 0),
+    spectra: rows.reduce((n, r) => n + r.spectra, 0),
+    localized: rows.reduce((n, r) => n + r.localized, 0),
+    tolerance,
+    byFamily
   }
 }
 
@@ -490,4 +545,66 @@ export function delimited(head: readonly string[], body: readonly (readonly stri
       : (v: string): string => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v)
   const sep = format === 'tsv' ? '\t' : ','
   return [head, ...body].map((r) => r.map(cell).join(sep)).join('\n') + '\n'
+}
+
+/// The survey's own accounting of a run (-delta_counts_out, 1.16b on), from
+/// the placed spectra to the localized gaps: the funnel above By residue.
+export interface SurveyFunnel {
+  tagged: number
+  placed: number
+  clamped: number
+  samples: number
+  exact: number
+  /// Gaps with residues between the tag and the peptide end (a site can be
+  /// chosen), and at the peptide end (none can).
+  region: number
+  terminal: number
+  fragment: number
+  sequence: number
+  ambiguous: number
+  /// Ties: no fragment tells the sites apart (the table's unlocalized
+  /// column counts these and the ambiguous ones).
+  unlocalized: number
+}
+
+/// <dir>/<stem>.delta_counts.tsv beside the mass-shift table @p deltaPath
+/// (delta_counts.tsv for a bare delta.tsv), as the app names the two.
+export function countsBeside(deltaPath: string): string {
+  const stem = runStem(deltaPath)
+  return `${dirName(deltaPath)}${stem == null ? '' : `${stem}.`}delta_counts.tsv`
+}
+
+/// The funnel of the accounting @p text, only when it is the accounting of
+/// the table @p t: its rows and their spectra are the table's (another run's
+/// file beside it, or a table cut or edited, give none). null otherwise.
+export function surveyFunnel(text: string | null | undefined, t: Pick<DeltaTable, 'rows' | 'spectra'>): SurveyFunnel | null {
+  const kv = keyValues(text)
+  const n = (k: string): number | null => {
+    const v = kv.get(k)
+    const x = v === undefined || v.trim() === '' ? NaN : Number(v)
+    return Number.isInteger(x) && x >= 0 ? x : null
+  }
+  let sum = 0
+  for (let i = 0; i < t.rows; i++) sum += t.spectra[i]
+  if (n('rows') !== t.rows || n('rows_spectra_sum') !== sum) return null
+  const keys = {
+    tagged: 'ms2_tagged',
+    placed: 'ms2_placed',
+    clamped: 'clamped_excluded',
+    samples: 'samples',
+    exact: 'samples_exact',
+    region: 'samples_gap_region',
+    terminal: 'samples_gap_terminal',
+    fragment: 'gap_fragment_localized',
+    sequence: 'gap_sequence_constrained',
+    ambiguous: 'gap_ambiguous',
+    unlocalized: 'gap_unlocalized'
+  } as const
+  const out: Partial<SurveyFunnel> = {}
+  for (const [f, k] of Object.entries(keys) as [keyof SurveyFunnel, string][]) {
+    const v = n(k)
+    if (v == null) return null
+    out[f] = v
+  }
+  return out as SurveyFunnel
 }

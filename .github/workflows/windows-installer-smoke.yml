@@ -1,0 +1,186 @@
+name: windows-installer-smoke
+
+# The PUBLISHED Windows installer, as a user meets it, on GitHub-hosted
+# Windows runners with an interactive desktop: Windows Server 2025 (x64)
+# and Windows 11 on ARM64 (the only Windows 11 client image; the x64 app
+# runs emulated). windows.yml's installed-app jobs test the release
+# CANDIDATE's artifact before it ships (tauri-driver starts the app and
+# drives its window); this tests the asset users download, after it
+# shipped, and the parts a user does by hand:
+#   - download the release's installer (checked against the release's own
+#     sha256 digest), install silently per user (/S /CurrentUser);
+#   - the files, the Start-menu shortcut, the Apps entry, the bundled CLI's
+#     --version as typed in a terminal, the WebView2 runtime
+#     (tools/windows_desktop_smoke.ps1 -Phase inspect);
+#   - open the Start-menu shortcut through the desktop shell, wait for the
+#     main window and for "FASTag ready" in its UI Automation tree, save
+#     desktop screenshots; close the window as a user does;
+#   - one tagging run of the bundled CLI on the bundled example;
+#   - share locks (tools/windows_share_lock_check.ps1): a reader holding a
+#     FASTag output while FASTag commits a new run to that name (with and
+#     without share-delete, letting go during the retry), and FASTag reading
+#     its input while another process renames, deletes, replaces or writes it;
+#   - uninstall silently and list what stays.
+# Not covered (needs a real desktop, doc/WINDOWS-DESKTOP-CHECK.md):
+# SmartScreen and Smart App Control on the unsigned installer (a download
+# from the release page carries the mark of the web; gh does not set it),
+# Defender real-time scanning as shipped, OneDrive folders, HiDPI and a
+# second monitor, a standard (non-admin) user.
+#
+# Started by hand only, after each release is published:
+# gh workflow run windows-installer-smoke.yml -f release_tag=vX.Y.Z
+# (release_tag empty: the latest release). Read-only: it changes no release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'The release to test (vX.Y.Z); empty = the latest release'
+        type: string
+        default: ''
+      copies:
+        description: 'Share-lock case D: repetitions of the example mzML (a run long enough to interfere with)'
+        type: string
+        default: '300'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_tag || 'latest' }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: installer smoke (${{ matrix.os }}, ${{ matrix.screen || 'runner screen' }}, ${{ matrix.ps }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The runners' screen is 1024x768 (smaller than the window FASTag
+        # opens); one leg at 1920x1080, the usual desktop at 100 %.
+        # ps: the shell of the smoke phases without one of their own
+        # (screen, install, inspect, cli, uninstall). Windows PowerShell 5.1
+        # (powershell), the only one a stock Windows PC has, on the 1024x768
+        # legs; PowerShell 7 (pwsh) on the 1920x1080 leg.
+        include:
+          - os: windows-2025
+            screen: ''
+            ps: powershell
+          - os: windows-11-arm
+            screen: ''
+            ps: powershell
+          - os: windows-2025
+            screen: 1920x1080
+            ps: pwsh
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: ${{ matrix.ps }}
+    env:
+      OUT: ${{ github.workspace }}\smoke-out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools
+            gui/e2e-tauri/mzml.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      # The installer users download, checked against the sha256 digest
+      # GitHub records for the release asset.
+      - name: Download the release installer
+        id: rel
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_IN: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          tag="${TAG_IN:-}"
+          [ -n "$tag" ] || tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $tag"; exit 1; }
+          ver="${tag#v}"
+          name="FASTag-$ver-gui-windows-x64-setup.exe"
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$name" -D "$RUNNER_TEMP/rel"
+          want=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq ".assets[] | select(.name == \"$name\") | .digest")
+          # from stdin: given a path with backslashes, sha256sum escapes its line
+          got="sha256:$(sha256sum < "$RUNNER_TEMP/rel/$name" | cut -d' ' -f1)"
+          echo "release $tag: $name, $(stat -c %s "$RUNNER_TEMP/rel/$name") bytes, $got (release digest $want)"
+          [ "$got" = "$want" ] || { echo "::error::the downloaded installer's digest $got differs from the release's $want"; exit 1; }
+          {
+            echo "### Windows installer smoke: $tag on ${{ matrix.os }}"
+            echo
+            echo "- installer: \`$name\`, $got (as the release records)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          { echo "tag=$tag"; echo "version=$ver"; echo "installer=$RUNNER_TEMP/rel/$name"; } >> "$GITHUB_OUTPUT"
+      - name: Screen ${{ matrix.screen }}
+        if: ${{ matrix.screen != '' }}
+        env:
+          SCREEN: ${{ matrix.screen }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase screen -Out $env:OUT -Screen $env:SCREEN
+      - name: Install (silent, per user)
+        id: install
+        env:
+          INSTALLER: ${{ steps.rel.outputs.installer }}
+          VERSION: ${{ steps.rel.outputs.version }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase install -Out $env:OUT -Installer $env:INSTALLER -Version $env:VERSION
+      - name: Inspect the install
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        env:
+          VERSION: ${{ steps.rel.outputs.version }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase inspect -Out $env:OUT -Version $env:VERSION
+      # The Windows 11 image shows its first-sign-in privacy screen
+      # ("Choose privacy settings for your device", WWAHost) over the whole
+      # desktop and takes the foreground from the app: closed on the runner
+      # only, so the desktop screenshot shows FASTag (a no-op on Server).
+      - name: Close the runner's first-sign-in screen
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $w = @(Get-Process WWAHost -ErrorAction SilentlyContinue)
+          Write-Host "WWAHost processes: $($w.Count) $(($w | ForEach-Object { "$($_.Id) '$($_.MainWindowTitle)'" }) -join ', ')"
+          $w | Stop-Process -Force -ErrorAction SilentlyContinue
+          # Closing it opens the Start menu (SearchHost) over the desktop: Esc.
+          Start-Sleep -Seconds 3
+          (New-Object -ComObject WScript.Shell).SendKeys('{ESC}')
+          Start-Sleep -Seconds 1
+      # Windows PowerShell 5.1 on every leg (UI Automation from the .NET
+      # Framework, as on any Windows desktop).
+      - name: Launch from the Start menu, wait for the window, screenshots
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: ./tools/windows_desktop_smoke.ps1 -Phase launch -Out $env:OUT
+      - name: Close the window
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: powershell
+        run: ./tools/windows_desktop_smoke.ps1 -Phase close -Out $env:OUT
+      - name: One tagging run with the bundled CLI
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase cli -Out $env:OUT
+      # PowerShell 7 on every leg (the script needs it).
+      - name: Share locks (outputs held by readers, inputs held by FASTag)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: pwsh
+        env:
+          COPIES: ${{ inputs.copies || '300' }}
+        run: |
+          $s = Get-Content -Raw "$env:OUT\state.json" | ConvertFrom-Json
+          ./tools/windows_share_lock_check.ps1 -Cli (Join-Path $s.dir 'resources\fastag\bin\FASTag.exe') -Out $env:OUT -Copies ([int]$env:COPIES) -Repeat gui/e2e-tauri/mzml.mjs
+      - name: Uninstall (silent) and list what stays
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase uninstall -Out $env:OUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: windows-installer-smoke-${{ matrix.os }}${{ matrix.screen && format('-{0}', matrix.screen) || '' }}
+          path: |
+            smoke-out/*.json
+            smoke-out/screens
+            smoke-out/cli/run.log
+          if-no-files-found: warn
+          retention-days: 30

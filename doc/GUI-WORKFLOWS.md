@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 129 parameters: 107 in the form, in 28 groups (the Advanced headings), and 22 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 130 parameters: 108 in the form, in 28 groups (the Advanced headings), and 22 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -314,7 +314,26 @@ Rules:
     whatever lies outside; the caption counts the gap peaks and spectra
     outside the range shown and says to choose **All gaps** to see them
     (owner feedback 2026-12-08; it replaced −150 to +400 Da, which opened
-    on every gap when a shift lay outside).
+    on every gap when a shift lay outside). **Central 98 %** is taken over
+    the shifted spectra within ±650 Da, so far gaps do not widen it; only
+    when no shift lies within ±650 Da is it taken over every shifted
+    spectrum, and then it can be wider (1.24.0).
+    Zoom (D. Tabb's report on 1.23.2): drag across the chart, **±25 Da**,
+    **−**/**+** and **Reset zoom**; a range bar under the plot (every gap,
+    or the range chosen when wider) pans (a slider: arrow keys, Page
+    Up/Down, Home/End); on the focused plot + and − zoom, Shift with the
+    arrows pans and 0 resets. The zoom stays while the view switches to
+    **Bins**, which lists the gaps of the zoom in a gap-range filter that
+    zooms the chart in turn, to the range as typed. The marks are drawn over
+    the sticks; the legend keys the dotted marks (isotope errors and
+    missed-cleavage residues) and says what no line means; the pointer and
+    the keyboard pick the tallest row within 3 px, a shift before the zero
+    bin (which shares its pixels with deamidation at ±650 Da); a row is
+    labelled with its Best name, never from a minority recon reading; exact
+    isobars are named together. Without a mass-gap report the window is the
+    CLI's for the run's fragment tolerance unit when the app knows the run
+    (0.02 Da ppm, 0.5 Da Da), else assumed 0.5 Da, and the caption says
+    which.
   - New tabs: **QC** (qc.tsv as a short page: tiles for MS2 spectra, tag
     yield, instrument with serial and start time, isobaric kit and
     redundancy; small charts, each with a Table view, for spectra per MS
@@ -350,7 +369,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 129)
+## 4. Parameter-to-workflow mapping (all 130)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -378,6 +397,7 @@ under "Other analyses" there.
 | Tag columns and files (W1) | `usi_collection` | USI column (PRIDE accession) | output “USI column” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tag columns and files (W1) | `out_spectra` | Spectra with tags | output “Spectra with tags” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tagging, advanced (global) | `extension_da_stop` | Careful extension in Da | Advanced (all) |  |
+| Tagging, advanced (global) | `extension_ppm_stop` | Careful extension in ppm | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gap_penalty` | Gap penalty | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `db_orientation` | Db orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |

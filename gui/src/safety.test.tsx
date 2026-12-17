@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ResultsTable, { MAX_DOM_ROWS } from './ResultsTable'
 import { installMockBridge, type MockBridge } from './testing/mockBridge'
-import { addBatch, click, goTo, logText, pickSingle, renderApp, runButton, showStep, stopBatchNow } from './testing/render'
+import { addBatch, chooseTask, click, goTo, logText, pickSingle, renderApp, runButton, showStep, stopBatchNow } from './testing/render'
 import { applyLastUsed, formValue } from './testing/lastUsed'
 import type { ResultsPage, RunRecord } from './types'
 
@@ -217,6 +217,37 @@ describe('P0a: existing outputs are confirmed before the run, never after', () =
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(mock.runCalls).toHaveLength(0)
     expect(mock.savedLast).toHaveLength(0)
+  })
+
+  // D. Tabb, 2026-12-16: a Mass-shift survey after Characterize, both under
+  // the default run name, replaced the Characterize tags table; the question
+  // named the files only, and offered Don't run as the only way out. (Run QC
+  // here: it runs on the spectra alone.)
+  it('names the run that wrote each file, says its other files no longer match, and runs under a free name', async () => {
+    const mock = installMockBridge()
+    const earlier = { ...rec('ok', '/d/a.tags.tsv'), workflow: 'characterize', outputs: ['/d/a.tags.tsv', '/d/a.tags.params.ini', '/d/a.digest.tsv', '/d/a.label.tsv'] }
+    mock.history = [earlier]
+    mock.existingOutputs = ['/d/a.tags.tsv', '/d/a.tags.params.ini', '/d/a.run-qc.tags.tsv']
+    await renderApp()
+    await chooseTask('Run QC')
+    await pickSingle(mock, '/d/a.mzML')
+    await click(runButton())
+    const ask = screen.getByRole('alertdialog')
+    // As build_args: the run writes <out>.params.ini too (the mock derives it).
+    expect(ask.textContent).toContain('2 outputs already exist')
+    const when = new Date(earlier.start).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+    expect(ask.querySelector('.overwrite-earlier')!.textContent).toBe(
+      `Written on ${when} by the run of a.mzML (Characterize a run): a.tags.tsv, a.tags.params.ini. Its 2 other files stay, but no longer match the new run's files.`
+    )
+    // a.run-qc exists already: the next free name.
+    await click(within(ask).getByRole('button', { name: 'Run under a new name (a.run-qc-2)' }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    expect(mock.runCalls[0].out).toBe('/d/a.run-qc-2.tags.tsv')
+    expect('overwrite' in mock.runCalls[0]).toBe(false)
+    // The form's run name follows.
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    showStep(4)
+    expect((document.getElementById('out-name') as HTMLInputElement).value).toBe('a.run-qc-2')
   })
 
   it('"Overwrite and run" sends overwrite: true; with nothing on disk no question and no overwrite flag', async () => {

@@ -253,7 +253,7 @@ int main()
             want.insert({static_cast<uint32_t>(prot * 121 + s), static_cast<uint32_t>(prot * 121 + e)});
         }
       std::set<std::pair<uint32_t, uint32_t>> have;
-      for (const auto& w : got) have.insert({w.start, w.end});
+      for (const auto& w : got) have.insert({static_cast<uint32_t>(w.start), static_cast<uint32_t>(w.end)});
       // tolerance edges: sums in another order differ in the last bits; the
       // brute force agrees except for windows within 1e-9 of the edge.
       check(have == want, "windowsByMass == brute force, trial " + std::to_string(trial));
