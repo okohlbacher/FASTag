@@ -39,6 +39,8 @@ namespace
   double g_t_probe = 0, g_t_tables = 0; ///< tolerance probe, null tables
   /// When main_() finished a file run; what follows it is teardown.
   std::chrono::steady_clock::time_point g_t_main_end;
+  /// The mzPeak input read by index, once run_() is done with it: kept to the end of the process (see run_()).
+  FASTag::MzPeakInput* g_mzpeak_kept_to_exit = nullptr;
   /// 1.24.x: a gzip mzML is not read while its index pass runs (the run is read again after one that was).
   std::atomic<bool> g_gz_live_off{false};
   /// 1.24.x: the run read live did not read what the reader of the complete file reads: main() reads it again.
@@ -2852,6 +2854,27 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // up to 9.3 % longer. FASTAG_MZPEAK_PATH=stream|random forces a path.
   constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index
   std::unique_ptr<FASTag::MzPeakInput> mzs;
+  // The reader by index is not destroyed when run_() returns: it is kept to the end of the process, which follows at
+  // once (main_() returns, main() commits the outputs and returns; main() runs the tool again only after a gzip mzML
+  // read live, never after mzPeak input). Destroying it frees its metadata map, the readers of every thread and the
+  // decoded row groups, block by block on one thread, after every output was written and before main() commits them.
+  // FASTAG_TIMING teardown on kim (2026-12-16, 1.23.2's source, medians at 16-128 threads): 0.65-1.15 s on PXD047793
+  // (3.1 M MS2 spectra) and 0.07-0.08 s on PXD064064 (166,697 spectra), against 0.02-0.04 s on PXD064064's mzML. The
+  // system takes the memory back when the process ends. Nothing in main() uses the reader.
+  // Only the reader by index, and only when its archive has a spectrum. The stream is destroyed as before: its
+  // destructor joins its reader thread. OnDiscMzPeakExperiment::openFile() starts a read of the spectrum extras on a
+  // thread of its own (std::async) that can outlast the open, and the archive's shared state waits for it when it is
+  // destroyed. MzPeakRandomAccess's constructor then reads the metadata of the first spectra (up to 64): the first
+  // of them waits for that read and takes its result, even a failed one. So when the archive has a spectrum, that
+  // thread is done before run_() returns, and keeping the reader skips no wait.
+  struct KeepToExit
+  {
+    std::unique_ptr<FASTag::MzPeakInput>& in;
+    ~KeepToExit()
+    {
+      if (in && std::strcmp(in->name(), "random") == 0 && in->size() > 0) g_mzpeak_kept_to_exit = in.release();
+    }
+  } keep_mzs_to_exit{mzs};
   bool mzpeak_random = false;
   if (mzpeak_in)
   {
