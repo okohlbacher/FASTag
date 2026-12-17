@@ -24,12 +24,11 @@ sections 3.2 and 3.3.
 - **Q4:** freeze and run on a fresh pool after the remaining items (status above).
 - **Q6:** the Arg6 shift check stays as is; its bias on label-free noise is a listed limit (section 7).
 - **Q7 (a):** no blinded sentence check. The v6-c rule alone decides which labels the metadata names (primary,
-  Q2); there is no `v6-c-checker` analysis.
+  Q2).
 - **Q8 (a):** the rule's known limits are accepted as listed in section 3.3, among them the over-naming ones that
   count for format 5 (negation, spike-in standards, clone or group names).
-- The owner first answered Q7 (b) and Q8 (b) (adopt the blinded check, the checker's names as a secondary
-  analysis) and reversed both the same evening ("Ignore the SILAC checks."). The check's files (`blinded-check/`)
-  were removed; the git history keeps them.
+- The owner first answered Q7 (b) and Q8 (b) and reversed both the same evening ("Ignore the SILAC checks."); what
+  they had added was removed (git history: b65ca8dd).
 - **Q9:** decided 2026-12-16 (above) and extended 2026-12-17: pre-freeze reads of authors' result files by committed
   scripts also spend a PXD; such reads (eligibility, draw, sizing) move after the freeze tag, and their outputs are
   hashed and checked by the runner. Consequences in sections 0, 3.2 and 6.
@@ -287,8 +286,8 @@ combined modifications; v5-b a search that names no label), with one change, the
   Da)"). The doc sync of 2026-12-17 (the round-5 verifier's list) changed no code either: it corrected the text on
   mass then residue, glued sets, medium states, the reach of the "and N-termini" veto and "succinyl labelling", and
   listed and pinned the limits that follow (9 more). Fixing the limits needs patterns for single cases or a reading
-  of negation, which the design does not do. The owner accepted them as listed on 2026-12-17 (Q8 (a)); no blinded
-  check measures them (Q7 (a)), and `v6c-exclusions.tsv` lists every label the rule takes out with its sentence.
+  of negation, which the design does not do. The owner accepted them as listed on 2026-12-17 (Q8 (a));
+  `v6c-exclusions.tsv` lists every label the rule takes out with its sentence.
 - **Every v6-c exclusion is recorded** in `v6c-exclusions.tsv` with the matched text, its kind and context and a
   snippet, and frozen with the truth record; the result lists them.
 - **Missing metadata is a state, not a fallback:** a T1 run that needs the metadata (a label its search could not

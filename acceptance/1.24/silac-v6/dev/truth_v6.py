@@ -16,7 +16,7 @@ MODE:
             one row per form with the rule's verdict (named, or why not), each label PTM accession, and each
             sentence that holds SILAC words (SILAC, isotope, 13C/15N, lysine/arginine) but no label form (verdict
             'no label form'); a PXD without any of these gets one row. It holds no FASTag result. Review rounds 3-5
-            audited the rule with it; the blinded check it was made for was not adopted (owner, 2026-12-17).
+            audited the rule with it.
 The design column is recomputed: light-only (every label absent), labelled designs as before, else unresolved.
 
 Writes OUT_TSV, OUT_TSV.log (every change) and, in c_meta, OUT_TSV.v6c.tsv: one row per v6-c exclusion (run, label,
