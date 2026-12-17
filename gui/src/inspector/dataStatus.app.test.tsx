@@ -7,10 +7,10 @@
 import { act, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
-import { click, flush, pickSingle, renderCharacterizeApp, runButton } from '../testing/render'
+import { click, flush, pickSingle, renderCharacterizeApp, runButton, runHeld } from '../testing/render'
 
 const IN = '/data/run01.mzML'
-const runDisabled = (): boolean => (runButton() as HTMLButtonElement).disabled
+const runDisabled = (): boolean => runHeld()
 const checkItem = (title: RegExp): HTMLElement => {
   const all = [...document.querySelectorAll<HTMLElement>('li.check')]
   const hit = all.find((li) => title.test(li.querySelector('strong')?.textContent ?? ''))

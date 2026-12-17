@@ -38,9 +38,15 @@
 #                   option names); -probe_input only with STUB_PROBE_INPUT=1,
 #                   since no released FASTag has it yet
 #   -probe_input <f>  the metadata probe (src/inspector/probe.ts): prints
-#                   <f>.probe.jsonl if it exists and exits 0; exits 5 when
-#                   <f> does not exist. <f>.stub may set STUB_PROBE_SLEEP=<s>
-#                   (a probe that hangs)
+#                   <f>.probe.jsonl if it exists and exits 0; exits 1 with
+#                   TOPP's "File not found" when <f> does not exist. A .raw,
+#                   .d or .d.zip gives the "not_probed" record (exit 0).
+#                   <f>.stub may set STUB_PROBE_SLEEP=<s> (a probe that
+#                   hangs), STUB_PROBE_FAIL=<rc> with STUB_PROBE_ERROR=<line>
+#                   (a refusal: the line, then TOPP's timing line, as the
+#                   real CLI prints them) or STUB_PROBE_VENDOR=old|cannot
+#                   (a vendor file refused as 1.23 did, or by a build
+#                   without the reader)
 #   -write_ini <f>  write an INI and exit, as TOPPBase does: with -ini <g>,
 #                   the items of <g> (the stub has no defaults to merge them
 #                   into), else an empty parameter set
@@ -116,11 +122,50 @@ if [ "${1:-}" = "-probe_input" ]; then
     . "$f.stub"
   fi
   [ -n "${STUB_PROBE_SLEEP:-}" ] && sleep "$STUB_PROBE_SLEEP"
+  # TOPP's own check of the input file, as the real CLI words it: exit 1,
+  # and no timing line follows it.
   if [ -z "$f" ] || [ ! -e "$f" ]; then
-    echo "Error: cannot read $f" >&2
-    exit 5
+    echo "Cannot read input file given from parameter '-probe_input'!" >&2
+    echo "Error: File not found (the file '$f' could not be found)" >&2
+    exit 1
   fi
-  [ -f "$f.probe.jsonl" ] && cat "$f.probe.jsonl"
+  # A refusal of FASTag's own ends with TOPP's timing line, after the reason.
+  took='FASTag took 0.00 s (wall), 0.00 s (CPU), 0.00 s (system), 0.00 s (user); Peak Memory Usage: 42 MB.'
+  if [ -n "${STUB_PROBE_FAIL:-}" ]; then
+    echo "${STUB_PROBE_ERROR:-Error: stub told to fail}" >&2
+    echo "$took" >&2
+    exit "$STUB_PROBE_FAIL"
+  fi
+  [ -f "$f.probe.jsonl" ] && { cat "$f.probe.jsonl"; exit 0; }
+  # Vendor input (1.24): this build reads it, the probe does not, so it says
+  # "not_probed" and exits 0. STUB_PROBE_VENDOR=old answers as 1.23 did
+  # (exit 6, "does not read ... yet"), =cannot as a build that cannot
+  # read it (no reader, or a Thermo reader without its .NET runtime; the
+  # record and messages are those of FASTagModes.cpp and Thermo::readerMissing).
+  lf=$(printf '%s' "$f" | tr 'A-Z' 'a-z')
+  what=""
+  case "$lf" in
+    *.raw) what="Thermo .raw files"; ff="Thermo RAW" ;;
+    *.d|*.d/|*.d.zip) what="Bruker timsTOF runs (.d, .d.zip)"; ff="Bruker TDF" ;;
+  esac
+  if [ -n "$what" ]; then
+    case "${STUB_PROBE_VENDOR:-}" in
+      old)
+        echo "-probe_input does not read $what yet; tag the run directly with -in, or convert it to mzML first." >&2
+        echo "$took" >&2
+        exit 6 ;;
+      cannot)
+        case "$ff" in
+          "Thermo RAW") echo "this build cannot read Thermo .raw files: no .NET 8 (or newer) runtime was found (looked in /usr/share/dotnet). The release bundles carry one (dotnet/ beside the executable); otherwise install it, or set DOTNET_ROOT to where it is. Or convert the file to mzML first (ThermoRawFileParser)." >&2 ;;
+          *) echo "this build cannot read Bruker timsTOF runs (.d, .d.zip): the OpenMS it uses was built without WITH_OPENTIMS. Convert the run to mzML or mzPeak first." >&2 ;;
+        esac
+        echo "$took" >&2
+        exit 6 ;;
+    esac
+    case "$ff" in "Thermo RAW") rwhat="Thermo .raw files" ;; *) rwhat="Bruker timsTOF runs" ;; esac
+    printf '{"record":"probe","format":1,"version":"%s","input":"%s","file_format":"%s","status":"not_probed","reason":"-probe_input does not read %s; this build reads them when it tags them (-in), and the run'"'"'s reports give the instrument, the spectra and the acquisition check."}\n{"record":"end"}\n' "$version" "$f" "$ff" "$rwhat"
+    exit 0
+  fi
   exit 0
 fi
 

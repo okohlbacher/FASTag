@@ -1,0 +1,2 @@
+{"record":"probe","format":1,"version":"1.23.2","input":"run01.raw","file_format":"Thermo RAW","status":"not_probed","reason":"-probe_input does not read Thermo .raw files; this build reads them when it tags them (-in), and the run's reports give the instrument, the spectra and the acquisition check."}
+{"record":"end"}

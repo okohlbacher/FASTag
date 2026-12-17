@@ -237,6 +237,14 @@ namespace FASTag
     bool isOutput(const std::string& path);
 
     /**
+      @brief Whether stage(@p path) writes @p path itself (with the transaction open): a device, FIFO or other
+        non-regular file such as /dev/stdout, also behind a symlink (see the file comment).
+      @param[in] path An output path; "" gives false.
+      @return True when what the run writes there cannot be taken back.
+    */
+    bool writtenDirectly(const std::string& path);
+
+    /**
       @brief Whether @p filename is the name of a temporary or backup file of Outputs.
       @param[in] filename A file name (no folder).
       @return True for `.<name>.fastag-tmp-*` and `.<name>.fastag-bak-*`.

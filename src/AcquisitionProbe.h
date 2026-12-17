@@ -41,9 +41,9 @@ namespace FASTag::Acquisition
   /**
     @brief The reader a run is read through, for the probe.
 
-    mzPeak (read by path), else the first non-null of mgf, fastmz, ondisc (an
-    indexed mzML opened by OnDiscMSExperiment) and exp (an mzML loaded into
-    memory).
+    mzPeak (read by path), else the first non-null of mgf, fastmz, ondisc_meta
+    (the metadata of an indexed mzML opened by OnDiscMSExperiment, or of a
+    .mzML.gz by its streamed equivalent) and exp (an mzML loaded into memory).
   */
   struct ProbeSource
   {
@@ -53,7 +53,9 @@ namespace FASTag::Acquisition
     FASTag::MzPeakInput* mzpeak_input = nullptr;
     FASTag::MgfReader* mgf = nullptr;              ///< MGF reader, or null
     FASTag::IndexedMzMLReader* fastmz = nullptr;   ///< FASTag's fast indexed mzML reader, or null
-    OpenMS::OnDiscMSExperiment* ondisc = nullptr;  ///< indexed mzML opened by OnDiscMSExperiment, or null
+    /// The spectrum metadata of an indexed mzML opened by OnDiscMSExperiment (or a .mzML.gz by
+    /// Gzip::OnDiscMzML), or null
+    const OpenMS::PeakMap* ondisc_meta = nullptr;
     OpenMS::IMSExperimentRandomAccess* ra = nullptr;  ///< a random-access vendor reader (Thermo .raw), or null
     const OpenMS::PeakMap* exp = nullptr;          ///< mzML loaded into memory, or null
     std::size_t n_total = 0;  ///< spectra in the run (not used for mzPeak)

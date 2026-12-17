@@ -86,9 +86,14 @@ describe('round 12: Database reduction says its recipe is not validated, and wha
   it('a picked .zip that is no .d.zip is refused, with why', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
-    mock.nextPickInput = '/d/run.mzML.zip'
+    mock.nextPickInput = '/d/run.zip'
     await click(fileButton('Choose file…'))
     expect(screen.getByText(/is not a timsTOF \.d\.zip archive/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Choose file…' })).toBeTruthy()
+    // A zipped mzML says how it is compressed and what FASTag reads (1.24).
+    mock.nextPickInput = '/d/run.mzML.zip'
+    await click(fileButton('Choose file…'))
+    expect(screen.getByText('run.mzML.zip is zip-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Choose file…' })).toBeTruthy()
   })
 })

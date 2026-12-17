@@ -6,7 +6,8 @@
 // names but the CLI does not combine. Two marks are not modifications: the
 // 13C isotope errors and the residues of a missed cleavage, which appear in
 // delta histograms where chemistry predicts them (README "Reconciliation").
-// A mark is a hypothesis for the reader, never an identification.
+// A mark is a hypothesis for the reader, never an identification. Exact
+// isobars (Dehydrated and Glu->pyro-Glu) are one mass and named together.
 
 export type MarkKind = 'unimod' | 'isotope' | 'residue'
 
@@ -140,23 +141,56 @@ export const UNIMOD_MARKS: readonly Mark[] = [...CLI_ROWS.map(mark(true)), ...MO
   (a, b) => a.mass - b.mass
 )
 
+/// Two marks this close are one mass (exact isobars: the same composition,
+/// as Dehydrated and Glu->pyro-Glu, H(-2) O(-1)).
+const ISOBAR_DA = 1e-6
+
+/// @p m and its exact isobars in the list, by name: mass cannot choose
+/// among them, so they are named together.
+export function isobarsOf(m: Mark): Mark[] {
+  return UNIMOD_MARKS.filter((x) => Math.abs(x.mass - m.mass) < ISOBAR_DA).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+/// The mark that stands for its mass in the chart: the one the CLI
+/// combines, else the first by name.
+function representative(m: Mark): Mark {
+  const all = isobarsOf(m)
+  return all.find((x) => x.cli) ?? all[0]
+}
+
+/// The names of @p m and its exact isobars: "Dehydrated / Glu->pyro-Glu".
+export function markNames(m: Mark): string {
+  return isobarsOf(m)
+    .map((x) => x.name)
+    .join(' / ')
+}
+
+/// The same with each usual site: "Dehydrated (S, T) / Glu->pyro-Glu (N-term E)".
+export function markLabel(m: Mark): string {
+  return isobarsOf(m)
+    .map((x) => `${x.name} (${x.site})`)
+    .join(' / ')
+}
+
 /// The mark closest to @p delta within @p window Da (inclusive); null when
-/// none lies that close. A tie goes to the mark the CLI combines.
+/// none lies that close. Exact isobars are one mass: their representative
+/// is returned (markNames, markLabel name them all).
 export function nearestMark(delta: number, window: number): Mark | null {
   let best: Mark | null = null
   let bestD = Infinity
   for (const m of UNIMOD_MARKS) {
     const d = Math.abs(m.mass - delta)
     if (d > window + 1e-12) continue
-    if (d < bestD - 1e-12 || (Math.abs(d - bestD) <= 1e-12 && m.cli && !best?.cli)) {
+    if (d < bestD - 1e-12) {
       best = m
       bestD = d
     }
   }
-  return best
+  return best && representative(best)
 }
 
-/// The marks with @p lo <= mass <= @p hi, in mass order.
+/// The marks with @p lo <= mass <= @p hi, in mass order, one per mass (the
+/// representative of exact isobars).
 export function marksIn(lo: number, hi: number): Mark[] {
-  return UNIMOD_MARKS.filter((m) => m.mass >= lo && m.mass <= hi)
+  return UNIMOD_MARKS.filter((m) => m.mass >= lo && m.mass <= hi && representative(m) === m)
 }
