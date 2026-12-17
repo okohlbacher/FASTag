@@ -711,6 +711,24 @@ its decompressed size and access points.
   mzML reader with the file's own index, the MGF reader, OpenMS's spectrum
   decoder for `-out_spectra`): each read decompresses from the access point
   before it, or goes on from where that reader stopped.
+- **Tagging beside the index pass.** For an mzML whose spectrumList states
+  its count, the tagging loop does not wait for the pass. The pass finds
+  each spectrum's start as it decompresses (as the scan of a file without an
+  index finds them) and keeps the last 32 MiB of text; a tagging thread reads
+  a spectrum as soon as the pass is past it, from those 32 MiB or else
+  through the access points, and waits only for spectra the pass has not
+  reached yet. The pass in turn waits while the slowest thread's next
+  spectrum is about to leave the 32 MiB. When the pass ends, the spectra it
+  found are checked against the file's index (without a usable index,
+  against the count): when they differ, the outputs begun are dropped and
+  the file is read once more, the pass first, with a WARN. Read after the
+  pass, as described above: MGF, runs with `-out_spectra`, and runs whose
+  probes measure the spectra before tagging (`-complement_window auto`,
+  which `-fragment_tolerance_unit Da` implies, and `-ion_series auto`). The
+  ion-trap tolerance probe (per-analyser tolerance, the default without
+  `-uniform_tolerance`) runs beside the loop, which tags ion-trap MS2 once
+  it is done.
+  `FASTAG_GZ_OVERLAP=0` in the environment reads every file after the pass.
 - **Memory.** The plain file's, plus the access points' windows (at most
   2,048 points, 64 MiB; a file whose text exceeds 2 GiB gets one point every
   2, 4, 8 ... MiB), plus per reader copy (one per thread; the probes' copies
@@ -718,25 +736,26 @@ its decompressed size and access points.
   window, a 32 KiB read buffer and a ring of the text it decompressed last,
   which serves short reads backwards: 1 MiB while the 1 MiB rings in use
   stay within 32 MiB, else 64 KiB. So the rings take at most 32 MiB plus
-  64 KiB per thread, and a copy about 130 KiB with the rest. On PXD047793 (one diaTracer mzML of 24.7 GB with
+  64 KiB per thread, and a copy about 130 KiB with the rest. Tagging beside
+  the pass adds its 32 MiB of recent text and 9 bytes per spectrum (the
+  starts it found; at its end 8 more while they are checked against the
+  index). The rows waiting to be written in input order are held to about
+  64 MiB: past that, a thread starts no spectrum far ahead of the one the
+  writer waits for. On PXD047793 (one diaTracer mzML of 24.7 GB with
   3,086,644 MS2, 8.57 GB as `.mzML.gz`, 1,473 access points, one every
-  16 MiB; kim, AMD EPYC 9654, 384 logical cores) the peaks were:
+  16 MiB; kim, AMD EPYC 9654, 384 logical cores; default options, peak
+  resident set size and wall time by `/usr/bin/time`):
 
   | threads | plain | `.mzML.gz` |
   |---|---|---|
-  | 64 | 567 MiB, 15.6 s | 703 MiB, 66.8 s |
-  | 192 (`-threads 0` there) | 663 MiB, 6.8 s | 745 MiB, 58.1 s |
-  | 384 | 284-287 MiB, 5.4-5.5 s | 909-974 MiB, 55.2-56.2 s |
-  | 384, `-max_tags 1` | 287 MiB, 4.4 s | 347 MiB, 55.7 s |
+  | 8 | 599 MiB, 121.4 s | 743 MiB, 122.9 s |
+  | 64 | 590 MiB, 15.5 s | 746 MiB, 54.9 s |
+  | 384 | 251 MiB, 5.4 s | 575 MiB, 55.3 s |
 
-  The tags were identical; most of the compressed run's time is the
-  single-threaded index pass (47 s). At 384 threads most of the extra memory
-  is not the reader's (with `-max_tags 1`, which leaves almost no rows, it
-  was 60 MiB) but rows: the tagging loop holds the rows of up to three
-  blocks of 65,536 spectra to write them in input order, and there the
-  compressed reads, each decompressing from the access point before the
-  thread's next spectra (up to 16 MiB), took 946 thread-seconds against 251
-  for the plain file. A file above 4 GiB decompressed
+  The tags were identical. At 8 threads tagging is the slower part, and the
+  compressed file took as long as the plain one; at 64 and 384 threads the
+  run takes as long as the index pass, one thread decompressing 24.7 GB of
+  text with the tagging threads beside it. A file above 4 GiB decompressed
   is read as any other (the gzip trailer states the size modulo 4 GiB;
   FASTag does not use it).
 - **What reads it again.** Everything that reads spectra by index works on
@@ -764,7 +783,8 @@ its decompressed size and access points.
   `-recon_id_out`'s spectra data, the recorded parameters and, for MGF input,
   the source file (name and SHA-1) that `-out_spectra` records.
 - **Errors.** A truncated or damaged file fails in the index pass, before any
-  output is opened, with exit code 3 (INPUT_FILE_CORRUPT): "Cannot read
+  output is opened (beside tagging: with the outputs begun removed), with
+  exit code 3 (INPUT_FILE_CORRUPT): "Cannot read
   '<file>': the gzip stream ends early: the file is truncated (an incomplete
   download or copy?). No output was written." or "... the gzip data are
   damaged (zlib: ...)". Bytes after the last member that start no member are

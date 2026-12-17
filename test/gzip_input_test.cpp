@@ -13,7 +13,13 @@
 //     that many;
 //  3. a truncated, a damaged and a wrong-CRC file fail when indexed, naming
 //     the file and the reason; a file that changed after indexing fails to read;
-//  4. a Consumer ends the pass early; readUntil.
+//  4. a Consumer ends the pass early; readUntil;
+//  5. a live pass (Index::start, 1.24.x): cursors on four threads read while
+//     it runs and get the content; the sink sees it in order; finished() runs
+//     before wait() returns; a Pace holds the pass at its window and lets it
+//     go when a counted reader waits; a truncated file fails every read past
+//     the damage and wait() with build()'s message; destroying a held pass
+//     ends it.
 //
 //   gzip_input_test                    the checks above
 //   gzip_input_test --big <dir> <GiB>  by hand only: writes <dir>/big.txt.gz
@@ -32,6 +38,8 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -42,6 +50,7 @@
 #include <memory>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 #ifndef _WIN32
@@ -163,7 +172,7 @@ namespace
       check(ix->size() == want.size(), label + ": size " + std::to_string(ix->size()) + ", want " + std::to_string(want.size()));
       check(ix->members() == want_members,
             label + ": " + std::to_string(ix->members()) + " member(s), want " + std::to_string(want_members));
-      check(ix->points().size() <= G::Index::MAX_POINTS, label + ": at most MAX_POINTS access points");
+      check(ix->pointCount() <= G::Index::MAX_POINTS, label + ": at most MAX_POINTS access points");
       {
         G::Stream in(ix);
         const std::string got{std::istreambuf_iterator<char>(in), {}};
@@ -197,6 +206,78 @@ namespace
     {
       check(false, label + ": threw " + e.what());
     }
+  }
+
+
+  /// A live pass over @p path against @p want: four threads read through cursors while it runs.
+  void live_reads(const std::string& label, const std::string& path, const std::string& want, std::size_t want_members,
+                  std::uint64_t first_span = G::Index::FIRST_SPAN)
+  {
+    try
+    {
+      std::string seen;
+      bool in_order = true;
+      std::atomic<int> finished{-1};
+      const auto ix = G::Index::start(
+          path,
+          [&](std::string_view piece, std::uint64_t pos) {
+            in_order = in_order && pos == seen.size();
+            seen.append(piece);
+          },
+          [&](bool ok) { finished.store(ok ? 1 : 0); }, nullptr, first_span);
+      check(ix->live(), label + ": live");
+      std::atomic<int> bad{0};
+      std::vector<std::thread> readers;
+      for (int t = 0; t < 4; ++t)
+        readers.emplace_back([&, t] {
+          G::Cursor c(ix);
+          std::mt19937_64 rng(static_cast<unsigned>(t) + 1);
+          std::string buf;
+          // Forward in steps (as the tagging loop reads), and now and then back.
+          for (std::uint64_t off = 0; off < want.size();)
+          {
+            const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(want.size() - off, 1 + rng() % 90000));
+            const std::uint64_t at = (rng() % 8 == 0 && off > 200000) ? off - rng() % 200000 : off;
+            buf.assign(n, '\0');
+            if (!c.read(at, buf.data(), n) || buf != want.substr(at, n)) ++bad;
+            off += n;
+          }
+        });
+      for (auto& r : readers) r.join();
+      check(bad == 0, label + ": reads while the pass runs (" + std::to_string(bad.load()) + " wrong)");
+      ix->wait();
+      check(finished == 1, label + ": finished(true) before wait() returned");
+      check(ix->ended() && !ix->failed() && ix->whole() && ix->size() == want.size() && ix->members() == want_members,
+            label + ": size " + std::to_string(ix->size()) + ", members " + std::to_string(ix->members()));
+      check(in_order && seen == want, label + ": the sink sees the content in order");
+      G::Cursor c(ix);
+      random_reads(label + " (after the pass)", c, want);
+    }
+    catch (const std::exception& e)
+    {
+      check(false, label + ": threw " + e.what());
+    }
+  }
+
+  /// A Pace whose low water the test sets.
+  struct TestPace : G::Pace
+  {
+    std::atomic<std::uint64_t> low{0};
+    std::uint64_t lowWater() const override { return low.load(); }
+  };
+
+  /// Waits up to 10 s until @p ix's available bytes stay put for 200 ms; returns them.
+  std::uint64_t settled(const G::Index& ix)
+  {
+    std::uint64_t last = ix.available();
+    for (int i = 0; i < 50; ++i)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      const std::uint64_t now = ix.available();
+      if (now == last) return now;
+      last = now;
+    }
+    return last;
   }
 
   std::string read_error(const std::string& path)
@@ -248,7 +329,7 @@ namespace
     std::uint64_t size = 0;
     {
       const auto ix = G::Index::build(path);
-      std::cout << "indexed: " << ix->size() << " bytes, " << ix->points().size() << " access points, span "
+      std::cout << "indexed: " << ix->size() << " bytes, " << ix->pointCount() << " access points, span "
                 << ix->span() << ", windows " << ix->windowBytes() << " bytes; peak " << peak_mib() << " MiB" << std::endl;
       G::Stream in(ix);
       std::vector<char> chunk(std::size_t{1} << 20);
@@ -352,8 +433,8 @@ int main(int argc, char** argv)
     for (std::size_t i = 0; i < t.size(); i += 700) member(p, t.substr(i, 700));
     reads_as("3000 members, span 1 (thinned to MAX_POINTS)", p, t, 3000, 1);
     const auto ix = G::Index::build(p, nullptr, 1);
-    check(ix->span() >= 1024 && ix->points().size() <= G::Index::MAX_POINTS && ix->points().size() >= 1000,
-          "thinned: span " + std::to_string(ix->span()) + ", " + std::to_string(ix->points().size()) + " points");
+    check(ix->span() >= 1024 && ix->pointCount() <= G::Index::MAX_POINTS && ix->pointCount() >= 1000,
+          "thinned: span " + std::to_string(ix->span()) + ", " + std::to_string(ix->pointCount()) + " points");
   }
 
   std::filesystem::copy_file(at("one.gz"), at("zeros.gz"));
@@ -433,6 +514,75 @@ int main(int argc, char** argv)
   check(G::readUntil(at("one.gz"), "<binary>", 1u << 20) == big_text.substr(0, big_text.find("<binary>")), "readUntil: up to the text");
   check(G::readUntil(at("one.gz"), "no such text", 5000) == big_text.substr(0, 5000), "readUntil: at most max");
   check(G::readUntil(at("missing.gz"), "x", 100).empty(), "readUntil: an unreadable file gives nothing");
+
+  // ---- 5. a live pass
+  live_reads("live, one member", at("one.gz"), big_text, 1);
+  live_reads("live, an access point at every block", at("one.gz"), big_text, 1, 1);
+  live_reads("live, two members", at("halves.gz"), big_text, 2);
+  live_reads("live, many members ending in an empty one", at("bgzf.gz"),
+             big_text, (big_text.size() + 65279) / 65280 + 1);
+  live_reads("live, shrank 1000x", at("z2.gz"), zeros, 2);
+  live_reads("live, an empty member", at("empty.gz"), "", 1);
+  {
+    // A Pace: the pass stops at its window while the low water stays at 0 and no reader waits.
+    const std::string big_zeros(std::size_t{80} << 20, '\0');
+    member(at("z80.gz"), big_zeros, "wb");
+    TestPace pace;
+    auto ix = G::Index::start(at("z80.gz"), nullptr, nullptr, &pace);
+    const std::uint64_t held = settled(*ix);
+    check(held == G::Index::LIVE_WINDOW && !ix->ended(), "Pace: held at the window (" + std::to_string(held) + ", " + ix->error() + ")");
+    // A counted reader that waits for bytes past the window lets the pass go on.
+    G::Cursor c(ix);
+    c.setPace(&pace);
+    char b[16];
+    check(c.read(std::uint64_t{50} << 20, b, sizeof b) && b[0] == 0, "Pace: a counted reader is not held");
+    check(settled(*ix) >= (std::uint64_t{50} << 20) + sizeof b, "Pace: the pass went on for it");
+    // Bytes the pass just passed come from its window.
+    G::Cursor near(ix);
+    std::string buf(4096, 'x');
+    check(near.read(ix->available() - 8192, buf.data(), buf.size()) && buf == std::string(4096, '\0') && near.windowHits() == 1,
+          "Pace: bytes just behind the pass come from its window");
+    // The low water moves past: the pass ends.
+    pace.low = std::numeric_limits<std::uint64_t>::max();
+    pace.poke();
+    ix->wait();
+    check(ix->whole() && ix->size() == big_zeros.size(), "Pace: the pass ends once it is let go");
+    // Destroying a held pass ends it (no hang).
+    pace.low = 0;
+    ix = G::Index::start(at("z80.gz"), nullptr, nullptr, &pace);
+    settled(*ix);
+    ix.reset();
+    check(true, "Pace: a held pass is destroyed");
+  }
+  {
+    // A truncated file: reads before the damage work, reads after it and wait() fail as build() does.
+    std::atomic<int> finished{-1};
+    const auto ix = G::Index::start(at("cut.gz"), nullptr, [&](bool ok) { finished.store(ok ? 1 : 0); });
+    G::Cursor c(ix);
+    char b[16];
+    check(c.read(0, b, sizeof b) && std::string(b, sizeof b) == big_text.substr(0, sizeof b), "live, truncated: the head reads");
+    check(!c.read(big_text.size() - 16, b, sizeof b) && has(c.error(), "the gzip stream ends early: the file is truncated")
+              && has(c.error(), "cut.gz"),
+          "live, truncated: a read past the damage fails: " + c.error());
+    std::string e;
+    try
+    {
+      ix->wait();
+    }
+    catch (const OpenMS::Exception::BaseException& x)
+    {
+      e = x.what();
+    }
+    check(e == read_error(at("cut.gz")) && ix->failed() && finished == 0, "live, truncated: wait() throws as build(): " + e);
+  }
+  try
+  {
+    G::Index::start(at("missing.gz"));
+    check(false, "live: a missing file throws");
+  }
+  catch (const OpenMS::Exception::FileNotReadable&)
+  {
+  }
 
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);

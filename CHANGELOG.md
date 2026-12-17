@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **gzip mzML input: tagging beside the index pass.** For a `.mzML.gz` whose spectrumList states its count, the
+  tagging threads do not wait for the one-thread pass that checks the stream and keeps its access points: the pass
+  finds each spectrum's start as it decompresses and keeps its last 32 MiB of text, a thread tags a spectrum as soon
+  as the pass is past it, and the pass waits while the slowest thread's next spectrum is about to leave those 32 MiB.
+  When the pass ends, the spectra found are checked against the file's index (without a usable one, against the
+  count); when they differ, the outputs begun are dropped and the file is read once more, the pass first, with a WARN.
+  A truncated or damaged file still exits 3 with no output. MGF, `-out_spectra`, `-complement_window auto` (which
+  `-fragment_tolerance_unit Da` implies) and `-ion_series auto` read after the pass; `FASTAG_GZ_OVERLAP=0` in the
+  environment does so for every file. For any gzip input the rows waiting to be written in input order are held to
+  about 64 MiB. Every output stays byte-identical to the plain file's (`test/gz_identity_sweep.sh` at 1, 8 and 32
+  threads; the tags of PXD047793 at 8, 64 and 384). On PXD047793 (kim, default options, `/usr/bin/time`) the plain
+  file peaked at 599, 590 and 251 MiB at 8, 64 and 384 threads and took 121.4, 15.5 and 5.4 s; the `.mzML.gz` peaked
+  at 743, 746 and 575 MiB and took 122.9, 54.9 and 55.3 s, from 64 threads on about the time of the pass itself.
+
 ## 1.24.0 (2026-12-17)
 
 ### Added

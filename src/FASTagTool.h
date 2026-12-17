@@ -474,4 +474,9 @@ protected:
                                           std::map<std::string, std::vector<std::pair<std::string, double>>>& by_spec);
 
   ExitCodes main_(int, const char**) override;
+  /// The run (main_() without the live gzip input's last check).
+  ExitCodes run_();
+  /// 1.24.x: the index pass of a .mzML.gz read while it runs (main_() reports its failure, whatever ended the run).
+  std::shared_ptr<const FASTag::Gzip::Index> gz_live_index_;
+  bool gz_failure_said_ = false;  ///< the run reported the pass's failure itself
 };

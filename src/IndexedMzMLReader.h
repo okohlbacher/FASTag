@@ -180,6 +180,41 @@ namespace FASTag
     bool indexRebuilt() const;
 
     /**
+      @brief Opens a gzip mzML while its index pass runs (1.24.x).
+
+      Starts the pass (Gzip::Index::start) into @p gz and returns as soon as the
+      spectrumList's count and its first spectrum are known. The reader finds the
+      spectra the way scanSpectrumOffsets() does, from the text the pass has
+      decompressed; a read waits only until the pass has passed its spectrum.
+      getNrSpectra() is the spectrumList's count, taken on trust until the pass
+      ends; then liveAgrees() tells whether every read got what the reader of the
+      complete file (its index, or scanSpectrumOffsets()) would have given.
+
+      Not ok() when the file has no spectrumList count or no spectrum: the caller
+      then waits for the pass (gz->wait()) and opens the reader of the complete file.
+      Throws what Gzip::Index::start() throws.
+    */
+    static std::unique_ptr<IndexedMzMLReader> openLive(const std::string& path,
+                                                       std::shared_ptr<const Gzip::Index>& gz);
+    /// @brief Whether the reader was opened by openLive() (and ok()).
+    bool live() const;
+    /**
+      @brief After the pass ended: whether every read got what the reader of the
+        complete file would have given (true when not live()). Waits for the pass.
+    */
+    bool liveAgrees() const;
+    /**
+      @brief Lets this reader's position hold a live pass back (see Gzip::Pace).
+
+      @p slot (< 4096) names one reader; paceAt() then tells which spectrum it reads
+      next (max() when none). The pass does not overwrite text a paced reader still
+      needs while none waits for text it has not reached. Never changes what is read.
+    */
+    void paceFor(std::size_t slot);
+    /// @brief The spectrum this reader reads next (see paceFor()).
+    void paceAt(OpenMS::Size i);
+
+    /**
       @brief The byte offset of every <spectrum> element inside the spectrumList.
 
       Ascending, followed by the offset of </spectrumList> as the end of the
@@ -376,6 +411,8 @@ namespace FASTag
 
   private:
     OpenMS::MSSpectrum read_(OpenMS::Size i, bool want_peaks, unsigned fields, bool any_level = false);
+    /// Spectrum @p i's bytes; a live reader waits for the pass. false when there is no such spectrum.
+    bool range_(OpenMS::Size i, std::uint64_t& begin, std::uint64_t& end);
     /// scanSpectrumOffsets over @p gz's decompressed content when it is given, else over the file.
     static std::vector<std::uint64_t> scanOffsets_(const std::string& path,
                                                    const std::shared_ptr<const Gzip::Index>& gz,
