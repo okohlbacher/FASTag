@@ -64,6 +64,12 @@
   databases first; give them as `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>` (characters per part) splits a small
   database the same way, for tests.
 
+- **Windows: the installer names OpenMS as publisher.** Settings > Apps showed "openms": with no publisher set, Tauri
+  takes the second part of the identifier `de.openms.fastag`. `bundle.publisher` is now "OpenMS". The installer also
+  keeps the install folder and the installer language under `Software\<publisher>\FASTag` (HKCU or HKLM); registry
+  names ignore case, so an upgrade from 1.24.x or earlier reads the same key and keeps the install folder. The Apps
+  entry (`...\Uninstall\FASTag`) and the app data folders do not depend on the publisher.
+
 ### Fixed
 
 - **GUI on Linux: Undo and Redo in text fields.** Ctrl+Z and Ctrl+Shift+Z did nothing in the text fields of the
