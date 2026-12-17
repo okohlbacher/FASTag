@@ -1121,6 +1121,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
   p.extension_da_stop = getFlag_("extension_da_stop");
+  p.extension_ppm_stop = getFlag_("extension_ppm_stop");
   p.max_gaps = getIntOption_("gaps");
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");

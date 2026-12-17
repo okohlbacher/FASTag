@@ -16,6 +16,13 @@
   values, Tags. The identity gate (`tools/baseline_identity.sh`) accepts a qc_version 5 report against a 6 one with
   or without the PSM estimate rows.
 
+- `-extension_ppm_stop` (advanced, opt-in; app: Tagging, advanced, "Careful extension in ppm"): with `-extension`,
+  MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF) stop extending at a step that more than one residue mass
+  fits, or whose peak has no complementary ion: the rule `-extension_da_stop` applies at a Da tolerance. Off by
+  default, so every run without it writes what 1.24.1 wrote; MS2 tagged in Da are not affected. It changes the
+  shortlist recipe (`-preset db_reduction`, `-extension 6`) on Orbitrap data when given, so a default change awaits
+  a preregistered held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md, a draft).
+
 ### Changed
 
 - **-out_spectra and a non-ASCII userParam name: a hint.** Since 1.22.0 (OpenMS/OpenMS#11046), a run with
