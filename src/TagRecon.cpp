@@ -113,7 +113,7 @@ namespace FASTag
     r.pep_mass = idx_->massBetween(w.start, w.end) + WATER;
     {
       const uint32_t plen = idx_->proteinLength(r.protein_index);
-      const uint32_t pstart = w.start - static_cast<uint32_t>(r.start);  // the protein's first residue
+      const ProteomeIndex::Pos pstart = w.start - r.start;  // the protein's first residue
       r.protein_nterm = r.start == 0 || (r.start == 1 && idx_->originalText(pstart, pstart + 1) == "M");
       r.protein_cterm = r.start + L == plen;
     }
@@ -406,7 +406,7 @@ namespace FASTag
         r.win_end <= r.win_start)
       return;
     const ProteomeIndex::Window w{r.win_start, r.win_end};
-    const ProteomeIndex::TagOcc occ{static_cast<uint32_t>(r.win_start + r.pos),
+    const ProteomeIndex::TagOcc occ{static_cast<ProteomeIndex::Pos>(r.win_start + r.pos),
                                     static_cast<uint16_t>(r.tag_len), r.reversed};
     const int frag_charges = std::max(1, (precursor_charge > 0 ? precursor_charge : 2) - 1);
     localize_(r, w, spec, frag_charges, occ, tag_shift, series, model);
