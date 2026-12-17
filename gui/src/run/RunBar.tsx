@@ -12,6 +12,7 @@ import { IconError } from '../icons'
 import type { SpeciesFix } from '../setup/presets'
 import { isMac, keyText } from '../setup/shortcuts'
 import { duration } from '../app/format'
+import { deadClick } from '../feedback/consoleRing'
 
 /// The wizard's part of the action bar (Setup).
 export interface ActionNav {
@@ -203,13 +204,82 @@ export interface RunBarProps {
   nav?: ActionNav
   /// What Run does when it is not the workflow's whole run: " (tags only)"
   /// for a Mass-shift survey with None as its database (C1).
-  runSuffix?: string  /// The batch's Run waits for the checks of its files (M1): why, or null.
+  runSuffix?: string
+  /// What holds Run that only App knows (the FASTag program, a History
+  /// Re-run being checked), or null.
+  holdNote?: string | null
+  /// The batch's Run waits for the checks of its files (M1): why, or null.
   batchHeld?: string | null
   /// Retry failed waits for the checks of the failed files (round 4).
   retryHeld?: string | null
   /// The instrument preset a batch runs at, beside its Run, and the way to
   /// change it (Setup › Inputs).
   batchInstrument?: { text: string; change(): void } | null
+}
+
+const HELD_CHECKING = 'Checking the input with FASTag… Run waits for the checks before the run.'
+const HELD_BLOCK = 'Run waits for the checks before the run: an input check blocks the run; fix the file or settings it names.'
+const HELD_FLAG = 'Run waits for the checks before the run: fix them, or choose Run anyway beside each red flag in Inputs.'
+
+/// What holds a Run: the reason, and which kind (the line that says it).
+/// done: a batch whose files have all run (its button says so).
+export interface RunHold {
+  text: string
+  kind: 'busy' | 'note' | 'fix' | 'missing' | 'out' | 'checks' | 'done'
+}
+
+const HELD_BUSY = 'FASTag is running; Run is free again when the run ends.'
+const fixText = (n: number): string => `${n} ${n === 1 ? 'value' : 'values'} to fix before running.`
+
+/// Why the single Run does nothing now, or null when it runs (D. Tabb,
+/// 2026-12-16: a click on Run is never ignored silently). App asks it for
+/// the Run shortcut and the menu too.
+export function runHoldOf(
+  p: Pick<RunBarProps, 'canRun' | 'running' | 'batchRunning' | 'holdNote' | 'binOk' | 'invalid' | 'refused' | 'batchMode' | 'input' | 'out' | 'inspectorHeld' | 'inspectorChecking' | 'inspectorBlocks'>
+): RunHold | null {
+  if (p.canRun) return null
+  if (p.running || p.batchRunning) return { text: HELD_BUSY, kind: 'busy' }
+  if (p.holdNote) return { text: p.holdNote, kind: 'note' }
+  const n = Object.keys(p.invalid).length
+  if (n > 0) return { text: fixText(n), kind: 'fix' }
+  // A FASTag program of another version is a refusal (App.tsx versionNote).
+  if (p.refused.length) return { text: p.refused[0].note, kind: 'fix' }
+  if (!p.binOk) return { text: 'The FASTag program cannot start.', kind: 'note' }
+  if (p.batchMode) return { text: 'Add files or a folder to run.', kind: 'missing' }
+  if (!p.input) return { text: 'Choose an input file to run.', kind: 'missing' }
+  if (!p.out) return { text: 'Choose a run name in Outputs before running.', kind: 'out' }
+  if (p.inspectorHeld) return { text: p.inspectorChecking ? HELD_CHECKING : (p.inspectorBlocks ?? 0) > 0 ? HELD_BLOCK : HELD_FLAG, kind: 'checks' }
+  return { text: 'Run is not ready yet.', kind: 'note' }
+}
+
+/// Why the batch's Run (@p only unset) or its Retry failed (@p only
+/// 'failed') does nothing now, or null when it starts: as runHoldOf, with
+/// the batch checks of the pass's files (@p p.held). App asks it for the
+/// Run shortcut and the menu, and for the Setup footer's queue buttons.
+export function batchHoldOf(
+  p: Pick<RunBarProps, 'running' | 'batchRunning' | 'holdNote' | 'binOk' | 'invalid' | 'refused' | 'remaining'> & { held?: string | null },
+  only?: 'failed'
+): RunHold | null {
+  if (p.running || p.batchRunning) return { text: HELD_BUSY, kind: 'busy' }
+  if (p.holdNote) return { text: p.holdNote, kind: 'note' }
+  const n = Object.keys(p.invalid).length
+  if (n > 0) return { text: fixText(n), kind: 'fix' }
+  if (p.refused.length) return { text: p.refused[0].note, kind: 'fix' }
+  if (!p.binOk) return { text: 'The FASTag program cannot start.', kind: 'note' }
+  if (!only && p.remaining === 0) return { text: 'Every file in the queue has run: add files to run more.', kind: 'done' }
+  if (p.held) return { text: p.held, kind: 'checks' }
+  return null
+}
+
+/// A click on a held Run (@p what names it in the log): logged with its
+/// reason for a feedback report, and focus moves to the line that says why
+/// (@p at, a selector), when it is shown.
+export function heldClick(what: string, hold: RunHold, at: string | null): void {
+  deadClick(what, hold.text)
+  const el = at ? document.querySelector<HTMLElement>(at) : null
+  if (!el) return
+  if (!el.hasAttribute('tabindex')) el.tabIndex = -1
+  el.focus()
 }
 
 export default function RunBar(p: RunBarProps): JSX.Element {
@@ -223,42 +293,88 @@ export default function RunBar(p: RunBarProps): JSX.Element {
     return () => clearInterval(t)
   }, [running])
 
+  const nav = p.nav ?? {}
   const nInvalid = Object.keys(invalid).length
   const blocked = nInvalid > 0 || refused.length > 0
   const single = jobs === 0 && !p.batchMode
   const held = !busy && !blocked && single && !!p.input && !!p.inspectorHeld
+  // After a batch whose failed jobs are all that is left, Retry failed is
+  // the one action: it takes the filled slot, and no inert Run 0 is shown.
+  const retryOnly = !busy && remaining === 0 && p.failedJobs > 0
+  // Why each Run does nothing, and the line that says it: its own line,
+  // the wizard's "Still missing", or #run-hold (a run going: its progress;
+  // a batch run: the button's own label).
+  const hold = jobs === 0 ? runHoldOf(p) : null
+  const queueHold = jobs > 0 && !retryOnly ? batchHoldOf({ ...p, held: p.batchHeld }) : null
+  const retryHold = jobs > 0 && !busy && p.failedJobs > 0 ? batchHoldOf({ ...p, held: p.retryHeld }, 'failed') : null
+  const lineOf = (h: RunHold | null): string | null =>
+    !h
+      ? null
+      : {
+          busy: null,
+          done: null,
+          note: '#run-hold',
+          fix: '#run-preflight',
+          missing: nav.status ? '.runbar .still-missing' : '#run-hold',
+          out: '#run-output-required',
+          checks: jobs > 0 ? '#batch-held' : '#run-held'
+        }[h.kind]
+  const holdAt = lineOf(hold)
+  const noteHold = [hold, queueHold, retryHold].find((h) => lineOf(h) === '#run-hold') ?? null
+  // A held Run takes the click (aria-disabled, not disabled): it says why in
+  // the log a feedback report carries, and moves focus to the reason (the
+  // held check itself on Inputs). The batch's Run and Retry failed too.
+  function clickRun(): void {
+    if (!hold) return p.onRun()
+    if (hold.kind === 'checks' && !p.inspectorChecking && p.onReviewChecks) {
+      deadClick('Run', hold.text)
+      return p.onReviewChecks()
+    }
+    heldClick('Run', hold, holdAt)
+  }
+  const clickBatch = (only?: 'failed'): void => {
+    const h = only ? retryHold : queueHold
+    if (h) heldClick(only ? 'Retry failed' : 'Run (batch)', h, lineOf(h))
+    else if (only) p.onRunBatch(only)
+    else p.onRunBatch()
+  }
+  // The line under the batch's buttons: what holds the Run by the checks,
+  // else what holds Retry failed (named so, as Run is free).
+  const batchLine =
+    remaining > 0 ? (p.batchHeld ?? (p.failedJobs > 0 && p.retryHeld ? p.retryHeld.replace(/^Run waits/, 'Retry failed waits') : null)) : p.retryHeld
+  const describedBy = (h: RunHold | null): string | undefined => {
+    const at = lineOf(h)
+    return at?.startsWith('#') ? at.slice(1) : undefined
+  }
 
   const pct = progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : null
   const elapsed = running && p.startedAt ? ` · ${duration(Date.now() - p.startedAt)} elapsed` : ''
   // The time left at the run's weighted rate (progress.rs), once measured.
   const eta = running && progress?.etaSec != null ? ` · about ${duration(progress.etaSec * 1000)} left` : ''
 
-  const nav = p.nav ?? {}
   // Run is the filled button unless the wizard offers a next step, or a run
   // goes (an inert Running… is not the screen's action; the pill's Cancel
   // is).
   const runClass = nav.next || busy ? 'run-btn' : 'primary run-btn'
-  // After a batch whose failed jobs are all that is left, Retry failed is
-  // the one action: it takes the filled slot, and no inert Run 0 is shown.
-  const retryOnly = !busy && remaining === 0 && p.failedJobs > 0
   const runButtons =
     jobs > 0 ? (
       retryOnly ? (
-        <button className={runClass} onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked || !!p.retryHeld} aria-describedby={p.retryHeld ? 'batch-held' : undefined}>
+        <button className={runClass} onClick={() => clickBatch('failed')} aria-disabled={retryHold ? true : undefined} title={retryHold?.text} aria-describedby={describedBy(retryHold)}>
           Retry failed
         </button>
       ) : (
         <>
           {!busy && p.failedJobs > 0 && (
-            <button className="secondary" onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked || !!p.retryHeld}>
+            <button className="secondary" onClick={() => clickBatch('failed')} aria-disabled={retryHold ? true : undefined} title={retryHold?.text} aria-describedby={describedBy(retryHold)}>
               Retry failed
             </button>
           )}
           <button
             className={runClass}
-            onClick={() => p.onRunBatch()}
-            disabled={p.batchRunning || running || !p.binOk || blocked || remaining === 0 || !!p.batchHeld}
-            aria-describedby={p.batchHeld ? 'batch-held' : undefined}
+            onClick={() => clickBatch()}
+            aria-disabled={queueHold ? true : undefined}
+            title={queueHold?.text}
+            aria-describedby={describedBy(queueHold)}
           >
             {p.batchRunning
               ? 'Running batch…'
@@ -271,12 +387,12 @@ export default function RunBar(p: RunBarProps): JSX.Element {
     ) : (
       <button
         className={runClass}
-        onClick={p.onRun}
-        disabled={!p.canRun}
+        onClick={clickRun}
+        aria-disabled={hold ? true : undefined}
         data-run=""
-        aria-describedby={[held ? 'run-held' : '', single && p.input && !p.out ? 'run-output-required' : ''].filter(Boolean).join(' ') || undefined}
+        aria-describedby={[...new Set([held ? 'run-held' : '', single && p.input && !p.out ? 'run-output-required' : '', holdAt?.startsWith('#') ? holdAt.slice(1) : ''])].filter(Boolean).join(' ') || undefined}
         aria-keyshortcuts={isMac() ? 'Meta+Enter' : 'Control+Enter'}
-        title={`Run (${keyText(isMac() ? '⏎' : 'Enter')})`}
+        title={hold?.text ?? `Run (${keyText(isMac() ? '⏎' : 'Enter')})`}
       >
         {running ? 'Running…' : `Run${p.runSuffix ?? ''}`}
       </button>
@@ -328,16 +444,20 @@ export default function RunBar(p: RunBarProps): JSX.Element {
         </div>
       )}
 
-      {!busy && blocked && <Preflight invalid={invalid} refused={refused} fixes={fixes} onFix={p.onFix} goTo={p.goTo} />}
-      {/* What is missing shows once, at the left of the bar (Setup); the
-          Batch view has no wizard, so it says it here. */}
-      {!busy && !blocked && !nav.status && single && !p.input && <p className="hint">Choose an input file to run.</p>}
-      {!busy && !blocked && !nav.status && jobs === 0 && p.batchMode && <p className="hint">Add files or a folder to run.</p>}
+      {!busy && blocked && <Preflight id="run-preflight" invalid={invalid} refused={refused} fixes={fixes} onFix={p.onFix} goTo={p.goTo} />}
+      {/* What holds Run without a line of its own. What is missing shows
+          once, at the left of the bar (Setup); the Batch view has no
+          wizard, so it says it here. */}
+      {noteHold && (
+        <p className="hint" id="run-hold">
+          {noteHold.text}
+        </p>
+      )}
       {!busy && single && !!p.input && !p.out && <p className="warn" id="run-output-required">Choose a run name in Outputs before running.</p>}
-      {!busy && jobs > 0 && !!(remaining > 0 ? p.batchHeld : p.retryHeld) && (
+      {!busy && jobs > 0 && !!batchLine && (
         <p className="warn" id="batch-held">
           <IconError />
-          <span>{remaining > 0 ? p.batchHeld : p.retryHeld}</span>
+          <span>{batchLine}</span>
           {p.onReviewChecks && (
             <>
               {' '}
@@ -352,16 +472,14 @@ export default function RunBar(p: RunBarProps): JSX.Element {
           announced; Run's aria-describedby names this line. */}
       {held && p.inspectorChecking && (
         <p className="hint" id="run-held">
-          Checking the input with FASTag… Run waits for the checks before the run.
+          {HELD_CHECKING}
         </p>
       )}
       {held && !p.inspectorChecking && (
         <p className="warn" id="run-held">
           <IconError />
           <span>
-            {(p.inspectorBlocks ?? 0) > 0
-              ? 'Run waits for the checks before the run: an input check blocks the run; fix the file or settings it names.'
-              : 'Run waits for the checks before the run: fix them, or choose Run anyway beside each red flag in Inputs.'}
+            {(p.inspectorBlocks ?? 0) > 0 ? HELD_BLOCK : HELD_FLAG}
           </span>
           {/* The checks are on Inputs: a way there from Settings and Outputs. */}
           {p.onReviewChecks && p.step !== 2 && (

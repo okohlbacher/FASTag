@@ -14,7 +14,7 @@
 #      equal the mzML run's
 #   f. -digest_out: instrument, scan window, timsTOF and ion mobility absent
 #   g. charge-less MGF = charge-less mzML; CHARGE=2+ and 3+ = no CHARGE
-#   h. errors: compressed, empty, truncated, bad peak, bad CHARGE, -out_spectra = -in
+#   h. errors: bzip2/zip-compressed, misnamed .gz, empty, truncated, bad peak, bad CHARGE, -out_spectra = -in
 #   i. subsampling is deterministic and a subset of the full run
 #   j. regressions: a bad block outside the tolerance probe leaves no partial
 #      report; a lost BEGIN IONS is warned about; SCANS with a control byte
@@ -211,10 +211,13 @@ expect() {  # expect <code> <message> <args...>
   [ "$rc" -eq "$code" ] || { cat "$h/log" >&2; fail "exit $rc, expected $code: $*"; }
   grep -qF -- "$msg" "$h/log" || { cat "$h/log" >&2; fail "no message '$msg': $*"; }
 }
-for z in gz:gzip bz2:bzip2 zip:zip; do
+# Compressed: gzip is read (1.24, gz_input_cli_test.sh), bzip2 and zip are refused.
+for z in bz2:bzip2 zip:zip; do
   cp "$MGF" "$h/run.mgf.${z%%:*}"
   expect 6 "is ${z#*:}-compressed" -in "$h/run.mgf.${z%%:*}" -out "$h/x.tsv" "${ARGS[@]}"   # ILLEGAL_PARAMETERS
 done
+cp "$MGF" "$h/run.mgf.gz"
+expect 6 "ends in .gz but is not gzip-compressed" -in "$h/run.mgf.gz" -out "$h/x.tsv" "${ARGS[@]}"
 : > "$h/empty.mgf"
 # (A 0-byte file is refused by TOPPBase's own input check, with the same code.)
 expect 4 "is empty" -in "$h/empty.mgf" -out "$h/x.tsv" "${ARGS[@]}"                        # INPUT_FILE_EMPTY

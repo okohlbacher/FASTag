@@ -525,7 +525,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Shortest tag placed',
     depends: [DB_UNUSED],
     help: {
-      text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5 %.',
+      text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5 %: 8 residues up to 54.5 million database residues, 9 up to 801 million, 10 above. Decoy entries count toward the size.',
       tip: 'FASTag uses 0 by default. Database reduction sets 6 (the shortlist recipe); keep 6 there.'
     }
   },

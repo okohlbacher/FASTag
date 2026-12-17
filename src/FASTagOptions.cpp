@@ -38,7 +38,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
 {
   // No setValidFormats_ on the two spectrum files: main_ decides by type
   // and refuses an unsupported one with its own message.
-  registerInputFile_("in", "<file>", "", "Input spectra (mzML, mzpeak, MGF; Thermo .raw or a Bruker timsTOF .d directory or .d.zip in a build with that vendor's support)", /*required=*/false);
+  registerInputFile_("in", "<file>", "", "Input spectra (mzML, mzpeak, MGF; mzML and MGF also gzip-compressed, .mzML.gz and .mgf.gz, streamed through zlib, never held whole; Thermo .raw or a Bruker timsTOF .d directory or .d.zip in a build with that vendor's support)", /*required=*/false);
   registerOutputFile_("out", "<file>", "", "Tag list (tab-separated)", /*required=*/false);
   setValidFormats_("out", ListUtils::create<std::string>("tsv"));
 
@@ -271,15 +271,15 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "Protein database for -recon_out, or the name of a shipped proteome for -recon_out: human, "
                      "mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation; tags place "
                      "on them from 8 residues (human, mouse) or 7 (yeast, ecoli); -shortlist_out, -fasta_out and "
-                     "-search_config_out need a FASTA file). Default: the -fasta file", false);
+                     "-search_config_out need a FASTA file). Decoy entries are placed like targets. Default: the -fasta file", false);
   setValidFormats_("recon_fasta", ListUtils::create<std::string>("fasta"));
   registerIntOption_("recon_missed_cleavages", "<n>", 1,
                      "Missed tryptic cleavages allowed in reconciliation windows (at most 10)", false, true);
   setMinInt_("recon_missed_cleavages", 0);
   setMaxInt_("recon_missed_cleavages", 10);
   registerIntOption_("recon_min_length", "<n>", 0,
-                     "Shortest tag worth reconciling; 0 derives it from database size "
-                     "(the length where chance matches fall below 5%). Overridable "
+                     "Shortest tag worth reconciling; 0 derives it from database size, decoys included "
+                     "(the length where chance matches fall below 5%; 8 up to 54.5 M residues, 9 up to 801 M, 10 above). Overridable "
                      "because the floor is a noise gate, not a correctness rule", false, true);
   setMinInt_("recon_min_length", 0);
   registerFlag_("recon_localize",
@@ -877,11 +877,16 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // tagging; the GUI finds them in --helphelp. Empty (the default) runs
   // FASTag as before.
   registerInputFile_("probe_input", "<file>", "",
-                     "Print the metadata of this spectra file (mzML, mzpeak or MGF) as JSON lines "
+                     "Print the metadata of this spectra file (mzML, mzpeak or MGF, also .mzML.gz and .mgf.gz) as JSON lines "
                      "and exit: instrument and MS2 analyzer, activation, spectrum counts, "
                      "centroid/profile, mzML index state, the acquisition check's call and, with "
                      "-fasta, its protein and decoy counts. A FASTA file (.fasta, .fa, .faa, .fas) alone gives "
-                     "only those counts. Reads metadata only; needs no -in or -out",
+                     "only those counts. A Thermo .raw or Bruker .d / .d.zip this build reads is not probed: status "
+                     "not_probed, exit 0 (exit 3 when it is no such run: no Thermo header, no analysis.tdf; exit 6 when this "
+                     "build cannot read it: no Thermo reader, or its managed files or .NET runtime missing). "
+                     "Reads metadata only (a .mzML.gz or .mgf.gz is decompressed only as far as the spectra it reads; "
+                     "when that stops before the end, the spectrum counts are null, whole_file false and the "
+                     "index not_checked); needs no -in or -out",
                      false, true);
   registerStringOption_("dump_spectrum", "<nativeId>", "",
                         "Print the peaks FASTag tags of the spectrum of -in with this native ID (after "

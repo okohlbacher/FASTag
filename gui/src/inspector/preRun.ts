@@ -10,7 +10,7 @@
 import type { ParamValue } from '../ParamField'
 import { conflicts, humanName, invalidParams, PARAM_BY_NAME, RENDERED, reportOn } from '../paramLayout'
 import { capabilitiesOf, NO_CAPABILITIES, type CliCapabilities } from './capabilities'
-import { preStartChecks, shippedDataNeeds, type Level, type PreStart } from './checks'
+import { decoyAffixes, placementDb, placementDbChecks, preStartChecks, shippedDataNeeds, type Level, type PreStart } from './checks'
 import { parseProbe, type ProbeFasta, type ProbeReport } from './probe'
 import { NO_TAG_LIMITS_TITLE, NO_TAG_LIMITS_WHY, noTagLimits } from '../setup/plan'
 import { initialValues } from '../setup/useSession'
@@ -221,6 +221,14 @@ export async function preRunChecks(call: Record<string, unknown>): Promise<PreRu
   const fastaRecord = probed?.report && wantsFasta(caps, fasta) ? await probeFasta(input, fasta, true) : undefined
   if (probed?.report && wantsFasta(caps, fasta) && fastaRecord === undefined) notChecked()
   const pre = inputChecks({ input, values, caps, probed, fasta: fastaRecord, taxonomy, data })
+  // The database tags are placed on (useInspector does the same).
+  const db = placementDb(values)
+  const st = db && typeof window.fastag.fastaStats === 'function'
+    ? await Promise.resolve()
+        .then(() => window.fastag.fastaStats(db, decoyAffixes(values)))
+        .catch(() => null)
+    : null
+  if (st) pre.checks.push(...placementDbChecks(values, db, st))
   const blocks = [...refused, ...pre.checks.filter((c) => c.level === 'block').map((c) => `${c.title}.`)]
   const of = (level: 'flag' | 'warn'): RunAsk[] => pre.checks.filter((c) => c.level === level).map((c) => ({ level, title: c.title, detail: c.detail }))
   const asks = of('flag')
