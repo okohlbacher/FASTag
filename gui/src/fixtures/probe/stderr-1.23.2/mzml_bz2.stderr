@@ -1,0 +1,2 @@
+-probe_input: Input 'run01.mzML.bz2' is compressed; FASTag reads uncompressed input only. Decompress it first.
+FASTag took 0.00 s (wall), 0.00 s (CPU), 0.00 s (system), 0.00 s (user); Peak Memory Usage: 42 MB.

@@ -1351,6 +1351,11 @@ namespace FASTag
       return false;
     }
 
+    bool writtenDirectly(const std::string& path)
+    {
+      return !path.empty() && (writesDirect(fs::path(path)) || writesDirect(resolveTarget(fs::path(path))));
+    }
+
     bool isTemporaryName(const std::string& filename)
     {
       return !filename.empty() && filename[0] == '.' &&

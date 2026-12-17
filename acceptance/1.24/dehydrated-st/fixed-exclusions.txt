@@ -1,0 +1,3 @@
+# PREREG-dehydrated-st (DRAFT): PXDs never eligible whatever exclusions.py finds (§3). One per line.
+PXD045734  # aged lens: 1.16 DHA development (6 runs) and held-out (171 runs, spent), D. Tabb's run, GUI fixture, Pro+16 development 2026-12-17
+PXD040281  # lens set named for a second DHA test in acceptance/1.16/PREREG-dha.md; in the mirror

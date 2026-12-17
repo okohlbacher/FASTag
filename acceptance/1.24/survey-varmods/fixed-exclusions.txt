@@ -1,0 +1,17 @@
+# PREREG-survey-varmods (DRAFT): PXDs never eligible whatever exclusions.py finds (§3). One per line.
+PXD045734  # aged lens: D. Tabb's run, 1.16 development and held-out (spent), GUI fixture, Pro+16 development 2026-12-17
+PXD000001  # -search_shifts item17 test run
+PXD004541  # -search_shifts item17 test run; item17r DEV run
+PXD014764  # -search_shifts item17 test run
+PXD063151  # -search_shifts item17 test run
+PXD037999  # -search_shifts item17r test run (TMT; Comet P2 failed)
+PXD049248  # -search_shifts item17r test run
+PXD065251  # -search_shifts item17r test run
+PXD073763  # -search_shifts item17r test run
+PXD058584  # -search_shifts item17r backup
+PXD082747  # -search_shifts item17r backup
+PXD074990  # -search_shifts item17r backup
+PXD045115  # -search_shifts item17r backup
+PXD055818  # -search_shifts item17r backup
+PXD003531  # -search_shifts item17r DEV run
+PXD010744  # -search_shifts item17r DEV run

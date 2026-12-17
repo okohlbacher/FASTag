@@ -54,6 +54,8 @@ fixtures:
   shortlist-fasta-rev: {derive: reverse-fasta, from: shortlist-fasta, name: Ecoli_shortlist.reversed.fasta}
   ecoli-mzml-gz: {derive: gzip, from: ecoli-mzml, name: Ecoli_MS2_small.mzML.gz}
   ecoli-mgf-gz: {derive: gzip, from: ecoli-mgf, name: Ecoli_MS2_small.mgf.gz}
+  ecoli-mzml-gz-truncated: {derive: truncate, from: ecoli-mzml-gz, bytes: 150000, name: Ecoli_truncated.mzML.gz}
+  ecoli-mzml-bz2: {derive: copy, from: ecoli-mzml, name: Ecoli_MS2_small.mzML.bz2}
   shortlist-fasta-gz: {derive: gzip, from: shortlist-fasta, name: Ecoli_shortlist.fasta.gz}
   ecoli-mzml-odd-name: {derive: copy, from: ecoli-mzml, name: "E coli run (copy) é.mzML"}
   ecoli-mzml-truncated: {derive: truncate, from: ecoli-mzml, bytes: 200000, name: Ecoli_truncated.mzML}
@@ -443,16 +445,28 @@ cases:
       alternatives:
         - {label: read, exit: 0, stdout: ['MS2 spectra, \d+ tags'], outputs: {run.tags.tsv: {contract: tags}}}
         - {label: refused-no-opentims, exit: 6, stderr: ['built without WITH_OPENTIMS'], unless_capability: bruker}
+  # 1.24: gzip-compressed mzML and MGF are read, with the plain file's tags.
   - id: cli.in.mzml-gz
-    covers: [CLI-IN-07, CLI-E-05, CLI-X-09]
+    covers: [CLI-IN-07]
     tier: fast
     in: ecoli-mzml-gz
-    expect: {exit: 6, stderr: ['gzip-compressed; FASTag reads uncompressed input only']}
-    invariants: [{check: no_files}]
+    args: [-columns, res_conf, -extension, "3"]
+    expect: {exit: 0, stderr: ['^gzip input: .* is streamed through zlib']}
+    same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
   - id: cli.in.mgf-gz
-    covers: [CLI-IN-08, CLI-E-05]
+    covers: [CLI-IN-08]
     in: ecoli-mgf-gz
-    expect: {exit: 6, stderr: ['gzip-compressed']}
+    same_as: {case: cli.in.mgf, files: {run.tags.tsv: run.tags.tsv}}
+  - id: cli.in.mzml-gz-truncated
+    covers: [CLI-E-05, CLI-X-09]
+    tier: fast
+    in: ecoli-mzml-gz-truncated
+    expect: {exit: 3, stderr: ['the gzip stream ends early: the file is truncated']}
+    invariants: [{check: no_files}]
+  - id: cli.in.mzml-bz2
+    covers: [CLI-E-05, CLI-X-09]
+    in: ecoli-mzml-bz2
+    expect: {exit: 6, stderr: ['is bzip2-compressed; FASTag reads compressed spectra only as gzip-compressed mzML or MGF']}
     invariants: [{check: no_files}]
   - id: cli.in.fasta-gz
     covers: [CLI-IN-10, CLI-E-06]
@@ -858,8 +872,8 @@ items:
   - {id: CLI-IN-04, title: "Thermo .raw (pinned OpenMS third-party file)", tests: ["case:^cli\\.in\\.thermo", "ctest:thermo_cli_test", "ctest:thermo_runtime_test", "workflow:windows.yml#thermo-smoke.raw"]}
   - {id: CLI-IN-05, title: "Bruker timsTOF .d", tests: ["case:^cli\\.in\\.bruker-d$", "ctest:bruker_cli_test"]}
   - {id: CLI-IN-06, title: "Bruker .d.zip", tests: ["case:^cli\\.in\\.bruker-dzip", "ctest:bruker_cli_test"]}
-  - {id: CLI-IN-07, title: "mzML.gz is refused with its reason", tests: ["case:^cli\\.in\\.mzml-gz"]}
-  - {id: CLI-IN-08, title: "MGF.gz is refused with its reason", tests: ["case:^cli\\.in\\.mgf-gz"]}
+  - {id: CLI-IN-07, title: "mzML.gz is read, with the tags of the mzML", tests: ["case:^cli\\.in\\.mzml-gz$", "ctest:gz_input_cli_test"]}
+  - {id: CLI-IN-08, title: "MGF.gz is read, with the tags of the MGF", tests: ["case:^cli\\.in\\.mgf-gz$", "ctest:gz_input_cli_test"]}
   - {id: CLI-IN-09, title: "FASTA (filter, entrapment, placement, shortlist background)", tests: ["case:^cli\\.w1\\.(columns|entrapment)", "case:^cli\\.w3\\.shift", "case:^cli\\.w5\\."]}
   - {id: CLI-IN-10, title: "FASTA.gz is refused with its reason", tests: ["case:^cli\\.in\\.fasta-gz"]}
   - {id: CLI-IN-11, title: "Shipped proteomes (human, mouse, yeast, E. coli)", tests: ["case:^cli\\.w3\\.proteome", "ctest:proteomes_cli_test", "ctest:recon_proteome_cli_test"]}
@@ -956,7 +970,7 @@ items:
   - {id: CLI-E-02, title: "Invalid value or choice: exit 6 and the option named", tests: ["case:^cli\\.e\\.(bad-|usi-bad)", "ctest:cli_guards_test"]}
   - {id: CLI-E-03, title: "Unknown option: exit 6", tests: ["case:^cli\\.e\\.unknown-option"]}
   - {id: CLI-E-04, title: "Raw DIA refused: exit 11, FASTAG_REFUSED line; -acquisition_check warn tags it", tests: ["case:^cli\\.e\\.dia"]}
-  - {id: CLI-E-05, title: "Compressed spectra refused: exit 6 with the reason", tests: ["case:^cli\\.in\\.(mzml|mgf)-gz"]}
+  - {id: CLI-E-05, title: "Compressed spectra other than gzip refused (exit 6), a truncated .gz fails (exit 3), each with the reason", tests: ["case:^cli\\.in\\.mzml-(gz-truncated|bz2)$", "ctest:gz_input_cli_test", "ctest:mgf_cli_test"]}
   - {id: CLI-E-06, title: "Compressed FASTA refused with the reason", tests: ["case:^cli\\.in\\.fasta-gz"]}
   - {id: CLI-E-07, title: "Unwritable output: exit 5", tests: ["case:^cli\\.e\\.unwritable", "ctest:output_guard_test"]}
   - {id: CLI-E-08, title: "Bruker input without OpenTIMS: the documented refusal", tests: ["case:^cli\\.in\\.bruker", "ctest:bruker_cli_test"]}
@@ -975,7 +989,7 @@ items:
   - {id: CLI-X-06, title: "CLI and GUI argv agree: build_args of each workflow's request runs the CLI with the argv the CLI case uses", tests: ["vitest:adversarial/cli-consistency.test.tsx", "wd:e2e-real/visibility.test.mjs#GUI run equals the CLI run"]}
   - {id: CLI-X-07, title: "Version stamp: every long-form report names the CLI's -version and the input", tests: ["case:^cli\\.x\\.version-stamp"]}
   - {id: CLI-X-08, title: "Every '-> file' on stdout exists", tests: ["case:^cli\\.gen\\.pw-reports", "case:^cli\\.w[1-7]\\."]}
-  - {id: CLI-X-09, title: "A refused or failed run leaves no output", tests: ["case:^cli\\.e\\.", "case:^cli\\.in\\..*-gz"]}
+  - {id: CLI-X-09, title: "A refused or failed run leaves no output", tests: ["case:^cli\\.e\\.", "case:^cli\\.in\\.mzml-(gz-truncated|bz2)$"]}
   - {id: CLI-X-10, title: "Paths with spaces and non-ASCII characters", tests: ["case:^cli\\.in\\.odd-name"]}
   - {id: CLI-X-11, title: "Byte identity against the released baseline (gate)", tests: ["ctest:baseline_identity_test", "ctest:score_identity_test"]}
   # #178: the gate pins 1.22.0 (1.21.3 until 2026-12-09, 1.18.1 until 2026-12-07, 1.16.6 until 2026-12-03); tools/baseline_compat.sh keeps 1.11.0 usable at the

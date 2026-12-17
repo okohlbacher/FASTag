@@ -10,7 +10,7 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { click, flush, goTo, pickSingle, renderApp, runButton, showStep } from '../testing/render'
+import { click, flush, goTo, pickSingle, renderApp, runButton, runHeld, showStep } from '../testing/render'
 import { addBatch } from '../testing/render'
 import type { RunRecord } from '../types'
 import diaPseudoProbe from '../fixtures/probe/dia_pseudo.probe.jsonl?raw'
@@ -110,7 +110,7 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     await pickSingle(mock, A)
     await flush()
     // Setup: the red flag holds Run until Run anyway.
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     showStep(2)
     const flag = [...document.querySelectorAll<HTMLElement>('li.check')].find((li) => /Ion-trap MS2 with a 20 ppm/.test(li.textContent ?? ''))!
     await click(within(flag).getByRole('button', { name: 'Run anyway' }))
@@ -150,7 +150,11 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     expect(within(ask).getByRole('heading').textContent).toBe('An output already exists')
     expect(ask.textContent).toContain('/d/a.tags.tsv')
     expect(ask.textContent).toMatch(/Red flag: Ion-trap MS2/)
-    expect(ask.getAttribute('aria-describedby')).toBe('overwrite-ask-w overwrite-ask-p')
+    // The run it repeats wrote the file (D. Tabb, 2026-12-16: the question names it).
+    expect(ask.getAttribute('aria-describedby')).toBe('overwrite-ask-w overwrite-ask-p overwrite-ask-e')
+    expect(ask.querySelector('#overwrite-ask-e')!.textContent).toMatch(/^Written on .+ by the run of a\.mzML.*: a\.tags\.tsv\./)
+    // A Re-run repeats its record's names: no new name is offered.
+    expect(within(ask).queryByRole('button', { name: /^Run under a new name/ })).toBeNull()
     expect(mock.runCalls).toHaveLength(0)
     await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
     await flush()
@@ -342,7 +346,7 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     await renderApp(mock)
     await pickSingle(mock, B)
     await flush()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     mock.holdProbes = true
     await rerun(A)
     expect(note().textContent).toBe('Checking a.mzML before the re-run…')
@@ -350,7 +354,7 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     await click(within(r).getByRole('button', { name: /^More actions for / }))
     expect((within(r).getByRole('menuitem', { name: 'Re-run' }) as HTMLButtonElement).disabled).toBe(true)
     await goTo('setup')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     await act(async () => mock.releaseProbes())
     await flush()
     expect(mock.runCalls).toEqual([expect.objectContaining({ in: A })])

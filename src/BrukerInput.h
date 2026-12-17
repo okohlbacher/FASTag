@@ -94,6 +94,15 @@ namespace FASTag::Bruker
   TdfFacts facts(const std::string& path);
 
   /**
+    @brief Why @p path (.d or .d.zip) is not a timsTOF run FASTag reads, by its
+    layout alone: no analysis.tdf in the directory or the archive (TSF data
+    named as such), or an archive that cannot be listed. Empty when the
+    analysis.tdf is there. Nothing is extracted and no database is opened
+    (-probe_input, 1.24); the messages are those of facts().
+  */
+  std::string layoutError(const std::string& path);
+
+  /**
     @brief For a .d.zip: an error message when the temporary directory cannot hold
     the unpacked run, else empty. A .d directory needs no space: always empty.
 

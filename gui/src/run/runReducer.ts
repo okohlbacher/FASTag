@@ -178,13 +178,31 @@ export interface Job {
   notes?: string[]
 }
 
+/// An earlier run that wrote files a run would replace, as History knows it
+/// (historyOf; D. Tabb, 2026-12-16).
+export interface EarlierRun {
+  workflow: string | null
+  input: string
+  // When it started (ms since the epoch).
+  at: number
+  // The files of it the run replaces, and how many of its other outputs stay.
+  files: string[]
+  others: number
+}
+
 export interface OverwriteAsk {
   // The outputs the run would replace (none: only the checks are asked about).
   files: string[]
   // A History Re-run's red flags and warnings (owner decision 20): the
   // checks Setup shows before Run, on the files as they are now.
   asks?: RunAsk[]
-  answer: (yes: boolean) => void
+  // The runs that wrote @p files.
+  earlier?: EarlierRun[]
+  // Run under a new name: the tags output it would write instead, none of
+  // whose files exists (a Setup run only).
+  rename?: string
+  // true: overwrite; 'rename': run under the new name.
+  answer: (yes: boolean | 'rename') => void
 }
 
 export interface BatchEnd {

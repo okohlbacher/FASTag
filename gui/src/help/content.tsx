@@ -156,7 +156,8 @@ export const START: HelpPage = {
             read-only folder) is refused with exit code 5, never written in place, and another hard link to an earlier
             output keeps the old content. The app deletes nothing at an output path; it removes only the run&apos;s
             own temporary files. If an output file already exists, the app asks before the run whether to
-            replace it. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
+            replace it, names the earlier run that wrote it, and offers to run under a new name instead (for
+            example run01.mass-shift), so the earlier run&apos;s files stay together. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
             or Keep running. More in{' '}
             <L to="faq-incomplete">The Tags tab says Outdated, Removed or Incomplete</L>.
           </p>
@@ -1440,7 +1441,7 @@ export const FILES: HelpPage = {
         <>
           <ul>
             <li>
-              <strong>mzML</strong>, uncompressed, with or without an index. A file with no index, or an outdated one, is read once
+              <strong>mzML</strong>, with or without an index. A file with no index, or an outdated one, is read once
               more to rebuild it, with a warning in the log (<L to="faq-stale-index">what to do</L>).
             </li>
             <li>
@@ -1448,17 +1449,38 @@ export const FILES: HelpPage = {
               as they are read.
             </li>
             <li>
-              <strong>MGF</strong>, uncompressed. Each spectrum gets the ID index=&lt;k&gt;, its position counted from
+              <strong>MGF</strong>. Each spectrum gets the ID index=&lt;k&gt;, its position counted from
               0; its TITLE is kept but not used as the ID. An MGF carries no instrument information, so the Digest tab
               uses other rules for it (<L to="digest-nocall">no-call reasons</L>).
             </li>
           </ul>
+          <p>
+            mzML and MGF files may be gzip-compressed (<strong>.mzML.gz</strong>, <strong>.mgf.gz</strong>), with the
+            same results as the uncompressed file; the file dialog, drag and drop and Add folder take them. FASTag
+            reads such a file as a stream and never holds it whole: one pass through the file checks it (a cut-short
+            or damaged file stops the run with nothing written) and keeps a few small access points. For an mzML
+            whose spectrum list states how many spectra it holds, tagging starts while that pass is still running.
+            It waits for the pass when <L to="param-ion_series">Ion series</L> is “auto”, when{' '}
+            <L to="param-complement_window">Complement window</L> is auto (as it is when left empty with a fragment
+            tolerance in Da), and when <L to="param-out_spectra">Spectra with tags</L> is checked. A compressed file
+            needs a little more memory than the
+            uncompressed one (156 MiB more for a 24.7 GB mzML tagged with 64 threads). The pass runs in one thread,
+            so with many threads a large compressed file takes longer to tag. Other compressed files (.bz2, .zip, a compressed mzPeak) need decompressing first; the app says so
+            when one is chosen or dropped.
+          </p>
           <p>
             The bundled FASTag also reads vendor files: a Bruker timsTOF <strong>.d</strong> folder (drop it on the
             window) or its <strong>.d.zip</strong> archive, and a Thermo <strong>.raw</strong> file in every download
             but the Linux AppImage (convert .raw there with ThermoRawFileParser). Other vendor formats need converting
             first, for example with msconvert. MS2 spectra should be <G to="gloss-centroid">centroided</G> (one peak per ion); profile
             spectra in an mzML file are tagged without centroiding, which finds fewer tags.
+          </p>
+          <p>
+            The check before the run (<L to="faq-inspector">what the checks mean</L>) does not read the spectra of .raw
+            or .d files yet; it checks only that the file is such a run. For them Inputs says &quot;Not checked before
+            the run&quot;, nothing holds Run, and the checks come from the run&apos;s reports afterwards. A FASTag that
+            cannot read the file at all says so with a red flag and its reason instead: the AppImage for a .raw, or a
+            FASTag whose Thermo reader cannot find its .NET runtime or its files.
           </p>
           <p>
             The usual input is <G to="gloss-acquisition">DDA</G>, where a precursor is selected for fragmentation.
