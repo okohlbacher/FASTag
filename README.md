@@ -1012,7 +1012,7 @@ vendored.
 | `-fixed_modifications <mods>` | `Carbamidomethyl (C)` | Shift residue masses; not annotated in the tag. OpenMS (Unimod) names, e.g. `'TMT6plex (K)'` |
 | `-variable_modifications <mods>` | none | Add a modified alternative, written inline as `X[Name]`, e.g. `'Phospho (S)'` |
 | `-usi_collection <id>` | none | Append a `usi` column naming each tag's spectrum as a Universal Spectrum Identifier in this collection (`PXDnnnnnn`, …, or `USI000000`; see Output) |
-| `-keep_subsumed_tags` | off | Advanced. Write every tag to `-out` (`-keep_subsumed_tags` until 1.20). Without it a tag is left out of `-out`: a tag whose peaks are a run of another tag's that reads the same residues on them, in the same spectrum (same fragment charge, ion series and precursor hypothesis), when that tag is at least as significant, E-value <= its own (a longer tag with a worse E-value keeps the shorter one; of two identical tags the lower E-value stays). At `-tag_length 3 4 5` on PXD003531 it drops 41% of the rows and 1.3% of the PSM spectra lose their only correct tag; held out on PXD020401, 45% and 0.85%. Only the `-out` rows change; the digest, label, alkylation, census tag statistics, species evidence, placements and `-qc_out` count every tag; with `-entrapment_fasta` a target tag is never left out for an entrapment-only one. At one seed length without `-extension` no tag lies in another; `off` writes every tag (see Subsumed tags) |
+| `-keep_subsumed_tags` | off | Advanced. Write every tag to `-out` (`-keep_subsumed_tags` until 1.20). Without it a tag is left out of `-out`: a tag whose peaks are a run of another tag's that reads the same residues on them, in the same spectrum (same fragment charge, ion series and precursor hypothesis), when that tag is at least as significant, E-value <= its own (a longer tag with a worse E-value keeps the shorter one; of two identical tags the lower E-value stays). At `-tag_length 3 4 5` on PXD003531 it drops 41% of the rows and 1.3% of the PSM spectra lose their only correct tag; held out on PXD020401, 45% and 0.85% (a 5,000-spectrum sample; its truth had Carbamidomethyl fixed, but the run was blocked with N-ethylmaleimide first: on all PSM spectra 0.95%, and 0.98% with the C forms variable; see Subsumed tags). Only the `-out` rows change; the digest, label, alkylation, census tag statistics, species evidence, placements and `-qc_out` count every tag; with `-entrapment_fasta` a target tag is never left out for an entrapment-only one. At one seed length without `-extension` no tag lies in another; `off` writes every tag (see Subsumed tags) |
 | `-columns <names>` | none | Extra tag TSV columns, written in this order whatever the order given (the flags `-terminus`, `-proforma`, `-res_conf` until 1.20): `terminus` appends `series` and `terminus`: which series (b or y) a tag was read off, from a terminal anchor of one of its two readings of a kind that was measured to hold, and every anchor token found (see Terminal anchors); `series` is `-` above 25 ppm or 0.02 Da and on c/z rows (not measured; `terminus` still lists their tokens); not with `-stream`. `proforma` appends a ProForma 2.0 column for each tag (see Output). `res_conf` appends per-residue confidences 0..100, N→C, space-separated (see Assembly export) |
 | `-recon_out <file>` | none | Reconcile reported tags against a protein database: one row per placement with protein, peptide, position, flank agreement, localized mass gap and its interpretation (see Reconciliation). Requires `-recon_fasta` (a file or a shipped proteome's name) or `-fasta` |
 | `-recon_fasta <file\|name>` | `-fasta` | Database for `-recon_out`; independent of the membership filter, so a proteome-scale reconciliation never forces the filter's per-length index build. Or a shipped proteome by its name (`-recon_proteome` until 1.20): `human`, `mouse`, `yeast` or `ecoli`, the UniProt reference proteomes of `-alkylation_proteome` (`share/FASTag/alkylation`, checked against their sha256), a file of that name in the working directory is refused as ambiguous (exit 6; give `./human` for the file); the database of `-recon_out` (and `-delta_out`, `-massgap_out`, `-recon_id_out`). Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli): at `-tag_length 3`, give `-extension 3` or 2. A name is ignored, with a warning, without `-recon_out` and with `-shortlist_out`, `-fasta_out` or `-search_config_out` (they need a FASTA file). Decoy entries are placed like targets; without a hand-off a warning counts them (1.24; see Mass-shift survey) |
@@ -2002,7 +2002,9 @@ MS2 are flagged and on PXD020401 (mouse phagosomes, rich in lysosomal
 glycoproteins) 12,707 of 49,964; there the matched ions sit within 1-3 ppm of
 their masses (decoy masses 0.25 Th off match HexNAc over 1,000 times less often),
 HexNAc 204.087 is the base peak of 289 and 4,098 spectra, and Sage identifies
-6% and 1% of those, against 34% and 48% of the spectra without 204.087. Co-isolated glycopeptides flag spectra
+6% and 1% of those, against 34% and 48% of the spectra without 204.087 (PXD020401's
+cysteines were blocked with N-ethylmaleimide and then carbamidomethylated; searched
+with these forms variable instead of Carbamidomethyl fixed: 2% and 53%). Co-isolated glycopeptides flag spectra
 of other peptides too: the flag says a glycan fragmented in the isolation
 window.
 
@@ -2634,7 +2636,12 @@ only correct tag; leaving out every contained tag regardless of E-value would
 drop 47.6% and lose 3.2%, because a correct short tag often lies in a longer
 one extended past its correct part. Held out on PXD020401 (same settings) it
 drops 45.1% of the rows and 0.85% of the PSM spectra lose their only correct
-tag. A gapped tag lies only in a tag with
+tag (41 of the 4,798 with a correct tag, in a 5,000-spectrum sample). (PXD003531 is TiO2
+phospho-enriched, and its search had Phospho variable. PXD020401 was blocked
+with N-ethylmaleimide and then carbamidomethylated, but its search had
+Carbamidomethyl fixed and missed the NEM peptides. Measured again with 1.22.0
+on all its PSM spectra instead of the sample, 0.95% lose their only correct tag
+with Carbamidomethyl fixed and 0.98% with the C forms variable.) A gapped tag lies only in a tag with
 the same gap; the same peaks read as b/y and as c/z• are two readings, not one.
 The test runs on the final rows of the spectrum, after every merge and cap, so
 a dropped row frees no slot; the remaining rows keep their order. Only `-out`
@@ -2699,6 +2706,10 @@ through a used token (`b` or `y`), and `-` when none or both are;
 called that way it was right for 99.8% of the correct tags it called on
 PXD003531 and 99.9% on PXD020401 (6,532 of 6,547 and 4,612 of 4,615, about
 12% and 16% of the correct tags; taking every token, 99.5% and 99.3%). The
+PXD020401 truth had Carbamidomethyl fixed, although the run was blocked with
+N-ethylmaleimide and then carbamidomethylated; on all its PSM spectra, with the
+C forms variable, the call is right for 99.95% (19,667 of 19,677) as with
+Carbamidomethyl fixed, and covers 15% of the correct tags instead of 16%. The
 c/z kinds were not measured, so a c/z row's `series` is always `-`; its
 `terminus` still lists the tokens (`z:`/`c:` when both readings have some;
 the GUI shows a c/z anchor as likely at most). Above 25 ppm or 0.02 Da fragment tolerance (an

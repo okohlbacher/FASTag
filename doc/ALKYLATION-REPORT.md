@@ -668,18 +668,59 @@ PXD006939), 1 is Propionamide (PXD041573, Propionamide 221 and CAM 133
 votes), and 1 is CAM on a run annotated none (PXD062749, 23 of 24 votes). The
 #3g placement call, which uses a database, calls 25 of these 61 runs and
 gives the same class on all 25, among them Nethylmaleimide for a PXD000900
-run and none for PXD040230: part of the annotation is wrong, and it is not
-known how much.
+run and none for PXD040230. The two FASTag calls agree with each other; that
+does not show the annotation wrong. How much of it is wrong is not known
+(label status below).
 
-*Label corrections (2026-12-02).* Later evidence settles some of these labels;
-the numbers above are kept as scored. PXD000900 is Nethylmaleimide (also the
-NEM immonium ion in 0.77 to 0.94 of its NEM readings), PXD040230 is not
-alkylated (its protocol has no alkylating step), PXD020401 is NEM blocking
-followed by iodoacetamide, and PXD062749 (annotated none) and the two
-"iodoacetic acid" projects PXD022290 and PXD024031 behave as
-Carbamidomethyl. The evidence and each PRIDE record's wording are in
-acceptance/alkylation-label-corrections.tsv; the frozen 1.13 files carry a
-correction note (acceptance/archive/acc113r/alknodb/1.13/CORRECTIONS-2026-12-02.md).
+*Label corrections (2026-12-02; status revised 2026-12-16).* Later evidence
+questions some of these labels; the numbers above are kept as scored. The
+label table (acceptance/alkylation-label-corrections.tsv, columns `status`
+and `evidence_source`) corrects three: PXD020401 (not annotated here) is NEM
+blocking followed by iodoacetamide (independent of FASTag: open Sage
+searches), PXD040230 is not alkylated (its protocol has a DTT step and no
+alkylating step; partly FASTag), and PXD003531 (below). It marks four as
+disputed between FASTag's readings and the record. PXD000900 reads as
+Nethylmaleimide (the NEM immonium ion in 0.77 to 0.94 of its NEM readings),
+but its record names no alkylating step and its PRIDE PTM list names an
+iodoacetamide-derivatized residue. PXD062749 (annotated none; its record
+names no reduction or alkylation step) and the two "iodoacetic acid" projects
+PXD022290 and PXD024031 read as Carbamidomethyl; PXD022290's record
+contradicts itself (its own search fixed carbamidomethyl). No independent
+search of these four exists. The evidence and each PRIDE record's wording are
+in the table; the frozen 1.13 files carry a correction note
+(acceptance/archive/acc113r/alknodb/1.13/CORRECTIONS-2026-12-02.md).
+
+*Rescored (2026-12-16).* PXD003531, annotated CAM and counted above as a CAM
+run, is TiO2 phospho-enriched and C-poor, with mixed C forms (a CAM share of
+0.62 in an open search): not a clean CAM case, so it leaves the evaluable runs,
+as PXD020401 (NEM, then CAM) stays out.
+
+The corrections do not rest on the same kind of evidence (column
+`evidence_source` of the label table). Only PXD003531 and PXD020401 are
+settled without FASTag, by open Sage searches. PXD040230 (none) and PXD022290
+(CAM) rest partly on FASTag: PXD040230's record names a DTT step and no
+alkylating step, PXD022290's record names iodoacetic acid but its own search
+fixed carbamidomethyl, and FASTag's readings decide. PXD000900
+(Nethylmaleimide), PXD024031 and PXD062749 (both CAM) rest on FASTag's
+readings only (the placement call, tag readings and their immonium ions):
+their records name no alkylating step or another reagent, and PXD000900's
+PRIDE PTM list names an iodoacetamide-derivatized residue. Scoring FASTag's
+call against a partly-FASTag label is partly circular; against a FASTag-only
+label it is circular. Rescored from the stored per-run table (122 runs,
+fitting half 58, 61 called and 61 no call in every variant; PXD022290 and
+PXD024031 are not in this set):
+
+| labels | as labelled | not | first rule: called / as labelled |
+|---|---|---|---|
+| independent corrections only (PXD003531, PXD020401) | 51 | 10 | 3 / 2 |
+| plus partly FASTag (PXD040230) | 52 | 9 | 3 / 2 |
+| plus FASTag only, disputed (PXD000900, PXD062749): all | 58 | 3 | 3 / 3 |
+
+With all corrections (99 CAM, 17 none, 5 NEM, 1 Methylthio) the 3 calls that
+differ are the PXD006939 HLA runs called none and PXD041573 called
+Propionamide. The independent corrections alone leave the called runs as
+scored. The held-out result below is unaffected: none of these PXDs is in its
+manifest.
 
 Limits: of the 17 runs annotated none, 1 is called none and 15 get no call
 (an unalkylated run reads about 0.5 unmodified and 0.2 CAM, the G + C twin).
@@ -913,14 +954,39 @@ further projects that name their reagent):
 | iodoacetic acid (record) | 2 | 0 | 0 | 2 Carbamidomethyl | 0 |
 | MMTS | 2 | 1 | 1 | 0 | 1 |
 
-No run was called Propionamide for Carbamidomethyl or the other way round. The
-calls that differ from the record are runs whose spectra disagree with it:
-PXD040230 has 458 unmodified-C votes and 25 CAM readings without the CAM
-immonium ion (the placement call on a database also says none); PXD062749's 23
-CAM readings carry the CAM immonium ion in 22; the two iodoacetic-acid runs
-(PXD022290, PXD024031) read CAM edges (0.984 Da from Carboxymethyl) with the CAM
-immonium ion in 0.72 and 0.69 of them and the Carboxymethyl one in none, and
-PXD022290's own search used carbamidomethyl. Acrylamide runs that get no call
+*Labels (2026-12-16).* The table counts the runs under the recorded labels.
+One of the 74 Carbamidomethyl runs is PXD003531 (no call), which is TiO2
+phospho-enriched and C-poor with mixed C forms, not a clean CAM case (see
+"Rescored (2026-12-16)" above). Five more of the 74 are PXD000900 and one is
+PXD040230; these, PXD062749 and the two iodoacetic-acid runs have corrected
+or disputed labels (label table, columns `status` and `evidence_source`).
+Rescored from the stored per-run results, in the same three variants:
+
+| labels | Carbamidomethyl (1.13 dev): runs, right with the budget, other call, no call | none (1.13 dev): runs, right, Carbamidomethyl calls | iodoacetic-acid runs (PXD022290, PXD024031) | budget calls that contradict a label |
+|---|---|---|---|---|
+| recorded (table above) | 74, 40, 1 none, 33 | 10, 1, 1 | Carboxymethyl, both called CAM | 4 |
+| independent corrections only (PXD003531, PXD020401) | 73, 40, 1 none, 32 | 10, 1, 1 | Carboxymethyl, both called CAM | 4 |
+| plus partly FASTag (PXD040230; PXD022290, disputed) | 72, 40, 0, 32 | 11, 2, 1 (PXD062749) | PXD022290 CAM, called CAM; PXD024031 Carboxymethyl, called CAM | 2 |
+| plus FASTag only, disputed (PXD000900, PXD024031, PXD062749): all | 68, 41, 0, 27 | 10, 2, 0 | CAM, both called CAM | 0 |
+
+1.17.0 names Carbamidomethyl on none of the CAM runs in every variant (0 of
+74, 73, 72, 68). PXD000900's five runs get no call with or without the budget
+(format 4 NEM abstention), so their relabel changes only the CAM denominator.
+The budget's 40 right CAM calls stay 40 with the independent corrections and
+with the partly-FASTag ones; 41 of 68 and 0 contradicting calls need the
+FASTag-only relabels as well, which are circular for scoring FASTag.
+
+No run was called Propionamide for Carbamidomethyl or the other way round.
+Where a budget call differs from the record, FASTag's readings disagree with
+the record; they do not settle it (no independent search of these runs
+exists). PXD040230 has 458 unmodified-C votes and 25 CAM readings without the
+CAM immonium ion, FASTag's placement call on a database also says none, and
+its record names a DTT step and no alkylating step. PXD062749's 23 CAM
+readings carry the CAM immonium ion in 22; its record names no reduction or
+alkylation step. The two iodoacetic-acid runs (PXD022290, PXD024031) read CAM
+edges (0.984 Da from Carboxymethyl) with the CAM immonium ion in 0.72 and 0.69
+of them and the Carboxymethyl one in none, and PXD022290's own search used
+carbamidomethyl. Acrylamide runs that get no call
 lose share to alias rejections (7 to 18 % of their readings: a chance peak at an
 A + C or S + S middle position) or vote little; the NEM runs abstain under
 format 4 (N + N: the N immonium ion), independently of this option.
@@ -962,7 +1028,8 @@ counted alike).
 **Development result (descriptive).** On the 191 development runs (1.13
 development set and 28 runs from projects that name their reagent), 20 ppm:
 `-alkylation_resolved_alias on` alone calls 3 of 5 NEM runs and 2 PXD000900 runs
-(annotated CAM, Nethylmaleimide by its spectra and the database placements) NEM,
+(annotated CAM; disputed: FASTag's readings and database placement say
+Nethylmaleimide, its PRIDE PTM list an iodoacetamide-derivatized residue) NEM,
 with no other new call. Together with `-alkylation_alias_budget 0.5` the calls are
 those of the budget plus these NEM calls. `-alkylation_immonium_gate 0.15` on top
 vetoes no call (71 pass, 10 not assessable, among them the timsTOF runs); at 0.3
