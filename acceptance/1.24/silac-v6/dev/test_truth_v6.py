@@ -548,7 +548,7 @@ def main():
         check([r["verdict"] for r in s if r["pxd"] == "PXD999999"] == ["no usable metadata"], "sentences: no metadata")
         s77 = [r for r in s if r["pxd"] == "PXD077889"]
         check(s77 and all(r["verdict"] == "no label form" and r["context"] == "SILAC words" for r in s77),
-              f"sentences: SILAC sentences without a label form are listed for the blinded check: {s77}")
+              f"sentences: SILAC sentences without a label form are listed: {s77}")
 
     print("all checks passed" if not failures else f"{failures} checks failed")
     return 1 if failures else 0

@@ -15,8 +15,8 @@ MODE:
   sentences no truth change: OUT_TSV lists, for every PXD of IN_TSV, each metadata sentence that holds a label form,
             one row per form with the rule's verdict (named, or why not), each label PTM accession, and each
             sentence that holds SILAC words (SILAC, isotope, 13C/15N, lysine/arginine) but no label form (verdict
-            'no label form'); a PXD without any of these gets one row. It holds no FASTag result, for the blinded
-            check of PREREG-silac-v6 section 3.3 (adopted 2026-12-17; ../blinded-check/blinded_check.py).
+            'no label form'); a PXD without any of these gets one row. It holds no FASTag result. Review rounds 3-5
+            audited the rule with it; the blinded check it was made for was not adopted (owner, 2026-12-17).
 The design column is recomputed: light-only (every label absent), labelled designs as before, else unresolved.
 
 Writes OUT_TSV, OUT_TSV.log (every change) and, in c_meta, OUT_TSV.v6c.tsv: one row per v6-c exclusion (run, label,

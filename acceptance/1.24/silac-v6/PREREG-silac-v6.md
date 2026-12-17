@@ -1,10 +1,10 @@
 # PREREG-silac-v6 (DRAFT, not frozen): held-out test of the SILAC v6 candidate (`FASTAG_LABEL_FORMAT=5`)
 
 **Status: draft with the owner's answers of 2026-12-17 (below). Not frozen, not tagged, no held-out candidate listed
-or fetched.** The owner approved the freeze and the run (Q4) once the remaining items are done: the checker of the
-blinded sentence check is named (section 3.3), `screen_v6.py` and `truth_silac_v6.py` (with v6-c, its exclusion
-table and the `v6-c-checker` variant) are written, and the freeze steps of section 6 are run. Section 0 is filled at
-the freeze. Until then anything here may change; after it, any change is a listed deviation in the result.
+or fetched.** The owner approved the freeze and the run (Q4) once the remaining items are done: `screen_v6.py` and
+`truth_silac_v6.py` (with v6-c and its exclusion table) are written, and the freeze steps of section 6 are run.
+Section 0 is filled at the freeze. Until then anything here may change; after it, any change is a listed deviation
+in the result.
 Structure, endpoints, thresholds and decision rule are those of PREREG-silac-v5 (`acceptance/1.19/silac-v5/`, which
 took them from v4 and v3); what differs is named in sections 1, 3 and 7.
 
@@ -13,7 +13,7 @@ organism part, instrument, file list) keeps a PXD eligible; reading result or se
 hand (an agent reading its text to develop a rule counts), spends it." Its consequences for this draft are in
 sections 3.2 and 3.3.
 
-**Owner decisions 2026-12-17 (REPORT Q0-Q4 and Q6-Q9, each as recommended):**
+**Owner decisions 2026-12-17 (REPORT Q0-Q4 and Q6-Q9; each as recommended, except Q7 and Q8, below):**
 - **Q0 (B):** v6 stays on `feat/silac-v6`; PR #381 stays a draft until a held-out pass. The run uses a CI artifact of
   the branch commit (section 0).
 - **Q1:** format 5 stays behind the development variable `FASTAG_LABEL_FORMAT=5`; no `-label_format` option before a
@@ -23,11 +23,13 @@ sections 3.2 and 3.3.
 - **Q3:** label-free Orbitrap 30 PXDs x 4 runs (section 3.1).
 - **Q4:** freeze and run on a fresh pool after the remaining items (status above).
 - **Q6:** the Arg6 shift check stays as is; its bias on label-free noise is a listed limit (section 7).
-- **Q7 (b):** the blinded sentence check is adopted (section 3.3, `blinded-check/`). The checker is a person who has
-  not seen FASTag's SILAC calls, named by the owner: **`<to be named by the owner>`**. The check is done and its
-  record committed with its sha256 before unblinding.
-- **Q8 (b):** the rule's known limits stay (section 3.3); the checker's names are the secondary analysis (sections
-  3.3 and 4).
+- **Q7 (a):** no blinded sentence check. The v6-c rule alone decides which labels the metadata names (primary,
+  Q2); there is no `v6-c-checker` analysis.
+- **Q8 (a):** the rule's known limits are accepted as listed in section 3.3, among them the over-naming ones that
+  count for format 5 (negation, spike-in standards, clone or group names).
+- The owner first answered Q7 (b) and Q8 (b) (adopt the blinded check, the checker's names as a secondary
+  analysis) and reversed both the same evening ("Ignore the SILAC checks."). The check's files (`blinded-check/`)
+  were removed; the git history keeps them.
 - **Q9:** decided 2026-12-16 (above) and extended 2026-12-17: pre-freeze reads of authors' result files by committed
   scripts also spend a PXD; such reads (eligibility, draw, sizing) move after the freeze tag, and their outputs are
   hashed and checked by the runner. Consequences in sections 0, 3.2 and 6.
@@ -45,10 +47,9 @@ sections 3.2 and 3.3.
 | Run list | `manifest-silac-heldout-v6.tsv` (sha256 at the freeze), from metadata only |
 | Fetch | private pxd root on dax scratch (v5 deviation D1 made the rule): `pxd get` of the named files (PRIDE MD5 and size checked); sha256 per file in `fetch-log.tsv` |
 | Runner | `run_heldout_v6.sh` (= v5's with the command above), on dax, 6 runs x 16 threads, niced; before the first run it checks the sha256s of the truth record (truth table, `v6c-exclusions.tsv`) against the committed values and stops on a difference |
-| Scorer | `score_silac_v6.py` = `score_silac_v5.py` reading the run section `silac5`; development check in `dev_check/`; it checks the sha256s of the truth record and of the blinded-check record (`blinded-check/heldout/SHA256.txt`) and stops on a difference or a missing record |
-| Truth | `truth_silac_v6.py` = `truth_silac_v5.py` plus rule v6-c (section 3.3) with its label rule: `design_labels()` of `dev/truth_v6.py` (its sentence rule `design_matches()` on the text fields and PTM names, then the label PTM accessions), pinned by `dev/test_truth_v6.py`; the secondary variant `v6-c-checker` (the checker's names from the committed record in place of `design_labels()`); readers for new deposit formats added before any held-out run |
+| Scorer | `score_silac_v6.py` = `score_silac_v5.py` reading the run section `silac5`; development check in `dev_check/`; it checks the sha256s of the truth record and stops on a difference |
+| Truth | `truth_silac_v6.py` = `truth_silac_v5.py` plus rule v6-c (section 3.3) with its label rule: `design_labels()` of `dev/truth_v6.py` (its sentence rule `design_matches()` on the text fields and PTM names, then the label PTM accessions), pinned by `dev/test_truth_v6.py`; readers for new deposit formats added before any held-out run |
 | v6-c exclusions | `v6c-exclusions.tsv`: every label v6-c takes out of scoring (run, label, what the search saw, the matched metadata text, its kind and context) and every run made invalid by missing metadata; written by the truth script from metadata and search files only, committed with the truth record (sha256) before any held-out FASTag run |
-| Blinded check | `blinded-check/` (INSTRUCTIONS.md, record-TEMPLATE.tsv, `blinded_check.py` and its test); checker `<to be named by the owner>`; after the truth record: `heldout/sentences.tsv` (`dev/truth_v6.py ... sentences`), `heldout/sheet.tsv` and `heldout/record.tsv` (`blinded_check.py prepare`); the filled record validated and committed with its sha256 (`heldout/SHA256.txt`) before unblinding (section 3.3) |
 
 ## 1. What is tested
 
@@ -286,8 +287,8 @@ combined modifications; v5-b a search that names no label), with one change, the
   Da)"). The doc sync of 2026-12-17 (the round-5 verifier's list) changed no code either: it corrected the text on
   mass then residue, glued sets, medium states, the reach of the "and N-termini" veto and "succinyl labelling", and
   listed and pinned the limits that follow (9 more). Fixing the limits needs patterns for single cases or a reading
-  of negation, which the design does not do. The owner accepted them on 2026-12-17 (Q8 (b)); the blinded check
-  below measures them on the held-out metadata.
+  of negation, which the design does not do. The owner accepted them as listed on 2026-12-17 (Q8 (a)); no blinded
+  check measures them (Q7 (a)), and `v6c-exclusions.tsv` lists every label the rule takes out with its sentence.
 - **Every v6-c exclusion is recorded** in `v6c-exclusions.tsv` with the matched text, its kind and context and a
   snippet, and frozen with the truth record; the result lists them.
 - **Missing metadata is a state, not a fallback:** a T1 run that needs the metadata (a label its search could not
@@ -296,42 +297,14 @@ combined modifications; v5-b a search that names no label), with one change, the
   as an error reply) is **invalid**: tier `no_meta`, every label `invalid`, not scored, listed in
   `v6c-exclusions.tsv` and counted in the result. The freeze checks that the listing holds the metadata of every
   listed PXD, so none is expected.
-- Reported alongside (secondary; decide nothing): the endpoints under the v5 rule (no v6-c), under v6-c-strict
-  (every label a search could not see `unseen`, named or not) and under `v6-c-checker` (the blinded check's names,
-  below).
+- Reported alongside (secondary; decide nothing): the endpoints under the v5 rule (no v6-c) and under v6-c-strict
+  (every label a search could not see `unseen`, named or not).
 
 The metadata is read only through the frozen listing (as the screen reads it); no result file of a held-out run is
 opened before the truth record is committed. Under the owner's rule of 2026-12-16 (Q9) the frozen screen and the truth
 script read the fields a frozen selection rule reads, so the pool stays eligible; the truth step reads search files
 of the drawn runs after the freeze, as the protocol prescribes, which uses those PXDs up for later tests as the run
 does.
-
-**Blinded check of the matched sentences (adopted by the owner on 2026-12-17: Q7 (b), Q8 (b)).** One step before
-unblinding: after the truth record is committed and before any FASTag result of a held-out run is opened (section 6,
-step 4). Tools, template and the checker's instructions are in `blinded-check/`, frozen with this file.
-- `dev/truth_v6.py <truth table> <PRIDE listing> sentences blinded-check/heldout/sentences.tsv` lists, for every PXD
-  of the committed truth table, each metadata sentence that holds a label form, with the rule's verdict (named,
-  vetoed and why, no label words, or no tie), each label PTM accession, and each sentence with SILAC words (SILAC,
-  isotope, 13C/15N, lysine/arginine) but no label form, so the checker also sees what the rule could not read (on
-  the 34 development PXDs: 148 named forms, 1 veto, 121 such sentences). It lists no FASTag result.
-- `blinded-check/blinded_check.py prepare` turns that list into the checker's sheet (`heldout/sheet.tsv`: each
-  sentence and accession once, with an id, without the rule's verdicts, so the check does not lean on the rule; 174
-  rows for the 34 development PXDs) and the record to fill (`heldout/record.tsv`: one row per PXD and label; `n/a`
-  for a PXD without usable metadata, `no` where nothing is listed).
-- The checker is a person who has not seen FASTag's SILAC calls and did not develop or tune format 5 or the rule,
-  named by the owner: **`<to be named by the owner>`**. Following `blinded-check/INSTRUCTIONS.md`, from the sheet
-  only, they record for each PXD and label whether the metadata names the label (yes or no, the sentence ids, a
-  note).
-- `blinded_check.py validate` checks the record (every PXD and label once, sentence ids of that PXD, checker and
-  date filled, the sheet's sha256). The record and the sha256s of the sentence list, the sheet and the record
-  (`heldout/SHA256.txt`) are committed before unblinding; the scorer stops without them (section 0). FASTag may run
-  before that commit, but no output of a held-out run is opened or summarised until then.
-- The rule stays the primary truth and decides the endpoints. Secondary analysis (section 4): the endpoints with the
-  checker's names in place of the rule's where the two disagree (`v6-c-checker`). The result lists every
-  disagreement (`blinded_check.py compare`).
-
-The owner's PRIDE rule does not block the check: the checker reads the text of PXDs already drawn, after the freeze,
-which spends them only for later tests, as this test's run does.
 
 ## 4. Endpoints
 
@@ -344,8 +317,7 @@ The Orbitrap class is also judged at the pooled thresholds ("orbitrap@pooled").
 Secondary (decide nothing): per label and class; `y1_check`, `y1_both`, `y1_low_res` and `shift_check` per pair
 against truth; the calls (a) and (b) changed against format 4's rules on the same runs (the format-5 report holds the
 counts); runs with ion-trap MS2; every light-only run with a SILAC call; per PXD; the timsTOF runs; the endpoints
-under the v5 rule and v6-c-strict; the endpoints under `v6-c-checker` (the blinded check's names where they differ
-from the rule's; owner Q8 (b)) with every disagreement between the checker and the rule.
+under the v5 rule and v6-c-strict.
 
 ## 5. Decision rule (v5's)
 
@@ -359,20 +331,16 @@ from the rule's; owner Q8 (b)) with every disagreement between the checker and t
 
 ## 6. Steps (in order; the owner approved them on 2026-12-17, Q4, once the remaining items of the status are done)
 
-1. Freeze commit (`acceptance/1.24/silac-v6/`: this file with the checker's name, screen and candidate scripts,
-   listing sha256s, manifest, exclusion lists, fetch, runner, scorer and its development check, truth script,
-   `blinded-check/`, FREEZE-SHA256.txt), tag `prereg/silac-v6`; frozen binary from CI, installed read-only on dax,
-   sha256s recorded before any run. Before the tag no committed script reads an author's result or search file
-   (owner's PRIDE rule, extended 2026-12-17).
+1. Freeze commit (`acceptance/1.24/silac-v6/`: this file, screen and candidate scripts, listing sha256s, manifest,
+   exclusion lists, fetch, runner, scorer and its development check, truth script, FREEZE-SHA256.txt), tag
+   `prereg/silac-v6`; frozen binary from CI, installed read-only on dax, sha256s recorded before any run. Before
+   the tag no committed script reads an author's result or search file (owner's PRIDE rule, extended 2026-12-17).
 2. Fetch runs and search files (private pxd root on dax scratch); sizes, MD5 (pxd) and sha256 recorded.
 3. Truth script on the search files and the frozen listing only; commit truth table, `v6c-exclusions.tsv` and
    sha256s (truth record) before any FASTag run on a held-out file.
-4. Blinded check (section 3.3): sentence list, sheet and record from the committed truth table and the frozen
-   listing; the checker fills the record; `blinded_check.py validate`; commit the record and `heldout/SHA256.txt`
-   before any output of a held-out run is opened.
-5. Run once (the runner checks the truth record's sha256s); score once (the scorer checks those and the blinded-check
-   record's); RESULT-silac-v6.md with every endpoint, PASS/FAIL/INCONCLUSIVE, the per-run table, the secondary
-   analyses and every disagreement between the checker and the rule. Nothing is tuned after unblinding.
+4. Run once (the runner checks the truth record's sha256s); score once (the scorer checks them too);
+   RESULT-silac-v6.md with every endpoint, PASS/FAIL/INCONCLUSIVE, the per-run table and the secondary analyses.
+   Nothing is tuned after unblinding.
 
 ## 7. Development evidence (in-sample; does not enter the decision)
 
