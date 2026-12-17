@@ -24,3 +24,8 @@ sha256=42365edffa94a9d6cc77b1df57b1a3a07ff8227fca3b7305a1bd3c45372a3ec3
 # OpenMS efc0382897). main's linux-x64 test job had the same identity on 2026-12-09 (run 48254199078), so the step
 # selects scope all again (1.21.3, on OpenMS 685e029019, had left main at scope scoring since #342).
 openms_identity=7aee0dc44c834b42988db4338aa956734284355c38b4dfef1a42ec60147d5f71
+# Suspended 2026-12-17 for #400 (index masses summed per range, not one running sum): a deliberate output change. On
+# the fixtures the full-precision delta_mass of idXML, mzIdentML and mzTab and delta_full of -delta_spectra_out move
+# by at most 1.5e-10 Da; every table at its printed precision is unchanged. Remove this line and move the pin to the
+# first release that carries #400 (doc/CI.md "Score baseline").
+suspended=deliberate output change in #400 (index masses summed per range: full-precision masses move by up to 1.5e-10 Da on the fixtures), no release carries it yet
