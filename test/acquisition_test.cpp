@@ -619,7 +619,7 @@ namespace
       OnDiscMSExperiment od;
       check(od.openFile(f(n)), std::string(n) + " opens in OnDisc");
       A::ProbeSource s_od;
-      s_od.ondisc = &od;
+      s_od.ondisc_meta = od.getMetaData().get();
       s_od.n_total = od.getNrSpectra();
       const A::ProbeResult r_od = A::probeRun(f(n), s_od);
       PeakMap exp;

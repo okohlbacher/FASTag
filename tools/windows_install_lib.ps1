@@ -34,11 +34,14 @@ function Get-FastagInstalls {
   return , $found
 }
 
+# Returns the array whole (unary comma): unrolled, one install would reach
+# the caller as a bare PSCustomObject, whose .Count is $null in Windows
+# PowerShell 5.1 (1 in PowerShell 7).
 function Show-FastagInstalls([string]$when) {
   $all = Get-FastagInstalls
-  if (-not $all.Count) { Write-Host "${when}: no FASTag install registered"; return $all }
+  if (-not $all.Count) { Write-Host "${when}: no FASTag install registered"; return , $all }
   foreach ($i in $all) { Write-Host ("{0}: {1} {2} in {3} ({4})" -f $when, $i.Scope, $i.Version, $i.Dir, $i.Key) }
-  return $all
+  return , $all
 }
 
 # Run the installer silently with @p Switches; returns the one install left.
@@ -142,7 +145,9 @@ public static class FastagRm {
   $exe = Join-Path $h $(if ($arm) { 'handle64a.exe' } else { 'handle64.exe' })
   try {
     New-Item -ItemType Directory -Force $h | Out-Null
-    Invoke-WebRequest "https://live.sysinternals.com/$(Split-Path $exe -Leaf)" -OutFile $exe -TimeoutSec 60
+    # -UseBasicParsing: Windows PowerShell 5.1 otherwise wants the Internet
+    # Explorer engine (a no-op in PowerShell 7).
+    Invoke-WebRequest "https://live.sysinternals.com/$(Split-Path $exe -Leaf)" -OutFile $exe -TimeoutSec 60 -UseBasicParsing
     & $exe -accepteula -nobanner -u $Dir 2>&1 | Select-Object -First 40 | ForEach-Object { Write-Host "  handle: $_" }
   } catch { Write-Host "  handle: not available ($($_.Exception.Message))" }
   Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'fastag|msedge|webview|tauri|^Un_' -or $_.ExecutablePath -match '~nsu' -or ($_.CommandLine -and $_.CommandLine -match 'fastag') } |

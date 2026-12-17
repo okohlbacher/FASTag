@@ -5,9 +5,26 @@
 
 import { useRef, type JSX } from 'react'
 import { useModal } from './useModal'
-import type { OverwriteAsk } from '../run/runReducer'
+import type { EarlierRun, OverwriteAsk } from '../run/runReducer'
 import { baseName } from '../digestReport'
 import { duration } from '../app/format'
+import { taskById } from '../setup/tasks'
+
+/// Which run wrote the files: "Written on 16/12/2026, 14:03 by the run of
+/// run01.mzML (Characterize a run): run01.tags.tsv. Its 4 other files stay,
+/// but no longer match the new run's files." (D. Tabb, 2026-12-16).
+function earlierText(e: EarlierRun): string {
+  const what = e.workflow ? ` (${taskById(e.workflow)?.label ?? e.workflow})` : ''
+  const when = new Date(e.at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+  const others =
+    e.others > 0
+      ? ` Its ${e.others === 1 ? 'other file stays' : `${e.others} other files stay`}, but no longer ${e.others === 1 ? 'matches' : 'match'} the new run's files.`
+      : ''
+  return `Written on ${when} by the run of ${baseName(e.input)}${what}: ${e.files.map(baseName).join(', ')}.${others}`
+}
+
+/// The run name of a tags output: /d/run01.mass-shift.tags.tsv -> run01.mass-shift.
+const runName = (out: string): string => baseName(out).replace(/\.tags\.tsv$/, '')
 
 export interface CloseQuestionProps {
   // What was asked: closing the window or quitting.
@@ -61,13 +78,14 @@ export function CloseQuestion({ what, batch, batchRunning, onAnswer }: CloseQues
 /// Outputs that already exist: asked before the run, never after. A History
 /// Re-run's red flags and warnings (owner decision 20) are asked in the same
 /// question, with or without files to replace.
-export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnswer(overwrite: boolean): void }): JSX.Element {
+export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnswer(overwrite: boolean | 'rename'): void }): JSX.Element {
   // Escape does not run: the safe answer.
   const box = useRef<HTMLDivElement>(null)
   const onKeyDown = useModal(box, () => onAnswer(false))
   const asks = ask.asks ?? []
   const files = ask.files.length
-  const describedBy = [...(asks.length ? ['overwrite-ask-w'] : []), ...(files ? ['overwrite-ask-p'] : [])].join(' ')
+  const earlier = ask.earlier ?? []
+  const describedBy = [...(asks.length ? ['overwrite-ask-w'] : []), ...(files ? ['overwrite-ask-p'] : []), ...(earlier.length ? ['overwrite-ask-e'] : [])].join(' ')
   return (
       // Outputs that already exist: asked before the run, never after.
       <div className="modal-backdrop">
@@ -119,6 +137,13 @@ export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnsw
               {ask.files.length > 12 && <li>and {ask.files.length - 12} more</li>}
             </ul>
           )}
+          {earlier.length > 0 && (
+            <div id="overwrite-ask-e" className="overwrite-earlier">
+              {earlier.map((e) => (
+                <p key={`${e.at} ${e.files[0]}`}>{earlierText(e)}</p>
+              ))}
+            </div>
+          )}
           <div className="row actions">
             <button
               className="danger"
@@ -128,6 +153,11 @@ export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnsw
             >
               {files > 0 ? 'Overwrite and run' : 'Run anyway'}
             </button>
+            {ask.rename && (
+              <button className="secondary" onClick={() => onAnswer('rename')}>
+                Run under a new name ({runName(ask.rename)})
+              </button>
+            )}
             <button
               className="secondary"
               autoFocus

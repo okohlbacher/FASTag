@@ -8,7 +8,17 @@
 #     (and the test passes);
 #   - a build with it prints RawFileReader's required notice, verbatim, in
 #     --version and --help; refuses a missing and a corrupt .raw with a
-#     message; -probe_input and -dump_spectrum refuse .raw.
+#     message; -dump_spectrum refuses .raw; -probe_input answers a .raw
+#     with status "not_probed" and exit 0 when it starts with the Thermo RAW
+#     header, and exits 3 for a file that does not or a Waters .raw folder
+#     (1.24; a build without the reader exits 6, "this build cannot read");
+#     a build whose reader finds no .NET runtime (DOTNET_ROOT names an empty
+#     folder) or no managed files (OpenMS's share and the bridge library's
+#     folder without them; skipped where OpenMS uses a compiled-in share)
+#     exits 6 with "this build cannot read Thermo .raw files: ...", for
+#     -probe_input and for a run alike; a stale DOTNET_ROOT_<ARCH> beside a
+#     good DOTNET_ROOT is accepted (the bridge takes DOTNET_ROOT first), and
+#     one alone is refused, naming the variable.
 # With FASTAG_THERMO_RAW=<run.raw> (a DDA run with MS2):
 #   - tags it; Thermo native IDs "controllerType=0 controllerNumber=1 scan=N";
 #     1 and 3 threads give byte-identical tags, -qc_out reports and probe
@@ -46,6 +56,11 @@ rc=$?
 if grep -q "built without WITH_THERMO_RAW" "$W/fake.err"; then
   ck "no Thermo support: refused with ILLEGAL_PARAMETERS (6)" "$rc" "6"
   hasnt "no Thermo support: no RawFileReader notice in --version" "RawFileReader" "$W/version.txt"
+  "$BIN" -probe_input "$W/fake.raw" > "$W/p.out" 2> "$W/p.err"
+  ck "no Thermo support: -probe_input exits 6" "$?" "6"
+  ck "no Thermo support: -probe_input message starts 'this build cannot read'" \
+     "$(grep -c '^this build cannot read Thermo .raw files' "$W/p.err")" "1"
+  ck "no Thermo support: -probe_input writes no record" "$(wc -c < "$W/p.out" | tr -d ' ')" "0"
   [ $fail -eq 0 ] && echo "PASS (build without Thermo support)"
   exit $fail
 fi
@@ -61,9 +76,89 @@ has "corrupt .raw: names the file" "fake.raw'" "$W/fake.err"
 ck "corrupt .raw: no tag file left" "$([ -e "$W/fake.tsv" ] && echo exists)" ""
 "$BIN" -in "$W/missing.raw" -out "$W/m.tsv" -threads 1 > /dev/null 2> "$W/m.err"
 ck "missing .raw: non-zero exit" "$([ $? -ne 0 ] && echo nonzero)" "nonzero"
-"$BIN" -probe_input "$W/fake.raw" > /dev/null 2> "$W/p.err"
-ck "-probe_input refused (6)" "$?" "6"
-has "-probe_input message" "does not read Thermo .raw files" "$W/p.err"
+# The probe contract for vendor input (1.24): a file that starts with the
+# Thermo RAW header is not probed (exit 0, a reason); one that does not, and a
+# directory named .raw (a Waters run), exit 3 with the reason, as the run.
+printf '\001\241F\000i\000n\000n\000i\000g\000a\000n\000' > "$W/head.raw"
+head -c 4096 /dev/zero >> "$W/head.raw"
+"$BIN" -probe_input "$W/head.raw" > "$W/p.out" 2> "$W/p.err"
+ck "-probe_input exit 0" "$?" "0"
+has "-probe_input status not_probed" '"file_format":"Thermo RAW","status":"not_probed","reason":"' "$W/p.out"
+has "-probe_input end record" '{"record":"end"}' "$W/p.out"
+"$BIN" -probe_input "$W/fake.raw" > "$W/pf.out" 2> "$W/pf.err"
+ck "-probe_input on a file that is no Thermo .raw: exit 3" "$?" "3"
+has "-probe_input on a file that is no Thermo .raw: the reason" "does not start as a Thermo .raw file does" "$W/pf.err"
+ck "-probe_input on a file that is no Thermo .raw: no record" "$(wc -c < "$W/pf.out" | tr -d ' ')" "0"
+mkdir -p "$W/waters.raw"; : > "$W/waters.raw/_FUNC001.DAT"
+"$BIN" -probe_input "$W/waters.raw" > /dev/null 2> "$W/pw.err"
+ck "-probe_input on a Waters .raw folder: exit 3" "$?" "3"
+has "-probe_input on a Waters .raw folder: the reason" "is a directory, not a Thermo .raw file" "$W/pw.err"
+
+# 1.24: the reader's .NET runtime or managed files missing: exit 6, the same
+# message for the probe and the run, no record, no output.
+missing() {  # missing <label> <env...>
+  local label="$1"; shift
+  env -u DOTNET_ROOT_X64 -u DOTNET_ROOT_ARM64 -u OPENMS_THERMO_MANAGED_DIR "$@" \
+    "$BIN" -probe_input "$W/head.raw" > "$W/mp.out" 2> "$W/mp.err"
+  ck "$label: -probe_input exits 6" "$?" "6"
+  ck "$label: -probe_input message starts 'this build cannot read Thermo .raw files'" \
+     "$(grep -c '^this build cannot read Thermo .raw files: ' "$W/mp.err")" "1"
+  ck "$label: -probe_input writes no record" "$(wc -c < "$W/mp.out" | tr -d ' ')" "0"
+  env -u DOTNET_ROOT_X64 -u DOTNET_ROOT_ARM64 -u OPENMS_THERMO_MANAGED_DIR "$@" \
+    "$BIN" -in "$W/head.raw" -out "$W/mr.tsv" -threads 1 > /dev/null 2> "$W/mr.err"
+  ck "$label: the run exits 6" "$?" "6"
+  ck "$label: the run gives the probe's message" \
+     "$(grep '^this build cannot read Thermo' "$W/mr.err")" "$(grep '^this build cannot read Thermo' "$W/mp.err")"
+  ck "$label: the run leaves no tag file" "$([ -e "$W/mr.tsv" ] && echo exists)" ""
+}
+mkdir -p "$W/no-dotnet"
+missing "no .NET runtime" DOTNET_ROOT="$W/no-dotnet"
+has "no .NET runtime: says so" "no .NET 8 (or newer) runtime was found" "$W/mp.err"
+# As OpenMS's bridge starts the runtime (thermo_bridge.cpp): hostfxr from
+# DOTNET_ROOT first, the per-architecture variable only when DOTNET_ROOT has
+# none. A runtime's layout (host/fxr, shared/Microsoft.NETCore.App 8) is all
+# the check reads; the probe starts nothing.
+mkdir -p "$W/dotnet/host/fxr/8.0.0" "$W/dotnet/shared/Microsoft.NETCore.App/8.0.0"
+DOTNET_ROOT="$W/dotnet" DOTNET_ROOT_ARM64="$W/no-dotnet" DOTNET_ROOT_X64="$W/no-dotnet" \
+  "$BIN" -probe_input "$W/head.raw" > "$W/sa.out" 2> "$W/sa.err"
+ck "a stale DOTNET_ROOT_<ARCH> beside a good DOTNET_ROOT: -probe_input exit 0" "$?" "0"
+has "a stale DOTNET_ROOT_<ARCH> beside a good DOTNET_ROOT: not_probed" '"status":"not_probed"' "$W/sa.out"
+if [ -d "$(dirname "$BIN")/dotnet" ]; then
+  echo "  skip a stale DOTNET_ROOT_<ARCH> alone: a bundled dotnet/ sets DOTNET_ROOT"
+else
+  env -u DOTNET_ROOT DOTNET_ROOT_ARM64="$W/no-dotnet" DOTNET_ROOT_X64="$W/no-dotnet" \
+    "$BIN" -probe_input "$W/head.raw" > /dev/null 2> "$W/sb.err"
+  ck "a stale DOTNET_ROOT_<ARCH> alone: -probe_input exits 6" "$?" "6"
+  has "a stale DOTNET_ROOT_<ARCH> alone: names the variable" "no-dotnet (DOTNET_ROOT_" "$W/sb.err"
+fi
+# No managed files: every place the reader looks must be hidden. OpenMS's
+# share is a copy without openms_thermo_bridge/ (OPENMS_DATA_PATH; OpenMS
+# prefers a compiled-in share that exists, so then the case is skipped), and
+# the bridge library is loaded from a copy in $W/lib (LD_ or DYLD_LIBRARY_PATH),
+# so the managed/ folder beside the original is not seen.
+SHARE="${OPENMS_DATA_PATH:-}"
+case "$(uname -s)" in
+  Darwin) LIBVAR=DYLD_LIBRARY_PATH
+          BRIDGE=$(DYLD_PRINT_LIBRARIES=1 "$BIN" --version 2>&1 >/dev/null | grep -o '/.*libopenms_thermo_bridge[^ ]*' | head -1) ;;
+  Linux)  LIBVAR=LD_LIBRARY_PATH
+          BRIDGE=$(ldd "$BIN" 2>/dev/null | awk '/libopenms_thermo_bridge/ {print $3; exit}') ;;
+  *)      LIBVAR=; BRIDGE= ;;
+esac
+why=
+if [ -z "$SHARE" ] || [ ! -d "$SHARE/openms_thermo_bridge" ]; then why="OPENMS_DATA_PATH has no openms_thermo_bridge/"
+elif [ -z "$BRIDGE" ] || [ ! -f "$BRIDGE" ]; then why="the bridge library was not found"
+elif OPENMS_DATA_PATH="$W/nowhere" "$BIN" --help > /dev/null 2>&1; then why="OpenMS uses a compiled-in share"
+elif [ -e "$(dirname "$BIN")/managed" ]; then why="managed/ beside the executable"
+fi
+if [ -n "$why" ]; then
+  echo "  skip no managed files: $why"
+else
+  mkdir -p "$W/share" "$W/lib"
+  for e in "$SHARE"/*; do [ "$(basename "$e")" = openms_thermo_bridge ] || ln -s "$e" "$W/share/"; done
+  cp "$BRIDGE" "$W/lib/"
+  missing "no managed files" OPENMS_DATA_PATH="$W/share" "$LIBVAR=$W/lib${!LIBVAR:+:${!LIBVAR}}"
+  has "no managed files: says so" "the Thermo reader's managed files (ThermoWrapperManaged.dll" "$W/mp.err"
+fi
 
 RAW="${FASTAG_THERMO_RAW:-}"
 if [ -z "$RAW" ] || [ ! -f "$RAW" ]; then

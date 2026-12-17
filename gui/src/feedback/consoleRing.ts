@@ -45,6 +45,12 @@ export function record(level: LogEntry['level'], args: unknown[], t = Date.now()
   if (ring.length > RING_SIZE) ring.splice(0, ring.length - RING_SIZE)
 }
 
+/// A click that did nothing, and why, for a feedback report (D. Tabb,
+/// 2026-12-16: a Run click that did nothing left no trace).
+export function deadClick(what: string, why: string): void {
+  record('warn', [`${what} click did nothing: ${why}`])
+}
+
 /// A copy of the buffer, oldest first.
 export function recent(): LogEntry[] {
   return ring.map((e) => ({ ...e }))

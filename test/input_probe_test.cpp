@@ -270,7 +270,10 @@ namespace
     check(P::probeInput(dir + "/missing.fasta", opt).status == P::Status::NOT_READABLE, "missing FASTA not readable");
 
     check(P::probeInput(dir + "/nope.txt", opt).status == P::Status::UNSUPPORTED, "unsupported extension");
-    check(P::probeInput(dir + "/x.mzML.gz", opt).status == P::Status::UNSUPPORTED, "compressed refused");
+    check(P::probeInput(dir + "/x.mzML.bz2", opt).status == P::Status::UNSUPPORTED, "bzip2 refused (by name)");
+    check(P::probeInput(dir + "/x.mzpeak.gz", opt).status == P::Status::UNSUPPORTED, "a compressed mzPeak refused");
+    // 1.24: gzip of mzML and MGF is read; a missing one is not readable (not "not gzip").
+    check(P::probeInput(dir + "/x.mzML.gz", opt).status == P::Status::NOT_READABLE, "a missing .mzML.gz is not readable");
   }
 
   void dumps(const std::string& dir)

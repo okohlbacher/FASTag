@@ -18,7 +18,7 @@ import type { DeltaTable } from './tables'
 import { SHIFT_MIN_DA } from './overview'
 import { UnshiftedLine } from './unshifted'
 import { readPool, recordedGroup, type PoolRead, type PoolTable } from './poolLoad'
-import { C_TERM, N_TERM, RESIDUE_NAME, delimited, localizedPct, poolTables, poolTolerance, shownColumns, sourceOf, type MatrixRow, type TerminalMode } from './shiftMatrix'
+import { C_TERM, N_TERM, RESIDUE_NAME, countsBeside, delimited, localizedPct, poolTables, poolTolerance, shownColumns, sourceOf, surveyFunnel, type MatrixRow, type SurveyFunnel, type TerminalMode } from './shiftMatrix'
 
 const en = (n: number): string => n.toLocaleString('en-US')
 
@@ -51,6 +51,67 @@ interface Pool extends PoolRead {
 const FAILED_SHOWN = 3
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${en(n)} ${n === 1 ? one : many}`
+const pctOf = (n: number, of: number): number => (of > 0 ? Math.round((100 * n) / of) : 0)
+
+/// The survey's accounting of the table @p t's run (the delta_counts.tsv
+/// beside it, when it is that run's: surveyFunnel), null while unknown or
+/// when there is none.
+function useFunnel(t: DeltaTable): { path: string; f: SurveyFunnel } | null {
+  const [got, setGot] = useState<{ t: DeltaTable; path: string; f: SurveyFunnel | null } | null>(null)
+  useEffect(() => {
+    let live = true
+    const path = countsBeside(t.path)
+    window.fastag.report(path).then(
+      (text) => {
+        if (live) setGot({ t, path, f: surveyFunnel(text, t) })
+      },
+      () => {
+        if (live) setGot({ t, path, f: null })
+      }
+    )
+    return () => {
+      live = false
+    }
+  }, [t])
+  return got && got.t === t && got.f ? { path: got.path, f: got.f } : null
+}
+
+/// The survey's accounting, from the placed spectra to the localized gaps
+/// (D. Tabb, 1.23.2: where the spectra of a small cell went).
+function Funnel({ path, f }: { path: string; f: SurveyFunnel }): JSX.Element {
+  const steps: { label: string; n: number; title: string }[] = [
+    { label: 'Placed', n: f.placed, title: `MS2 spectra placed on the database, of ${en(f.tagged)} whose tags reached placement` },
+    { label: 'Sampled', n: f.samples, title: `Placed spectra in the mass-shift table, each once at its best placement; ${plural(f.clamped, 'spectrum', 'spectra')} with a clamped flank left out` },
+    {
+      label: 'Gap inside the peptide',
+      n: f.region,
+      title: `Sampled spectra with residues between the tag and the peptide end, where the gap can sit: only these can be localized. ${en(f.exact)} placed exactly and ${en(f.terminal)} with the gap at the peptide end have no site to choose`
+    },
+    { label: 'Localized', n: f.fragment + f.sequence, title: `${en(f.fragment)} fragment-localized (the fragments chose the site, with at least the localization margin) and ${en(f.sequence)} sequence-constrained (a gap region of one residue); gaps under ${SHIFT_MIN_DA} Da included` },
+    { label: 'Ambiguous', n: f.ambiguous, title: 'Some site-determining evidence, below the localization margin' },
+    { label: 'Unlocalized (tie)', n: f.unlocalized, title: 'No fragment tells the candidate sites apart; the Unlocalized column counts these and the ambiguous ones together' }
+  ]
+  return (
+    <section className="survey-funnel" aria-label="Survey accounting">
+      <p className="hint">
+        From placed spectra to sites, as the survey counts them (<span className="mono">{baseName(path)}</span>):
+      </p>
+      <dl className="headline stats">
+        {steps.map((s) => (
+          <div className="stat" key={s.label} title={s.title}>
+            <dt>{s.label}</dt>
+            <dd>{en(s.n)}</dd>
+          </div>
+        ))}
+      </dl>
+      {/* The breakdowns of the tooltips, in words: hover alone leaves out the keyboard (review of #382). */}
+      <p className="hint" data-testid="funnel-detail">
+        Tags of {plural(f.tagged, 'spectrum', 'spectra')} reached placement. Not sampled: {en(f.clamped)} with a clamped flank. No site to choose: {en(f.exact)} placed exactly, {en(f.terminal)} with the gap at the
+        peptide end. Localized: {en(f.fragment)} by the fragments, {en(f.sequence)} by a one-residue region.
+      </p>
+    </section>
+  )
+}
 
 export interface ResidueMatrixProps {
   t: DeltaTable
@@ -65,6 +126,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
   const [minLoc, setMinLoc] = useSticky(t, 'matrixMin', '1')
   const [hideEmpty, setHideEmpty] = useSticky(t, 'matrixHideEmpty', true)
   const [byResidue, setByResidue] = useSticky(t, 'matrixByResidue', false)
+  const [byFamily, setByFamily] = useSticky(t, 'matrixByFamily', false)
   // Kept with the table shown, as its filters are: a tab switch keeps the pool.
   const [pool, setPool] = useSticky<Pool | null>(t, 'matrixPool', null)
   const [reading, setReading] = useState<{ done: number; of: number } | null>(null)
@@ -77,9 +139,17 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
   }, [])
   const mode: TerminalMode = byResidue ? 'residue' : 'terminus'
   const own = useMemo(() => sourceOf(t), [t])
+  const funnel = useFunnel(t)
+  // The CLI's family column (1.21.6): offered when a table shown has
+  // families (pooled, a table without the column joins them by mass).
+  const hasFamily = useMemo(() => [own, ...(pool?.tables.map((x) => x.source) ?? [])].some((src) => !!src && src.rows.some((r) => r.family !== '')), [own, pool])
+  const families = byFamily && hasFamily
   const tol = useMemo(() => (pool ? poolTolerance([pool.own, ...pool.tables.map((x) => x.group)]) : null), [pool])
   // One table: its own rows (tolerance 0 merges nothing); pooled: merged by mass.
-  const m = useMemo(() => (own ? poolTables([own, ...(pool?.tables.map((x) => x.source) ?? [])], mode, tol ? tol.tolerance : 0) : null), [own, pool, mode, tol])
+  const m = useMemo(
+    () => (own ? poolTables([own, ...(pool?.tables.map((x) => x.source) ?? [])], mode, tol ? tol.tolerance : 0, SHIFT_MIN_DA, families) : null),
+    [own, pool, mode, tol, families]
+  )
   const pooled = !!pool && pool.tables.length > 0
   const nPooled = pooled ? pool.tables.length + 1 : 0
   useEffect(() => {
@@ -209,6 +279,28 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
   const loc = shown.reduce((n, r) => n + r.localized, 0)
   const unloc = shown.reduce((n, r) => n + r.unlocalized, 0)
   const spectra = shown.reduce((n, r) => n + r.spectra, 0)
+  // D. Tabb (1.23.2): the share of the rows shown (Localized at least 1)
+  // read as the run's. The run's share first, against every shifted
+  // spectrum; the rows shown after it; and why the survey's own count of
+  // localized gaps is higher (its unshifted placements, left out here).
+  const rowWord = (n: number): string => (families ? plural(n, 'row') : `${en(n)} mass ${n === 1 ? 'shift' : 'shifts'}`)
+  const whole = m.rows.length === 0 ? `No mass shift: every row has a gap under ${SHIFT_MIN_DA} Da.` : `${en(m.localized)} of ${en(m.spectra)} shifted spectra (${pctOf(m.localized, m.spectra)} %) are localized.`
+  const rowsShown = `${rowWord(ids.length)} with ${en(spectra)} spectra: ${en(loc)} localized (${pctOf(loc, spectra)} %), ${en(unloc)} unlocalized.`
+  const below =
+    m.unshiftedLocalized > 0 && m.rows.length === 0
+      ? ` The survey counts ${plural(m.unshiftedLocalized, 'localized spectrum', 'localized spectra')}, all with a gap under ${SHIFT_MIN_DA} Da (unshifted placements, left out).`
+      : m.unshiftedLocalized > 0
+        ? ` ${plural(m.unshiftedLocalized, 'more localized spectrum', 'more localized spectra')} with a gap under ${SHIFT_MIN_DA} Da ${m.unshiftedLocalized === 1 ? 'is' : 'are'} left out (unshifted placements), so the survey counts ${en(m.localized + m.unshiftedLocalized)} localized.`
+        : ''
+  // No shifted row at all: nothing a filter hides (review of #382).
+  const summary =
+    m.rows.length === 0
+      ? `${whole}${below}`
+      : ids.length === 0
+        ? `${whole} No ${families ? 'row' : 'mass shift'} has that many localized spectra.${below}`
+        : ids.length < m.rows.length
+          ? `${whole} Shown (Localized at least ${en(min)}): ${rowsShown}${below}`
+          : `${rowsShown}${below}`
 
   async function exportMatrix(): Promise<void> {
     setSaved(null)
@@ -276,6 +368,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
         {m.terminal && !byResidue && ' N-term and C-term hold the terminal-ambiguous sites (N-term|K: the N-terminus or the K side chain).'}{' '}
         {m.unshiftedRows > 0 &&
           `Rows with a gap under ${SHIFT_MIN_DA} Da (unshifted placements) are left out: their site is the residue the placement ends on, not a modification site. `}
+        {families && 'The rows of one family are one row: hover its gap for how many rows and which gaps. '}
         Candidates, not identifications.
       </p>
       <div className="dt-filters" role="group" aria-label="Matrix filters">
@@ -289,6 +382,11 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
         {m.terminal && (
           <label className="check" title="Count a terminal-ambiguous site (N-term|K) under its residue (K) instead of under N-term or C-term">
             <input type="checkbox" checked={byResidue} onChange={(e) => setByResidue(e.target.checked)} /> Terminal sites under their residue
+          </label>
+        )}
+        {hasFamily && (
+          <label className="check" title="One row per family of the Family column (n × one modification, its isotope variants included), whatever their gaps: one shift spread over several rows (oxidation over 15.98 to 16.03 Da) counts as one. Pooled tables merge by mass first, so a row of a table without the column joins the family at its mass. Rows without a family stay as they are">
+            <input type="checkbox" checked={byFamily} onChange={(e) => setByFamily(e.target.checked)} /> Pool rows by family
           </label>
         )}
         <button type="button" className="secondary small" disabled={ids.length === 0 || !!reading} onClick={() => void exportMatrix()}>
@@ -319,10 +417,9 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
           {pool.failed.length > FAILED_SHOWN && `; and ${plural(pool.failed.length - FAILED_SHOWN, 'more file')}`}.
         </p>
       )}
+      {funnel && !pooled && <Funnel path={funnel.path} f={funnel.f} />}
       <p className="report-sum" aria-live="polite">
-        {ids.length === 0
-          ? 'No mass shift has that many localized spectra.'
-          : `${en(ids.length)} mass ${ids.length === 1 ? 'shift' : 'shifts'} with ${en(spectra)} spectra: ${en(loc)} localized (${spectra > 0 ? Math.round((100 * loc) / spectra) : 0} %), ${en(unloc)} unlocalized.`}
+        {summary}
       </p>
       {m.mismatched.length > 0 && (
         <p className="warn" role="status">
@@ -340,7 +437,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
         columns={cols}
         ids={ids}
         total={m.rows.length}
-        empty="No mass shift has that many localized spectra: lower Localized at least."
+        empty={m.rows.length === 0 ? `No mass shift: every row has a gap under ${SHIFT_MIN_DA} Da.` : 'No mass shift has that many localized spectra: lower Localized at least.'}
         sort={{ column: 'spectra', desc: true }}
         keep={t}
         onOrder={(o) => {

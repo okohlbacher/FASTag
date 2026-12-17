@@ -42,7 +42,8 @@ test('while a History Re-run goes, Setup shows what that run uses, not the form 
   await expect(busy).toContainText('FASTag is running: the form shows what the run uses.')
   const writing = busy.locator('section.block').filter({ hasText: 'Writing' }).locator('code')
   const changed = busy.locator('section.block').filter({ hasText: 'Changed from defaults' }).locator('li')
-  await expect(writing).toHaveText(['run01.tags.tsv'])
+  // The app adds -params_out to every run, so it writes the params.ini too.
+  await expect(writing).toHaveText(['run01.tags.tsv', 'run01.tags.params.ini'])
   // The form's words, not the flag (M6 of the 1.16.5 UI test).
   await expect(changed).toContainText(['Seed length: 5'])
   await pill(page).getByRole('button', { name: 'Cancel' }).click()

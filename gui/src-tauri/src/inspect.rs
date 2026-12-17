@@ -229,6 +229,19 @@ pub fn capabilities_of(r: &Resolved) -> Capabilities {
     }
 }
 
+/// Why a CLI mode failed, from its @p stderr: the last line that is not
+/// empty and not TOPP's timing epilogue ("FASTag took 0.00 s (wall), ...;
+/// Peak Memory Usage: 42 MB."), which FASTag prints after its own refusal
+/// (Dave's report, 2026-12-16: the probe of a .raw showed the timing line
+/// instead of the reason). At most 300 characters.
+pub(crate) fn failure_reason(stderr: &str) -> Option<String> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .rfind(|l| !l.is_empty() && !l.starts_with("FASTag took"))
+        .map(|l| l.chars().take(300).collect())
+}
+
 /// Probe @p input with the binary @p r, if @p options has -probe_input. The
 /// child is killed when @p cancel returns true (a newer probe superseded it).
 pub fn probe_with(
@@ -255,7 +268,7 @@ pub fn probe_with(
     cmd.args(&args);
     match run_bounded(cmd, timeout, PROBE_MAX_BYTES, cancel) {
         Ok(b) => {
-            let last = b.stderr.lines().map(str::trim).rfind(|l| !l.is_empty()).map(|l| l.chars().take(300).collect());
+            let last = failure_reason(&b.stderr);
             ProbeRun {
                 supported: true,
                 ok: !b.timed_out && !b.cancelled && b.code == Some(0),
@@ -523,8 +536,55 @@ mod tests {
             let d = dir("unreadable");
             let p = probe_with(&stub(), &opts(), d.join("gone.mzML").to_str().unwrap(), None, PROBE_TIMEOUT, &|| false);
             assert!(!p.ok && p.supported);
-            assert_eq!(p.code, Some(5));
-            assert!(p.reason.unwrap().contains("cannot read"));
+            // TOPP's own check, as the real CLI words it.
+            assert_eq!(p.code, Some(1));
+            assert!(p.reason.unwrap().starts_with("Error: File not found"));
+        }
+
+        /// FASTag's own refusals end with TOPP's timing line: the reason is
+        /// the line before it (Dave's report: the .raw red flag quoted
+        /// "FASTag took 0.00 s (wall), ...").
+        #[test]
+        fn a_refusal_gives_its_reason_not_the_timing_line() {
+            let d = dir("refusal");
+            let input = d.join("run01.mzML.bz2");
+            std::fs::write(&input, "").unwrap();
+            let why = "-probe_input: Input 'run01.mzML.bz2' is compressed; FASTag reads uncompressed input only. Decompress it first.";
+            std::fs::write(d.join("run01.mzML.bz2.stub"), format!("STUB_PROBE_FAIL=6\nSTUB_PROBE_ERROR=\"{why}\"\n")).unwrap();
+            let p = probe_with(&stub(), &opts(), input.to_str().unwrap(), None, PROBE_TIMEOUT, &|| false);
+            assert!(!p.ok && p.supported, "{p:?}");
+            assert_eq!(p.code, Some(6));
+            assert_eq!(p.reason.as_deref(), Some(why));
+            // The 1.23 vendor refusal, the same way.
+            let raw = d.join("run01.raw");
+            std::fs::write(&raw, "").unwrap();
+            std::fs::write(d.join("run01.raw.stub"), "STUB_PROBE_VENDOR=old\n").unwrap();
+            let p = probe_with(&stub(), &opts(), raw.to_str().unwrap(), None, PROBE_TIMEOUT, &|| false);
+            assert_eq!(p.code, Some(6));
+            assert_eq!(
+                p.reason.as_deref(),
+                Some("-probe_input does not read Thermo .raw files yet; tag the run directly with -in, or convert it to mzML first.")
+            );
+        }
+
+        /// 1.24: a vendor file the build reads is "not_probed", exit 0.
+        #[test]
+        fn a_vendor_file_is_not_probed_with_exit_0() {
+            let d = dir("vendor");
+            let raw = d.join("run01.RAW");
+            std::fs::write(&raw, "").unwrap();
+            let p = probe_with(&stub(), &opts(), raw.to_str().unwrap(), None, PROBE_TIMEOUT, &|| false);
+            assert!(p.ok && p.code == Some(0), "{p:?}");
+            assert!(p.stdout.contains(r#""status":"not_probed""#), "{}", p.stdout);
+        }
+
+        #[test]
+        fn the_reason_skips_the_timing_line_and_blank_lines() {
+            let err = "-probe_input does not read Thermo .raw files yet; tag the run directly with -in, or convert it to mzML first.\n\
+                       FASTag took 0.00 s (wall), 0.00 s (CPU), 0.00 s (system), 0.00 s (user); Peak Memory Usage: 42 MB.\n\n";
+            assert_eq!(failure_reason(err).as_deref(), Some(err.lines().next().unwrap()));
+            assert_eq!(failure_reason("FASTag took 0.00 s (wall)\n"), None);
+            assert_eq!(failure_reason("x".repeat(400).as_str()).map(|s| s.len()), Some(300));
         }
 
         #[test]

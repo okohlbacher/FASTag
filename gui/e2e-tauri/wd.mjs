@@ -140,7 +140,7 @@ export class Session {
       return await until(`the button "${name}"`, () => this.buttonNow(name), timeoutMs)
     } catch (e) {
       const have = await this.exec(
-        "return [...document.querySelectorAll('button')].map((b) => (b.disabled ? '(disabled) ' : '') + (b.getClientRects().length ? '' : '(hidden) ') + (b.textContent || '').replace(/\\s+/g, ' ').trim() + (b.getAttribute('aria-label') ? ` [${b.getAttribute('aria-label')}]` : ''))"
+        "return [...document.querySelectorAll('button')].map((b) => (b.disabled || b.getAttribute('aria-disabled') === 'true' ? '(disabled) ' : '') + (b.getClientRects().length ? '' : '(hidden) ') + (b.textContent || '').replace(/\\s+/g, ' ').trim() + (b.getAttribute('aria-label') ? ` [${b.getAttribute('aria-label')}]` : ''))"
       ).catch(() => [])
       throw new Error(`${e.message}; buttons on the page: ${JSON.stringify(have)}`)
     }
@@ -151,7 +151,7 @@ export class Session {
     const find = `const want = arguments[0];
       const norm = (s) => (s || '').replace(/\\s+/g, ' ').trim();
       for (const b of document.querySelectorAll('button')) {
-        if ((norm(b.textContent) === want || norm(b.getAttribute('aria-label')) === want) && !b.disabled && b.getClientRects().length > 0) return b;
+        if ((norm(b.textContent) === want || norm(b.getAttribute('aria-label')) === want) && !b.disabled && b.getAttribute('aria-disabled') !== 'true' && b.getClientRects().length > 0) return b;
       }
       return null`
     const el = await this.exec(find, name)

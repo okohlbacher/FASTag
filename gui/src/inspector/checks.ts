@@ -9,12 +9,12 @@
 // fix), warn (shown, Run unaffected), info.
 
 import type { ParamValue } from '../ParamField'
-import { inertBecause, isActive, PARAM_BY_NAME, reportOn, reconFastaFile, sentValues, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
+import { humanName, inertBecause, isActive, PARAM_BY_NAME, reportOn, reconFastaFile, sentValues, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
 import { value, type Report } from '../digestReport'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { familyOf, instrumentFromReports, instrumentText, presetFor, type Family } from './instrument'
 import { PROBE_FORMAT, type ProbeInstrument, type ProbeReport } from './probe'
-import type { DataStatus, TaxonomyStatus } from '../types'
+import type { DataStatus, FastaStats, TaxonomyStatus } from '../types'
 import { PRODUCT_OF } from '../setup/products'
 import { TAXONOMY_ASSET } from '../releaseAssets'
 
@@ -231,19 +231,90 @@ export function missingDataChecks(values: Record<string, ParamValue>, data: Data
   return checks
 }
 
+// ---- The database tags are placed on (D. Tabb, 2026-12-16) ----
+
+/// The floor -recon_min_length 0 derives from @p residues (FastaFilter.cpp
+/// autoMinFilterLen, both orientations): ceil(ln(40 R) / ln 14.7), 1 to 25.
+export function derivedFloor(residues: number): number {
+  if (residues <= 0) return 1
+  return Math.max(1, Math.min(25, Math.ceil(Math.log(40 * residues) / Math.log(14.7))))
+}
+
+/// The FASTA file a run with @p values places its tags on (FASTag.cpp:
+/// -recon_fasta, else -fasta) for the mass shifts, when the app counts it:
+/// not a shipped proteome or a .gz, and no hand-off (the shortlist says
+/// what its decoys do itself). '' when there is none.
+export function placementDb(values: Record<string, ParamValue>): string {
+  const on = (n: string): boolean => isActive(n, values) && !inertBecause(n, values)
+  if (!on('recon_out') || HANDOFF.some(on)) return ''
+  const recon = String(values['recon_fasta'] ?? '').trim()
+  if (SHIPPED_PROTEOMES.includes(recon)) return ''
+  const db = recon || String(values['fasta'] ?? '').trim()
+  return /\.(fasta|fa|faa)$/i.test(db) ? db : ''
+}
+
+/// The decoy affixes of @p values (-shortlist_decoy_affix, else its default).
+export function decoyAffixes(values: Record<string, ParamValue>): string[] {
+  const v = values['shortlist_decoy_affix']
+  const list = Array.isArray(v) ? v.map(String) : String(v ?? '').split(/[\s,]+/)
+  const given = list.map((a) => a.trim()).filter(Boolean)
+  if (given.length) return given
+  const d = PARAM_BY_NAME.get('shortlist_decoy_affix')?.default
+  return Array.isArray(d) ? d.map(String) : []
+}
+
+/// Before a run that places tags on @p db (placementDb): its decoys are
+/// placed like targets and raise the floor, and a large database raises it
+/// above 8. Warnings, never a block; the CLI logs the same (1.24).
+export function placementDbChecks(values: Record<string, ParamValue>, db: string, st: FastaStats): Check[] {
+  const name = db.slice(Math.max(db.lastIndexOf('/'), db.lastIndexOf('\\')) + 1)
+  const set = Number(String(values['recon_min_length'] ?? '0').trim()) || 0
+  const floor = derivedFloor(st.residues)
+  const out: Check[] = []
+  if (st.decoys > 0) {
+    const without = derivedFloor(st.residues - st.decoyResidues)
+    const how = st.affix ? ` (${st.affix.startsWith('_') && !st.affix.endsWith('_') ? 'suffix' : 'prefix'} ${st.affix})` : ''
+    out.push({
+      id: 'recon-decoys',
+      level: 'warn',
+      title: 'Decoys in the database tags are placed on',
+      detail:
+        `${name} holds ${st.decoys.toLocaleString('en-US')} decoy ${st.decoys === 1 ? 'entry' : 'entries'}${how}: tags are placed on them as on targets, in the mass shifts and the reports built on the placements. ` +
+        (floor === without
+          ? `Derived from the database size, the shortest placed tag is ${floor} residues, with or without them`
+          : `Derived from the database size, the shortest placed tag is ${floor} residues with the decoys and ${without} without them`) +
+        (set > 0 ? `; this run places from ${set} (${humanName('recon_min_length')})` : '') +
+        '. Give a target-only FASTA to place on targets alone.',
+      faq: 'faq-placement-db',
+      source: 'the database file'
+    })
+  }
+  if (set === 0 && floor > 8) {
+    out.push({
+      id: 'recon-floor',
+      level: 'warn',
+      title: `A large database: tags place from ${floor} residues`,
+      detail: `${name} holds ${st.residues.toLocaleString('en-US')} residues, so the shortest placed tag is derived as ${floor} residues (8 up to 54.5 million residues, 9 up to 801 million, 10 above): only tags of ${floor} or more residues place, and fewer spectra place than on a smaller database. ${humanName('recon_min_length')} sets the floor; a shorter one lets more tags place by chance.`,
+      faq: 'faq-placement-db',
+      source: 'the database file'
+    })
+  }
+  return out
+}
+
 /// ETD/ECD spectra are read as b/y ions, so their tags are unreliable:
 /// under the ion series by (the default), or
 /// under auto on an input without activation metadata (MGF and mzPeak are
 /// read as b/y). Under cz, or auto on mzML, the CLI reads them as c/z.
 export function electronReadAsBy(ionSeries: unknown, input: string): boolean {
   const s = String(ionSeries ?? '').trim() || 'by'
-  if (s === 'auto') return /\.(mgf|mzpeak)$/i.test(input.trim())
+  if (s === 'auto') return noActivationMeta(input)
   return s !== 'cz'
 }
 
-/// An input without activation per spectrum: MGF and mzPeak, read as b/y
-/// under Ion series auto, and without -ion_series_hybrid (mzML only).
-export const noActivationMeta = (input: string): boolean => /\.(mgf|mzpeak)$/i.test(input.trim())
+/// An input without activation per spectrum: MGF (also .mgf.gz) and mzPeak,
+/// read as b/y under Ion series auto, and without -ion_series_hybrid (mzML only).
+export const noActivationMeta = (input: string): boolean => /\.(mgf(\.gz)?|mzpeak)$/i.test(input.trim())
 
 /// Hybrid-activated spectra (EThcD, ETciD) are read as b/y alone: under by,
 /// under auto with Hybrid ion series by (the default) on mzML, and under
@@ -290,8 +361,34 @@ function etdAdvice(input: string, hybrid: boolean): string {
 }
 
 /// A probe that ended with the exit code of a file a run cannot read
-/// (useInspector whyFailed: "exit code 3: …").
-const UNREADABLE = /^exit code [1-6]\b/
+/// (useInspector whyFailed: "exit code 3: …"): 1 to 4 (TOPP's
+/// INPUT_FILE_NOT_FOUND, _NOT_READABLE, _CORRUPT, _EMPTY) and 6 (a format
+/// FASTag refuses: compressed, not a spectra file). Not 5
+/// (CANNOT_WRITE_OUTPUT_FILE: the probe could not write its own stdout,
+/// which says nothing of the file).
+const UNREADABLE = /^exit code [1-46]\b/
+
+/// A vendor input: a Thermo .raw file, a Bruker timsTOF .d folder or .d.zip.
+export const isVendorInput = (p: string): boolean => /\.(raw|d|d\.zip)[\\/]?$/i.test(p.trim())
+
+/// Why a vendor input was not checked before the run (Dave's report,
+/// 2026-12-16: the .raw red flag "could not read this file" was false; the
+/// run reads it).
+export const NOT_CHECKED_VENDOR =
+  'Not checked before the run: the input check does not read Thermo .raw / timsTOF files yet; the run reads them and the checks come from its reports afterwards.'
+
+/// FASTag 1.16.6 to 1.23 refused a vendor input in the probe with exit 6
+/// ("-probe_input does not read Thermo .raw files yet; tag the run directly
+/// with -in ..."); 1.24 says "not_probed" instead. The same meaning.
+const VENDOR_NOT_YET = /^exit code 6: -probe_input does not read (Thermo \.raw files|Bruker timsTOF runs)[^;]* yet\b/
+/// A build that cannot read the vendor input at all: exit 6, "this build
+/// cannot read ...". Built without the Thermo or Bruker reader, or (1.24,
+/// Thermo::readerMissing) a Thermo reader whose managed files
+/// (openms_thermo_bridge/managed) or .NET 8 runtime are not found, as in the
+/// Linux AppImage. The probe and a run stop with the same message.
+const CANNOT_READ_HERE = /^exit code 6: (?:[^:]*: )?this build cannot read\b/i
+/// The 1.24 message of a Thermo reader without its managed files or runtime.
+const THERMO_READER_MISSING = /\bmanaged files\b|\.NET 8\b/
 
 /// The checks before a run of @p input with @p values. @p probe: the probe's
 /// output, null when there is none (no -probe_input, or not run yet);
@@ -366,9 +463,29 @@ export function preStartChecks(o: {
 
   let notChecked: string | null = null
   if (!o.supported) notChecked = NOT_CHECKED_NO_PROBE
-  else if (o.probeError && UNREADABLE.test(o.probeError)) {
+  else if (probe?.status === 'not_probed')
+    // The run reads it; nothing holds Run (a vendor input, 1.24 contract).
+    notChecked =
+      isVendorInput(o.input) || !probe.notProbed
+        ? NOT_CHECKED_VENDOR
+        : `Not checked before the run: the input check did not read this file (${probe.notProbed}); the checks come from the run's reports afterwards.`
+  else if (o.probeError && VENDOR_NOT_YET.test(o.probeError)) notChecked = NOT_CHECKED_VENDOR
+  else if (o.probeError && CANNOT_READ_HERE.test(o.probeError)) {
+    const why = o.probeError.replace(/^exit code \d+: /, '')
+    checks.push({
+      id: 'vendor-unreadable',
+      level: 'flag',
+      title: 'This FASTag cannot read this file',
+      detail: THERMO_READER_MISSING.test(why)
+        ? `The input check says: ${why.replace(/\.$/, '')}. A run with this FASTag stops with the same error. Every FASTag download but the Linux AppImage carries the Thermo reader's files and a .NET runtime, so reinstalling FASTag restores them. Otherwise convert the run to mzML first (for example with msconvert or ThermoRawFileParser).`
+        : `The input check says: ${why.replace(/\.$/, '')}. A run with this FASTag stops with the same error. Convert the run to mzML first (for example with msconvert or ThermoRawFileParser), or use a FASTag download that reads it: every download but the Linux AppImage reads Thermo .raw, and every one reads timsTOF .d.`,
+      faq: 'faq-input',
+      source: 'the input check'
+    })
+    return { checks, detected: null, notChecked: null, pending: false }
+  } else if (o.probeError && UNREADABLE.test(o.probeError)) {
     // The probe reads the file as a run does and exits as a run would (1 to
-    // 6: not found, not readable, not a spectra file): a red flag, so Run
+    // 4 and 6: not found, not readable, not a spectra file): a red flag, so Run
     // waits for the fix or Run anyway (A-4 of the 1.16.5 UI test; the issue
     // review: a probe failure the run would not hit must not stop it).
     checks.push({

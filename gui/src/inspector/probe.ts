@@ -15,11 +15,25 @@
 //   - reads metadata only, writes no file, needs no -in or -out;
 //   - exit 0 whenever the file could be read, whatever it holds (raw DIA
 //     too: the probe never refuses); a file that cannot be read exits as a
-//     run would (3, 4 or 5) with the reason on stderr;
+//     run would (1 to 4, or 6 for a format it refuses) with the reason on
+//     stderr;
+//   - vendor input (1.24): a Thermo .raw or Bruker .d/.d.zip this build can
+//     read exits 0 with the probe record ("status":"not_probed", a
+//     "reason"), the fasta record with -fasta, and end: every check is
+//     "not checked", and nothing holds Run. One that is no such run by its
+//     layout (no Thermo RAW header, no analysis.tdf: a Waters .raw folder,
+//     an Agilent .d) exits 3 with the reason. A build that cannot read the
+//     format exits 6, stderr starting "this build cannot read": built
+//     without the reader, or a Thermo reader whose managed files or .NET 8
+//     runtime are not found (the run stops with the same message); the app
+//     shows a red flag with it;
 //   - stdout holds JSON lines only, one object per line, each with a
 //     "record" key. The first is {"record":"probe","format":1,...}, the last
 //     {"record":"end"}. Records:
-//       probe        format, version, input, file_format (mzML|mzPeak|MGF)
+//       probe        format, version, input, file_format (mzML|mzPeak|MGF;
+//                    Thermo RAW|Bruker TDF when not probed), compression
+//                    ("gzip" for .mzML.gz/.mgf.gz, 1.24), status and reason
+//                    (vendor input only)
 //       instrument   name, model (CV names or null), ms2_analyzer (the CV
 //                    name of the mass analyzer of the instrument
 //                    configuration most MS2 spectra reference, or null),
@@ -31,11 +45,15 @@
 //                    ms2_filter_itms, ms2_filter_ftms (1.16.4: of the
 //                    probed MS2, those whose Thermo filter string names
 //                    ITMS / FTMS; absent from older probes)
-//       spectra      ms1, ms2 (whole file), ms2_probed, ms2_centroid,
-//                    ms2_profile, ms2_type_unknown (of the probed MS2)
+//       spectra      ms1, ms2 (whole file; null when a .gz probe stopped
+//                    early, 1.24), ms2_probed, ms2_centroid, ms2_profile,
+//                    ms2_type_unknown (of the probed MS2); whole_file
+//                    (false) and spectra_read only when it stopped early
 //       activation   of, collisional, electron, hybrid, unknown (of the
 //                    probed MS2; the classes of the RunMeta activation rows)
 //       index        state: ok | stale | absent | not_applicable
+//                    (1.24: not_checked when a .gz probe stopped early; an
+//                    unknown state leaves the index check "not checked")
 //       acquisition  mode (Acquisition::modeName), why (the reason of the
 //                    "Acquisition check:" line), warn, refuse (true exactly
 //                    when -acquisition_check refuse would exit 11), windows,
@@ -98,8 +116,11 @@ export interface ProbeFasta {
 export interface ProbeReport {
   // ok: usable. newer: a format this GUI does not read. incomplete: no end
   // record (the probe was killed, or its output cut). unreadable: no probe
-  // record at all.
-  status: 'ok' | 'newer' | 'incomplete' | 'unreadable'
+  // record at all. not_probed (1.24): the CLI reads the file in a run but
+  // the probe does not (vendor input); notProbed says why.
+  status: 'ok' | 'newer' | 'incomplete' | 'unreadable' | 'not_probed'
+  // The CLI's reason for not_probed.
+  notProbed?: string
   format: number | null
   version: string | null
   input: string | null
@@ -125,6 +146,8 @@ const INDEX: readonly IndexState[] = ['ok', 'stale', 'absent', 'not_applicable']
 export function parseProbe(stdout: string): ProbeReport {
   const r: ProbeReport = { status: 'unreadable', format: null, version: null, input: null, fileFormat: null }
   let ended = false
+  // Any record may say "not_probed" (the contract names no record for it).
+  let notProbed: string | null = null
   for (const line of stdout.split(/\r?\n/)) {
     const t = line.trim()
     if (!t.startsWith('{')) continue
@@ -136,6 +159,7 @@ export function parseProbe(stdout: string): ProbeReport {
     } catch {
       continue
     }
+    if (o.status === 'not_probed') notProbed = str(o, 'reason') ?? ''
     switch (o.record) {
       case 'probe':
         r.format = int(o, 'format')
@@ -202,6 +226,7 @@ export function parseProbe(stdout: string): ProbeReport {
         break
     }
   }
+  if (notProbed != null) return { ...r, status: 'not_probed', notProbed }
   if (r.format == null) return { ...r, status: 'unreadable' }
   if (r.format > PROBE_FORMAT) return { ...r, status: 'newer' }
   return { ...r, status: ended ? 'ok' : 'incomplete' }

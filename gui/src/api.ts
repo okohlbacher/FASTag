@@ -5,11 +5,13 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { open, save } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { DIASPEXTRACT_RELEASES } from './releaseAssets'
 import type {
   PathStatus,
   BinaryInfo,
   CliOptions,
   ProbeRun,
+  FastaStats,
   BrowserEvent,
   Cleanup,
   ExportEvent,
@@ -43,8 +45,11 @@ import type { FeedbackPlatform, FeedbackSaved, FeedbackSummary, FeedbackExported
 
 // The spectra the CLI reads as -in (its input-format check is by extension):
 // mzML, mzPeak, MGF and the vendor input of the bundled CLI, Thermo .raw and
-// a timsTOF .d.zip (a .d folder is dropped, or added with its folder).
-export const SPECTRA = [{ name: 'Spectra', extensions: ['mzML', 'mzml', 'mzpeak', 'mzPeak', 'mgf', 'MGF', 'raw', 'RAW', 'zip'] }]
+// a timsTOF .d.zip (a .d folder is dropped, or added with its folder); .gz
+// for a gzip-compressed mzML or MGF (1.24). A dialog filters by the last
+// extension, so another .zip or .gz is refused after the pick
+// (app/paths.ts notSpectraInput).
+export const SPECTRA = [{ name: 'Spectra', extensions: ['mzML', 'mzml', 'mzpeak', 'mzPeak', 'mgf', 'MGF', 'raw', 'RAW', 'zip', 'gz', 'GZ'] }]
 
 // A parameter's declared formats as a dialog filter; none means no filter
 // (a .taxdb, the taxonomy dumps), not the spectra one.
@@ -80,6 +85,7 @@ const api: FastagApi = {
   probe: () => invoke<BinaryInfo>('probe'),
   cliCapabilities: () => invoke<CliOptions>('cli_capabilities'),
   probeInput: (input: string, fasta?: string | null) => invoke<ProbeRun>('probe_input', { input, fasta: fasta || null }),
+  fastaStats: (path: string, affixes: string[]) => invoke<FastaStats>('fasta_stats', { path, affixes }),
 
   // Native dialogs live in the frontend via the dialog plugin; the backend only
   // ever receives already-chosen paths.
@@ -108,7 +114,7 @@ const api: FastagApi = {
     const r = await open({ directory: true, multiple: false })
     return typeof r === 'string' ? r : null
   },
-  folderSpectra: (dir: string) => invoke<string[]>('folder_spectra_list', { dir }),
+  folderSpectra: (dir: string) => invoke<{ spectra: string[]; compressed: string[] }>('folder_spectra_list', { dir }),
   writeSummary: (dest: string, text: string, protect?: string[]) => invoke<void>('summary_write', { dest, text, protect: protect ?? null }),
   pickSdrf: () => openOne([{ name: 'SDRF (TSV)', extensions: ['tsv', 'txt', 'sdrf'] }]),
   // sdrf_read answers with the raw bytes (an ArrayBuffer, not JSON).
@@ -204,6 +210,12 @@ const api: FastagApi = {
     const id = Number(taxid)
     if (!Number.isInteger(id) || id <= 0) return false
     await openUrl(`https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?id=${id}`)
+    return true
+  },
+
+  // A fixed URL (releaseAssets.ts), the only other one the opener allows.
+  openDiaspextract: async () => {
+    await openUrl(DIASPEXTRACT_RELEASES)
     return true
   },
 
