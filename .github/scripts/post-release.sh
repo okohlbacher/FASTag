@@ -32,7 +32,13 @@
 #   pending) younger than 7 days, or a history that cannot be read -> skip
 #   (SWH answered every save with HTTP 400 and an empty body from 2026-12-04
 #   on, after about 8 saves in 5 days). Otherwise POST one. Never fails. Also
-#   says whether the swh:1:rel id resolves yet.
+#   says whether the swh:1:rel id resolves yet. Every SWH request sends
+#   Accept: application/json (SWH's bot filter lets API clients through by
+#   it), a User-Agent naming this repository and, when SWH_TOKEN (optional, an
+#   SWH bearer token) is set, Authorization: Bearer (from a header file, never
+#   on the command line). A refusal is reported with its HTTP code and the
+#   first words of its body: since 2026-12-15 SWH answers GitHub-hosted
+#   runners HTTP 403 on every read, the save list and release lookups alike.
 #
 # Needs gh, jq, curl, python3, base64; GITHUB_REPOSITORY, GH_TOKEN; RESULTS (a dir).
 set -uo pipefail
@@ -196,14 +202,27 @@ pages)
 
 swh)
   # Never fails: the archive's queue or refusal must not fail a release.
+  # The headers from a file: the token never shows in the process list or the log.
+  { echo "Accept: application/json"; echo "User-Agent: FASTag-post-release (+https://github.com/$R)"
+    if [ -n "${SWH_TOKEN:-}" ]; then echo "Authorization: Bearer $SWH_TOKEN"; fi; } > "$T/swh.h"
+  swh_curl() { "$CURL" -sS -H "@$T/swh.h" "$@"; }
+  snippet() {  # FILE: the first words of a response body, one line, without markup
+    python3 -c 'import html, re, sys
+t = open(sys.argv[1], errors="replace").read(20000)
+t = html.unescape(re.sub(r"<[^>]*>", " ", re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", t)))
+print(" ".join(t.split())[:160])' "$1" 2> /dev/null
+  }
   ref=$(api "repos/$R/git/ref/tags/$TAG" .object.sha 2> /dev/null) || ref=""
   res=""
   if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
-    code=$("$CURL" -s -o /dev/null -w '%{http_code}' --max-time 30 "$SWH/release/$ref/") || code=000
+    code=$(swh_curl -o /dev/null -w '%{http_code}' --max-time 30 "$SWH/release/$ref/" 2> /dev/null) || code=000
     case "$code" in 200) res="swh:1:rel:${ref:0:12}… resolves" ;; 404) res="swh:1:rel:${ref:0:12}… does not resolve yet (after the next visit)" ;; *) res="swh:1:rel lookup: HTTP $code" ;; esac
   fi
-  if ! "$CURL" -fsS --max-time 60 "$SWH/origin/save/git/url/$ORIGIN" > "$T/list.json" 2> "$T/e"; then
-    result swh skip "cannot read the save requests ($(tail -1 "$T/e")): no save requested; $res"; exit 0
+  code=$(swh_curl -o "$T/list.json" -w '%{http_code}' --max-time 60 "$SWH/origin/save/git/url/$ORIGIN" 2> "$T/e") || code=000
+  if [ "$code" != 200 ]; then
+    if [ "$code" = 000 ]; then why=$(tail -1 "$T/e"); why=${why:-no answer}; else why="HTTP $code"; b=$(snippet "$T/list.json"); [ -n "$b" ] && why="$why: $b"; fi
+    hint=""; [ "$code" = 403 ] && hint=" (SWH refuses this runner, reads included; doc/CI.md, post-release)"
+    result swh skip "cannot read the save requests ($why)$hint: no save requested; $res"; exit 0
   fi
   # Any request in the last 7 days (accepted, rejected or pending) counts;
   # a history that cannot be read means no save.
@@ -229,11 +248,11 @@ PY
     post*) echo "${why#post }" ;;
     *) result swh skip "${why#skip }; $res"; exit 0 ;;
   esac
-  code=$("$CURL" -s -o "$T/save.json" -w '%{http_code}' --max-time 60 -X POST "$SWH/origin/save/git/url/$ORIGIN") || code=000
+  code=$(swh_curl -o "$T/save.json" -w '%{http_code}' --max-time 60 -X POST "$SWH/origin/save/git/url/$ORIGIN" 2> /dev/null) || code=000
   if [ "$code" = 200 ]; then
     result swh ok "save requested: $(jq -r '"\(.save_request_status) \(.save_task_status)"' "$T/save.json" 2> /dev/null); $res"
   else
-    result swh skip "save request refused: HTTP $code $(head -c 200 "$T/save.json" 2> /dev/null) (not a failure); $res"
+    result swh skip "save request refused: HTTP $code $(snippet "$T/save.json") (not a failure); $res"
   fi
   ;;
 

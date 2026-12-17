@@ -494,6 +494,13 @@ fast reader cannot understand at all still falls back to loading the whole run
 into memory, with its own warning. `-out_spectra` runs need run-level metadata
 and read it up front instead.
 
+**A userParam name with a non-ASCII character** (`Column temperature (°C)`, say)
+makes the OpenMS FASTag builds against (since 1.22.0, OpenMS/OpenMS#11046)
+refuse the whole file. FASTag's own reader accepts it, so only a run that reads
+the file through OpenMS stops: with `-out_spectra`, exit 3 with OpenMS's message
+and a line saying to run again without `-out_spectra`. To write the spectra as
+well, replace those characters in the file first.
+
 **Param groups and index offsets.** Spectrum, scan, precursor and selected-ion
 parameters given through `referenceableParamGroupRef`s are read as OpenMS's
 `MzMLFile` reads them; SCIEX MS Data Converter keeps the MS level and the scan
@@ -1351,7 +1358,7 @@ reported tag on the database.
 |---|---|
 | `spectrum` | native ID, as in the tag TSV |
 | `tag` | the tag, as in the tag TSV |
-| `protein` | accession line of the database entry (tabs and line breaks replaced by spaces) |
+| `protein` | identifier of the database entry: the first word of its FASTA header (tabs replaced by spaces) |
 | `peptide` | the tryptic window the tag lies in, in the database's spelling |
 | `pos` | 0-based index in `peptide` where the tag starts |
 | `reversed` | 1 when the tag matched read C to N (a b-ion reading), else 0 |
@@ -1361,7 +1368,7 @@ reported tag on the database.
 | `delta_interp` | `mod:Name@X`, `sub:X->Y` or `?`; empty when exact. A modification is judged at the fragment tolerance in ppm of the flank the gap is on, a substitution at 5 ppm of that flank |
 | `loc_site`, `loc_score`, `loc_ties` | only with `-recon_localize`: best site (residue + 1-based protein position), its b/y ion matches, sites sharing that score; empty when not localized |
 | `loc_evidence`, `loc_sites` | only with `-recon_loc_detail`: the best site's lead over the best other site of the region in b/y ion matches (the site-determining evidence; 0 on a tie or when the region is one residue), and every site sharing `loc_score` (residue + 1-based protein position, `;`-separated, `loc_site` first); empty when not localized. With `-recon_loc_neutral_loss` a phosphorylation gap's counts include its H3PO4-loss ions |
-| `pep_start` | only with `-recon_loc_detail` (after `loc_sites`, every row): 1-based position of the peptide's first residue in the protein; `loc_site` less `pep_start` is the site's 0-based index in `peptide`, the scale of `pos` and `region` |
+| `pep_start` | only with `-recon_loc_detail` (after `loc_sites`, every row): 1-based position of the peptide's first residue in the protein; `loc_site` less `pep_start` is the site's 0-based index in `peptide`, the scale of `pos` and `region`. Like `loc_site` it counts the protein's letters only (a `*` or other non-letter in the FASTA sequence is skipped). A peptide that lies in several proteins, or twice in one, gives one row per occurrence, each with that occurrence's `protein`, `peptide` spelling (I/L as in that protein) and `pep_start` |
 
 **`-delta_out`**: one row per mass-gap peak, in increasing `delta`.
 

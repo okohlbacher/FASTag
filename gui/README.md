@@ -953,3 +953,20 @@ as a volume named "usr" in the file chooser, and gvfs locations (network
 shares) are not offered there. Neither the AppImage nor the tarball installs
 a launcher entry; only the `.deb` does (`FASTag.desktop`, with the icon). The
 `.deb` and the tarball run natively on Wayland and follow dark mode.
+
+The Linux Edit menu (`src-tauri/src/menu.rs`, checked on Ubuntu 24.04 arm64,
+GNOME 46, WebKitGTK 2.52.6, Wayland and X11, 2026-12-16): Undo, Redo, Cut,
+Copy, Paste and Select All are items of the app that run WebKitGTK's editing
+commands on the window. Each shows its shortcut, but none is a window
+accelerator: GTK would run it before the page sees the key, and parts of the
+page use these keys themselves (the Results table's Ctrl+C copies the row,
+the Feedback mark-up editor's Ctrl+Z undoes a shape; `src/shell/webviewKeys.json`
+lists them, and a test checks the menus against it). Ctrl+X, C, V and A are
+WebKitGTK's own. WebKitGTK leaves Ctrl+Z and Ctrl+Shift+Z unbound, so the
+page runs undo and redo for them in a text field (`src/shell/fieldUndo.ts`);
+elsewhere the key stays with the part of the page that has it.
+A WebKitGTK limit seen on Wayland only (in a bare WebKitGTK view too; not
+seen under X11; the AppImage was not tested): in a text area that holds more
+than one line after a Paste (Fixed modifications, the Feedback form), a Cut
+right after the Paste removes the text but leaves the clipboard empty; once
+anything is typed after the Paste, Cut works. Copy is not affected.

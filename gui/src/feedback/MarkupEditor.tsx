@@ -10,7 +10,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react'
 import { displayToImage } from './redact'
-import { PALETTE, TYPE_LABEL, bbox, commit, drawShapes, flatten, history, moveBy, nextNumber, normalize, redo, setField, undo, type History, type Shape } from './shapes'
+import { PALETTE, TYPE_LABEL, bbox, commit, drawShapes, flatten, history, historyKey, moveBy, nextNumber, normalize, redo, setField, undo, type History, type Shape } from './shapes'
 import type { ShapeType } from './types'
 
 export interface MarkupResult {
@@ -171,14 +171,11 @@ export default function MarkupEditor({ image, numberBase, onDone, onCancel }: Pr
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>): void {
     const t = e.target as HTMLElement
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
-    const mod = e.metaKey || e.ctrlKey
-    if (mod && e.key.toLowerCase() === 'z') {
+    const h = historyKey(e)
+    if (h) {
       e.preventDefault()
-      e.stopPropagation()
-      setHist((h) => (e.shiftKey ? redo(h) : undo(h)))
-    } else if (mod && e.key.toLowerCase() === 'y') {
-      e.preventDefault()
-      setHist(redo)
+      if (e.key.toLowerCase() === 'z') e.stopPropagation()
+      setHist(h === 'undo' ? undo : redo)
     } else if ((e.key === 'Delete' || e.key === 'Backspace') && selected != null) {
       e.preventDefault()
       remove(selected)
