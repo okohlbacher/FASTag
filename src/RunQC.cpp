@@ -579,6 +579,22 @@ namespace FASTag::RunQC
     return ev;
   }
 
+  CleavageEvidence cleavageEvidence(const Digest::TerminusCounter& tc, const Digest::DigestSettings& s)
+  {
+    CleavageEvidence ev;
+    ev.counted = true;
+    ev.tags = tc.tags;
+    ev.ends = tc.tot();
+    const Digest::DigestSettings rs = Digest::reportSettings(s, tc);  // the -digest_out no-call rule
+    ev.low_resolution = rs.low_resolution;
+    ev.da_tagged = rs.da_tagged;
+    // The K and R keys (labelled K and Arg10 included), as Digest::krShare() sums them.
+    const auto& keys = Digest::residueKeys();
+    for (int k = 0; k < Digest::NUM_KEYS; ++k)
+      if (keys[k].name[0] == 'K' || keys[k].name[0] == 'R') ev.kr_ends += tc.res(k);
+    return ev;
+  }
+
   KitDecision decideKit(const ReporterCall& call, const ReporterTable& table, const LabelEvidence& ev)
   {
     KitDecision d;
@@ -1931,6 +1947,26 @@ namespace FASTag::RunQC
       for (std::size_t k = 1; k < ms1_rt.size(); ++k) gaps.push_back(ms1_rt[k] - ms1_rt[k - 1]);  // input order
       row("cycle_time_median_ms1", !gaps.empty(), median(gaps), gaps.size(),
           "The median time between consecutive MS1 (s; MS:4000192)", subsampled ? SUB : "fewer than two MS1 with a time");
+    }
+
+    // ---- tag-end K/R share (qc_version 6): TSV only, no PSI-MS term yet (never an ID-based one) ----
+    // It follows the run-level rows; the optional PSM estimate rows come after it.
+    {
+      const CleavageEvidence& ce = cleavage_ev_;
+      const std::string what =
+          "The share of the tag ends matching a residue that are K or R (labelled K and Arg10 included; tags ungapped "
+          "with E <= 1; the -digest_out share.kr, to four decimals)";
+      std::string why;
+      if (!ce.counted) why = "no tag ends were counted";
+      else if (ce.da_tagged)
+        why = "most tags come from MS2 tagged at a Da tolerance (ion-trap MS2 are, unless -uniform_tolerance is given), "
+              "so the 0.008 Da residue windows do not hold";
+      else if (ce.low_resolution) why = "the fragment tolerance is in Da, so the 0.008 Da residue windows do not hold";
+      else if (ce.ends == 0) why = "no tag end matches a residue";
+      if (why.empty())
+        r.push_back({sec, "tag_end_kr_share", share(ce.kr_ends, ce.ends), num(ce.ends),
+                     what + ": a tag-based cleavage specificity (about 0.11 when the ends fall on random residues)."});
+      else r.push_back({sec, "tag_end_kr_share", "n/a", ce.counted ? num(ce.ends) : "-", what + " is not given: " + why + "."});
     }
 
     // ---- PSM estimate (-qc_psm_estimate only; these rows are optional, so qc_version does not count them) ----

@@ -39,6 +39,8 @@ namespace
   double g_t_probe = 0, g_t_tables = 0; ///< tolerance probe, null tables
   /// When main_() finished a file run; what follows it is teardown.
   std::chrono::steady_clock::time_point g_t_main_end;
+  /// The mzPeak input read by index, once run_() is done with it: kept to the end of the process (see run_()).
+  FASTag::MzPeakInput* g_mzpeak_kept_to_exit = nullptr;
   /// 1.24.x: a gzip mzML is not read while its index pass runs (the run is read again after one that was).
   std::atomic<bool> g_gz_live_off{false};
   /// 1.24.x: the run read live did not read what the reader of the complete file reads: main() reads it again.
@@ -58,6 +60,28 @@ namespace
   /// Thrown by the tagging loop at the first MS2 with an ion mobility per
   /// peak when -out_spectra is mzPeak, which cannot store it.
   struct IonMobilityRefused {};
+
+  /// FASTAG_INDEX_PART_LIMIT=<n>: the most text characters one part of a
+  /// ProteomeIndex holds. For tests only: it splits a small database the way
+  /// one above 4 GiB is split. Unset, empty or not a positive number: the
+  /// 4 GiB part limit.
+  uint64_t indexPartLimit_()
+  {
+    const char* v = std::getenv("FASTAG_INDEX_PART_LIMIT");
+    if (!v || !*v) return FASTag::ProteomeIndexPart::TEXT_LIMIT;
+    char* end = nullptr;
+    const unsigned long long n = std::strtoull(v, &end, 10);
+    return (end && *end == 0 && n > 0) ? static_cast<uint64_t>(n) : FASTag::ProteomeIndexPart::TEXT_LIMIT;
+  }
+
+  /// Is @p what OpenMS's refusal of a non-ASCII userParam name
+  /// (Exception::InvalidMetaValueName, OpenMS/OpenMS#11046)? XMLFile::parse
+  /// passes it on as a ParseError, so only its text tells it apart.
+  bool isNonAsciiMetaName_(const char* what)
+  {
+    return std::string_view(what).find("Meta value names must not contain non-ASCII characters") !=
+           std::string_view::npos;
+  }
 
   /// -fasta_proteins writes a protein as its identifier only: warn once per
   /// database (@p what) whose entries repeat an identifier, since a hit in
@@ -1679,7 +1703,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
                        << shipped_alt << "." << std::endl;
       return INPUT_FILE_CORRUPT;
     }
-    pindex.build(rentries, fixed_deltas, iso_tol);
+    pindex.build(rentries, fixed_deltas, iso_tol, indexPartLimit_());
     if (handoff_on)
     {
       // Decoys by accession, per entry; duplicates by identifier and
@@ -1771,8 +1795,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       id_fixed = ModifiedPeptideGenerator::getModifications(id_params.fixed_modifications);
     }
     OPENMS_LOG_INFO << "Recon index: " << pindex.proteinCount() << " proteins, "
-                    << pindex.residueCount() << " residues, "
-                    << pindex.collapseRuleCount() << " isobaric rules; min tag length "
+                    << pindex.residueCount() << " residues"
+                    << (pindex.partCount() > 1 ? " in " + std::to_string(pindex.partCount()) + " parts" : std::string())
+                    << ", " << pindex.collapseRuleCount() << " isobaric rules; min tag length "
                     << rmin
                     << (recon_min_length == 0 ? " (derived)"
                         : preset_.count("recon_min_length") ? " (preset " + getStringOption_("preset") + ")"
@@ -1849,7 +1874,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         // ---- 1.12 A: tag-end counting readers ----
         || handoff_on  // #5 protease check
         // ---- 1.12 D: tag-end counting readers ----
-        // -qc_out (qc_version 3): the label mass decides the isobaric kit.
+        // -qc_out (qc_version 3): the label mass decides the isobaric kit; (6) the tag-end K/R share.
         || !getStringOption_("qc_out").empty()
         ;
   };
@@ -2528,7 +2553,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
                       << entrap.indexedKeys() << " keys" << std::endl;
       if (fasta_proteins > 0)
       {
-        db_entrap_index.build(eentries, fixed_deltas, iso_tol);
+        db_entrap_index.build(eentries, fixed_deltas, iso_tol, indexPartLimit_());
         warnRepeatedIdentifiers_(eentries, "-entrapment_fasta");
         const std::vector<std::string> affixes = FASTag::Shortlist::defaultDecoyAffixes();
         for (const auto& e : eentries)
@@ -2546,7 +2571,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         db_index = &pindex;
       else
       {
-        db_index_own.build(entries, fixed_deltas, iso_tol);
+        db_index_own.build(entries, fixed_deltas, iso_tol, indexPartLimit_());
         db_index = &db_index_own;
       }
       warnRepeatedIdentifiers_(entries, "-fasta");
@@ -2852,6 +2877,27 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // up to 9.3 % longer. FASTAG_MZPEAK_PATH=stream|random forces a path.
   constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index
   std::unique_ptr<FASTag::MzPeakInput> mzs;
+  // The reader by index is not destroyed when run_() returns: it is kept to the end of the process, which follows at
+  // once (main_() returns, main() commits the outputs and returns; main() runs the tool again only after a gzip mzML
+  // read live, never after mzPeak input). Destroying it frees its metadata map, the readers of every thread and the
+  // decoded row groups, block by block on one thread, after every output was written and before main() commits them.
+  // FASTAG_TIMING teardown on kim (2026-12-16, 1.23.2's source, medians at 16-128 threads): 0.65-1.15 s on PXD047793
+  // (3.1 M MS2 spectra) and 0.07-0.08 s on PXD064064 (166,697 spectra), against 0.02-0.04 s on PXD064064's mzML. The
+  // system takes the memory back when the process ends. Nothing in main() uses the reader.
+  // Only the reader by index, and only when its archive has a spectrum. The stream is destroyed as before: its
+  // destructor joins its reader thread. OnDiscMzPeakExperiment::openFile() starts a read of the spectrum extras on a
+  // thread of its own (std::async) that can outlast the open, and the archive's shared state waits for it when it is
+  // destroyed. MzPeakRandomAccess's constructor then reads the metadata of the first spectra (up to 64): the first
+  // of them waits for that read and takes its result, even a failed one. So when the archive has a spectrum, that
+  // thread is done before run_() returns, and keeping the reader skips no wait.
+  struct KeepToExit
+  {
+    std::unique_ptr<FASTag::MzPeakInput>& in;
+    ~KeepToExit()
+    {
+      if (in && std::strcmp(in->name(), "random") == 0 && in->size() > 0) g_mzpeak_kept_to_exit = in.release();
+    }
+  } keep_mzs_to_exit{mzs};
   bool mzpeak_random = false;
   if (mzpeak_in)
   {
@@ -3265,28 +3311,63 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   std::unique_ptr<IMSExperimentRandomAccess> ondisc;
   std::shared_ptr<PeakMap> ondisc_meta;
   bool streaming = false;
-  if (!mzpeak_in && !mgf_in && !bruker_in && !vra && !fastmz)
+  // An mzML that FASTag's own reader does not read (under -out_spectra, or
+  // turned down above) is read by OpenMS: every spectrum's metadata, or the
+  // whole file without a usable index. Since OpenMS/OpenMS#11046 OpenMS
+  // refuses a file in which a userParam NAME holds a non-ASCII character (a
+  // ParseError, exit 3). Under -out_spectra the error is reported as TOPPBase
+  // reports it, then the way out: without -out_spectra FASTag's own reader
+  // reads the file. Any other ParseError, and this one where that advice
+  // would be wrong (no -out_spectra, or a file FASTag's reader turns down,
+  // e.g. a truncated one, which OpenMS reads again without -out_spectra),
+  // reaches TOPPBase unchanged.
+  try
   {
-    if (gz_in)
+    if (!mzpeak_in && !mgf_in && !bruker_in && !vra && !fastmz)
     {
-      auto od = std::make_unique<FASTag::Gzip::OnDiscMzML>();
-      if ((streaming = od->openFile(in, gz_index)))
+      if (gz_in)
       {
-        ondisc_meta = od->getMetaData();
-        ondisc = std::move(od);
-        say_gz(gz_streamed(std::string("an OnDiscMSExperiment equivalent (") +
-                           (out_spectra.empty() ? "FASTag's mzML reader cannot read it" : "-out_spectra") + ")"));
+        auto od = std::make_unique<FASTag::Gzip::OnDiscMzML>();
+        if ((streaming = od->openFile(in, gz_index)))
+        {
+          ondisc_meta = od->getMetaData();
+          ondisc = std::move(od);
+          say_gz(gz_streamed(std::string("an OnDiscMSExperiment equivalent (") +
+                             (out_spectra.empty() ? "FASTag's mzML reader cannot read it" : "-out_spectra") + ")"));
+        }
+      }
+      else
+      {
+        auto od = std::make_unique<OnDiscMSExperiment>();
+        if ((streaming = od->openFile(in)))
+        {
+          ondisc_meta = od->getMetaData();
+          ondisc = std::move(od);
+        }
       }
     }
-    else
+    if (!streaming && !mzpeak_in && !mgf_in && !bruker_in && !vra && !fastmz)
     {
-      auto od = std::make_unique<OnDiscMSExperiment>();
-      if ((streaming = od->openFile(in)))
-      {
-        ondisc_meta = od->getMetaData();
-        ondisc = std::move(od);
-      }
+      OPENMS_LOG_WARN << "'" << in << "' has no usable index; reading it entirely "
+                         "into memory. Run FileConverter to write an indexed mzML "
+                         "if the file is large." << std::endl;
+      FileHandler().loadExperiment(in, exp, {FileTypes::MZML});
+      // gzip: OpenMS's XML layer decompresses the file as it parses.
+      if (gz_in) say_gz("has no index OpenMS reads, so OpenMS loaded it whole, as it loads such a plain mzML.");
     }
+  }
+  catch (const Exception::ParseError& e)
+  {
+    if (out_spectra.empty() || !isNonAsciiMetaName_(e.what())) throw;
+    // The test a run without -out_spectra makes above (it never throws; a
+    // .mzML.gz is read through its gzip index, as there).
+    if (FASTag::IndexedMzMLReader own(in, gz_index); !own.ok() || !own.reportsSpectrumMetadata()) throw;
+    writeLogError_(std::string("Error: Unable to read file (") + e.what() + ")");
+    writeLogError_("-out_spectra reads the input through OpenMS, which refuses an mzML with a non-ASCII "
+                   "character in a userParam name. Run FASTag again without -out_spectra: it then reads "
+                   "the file with its own mzML reader, which accepts such names. To write the spectra as "
+                   "well, replace those characters in the userParam names first.");
+    return INPUT_FILE_CORRUPT;
   }
   // Spectrum i of an mzML input: the per-spectrum reader or the fully
   // loaded map. For the SERIAL callers only; the tagging loop gives each
@@ -3300,15 +3381,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
                                                 : FASTag::IndexedMzMLReader::ALL_FIELDS);
     return streaming ? ondisc->getSpectrum(i) : exp[i];
   };
-  if (!streaming && !mzpeak_in && !mgf_in && !bruker_in && !vra && !fastmz)
-  {
-    OPENMS_LOG_WARN << "'" << in << "' has no usable index; reading it entirely "
-                       "into memory. Run FileConverter to write an indexed mzML "
-                       "if the file is large." << std::endl;
-    FileHandler().loadExperiment(in, exp, {FileTypes::MZML});
-    // gzip: OpenMS's XML layer decompresses the file as it parses.
-    if (gz_in) say_gz("has no index OpenMS reads, so OpenMS loaded it whole, as it loads such a plain mzML.");
-  }
   size_t n_total = streaming ? ondisc->getNrSpectra() : exp.size();
   if (mzs) n_total = mzs->size();
   if (fastmz) n_total = fastmz->getNrSpectra();
@@ -5460,9 +5532,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
           ob.tol_da = survey_ppm ? survey_tol * chosen.pep_mass * 1e-6 : survey_tol;
           ob.precursor_flank = delta_sample.precursor_flank;
           ob.interp = chosen.delta_interp;
-          const uint32_t L = chosen.win_end - chosen.win_start;
-          const uint32_t pstart = chosen.win_start - static_cast<uint32_t>(chosen.start);
-          const uint32_t pend = pstart + pindex.proteinLength(chosen.protein_index);
+          const uint32_t L = static_cast<uint32_t>(chosen.win_end - chosen.win_start);  // a peptide window
+          const FASTag::ProteomeIndex::Pos pstart = chosen.win_start - chosen.start;
+          const FASTag::ProteomeIndex::Pos pend = pstart + pindex.proteinLength(chosen.protein_index);
           for (uint32_t k = 1; k <= 3; ++k)
           {
             if (delta_sample.gap_side == 'N' && chosen.win_start >= pstart + k)
@@ -6946,6 +7018,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       FD::TerminusCounter qc_tc(digest_settings.window);
       for (const PerThread& pt : per_thread) qc_tc.merge(pt.digest);
       qc->setLabelEvidence(FASTag::RunQC::labelEvidence(qc_tc, digest_settings));
+      // qc_version 6: the K/R share of the same tag ends (the -digest_out share.kr).
+      qc->setCleavageEvidence(FASTag::RunQC::cleavageEvidence(qc_tc, digest_settings));
     }
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
     t_step = step_("qc_label", t_step);

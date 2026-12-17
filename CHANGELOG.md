@@ -2,7 +2,76 @@
 
 ## Unreleased
 
+### Added
+
+- **Run QC qc_version 6: the tag-end K/R share in the TSV** (`-qc_out <name>.tsv`). The QC report gains a row:
+  after the run-level rows comes `tag_end_kr_share`, which needs no database: the share of the
+  tag ends matching a residue that are K or R (the `-digest_out` `share.kr` of the same run, with four decimals like
+  the other shares; n = those ends), a tag-based cleavage specificity: 0.89-0.97 on 22 tryptic PXD000561 runs, about
+  0.11 for ends at random residues; `n/a` on a Da fragment tolerance and when most tags come from MS2 tagged at a Da
+  tolerance (ion trap). The optional PSM estimate rows (`-qc_psm_calibration`) still come last, after it. No PSI-MS
+  term exists for the row, so the mzQC file holds the same metrics as before; its description names qc_version 6
+  and the new TSV-only row. The row is not an identification metric and was not tested against identification
+  rates. The earlier rows, the tags and every other output are unchanged; the GUI lists the row under Run QC, All
+  values, Tags. The identity gate (`tools/baseline_identity.sh`) accepts a qc_version 5 report against a 6 one with
+  or without the PSM estimate rows.
+
+### Changed
+
+- **-out_spectra and a non-ASCII userParam name: a hint.** Since 1.22.0 (OpenMS/OpenMS#11046), a run with
+  `-out_spectra` stops with exit code 3 on an mzML (or, read since 1.24.0, an `.mzML.gz`) in which a userParam name
+  holds a non-ASCII character (`Column temperature (°C)`, say): it reads the input through OpenMS, which refuses such
+  a file. OpenMS's message on the `Error: Unable to read file (...)` line is unchanged; a second line now says to run
+  FASTag again without `-out_spectra` (FASTag's own mzML reader accepts such names) or, to write the spectra as well,
+  to replace those characters first. The exit code (3) and the outputs (none) are as before. Unlike before, stdout
+  now ends with TOPPBase's `FASTag took ...` timing line, as it does after FASTag's other handled read errors (a `.d`
+  without analysis.tdf, say). Every other read error is reported exactly as before (stdout, stderr and exit code),
+  and so is this one where the advice would not help (a file FASTag's own reader turns down, e.g. a truncated one).
+  OpenMS keeps the rule (OpenMS/OpenMS#11073, closed 2026-12-09). Tested by `nonascii_userparam_cli_test` on a new
+  6-spectrum fixture; `bruker_cli_test` now also checks that a stored `.d.zip` whose text names diaTracer is still
+  called DDA (its bytes are not read as an mzML header, #322).
+
+- **mzPeak input read by index: the reader is kept to the end of the process.** It is no longer destroyed when the
+  run is done (its metadata map, the reader of every thread and the decoded row groups, freed block by block on one
+  thread after every output was written); the process ends right after the run and the system takes its memory back.
+  Streamed archives (up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) are unchanged. The tags and every
+  other output are byte-identical; the `FASTAG_TIMING` teardown line no longer includes the reader.
+
+- **Databases above 4 GiB of text are indexed in parts (F2).** The suffix-array index of `-recon_out`, the shortlist
+  outputs and `-fasta_proteins` refused a database whose text (each protein plus one separator, plus one) exceeded
+  4,294,967,295 characters, with "Unexpected internal error (the value '...' was used but is not valid; Database
+  exceeds the index's 4 GiB text limit.)" and exit 8. Real databases do: the target-decoy UniProt bacteria database of
+  2016 (6.79 billion characters) and KEGG's prokaryote genes of 2021 (7.68 billion). Such a database is now split into
+  parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit positions, and the
+  prefix masses continue one running sum across the parts, so every output is the one a single index over the whole
+  database would give, however it is split, as long as that single index would stay within its per-tag search budget
+  (`LOCATE_BUDGET`, 10,000 refinement steps; only a pathological set of collapse rules exhausts it, and then the parts
+  can find more occurrences). A database below the limit is one part, built and queried as before: its
+  outputs are byte-identical to 1.24.1. Memory grows with the database, 8.4 to 9.0 bytes per character at the peak in
+  the runs measured, the database as read included: on Linux (32 threads) the 6.79-billion-character database took 3
+  min 41 s and peaked at 60.8 GB (56.6 GiB), in two parts. Flank masses come from that running sum, which at 6.8
+  billion characters reaches about 7.5e11 Da: there double precision moves a flank mass by up to about 1 mDa (0.6 mDa
+  measured between the same decoy placements near the end and near the start of a database), as it already did, by
+  about half that, at the end of a 3.4-billion-character one. Only a single protein of more than 4 GiB is refused, now
+  naming the limit (exit 6). The membership filter of `-fasta` keeps its own limit (4 GB projected) and refuses such
+  databases first; give them as `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>` (characters per part) splits a small
+  database the same way, for tests.
+
+### Fixed
+
+- **GUI on Linux: Undo and Redo in text fields.** Ctrl+Z and Ctrl+Shift+Z did nothing in the text fields of the
+  Linux app, because WebKitGTK binds no key to undo and redo. They now undo and redo in a text field, and the Linux
+  Edit menu has Undo and Redo, as on macOS; they run WebKitGTK's own undo and redo. The Edit items show their
+  shortcuts but take no key from the window, so the Feedback mark-up editor keeps Ctrl+Z for its shapes and the
+  Results table keeps Ctrl+C for the row. macOS and Windows are unchanged.
+
 ### Documentation
+
+- **`-recon_out`: `protein` and `pep_start` described as written.** `protein` is the database entry's identifier,
+  the first word of its FASTA header (the README said "accession line"). `pep_start` (with `-recon_loc_detail`)
+  counts the protein's letters only, as `loc_site` does, so a `*` in a FASTA sequence is skipped; a peptide found in
+  several proteins, or twice in one, gives one row per occurrence with that occurrence's `protein`, `peptide`
+  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); the output is unchanged.
 
 - **Reference labels of PXD020401 and PXD003531.** PXD020401 was blocked with N-ethylmaleimide and then
   carbamidomethylated, so it is not a Carbamidomethyl case; PXD003531 is TiO2 phospho-enriched and C-poor, with

@@ -494,6 +494,13 @@ fast reader cannot understand at all still falls back to loading the whole run
 into memory, with its own warning. `-out_spectra` runs need run-level metadata
 and read it up front instead.
 
+**A userParam name with a non-ASCII character** (`Column temperature (°C)`, say)
+makes the OpenMS FASTag builds against (since 1.22.0, OpenMS/OpenMS#11046)
+refuse the whole file. FASTag's own reader accepts it, so only a run that reads
+the file through OpenMS stops: with `-out_spectra`, exit 3 with OpenMS's message
+and a line saying to run again without `-out_spectra`. To write the spectra as
+well, replace those characters in the file first.
+
 **Param groups and index offsets.** Spectrum, scan, precursor and selected-ion
 parameters given through `referenceableParamGroupRef`s are read as OpenMS's
 `MzMLFile` reads them; SCIEX MS Data Converter keeps the MS level and the scan
@@ -1351,7 +1358,7 @@ reported tag on the database.
 |---|---|
 | `spectrum` | native ID, as in the tag TSV |
 | `tag` | the tag, as in the tag TSV |
-| `protein` | accession line of the database entry (tabs and line breaks replaced by spaces) |
+| `protein` | identifier of the database entry: the first word of its FASTA header (tabs replaced by spaces) |
 | `peptide` | the tryptic window the tag lies in, in the database's spelling |
 | `pos` | 0-based index in `peptide` where the tag starts |
 | `reversed` | 1 when the tag matched read C to N (a b-ion reading), else 0 |
@@ -1361,7 +1368,7 @@ reported tag on the database.
 | `delta_interp` | `mod:Name@X`, `sub:X->Y` or `?`; empty when exact. A modification is judged at the fragment tolerance in ppm of the flank the gap is on, a substitution at 5 ppm of that flank |
 | `loc_site`, `loc_score`, `loc_ties` | only with `-recon_localize`: best site (residue + 1-based protein position), its b/y ion matches, sites sharing that score; empty when not localized |
 | `loc_evidence`, `loc_sites` | only with `-recon_loc_detail`: the best site's lead over the best other site of the region in b/y ion matches (the site-determining evidence; 0 on a tie or when the region is one residue), and every site sharing `loc_score` (residue + 1-based protein position, `;`-separated, `loc_site` first); empty when not localized. With `-recon_loc_neutral_loss` a phosphorylation gap's counts include its H3PO4-loss ions |
-| `pep_start` | only with `-recon_loc_detail` (after `loc_sites`, every row): 1-based position of the peptide's first residue in the protein; `loc_site` less `pep_start` is the site's 0-based index in `peptide`, the scale of `pos` and `region` |
+| `pep_start` | only with `-recon_loc_detail` (after `loc_sites`, every row): 1-based position of the peptide's first residue in the protein; `loc_site` less `pep_start` is the site's 0-based index in `peptide`, the scale of `pos` and `region`. Like `loc_site` it counts the protein's letters only (a `*` or other non-letter in the FASTA sequence is skipped). A peptide that lies in several proteins, or twice in one, gives one row per occurrence, each with that occurrence's `protein`, `peptide` spelling (I/L as in that protein) and `pep_start` |
 
 **`-delta_out`**: one row per mass-gap peak, in increasing `delta`.
 
@@ -1422,6 +1429,16 @@ to the membership filter). Each row carries the protein, the
 peptide window in its original database spelling, the position, which flank
 matched, and — when exactly one flank disagrees — the localized mass gap with
 a best-effort interpretation (`mod:Name@X`, `sub:X->Y`, or `?`).
+
+A database above 4 GiB of text (its residues plus one separator per protein:
+4,294,967,295 characters) is indexed in parts of whole proteins, with the same
+results as one index while that index stays within its per-tag search budget
+(only a pathological set of collapse rules exhausts it; then the parts can
+find more occurrences); below that it is one index, as before. Memory grows with
+the database: on Linux a run on the UniProt bacteria database of 2016 (3.38
+billion residues, one part) peaked at 30.3 GB (28.2 GiB), the database read
+included. Give such a database as `-recon_fasta`: the membership filter of
+`-fasta` refuses it (about 4 GB projected).
 
 `-recon_id_out` writes the same placements through OpenMS's idXML, mzIdentML
 or mzTab writer (by extension), so identification tooling can read them. A
@@ -2181,9 +2198,10 @@ PXD000001 Thermo `.raw` (vendor centroids, whole spectra) 2.46 and 3.43 s at
 one thread. A run without `-qc_out` reads
 and writes exactly what it did before. With `-subsample` every count covers
 the spectra read (`spectra_read`, `subsampled`). It cannot be combined with
-`-stream`. `qc_version` (now 5) changes when a key, its meaning or its order
+`-stream`. `qc_version` (now 6) changes when a key, its meaning or its order
 changes; 4 added the ion current rows at the end, 5 the run-level rows after
-them.
+them, 6 `tag_end_kr_share` after those. The optional PSM estimate rows, when
+written, come last.
 
 - **Instrument and acquisition**, from the input's run metadata, for
   large-scale QC across runs. `instrument_model`: the PSI-MS model name
@@ -2341,8 +2359,22 @@ them.
   with `-subsample` the run-wide ones (duration, rate, empty MS2, cycle
   time) are `n/a`, the medians cover the spectra read.
 
-- **PSM estimate** (only with `-qc_psm_calibration <your lab's table>`; appended after the
-  run-level rows; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
+- **Tag-end K/R share** (qc_version 6; in the TSV only: PSI-MS has no term
+  for it, so an `.mzQC` report does not hold it). `tag_end_kr_share`: of the
+  tag ends that match a residue (ungapped tags with E <= 1 that stop one
+  residue before the peptide's C-terminus), the share that are K or R,
+  labelled K and Arg10 included: `share.kr` of `-digest_out`, with four
+  decimals like the other shares (n = those ends). It is a
+  tag-based cleavage specificity: about 0.11 when the ends fall on random
+  residues, higher after a K/R-specific digest (0.89-0.97 on 22 tryptic
+  PXD000561 runs). It is `n/a` with a Da fragment tolerance and when most
+  tags come from MS2 tagged at a Da tolerance (ion-trap MS2 are, unless
+  `-uniform_tolerance` is given), where the 0.008 Da residue windows do not
+  hold. It is not an identification metric and was not tested against
+  identification rates.
+
+- **PSM estimate** (only with `-qc_psm_calibration <your lab's table>`; appended at the end, after
+  `tag_end_kr_share`; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
   identify (1 % PSM FDR), estimated from the tag yield as
   `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
   MS2 read and n_tagged = those with a tag at E <= 0.01 (`ms2_tagged_e001`).

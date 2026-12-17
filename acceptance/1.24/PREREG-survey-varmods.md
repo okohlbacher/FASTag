@@ -1,13 +1,16 @@
 # PREREG: variable modifications suggested from the survey's sited families
 
-Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial review
-of the freeze checklist is still to come. No candidate data have been selected, fetched or opened. No PRIDE
-description or file listing of a candidate project has been read. The pool is built only by the frozen `pool.py`
-(§3); by the owner's rule of 2026-12-16 (§10 Q1) a hand reading spends a PXD. No candidate code exists yet. Frozen
-when the tag `prereg/survey-varmods-1` names a commit that holds this file, `survey-varmods/` (run.sh, suggest.py,
-score.py, pool.py, `fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3).
-Scored once. Later changes are dated amendments, and an amendment written after any held-out output was opened says
-so.
+Status: **DRAFT r3, PARKED, not frozen, not freeze-ready** (2026-12-17). The owner deferred this test on 2026-12-17,
+after the two `-search_shifts` failures (§0, §10 Q2). No freeze step runs, no `suggest.py` or candidate code is
+written, and no data are selected until the owner resumes it; §10 Q3 stays open until then. r3 records that decision,
+the owner's `/scratch` answer (§10 Q4) and the 2026-12-17 extension of the PRIDE rule (§3). r2 fixed the findings of a
+first review of r1. No candidate data have been selected, fetched or opened. No PRIDE description or file listing of a
+candidate project has been read. The pool is built only by the frozen `pool.py` (§3); by the owner's rule of
+2026-12-16 (§10 Q1) a hand reading spends a PXD, and by its extension of 2026-12-17 so does a script's read of a
+deposited result or search file before the freeze tag (§3). Frozen when the tag `prereg/survey-varmods-1` names a
+commit that holds this file, `survey-varmods/` (run.sh, suggest.py, score.py, pool.py, `fixed-exclusions.txt`,
+`exclusions.tsv`, `runs.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once. Later changes are dated
+amendments, and an amendment written after any held-out output was opened says so.
 
 Origin: D. Tabb's notes on the 1.23.2 GUI, "Characterize suggests only Oxidation (M)"
 (`output/dave-usability-2026-12-16/science.md` §5, measure 5b; flow M10). The critique (`critique.md`, point 18)
@@ -78,7 +81,7 @@ open search.
 **Pool rule.** PRIDE Archive projects with:
 - DDA MS2 in Thermo `.raw` files;
 - a deposited search result (present in the file listing; selection does not open it, and `run.sh` reads its
-  enzyme only after the draw);
+  enzyme only after the freeze tag, §3 "Script reads");
 - an organism with a UniProt reference proteome;
 - 1-200 RAW files, ≤ 100 GB;
 - a publication date before the freeze;
@@ -112,7 +115,15 @@ rule counts as browsing by hand. So the pool is built only by the frozen script 
 at the freeze step: nobody, person or agent, reads a candidate project's PRIDE page, description or file listing
 before or beside it, and a PXD read by hand is spent and goes on the fixed exclusion list. This rule reads organism,
 instrument, labelling and enrichment, file list and publication date. It checks that a deposited search result is in
-the file list and does not open it before the draw.
+the file list and does not open it before the freeze tag.
+
+**Script reads of deposited files (owner decision 2026-12-17).** The rule extends to committed scripts: a script
+that reads a candidate project's deposited result or search file before the freeze tag spends that PXD, as a hand
+reading does. Such reads (for eligibility, the draw or sizing) therefore move after the freeze tag, into the frozen
+pipeline; their outputs are hashed, and the runner checks the hashes. Here this concerns the deposited search result
+of a drawn run's project: `run.sh` fetches it and reads its enzyme only after the tag (r2 said "after the draw", which
+is before the tag), and writes the file's sha256 and the enzyme read into the run record; `score.py` checks them. The
+eligibility of a drawn run (below) reads only FASTag's own output.
 
 **Eligibility of a drawn run.** The survey must suggest at least one modification. This is checked on FASTag's
 output alone, before any search. A run without a suggestion is replaced by the stratum's next reserve, and the
@@ -225,12 +236,14 @@ from `/scratch`.
 
 Moving the staged files to a `.to-delete-<date>` folder would free nothing, because that folder is on the same
 `/scratch` file system: 24 runs would leave about 60 GB there. Removing a staged copy deletes no data (the RAW and the
-mzML stay in the mirror), but it is a deletion on `/scratch` and needs the owner's OK at the freeze (§10 Q4). Four
-searches per run: about 1 h per run on 32 threads.
+mzML stay in the mirror). It is a deletion on `/scratch`, which the owner allowed on 2026-12-17 (§10 Q4): `run.sh`
+removes a staged mzML once its outputs are copied to `/ceph`, and nothing else. Four searches per run: about 1 h per
+run on 32 threads.
 
 ## 9. Freeze checklist
 
-1. Owner answers §10 Q2-Q4 (Q1 answered 2026-12-16) and approves this draft.
+1. Owner answers §10 Q2-Q4 (Q1 answered 2026-12-16) and approves this draft. **2026-12-17:** Q2 and Q4 answered;
+   the draft is parked (Q2). The owner resumes it, answers Q3 and approves it before any later step.
 2. `suggest.py` (or the code that replaces it) written and unit-checked on the survey fixtures.
 3. Development dry run on the spent item17r and DEV runs: pipeline end to end, numbers reported, not used.
 4. The exclusion tool with the `acceptance/1.24` globs; `exclusions.tsv`; pool and draw order by rule; `runs.tsv`.
@@ -243,11 +256,18 @@ searches per run: about 1 h per run on 32 threads.
   the owner, 2026-12-16:** reading the fields a frozen selection rule reads (description, organism part, instrument,
   file list) keeps a PXD eligible; reading result or search files, or browsing a project by hand (an agent reading
   its text to develop a rule counts), spends it. So the pool is built only by the frozen `pool.py` (§3).
+  **Extended by the owner, 2026-12-17:** a committed script's read of a deposited result or search file before the
+  freeze tag spends the PXD too; such reads move after the tag, with hashed outputs that the runner checks. Here: the
+  deposited search result's enzyme is read only after the tag (§3).
 - Q2. Should this be pursued at all after two failures? The critique recommends deferring it. Recommendation: keep
   it as a draft. The GUI's suggestion row stays "default, not measured" (critique point 5) until this test passes.
+  **Answered by the owner, 2026-12-17:** parked. The test is deferred after the two `-search_shifts` failures (§0);
+  the draft stays in the repository, and nothing of §9 runs until the owner resumes it. The GUI's suggestion row
+  stays "default, not measured".
 - Q3. Is P1 at ≥ 75 % of the scored runs (5 of 6) right, or should P1 be per engine and per stratum (TMT
   separately)? Recommendation: 5 of 6 per engine, item17r's share. P2 is per run anyway, so a TMT run cannot hide a
-  rise in error.
+  rise in error. **Open;** not asked while the draft is parked.
 - Q4. May `run.sh` remove a staged mzML from dax `/scratch` once its outputs are copied to `/ceph` (the RAW and the
   mzML stay in the mirror)? Recommendation: yes. Otherwise the `.to-delete` folder must be emptied after every run,
-  which is the same deletion with a delay.
+  which is the same deletion with a delay. **Answered by the owner, 2026-12-17** (the same answer as
+  `PREREG-dehydrated-st.md` §10 Q6): yes, staged mzML copies on dax `/scratch` may be deleted after use (§8).
