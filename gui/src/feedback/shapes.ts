@@ -113,6 +113,15 @@ export const undo = (h: History): History =>
 export const redo = (h: History): History =>
   h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h
 
+/// The editor's undo or redo of a key (Cmd or Ctrl+Z undo, +Shift+Z and +Y
+/// redo), if any. Its keys are listed in shell/webviewKeys.json: no native
+/// menu accelerator may take them (menu.rs).
+export function historyKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey'>): 'undo' | 'redo' | null {
+  if (!(e.metaKey || e.ctrlKey)) return null
+  const k = e.key.toLowerCase()
+  return k === 'z' ? (e.shiftKey ? 'redo' : 'undo') : k === 'y' ? 'redo' : null
+}
+
 // ------------------------------------------------------------- drawing
 
 /// Draw @p shapes over the image already on @p ctx, in image pixels times

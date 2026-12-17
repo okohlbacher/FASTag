@@ -131,6 +131,18 @@ pub fn run() {
             // or a large scale) is shrunk to it and moved into it, so the
             // Setup footer does not open under the taskbar (window_fit.rs).
             window_fit::apply(&window, (cfg.min_width, cfg.min_height));
+            // The Linux Edit items show their shortcut without taking the key
+            // from the webview (menu.rs show_edit_keys). On the main thread,
+            // once the window holds its menu bar.
+            #[cfg(target_os = "linux")]
+            {
+                let w = window.clone();
+                let _ = app.handle().run_on_main_thread(move || {
+                    if let Ok(vbox) = w.default_vbox() {
+                        menu::show_edit_keys(&vbox);
+                    }
+                });
+            }
             #[cfg(debug_assertions)]
             if let Some(out) = std::env::var_os(feedback_capture::SELFTEST) {
                 let handle = app.handle().clone();

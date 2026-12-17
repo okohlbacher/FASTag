@@ -871,7 +871,7 @@ items:
   - {id: CLI-IN-03, title: "mzPeak (pinned OpenMS archive; FASTag's own archive)", tests: ["case:^cli\\.in\\.mzpeak", "case:^cli\\.gen\\.wf-x-format\\.mzpeak", "ctest:mzpeak_stream_test", "ctest:mzpeak_e2e"]}
   - {id: CLI-IN-04, title: "Thermo .raw (pinned OpenMS third-party file)", tests: ["case:^cli\\.in\\.thermo", "ctest:thermo_cli_test", "ctest:thermo_runtime_test", "workflow:windows.yml#thermo-smoke.raw"]}
   - {id: CLI-IN-05, title: "Bruker timsTOF .d", tests: ["case:^cli\\.in\\.bruker-d$", "ctest:bruker_cli_test"]}
-  - {id: CLI-IN-06, title: "Bruker .d.zip", tests: ["case:^cli\\.in\\.bruker-dzip", "ctest:bruker_cli_test"]}
+  - {id: CLI-IN-06, title: "Bruker .d.zip [the tags of the .d; a stored archive whose text names diaTracer is not read as an mzML header: DDA, not pseudo-DDA]", tests: ["case:^cli\\.in\\.bruker-dzip", "ctest:bruker_cli_test"]}
   - {id: CLI-IN-07, title: "mzML.gz is read, with the tags of the mzML", tests: ["case:^cli\\.in\\.mzml-gz$", "ctest:gz_input_cli_test"]}
   - {id: CLI-IN-08, title: "MGF.gz is read, with the tags of the MGF", tests: ["case:^cli\\.in\\.mgf-gz$", "ctest:gz_input_cli_test"]}
   - {id: CLI-IN-09, title: "FASTA (filter, entrapment, placement, shortlist background)", tests: ["case:^cli\\.w1\\.(columns|entrapment)", "case:^cli\\.w3\\.shift", "case:^cli\\.w5\\."]}
@@ -932,6 +932,7 @@ items:
   - {id: CLI-OUT-42, title: "-qc_psm_calibration PSM estimate rows in the -qc_out TSV [v1 table: seven rows, two-bin value and interval from ms2_tagged_e001; v2 table: five more, the near-empty bin and the QC-failure flag; n/a for MGF and unreadable tables; a UTF-8 BOM and whitespace-only lines are skipped (the report equals the clean table's); an interval end that is not finite is n/a, never inf (TSV and app); psm_anchor.py tables; timsTOF class for Bruker .d; other rows and the tag TSV unchanged; ignored with an .mzQC -qc_out]", tests: ["ctest:run_qc_cli_test", "ctest:mzqc_test", "ctest:bruker_cli_test", "ctest:cli_review_fixes_test", "vitest:results/runQcTiles.test.ts#an interval end that is not a finite number is n/a"]}
   - {id: CLI-OUT-43, title: "-qc_out qc_version 5 run-level rows (run_duration, ms2_rate, empty_ms2, peak_density_median_ms2, injection_time_median_ms1/ms2, cycle_time_median_ms1) [values = an independent reading of every mzML/MGF fixture; subsampled: the four run-wide rows n/a, the medians the sample's; a TSV-only run collects only what they read]", tests: ["ctest:mzqc_cli_test", "ctest:mzqc_test", "ctest:run_qc_cli_test"]}
   - {id: CLI-OUT-44, title: "-out_spectra <name>.mzpeak with -qc_out <name>.mzQC: the run.mzQC member [stored at the root, listed in the index (other, MS:1003160), bytes = the -qc_out file; the other members unchanged; the archive still tags]", tests: ["ctest:mzpeak_roundtrip"]}
+  - {id: CLI-OUT-45, title: "-qc_out qc_version 6 tag_end_kr_share (TSV only, no PSI-MS term) [= -digest_out share.kr with four decimals, n = its n; n/a on a Da tolerance and when most tags are Da-tagged; after cycle_time_median_ms1, before the optional PSM estimate rows; thread independent; the earlier rows unchanged]", tests: ["ctest:run_qc_test", "ctest:run_qc_cli_test", "ctest:mzqc_test", "ctest:qc_up_test"]}
   # ---- parameter groups (doc 4.4): one item per GUI group (gui/src/paramLayout.ts SECTIONS);
   # coverage.py also lists every option no test sets at a non-default value.
   - {id: CLI-P-common, title: "Common: fragment tolerance and unit, fixed modifications", tests: ["case:^cli\\.gen\\.pw-tagging"]}
@@ -943,7 +944,7 @@ items:
   - {id: CLI-P-run-qc, title: "Run QC: qc_out", tests: ["case:^cli\\.w2\\."]}
   - {id: CLI-P-sampling, title: "Sampling and checks: subsample, subsample_seed, acquisition_check, acquisition_probe_spectra, check_header_*", tests: ["case:^cli\\.m\\.subsample", "case:^cli\\.e\\.dia", "case:^cli\\.out\\.extras"]}
   - {id: CLI-P-placement, title: "Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out", tests: ["case:^cli\\.w3\\."]}
-  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_fasta <shipped proteome>, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test"]}
+  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_fasta <shipped proteome>, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test", "ctest:recon_pep_start_cli_test"]}
   - {id: CLI-P-mass-shift, title: "Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
   - {id: CLI-P-mass-shift-advanced, title: "Mass-shift survey, advanced: delta_loc_*", tests: ["case:^cli\\.w3\\.localize", "ctest:delta_sites_cli_test"]}
   - {id: CLI-P-mass-gap, title: "Mass-gap report: massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
@@ -979,6 +980,7 @@ items:
   - {id: CLI-E-12, title: "Identifications without q-values: exit 11 with the accept options named", tests: ["case:^cli\\.e\\.ids-no-qvalue"]}
   - {id: CLI-E-13, title: "Filter database the tags cannot beat: exit 6 with the fix named", tests: ["case:^cli\\.e\\.filter-too-short"]}
   - {id: CLI-E-14, title: "Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged", tests: ["ctest:mzpeak_passes_test"]}
+  - {id: CLI-E-15, title: "mzML with a non-ASCII userParam name, which OpenMS refuses since OpenMS/OpenMS#11046: tagged without -out_spectra (the tags of the same file with ASCII names); with -out_spectra exit 3, OpenMS's message on the Error: Unable to read file ( line, then the hint to run again without -out_spectra, no output; another ParseError, and this one for a file FASTag's reader turns down, without the hint", tests: ["ctest:nonascii_userparam_cli_test"]}
   # ---- cross-cutting (doc 4.6)
   - {id: CLI-X-01, title: "Determinism: the same run twice writes the same bytes", tests: ["case:^cli\\.x\\.determinism", "case:^cli\\.m\\.subsample-repeat"]}
   - {id: CLI-X-02, title: "Thread invariance: -threads 1 and 4 byte-identical, every workflow", tests: ["case:^cli\\.gen\\.threads", "ctest:threads_test", "workflow:ci.yml#ci-thermo-q2.qc.tsv", "workflow:windows.yml#ci-thermo-q2.qc.tsv", "ctest:thermo_cli_test"]}

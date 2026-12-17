@@ -139,7 +139,7 @@ hand).
 | CLI-IN-03 | mzPeak (pinned OpenMS archive; FASTag's own archive) |
 | CLI-IN-04 | Thermo .raw (pinned OpenMS third-party file) |
 | CLI-IN-05 | Bruker timsTOF .d |
-| CLI-IN-06 | Bruker .d.zip |
+| CLI-IN-06 | Bruker .d.zip [the tags of the .d; a stored archive whose text names diaTracer is not read as an mzML header: DDA, not pseudo-DDA] |
 | CLI-IN-07 | mzML.gz is read, with the tags of the mzML |
 | CLI-IN-08 | MGF.gz is read, with the tags of the MGF |
 | CLI-IN-09 | FASTA (filter, entrapment, placement, shortlist background) |
@@ -210,6 +210,7 @@ must have.
 | CLI-OUT-42 | -qc_psm_calibration PSM estimate rows in the -qc_out TSV [v1 table: seven rows, two-bin value and interval from ms2_tagged_e001; v2 table: five more, the near-empty bin and the QC-failure flag; n/a for MGF and unreadable tables; a UTF-8 BOM and whitespace-only lines are skipped (the report equals the clean table's); an interval end that is not finite is n/a, never inf (TSV and app); psm_anchor.py tables; timsTOF class for Bruker .d; other rows and the tag TSV unchanged; ignored with an .mzQC -qc_out] |
 | CLI-OUT-43 | -qc_out qc_version 5 run-level rows (run_duration, ms2_rate, empty_ms2, peak_density_median_ms2, injection_time_median_ms1/ms2, cycle_time_median_ms1) [values = an independent reading of every mzML/MGF fixture; subsampled: the four run-wide rows n/a, the medians the sample's; a TSV-only run collects only what they read] |
 | CLI-OUT-44 | -out_spectra <name>.mzpeak with -qc_out <name>.mzQC: the run.mzQC member [stored at the root, listed in the index (other, MS:1003160), bytes = the -qc_out file; the other members unchanged; the archive still tags] |
+| CLI-OUT-45 | -qc_out qc_version 6 tag_end_kr_share (TSV only, no PSI-MS term) [= -digest_out share.kr with four decimals, n = its n; n/a on a Da tolerance and when most tags are Da-tagged; after cycle_time_median_ms1, before the optional PSM estimate rows; thread independent; the earlier rows unchanged] |
 
 ### 4.4 Parameter groups
 
@@ -269,6 +270,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-12 | Identifications without q-values: exit 11 with the accept options named |
 | CLI-E-13 | Filter database the tags cannot beat: exit 6 with the fix named |
 | CLI-E-14 | Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged (the ion-trap screen kept no candidate, so no peak pass ran before) |
+| CLI-E-15 | mzML with a non-ASCII userParam name, which OpenMS refuses since OpenMS/OpenMS#11046: tagged without -out_spectra (the tags of the same file with ASCII names); with -out_spectra exit 3, OpenMS's message on the `Error: Unable to read file (` line, then the hint to run again without -out_spectra, no output; another ParseError, and this one for a file FASTag's reader turns down, without the hint |
 
 ### 4.6 Cross-cutting properties
 

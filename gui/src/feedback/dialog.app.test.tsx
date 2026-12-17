@@ -498,4 +498,52 @@ describe('feedback dialog', () => {
     expect(mock.feedbackReports[0].report).toMatchObject({ title: 'pasted Title', description: 'pasted Description', steps: 'pasted Steps to reproduce', expected: 'pasted Expected', actual: 'pasted Actual' })
     paste(within(dialog()).getByLabelText('Issue address'), 'https://github.com/okohlbacher/FASTag/issues/9')
   })
+
+  // Linux (review of #375, 2026-12-16): Ctrl+Z and Ctrl+Shift+Z undo and
+  // redo in a text field (shell/fieldUndo.ts), and the mark-up editor keeps
+  // its own undo of shapes; no menu accelerator takes the key (menu.rs).
+  it('on Linux, Ctrl+Z undoes in a text field and the mark-up editor keeps its own undo', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux aarch64')
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15')
+    const exec = vi.fn(() => true)
+    const had = 'execCommand' in document
+    Object.defineProperty(document, 'execCommand', { value: exec, configurable: true, writable: true })
+    try {
+      const mock = installMockBridge()
+      const img = document.createElement('canvas')
+      img.width = 120
+      img.height = 80
+      dom.next = () => Promise.resolve(img)
+      await renderApp(mock)
+      const d = await open()
+      const press = async (el: Element, init: KeyboardEventInit): Promise<boolean> => {
+        const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, ...init })
+        await act(async () => {
+          el.dispatchEvent(e)
+        })
+        return e.defaultPrevented
+      }
+      expect(await press(within(d).getByLabelText('Title'), { key: 'z' })).toBe(true)
+      expect(await press(within(d).getByLabelText('Description'), { key: 'Z', shiftKey: true })).toBe(true)
+      expect(exec.mock.calls).toEqual([['undo'], ['redo']])
+      await click(within(d).getByRole('button', { name: 'Mark up…' }))
+      await click(within(dialog()).getByRole('button', { name: 'Rectangle' }))
+      await click(within(dialog()).getByRole('button', { name: 'Add rectangle' }))
+      await click(within(dialog()).getByRole('button', { name: 'Add rectangle' }))
+      const rows = (): number => dialog().querySelectorAll('[data-shape-row]').length
+      expect(rows()).toBe(2)
+      const tool = within(dialog()).getByRole('button', { name: 'Rectangle' })
+      await press(tool, { key: 'z' })
+      expect(rows()).toBe(1)
+      await press(tool, { key: 'Z', shiftKey: true })
+      expect(rows()).toBe(2)
+      expect(exec).toHaveBeenCalledTimes(2)
+      // A field of the mark-up editor is a text field.
+      expect(await press(within(dialog()).getByLabelText('Shape 1 left in pixels'), { key: 'z' })).toBe(true)
+      expect(exec).toHaveBeenCalledTimes(3)
+      expect(rows()).toBe(2)
+    } finally {
+      if (!had) delete (document as { execCommand?: unknown }).execCommand
+    }
+  })
 })

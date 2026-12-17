@@ -236,6 +236,25 @@ describe('an ion-trap run (qc_version 3)', () => {
   })
 })
 
+describe('qc_version 6', () => {
+  it('tag_end_kr_share is listed under Tags, with its words, as a percentage', () => {
+    const rows = rowsOf(
+      [
+        'section\tkey\tvalue\tn\tdescription',
+        'qc\tqc_version\t6\t-\tThe qc section follows format 6.',
+        'qc\ttag_yield\t0.5717\t18095\tThe share of the MS2 spectra read with a tag at E <= 0.01.',
+        'qc\tcycle_time_median_ms1\t1.2\t2893\tThe median time between consecutive MS1 (s; MS:4000192)',
+        'qc\ttag_end_kr_share\t0.9233\t9053\tThe share of the tag ends matching a residue that are K or R'
+      ].join('\n')
+    )
+    const tags = valueGroups(rows, qcLines(rows), () => false).find((g) => g.name === 'Tags')
+    const kr = tags?.lines.find((l) => l.key === 'tag_end_kr_share')
+    expect(kr?.label).toBe('Tag ends at K or R (cleavage)')
+    expect(kr?.value).toBe('92.3 %')
+    expect(kr?.n).toBe('9053')
+  })
+})
+
 describe('nothing is lost', () => {
   for (const [name, text] of [
     ['qc_version 3, TMT', tmtQc],

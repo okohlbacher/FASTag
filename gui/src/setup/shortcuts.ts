@@ -62,6 +62,14 @@ export function viewOfAction(a: Action): View | null {
 
 export const isMac = (): boolean => typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 
+/// WebKitGTK, the webview of the Linux app (WebKit on Linux, not Chromium):
+/// it binds no key to undo and redo (shell/fieldUndo.ts).
+export const isWebKitGtk = (): boolean =>
+  typeof navigator !== 'undefined' &&
+  /Linux/.test(navigator.platform || navigator.userAgent) &&
+  /AppleWebKit/.test(navigator.userAgent) &&
+  !/Chrome|Chromium|Android/.test(navigator.userAgent)
+
 /// The shortcut text shown beside a control: "⌘K" on macOS, "Ctrl+K" elsewhere.
 export function keyText(key: string, mac = isMac()): string {
   return mac ? `⌘${key}` : `Ctrl+${key}`
