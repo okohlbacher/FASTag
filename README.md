@@ -709,15 +709,32 @@ its decompressed size and access points.
   before it, or goes on from where that reader stopped.
 - **Memory.** The plain file's, plus the access points' windows (at most
   2,048 points, 64 MiB; a file whose text exceeds 2 GiB gets one point every
-  2, 4, 8 ... MiB), plus about 1.2 MiB per reader copy, one per thread and
-  one per probe (a 1 MiB ring of the text it decompressed last, which serves
-  short reads backwards, zlib's state and a read buffer). On PXD047793 (one diaTracer mzML of 24.7 GB with
-  3,086,644 MS2, 8.57 GB as `.mzML.gz`; kim, AMD EPYC 9654, 64 threads, 2
-  runs each) the plain file peaked at 579 MiB and took 15.6 s, the
-  `.mzML.gz` peaked at 734 MiB (1,473 access points, one every 16 MiB) and
-  took 66.6 s, most of it the single-threaded index pass; the tags were
-  identical. A file above 4 GiB decompressed is read as any other (the gzip
-  trailer states the size modulo 4 GiB; FASTag does not use it).
+  2, 4, 8 ... MiB), plus per reader copy (one per thread; the probes' copies
+  are gone before the tagging loop's are made) zlib's state with its 32 KiB
+  window, a 32 KiB read buffer and a ring of the text it decompressed last,
+  which serves short reads backwards: 1 MiB while the 1 MiB rings in use
+  stay within 32 MiB, else 64 KiB. So the rings take at most 32 MiB plus
+  64 KiB per thread, and a copy about 130 KiB with the rest. On PXD047793 (one diaTracer mzML of 24.7 GB with
+  3,086,644 MS2, 8.57 GB as `.mzML.gz`, 1,473 access points, one every
+  16 MiB; kim, AMD EPYC 9654, 384 logical cores) the peaks were:
+
+  | threads | plain | `.mzML.gz` |
+  |---|---|---|
+  | 64 | 567 MiB, 15.6 s | 703 MiB, 66.8 s |
+  | 192 (`-threads 0` there) | 663 MiB, 6.8 s | 745 MiB, 58.1 s |
+  | 384 | 284-287 MiB, 5.4-5.5 s | 909-974 MiB, 55.2-56.2 s |
+  | 384, `-max_tags 1` | 287 MiB, 4.4 s | 347 MiB, 55.7 s |
+
+  The tags were identical; most of the compressed run's time is the
+  single-threaded index pass (47 s). At 384 threads most of the extra memory
+  is not the reader's (with `-max_tags 1`, which leaves almost no rows, it
+  was 60 MiB) but rows: the tagging loop holds the rows of up to three
+  blocks of 65,536 spectra to write them in input order, and there the
+  compressed reads, each decompressing from the access point before the
+  thread's next spectra (up to 16 MiB), took 946 thread-seconds against 251
+  for the plain file. A file above 4 GiB decompressed
+  is read as any other (the gzip trailer states the size modulo 4 GiB;
+  FASTag does not use it).
 - **What reads it again.** Everything that reads spectra by index works on
   the stream through the access points: the tagging loop and its threads,
   the acquisition, tolerance and complement probes, the MS1 reads of
@@ -755,10 +772,13 @@ its decompressed size and access points.
   says so: `spectra` has `"ms1":null,"ms2":null` (not counted),
   `"whole_file":false` and `"spectra_read"`, and `index` is `"not_checked"`;
   its other records are those of the plain file. On the PXD047793
-  `.mzML.gz` it took 1.5 s and 122 MiB (the plain probe, which counts all
-  3.1 million spectra, 20.6 s and 260 MiB). A smaller file is read to its
-  end and probed as the plain file. `-dump_spectrum` runs the index pass and
-  reads its one spectrum.
+  `.mzML.gz` it took 0.84 s and 125 MiB (the plain probe, which counts all
+  3.1 million spectra, 20.5 s and 259 MiB). A smaller file is read to its
+  end and probed as the plain file; its spectrum heads are then read in
+  parallel through the access points, which decompresses the text a second
+  time (PXD000001, 450 MB of text and 7,534 spectra, Apple M4 Max: 1.7 s and
+  90 MiB; the plain file 0.24 s and 65 MiB). `-dump_spectrum` runs the index
+  pass and reads its one spectrum.
 - **Not read:** `.bz2` and `.zip` of mzML or MGF, and a compressed mzPeak
   (`.mzpeak.gz`; an mzPeak is already a compressed archive), each refused
   with exit 6 and "Decompress it first".
@@ -840,8 +860,11 @@ message; convert it with
   where `OPENMS_THERMO_MANAGED_DIR` points, in OpenMS's
   `share/OpenMS/openms_thermo_bridge/managed`, or in `managed/` beside the
   executable or the bridge library. When the managed files or a .NET 8 (or
-  newer) runtime are missing (1.24: looked for where OpenMS and the .NET host
-  look: `DOTNET_ROOT` when set, else the install locations), the run and
+  newer) runtime are missing (1.24: looked for where OpenMS and its bridge
+  look; for the runtime, hostfxr in `DOTNET_ROOT`, else where the .NET host
+  looks: `DOTNET_ROOT_<ARCH>`, else `DOTNET_ROOT`, else the install
+  locations; and `Microsoft.NETCore.App` in `DOTNET_ROOT` when that is a
+  folder, else beside hostfxr), the run and
   `-probe_input` exit 6 (ILLEGAL_PARAMETERS) before any output is opened, with
   one message that starts "this build cannot read Thermo .raw files:" and says
   what is missing and where it was looked for (the Linux AppImage, which

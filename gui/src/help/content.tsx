@@ -1457,7 +1457,7 @@ export const FILES: HelpPage = {
             mzML and MGF files may be gzip-compressed (.mzML.gz, .mgf.gz), with the same results as the uncompressed
             file. FASTag reads such a file as a stream and never holds it whole: one pass through the file checks it
             first (a cut-short or damaged file stops there, before anything is written) and keeps a few small access
-            points, so a compressed file needs little more memory than the uncompressed one (155 MB more for a
+            points, so a compressed file needs little more memory than the uncompressed one (136 MiB more for a
             24.7 GB mzML tagged with 64 threads). That first pass runs in one thread, so a large compressed file takes
             longer to tag. Other compressed files (.bz2, .zip) are refused: decompress them first.
           </p>

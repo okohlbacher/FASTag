@@ -125,9 +125,12 @@ refusal. Of compressed spectra, gzip-compressed mzML and MGF (`.mzML.gz`,
 `.mgf.gz`) are read, with the outputs of the decompressed file; every other
 compressed input is refused with a reason. A `.gz` is streamed through zlib:
 one checking pass keeps access points (a 32 KiB window about every MiB),
-the readers then decompress from the point before what they read; neither
-the whole text nor an uncompressed copy is held (`gz_input_cli_test`,
-`gzip_input_test`, and `test/gz_identity_sweep.sh` by hand).
+the readers then decompress from the point before what they read, each
+through a cursor with a ring of its own (1 MiB while the 1 MiB rings in use
+stay within 32 MiB, else 64 KiB; random reads are checked through both);
+neither the whole text nor an uncompressed copy is held
+(`gz_input_cli_test`, `gzip_input_test`, and `test/gz_identity_sweep.sh` by
+hand).
 
 | ID | Item |
 |---|---|
@@ -260,7 +263,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-06 | Compressed FASTA refused with the reason |
 | CLI-E-07 | Unwritable output: exit 5 |
 | CLI-E-08 | Bruker input without OpenTIMS: the documented refusal |
-| CLI-E-09 | Thermo input without the reader (no WITH_THERMO_RAW, or its managed files or .NET runtime missing): exit 6, "this build cannot read Thermo .raw files", from -probe_input and the run alike |
+| CLI-E-09 | Thermo input without the reader (no WITH_THERMO_RAW, or its managed files or .NET runtime missing): exit 6, "this build cannot read Thermo .raw files", from -probe_input and the run alike; the runtime is looked for as OpenMS's bridge looks (hostfxr in DOTNET_ROOT first), so a stale DOTNET_ROOT_<ARCH> beside a good DOTNET_ROOT is accepted and one alone is refused, naming the variable |
 | CLI-E-10 | Empty or truncated spectra file: a clear error, no output |
 | CLI-E-11 | A run with no MS2: an empty table or a refusal, never a crash |
 | CLI-E-12 | Identifications without q-values: exit 11 with the accept options named |
