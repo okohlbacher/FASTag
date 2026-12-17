@@ -12,7 +12,9 @@ Usage: python3 -I test_truth_v6.py      (exit 0: all passed)
 2. Label names (NAMED): the true names of rounds 1 and 2, the SILAC-RPMI media that round 2 lost (recheck), pairs,
    amino-acid words, concentrations and the strong forms (mass shifts on K/R); round 4: every realistic failure of
    the round-3 attacks (ATTACK_PREC, ATTACK_REC, whole records FIELDS) and the pinned known limits (LIMITS); round 5
-   (docs = code): the chemical-label negative on a lysine form only, and the documented (a), mass and limit cases.
+   (docs = code): the chemical-label negative on a lysine form only, and the documented (a), mass and limit cases;
+   2026-12-17 (docs = code, no rule change): the cases of the round-5 verifier's list (mass then residue, glued sets,
+   medium/intermediate ties, the scope of the 'and N-termini' veto, 'succinyl labelling').
 3. The 34 development PXDs keep their named labels (dev/pride_meta), pinned; PTM accessions name labels.
 4. truth_v6.py c_meta: a run that needs the metadata of a PXD without a JSON, or with a JSON that has none of title,
    project description and the protocols, is INVALID (tier no_meta, labels invalid) and listed in OUT.v6c.tsv; every
@@ -201,6 +203,12 @@ NAMED = [
     ("r5", "K8 and R10 were added at 146 and 84 mg/L.", K8R10),
     ("r5", "SILAC heavy labels: 8 Da lysine and 10 Da arginine.", K8R10),
     ("r5", "Heavy SILAC label: 10.008 Da.", {"Arg10"}),
+    # 2026-12-17 (docs = code, the round-5 verifier's list; no rule change): a set of glued forms; 'heavy' ties R10
+    # after 'medium'; three decimals before '(K)'; 'succinyl labelling' is no reagent
+    ("d17", "SILAC Lys-4 and Lys-8 were used.", {"Lys4", "Lys8"}),
+    ("d17", "SILAC medium heavy R10 was used.", {"Arg10"}),
+    ("d17", "SILAC 4.025 (K).", {"Lys4"}),
+    ("d17", "SILAC with 13C6 15N2 lysine and succinyl labelling of the peptides.", {"Lys8"}),
 ]
 
 # 2b. The realistic failures of the round-3 attacks (final round): precision (text, labels), recall (id, text, labels),
@@ -347,6 +355,21 @@ LIMITS = [
      {"Arg10"}, K8R10),
     # residue, then mass: an integer needs '+' ('Da' ties only a mass before the residue)
     ("da1", "SILAC heavy labels: lysine (8 Da) and arginine (10 Da).", N, K8R10),
+    # 2026-12-17 (docs = code, the round-5 verifier's list; listed, no rule change). Under-naming: mass, then residue
+    # needs 'Da' (any number) or three decimals before '(K)'/'(R)'; '+' does not count
+    ("da2", "SILAC: +8 (K) and +10 (R) were set.", N, K8R10),
+    ("da3", "SILAC: +8 lysine.", N, {"Lys8"}),
+    # a set needs glued forms (Lys8, Lys-8) on both sides
+    ("st1", "SILAC lysine 4 and lysine 8 were used.", N, {"Lys4", "Lys8"}),
+    ("st2", "SILAC Lys 4 and Lys 8 were used.", N, {"Lys4", "Lys8"}),
+    # a medium or intermediate state never ties Lys8 or Arg10
+    ("md1", "SILAC intermediate R10 was used.", N, {"Arg10"}),
+    # over-naming: 'and N-termini' is read from the end of the matched form; a closing bracket in between, or a
+    # second form of the same label that ends earlier (an exact mass, an isotope name), escapes the veto
+    ("nt2", "Intermediate labels add lysine (+4) and N-termini.", {"Lys4"}, N),
+    ("nt3", "Intermediate labels: K(+4) and N-termini.", {"Lys4"}, N),
+    ("nt4", "4.025107 (K) and N-termini.", {"Lys4"}, N),
+    ("nt5", "13C6 15N2 lysine and N-termini were labelled.", {"Lys8"}, N),
 ]
 
 # 0b. Sentences of text as written: '.' after one letter or 'al'/'wt' ends a sentence before an upper-case word;

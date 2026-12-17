@@ -15,8 +15,8 @@ MODE:
   sentences no truth change: OUT_TSV lists, for every PXD of IN_TSV, each metadata sentence that holds a label form,
             one row per form with the rule's verdict (named, or why not), each label PTM accession, and each
             sentence that holds SILAC words (SILAC, isotope, 13C/15N, lysine/arginine) but no label form (verdict
-            'no label form'); a PXD without any of these gets one row. It holds no FASTag result, for the optional
-            blinded check of PREREG-silac-v6 section 3.3.
+            'no label form'); a PXD without any of these gets one row. It holds no FASTag result, for the blinded
+            check of PREREG-silac-v6 section 3.3 (adopted 2026-12-17; ../blinded-check/blinded_check.py).
 The design column is recomputed: light-only (every label absent), labelled designs as before, else unresolved.
 
 Writes OUT_TSV, OUT_TSV.log (every change) and, in c_meta, OUT_TSV.v6c.tsv: one row per v6-c exclusion (run, label,
@@ -47,8 +47,10 @@ docs state what the code does). Every check looks inside one sentence; no charac
       'Lys4 (+4.0251 Da)', 'K+8', 'K +4.0251', 'K (4.025107)'), or the mass, then the residue ('+10 Da Arg', '+4.0251
       Da on K', '8.0142 daltons for lysine', '4.025107 (K)'), or a DIA-NN channel ('KR,4.025107:6.020129': K, then R).
       Residue, then mass: the mass needs '+' or three decimals ('lysine (+8)', 'K (4.025107)'; 'lysine (8 Da)' names
-      nothing). Mass, then residue: '+', 'Da' or three decimals ('8 Da lysine', '4.025107 (K)'). A DIA-NN channel:
-      three decimals. 6.0201 on K is Lys6.
+      nothing). Mass, then residue: 'Da' or 'dalton(s)' between them, with any number ('8 Da lysine', '+10 Da Arg';
+      'on', 'at', 'for', 'of' and 'heavy' may follow it), or a mass with three decimals right before '(K)'/'(R)'
+      ('4.025107 (K)'); '+' does not count here ('+8 lysine', '+8 (K)' and '8.014 lysine' name nothing), nor 'Da'
+      before '(K)' ('+8 Da (K)'). A DIA-NN channel: three decimals. 6.0201 on K is Lys6.
  3. Weak forms are K/R tokens (K4, K8, R6, R10; glued K8R10 is two tokens) and lysine/arginine with a number (Lys8,
     Lys-8, lysine 8, Arg10, arginine 10); every one of them is also a residue number, a clone, sample or antibody
     name. A weak form names its label only with (a) label words in its sentence and (b) a tie of its own:
@@ -60,11 +62,15 @@ docs state what the code does). Every check looks inside one sentence; no charac
     (b) a tie:
         - a pair: a SILAC token of the other residue in its list ('K8 and R10', 'Arg10;Lys8', 'Lys8 (+8.014 Da) and
           Arg10');
-        - a set (Lys/Arg words only): a token of the same residue with another SILAC number in its list ('Lys4 and
-          Lys8', 'Lys0/Lys8'; bare 'K4 and K8' is not, as keratins K4/K8 are common);
+        - a set (glued Lys/Arg words only, both of them): a token of the same residue with another SILAC number in
+          its list ('Lys4 and Lys8', 'Lys-4/Lys-8', 'Lys0/Lys8'; not 'lysine 4 and lysine 8', 'Lys 4 and Lys 8' or
+          'Lys4 and lysine 8', and bare 'K4 and K8' is not, as keratins K4/K8 are common);
         - an annotation right next to it: a label state before ('heavy R10', 'heavy arginine (R10)', '"heavy" =
           Lysine 8', 'heavy amino acid Lys8'; 'medium' only with a label or amino-acid word, as in 'medium lysine
-          (K4)', because 'Medium: R10' is RPMI) or in brackets after ('R10 (heavy)'); a label word ('labelled with K8',
+          (K4)', because 'Medium: R10' is RPMI) or in brackets after ('R10 (heavy)'); a medium or intermediate state
+          (before, in brackets after, or 'as medium label') ties Lys4 and Arg6 only, never Lys8 or Arg10 ('SILAC
+          intermediate R10 was used.' and 'R10 (medium)' name nothing; 'medium heavy R10' names Arg10 through
+          'heavy'); a label word ('labelled with K8',
           'K8R10-labeled', 'Lys8 as heavy label', 'labels Arg10'); a concentration ('146 mg/L Lys8', '100 mg/l K8');
           an isotope unit or mass after it that names the same label ('Lysine 4 [4,4,5,5-D4]', 'Arginine 6 [13C6]',
           'Lys8 (+8.014 Da)').
@@ -87,12 +93,16 @@ docs state what the code does). Every check looks inside one sentence; no charac
     - forms on lysine (Lys4, Lys8; strong or weak): 'and N-termini' (or ',', '/', '&' before N-term, amino terminus,
       α-amine) right after the form is a chemical label ('+4 Da on lysine and N-termini') and vetoes that form
       only: not its list, not a form on arginine ('Lys8 and Arg10 and N-terminal acetylation' names both; 'Arg10 and
-      Lys8 and N-terminal acetylation' names Arg10);
+      Lys8 and N-terminal acetylation' names Arg10). The text is read from the end of the matched form, so the veto
+      misses a form that ends before a closing bracket ('lysine (+4) and N-termini', 'K(+4) and N-termini', 'medium
+      lysine (K4) and N-termini') and a second form of the same label that ends earlier: the exact mass 4.0251 in
+      '4.025107 (K) and N-termini' and '4.0251 Da on K and N-termini', the isotope name in '13C6 15N2 lysine and
+      N-termini'. These name their label (a known limit);
     - strong forms: a time or unit after, and a chemical label reagent anywhere in the sentence (REAGENT: mTRAQ,
-      ICPL, dimethyl labels, reductive (di)methylation, Succinyl:, succinic anhydride), whose Unimod names and mass
-      shifts use the same notation ('mTRAQ D8 (13C6 15N2)', 'Dimethyl:2H(4)', 'ICPL:2H(4)', '+4 Da on lysine'); also
-      in a sentence that names SILAC labels besides the reagent ('SILAC (L-lysine 13C6 15N2, ...) was combined with
-      dimethyl labelling' names nothing).
+      ICPL, dimethyl labels, reductive (di)methylation, Succinyl:, succinic anhydride; 'succinyl labelling' and
+      'dimethylation' alone are none), whose Unimod names and mass shifts use the same notation ('mTRAQ D8 (13C6
+      15N2)', 'Dimethyl:2H(4)', 'ICPL:2H(4)', '+4 Da on lysine'); also in a sentence that names SILAC labels besides
+      the reagent ('SILAC (L-lysine 13C6 15N2, ...) was combined with dimethyl labelling' names nothing).
  5. PTM accessions (ACC_LABEL): PRIDE cuts PSI-MOD names at a comma (MOD:00582, 13C6 15N2 lysine, is stored as
     '6x(13)C'), so a label accession names its label (strong, after the text's names).
  Lys6 (13C6 lysine, K+6.0201) is no label of FASTag's four (v5: other_label); K6/Lys6 only serves as a partner.
@@ -320,8 +330,10 @@ def _exact(num):
 
 
 def _mass_forms(sent):
-    """Mass shifts tied to a residue: [(start, end, label or 'Lys6', matched)] (2.). Integers need '+' or 'Da'; a
-    mass without either needs three decimals."""
+    """Mass shifts tied to a residue: [(start, end, label or 'Lys6', matched)] (2.). Residue, then mass (MASS_WORD,
+    MASS_LETTER): '+' or three decimals. Mass, then residue (MASS_BEFORE): 'Da'/'dalton(s)' before a residue word or
+    K/R, any number; or three decimals right before '(K)'/'(R)'; '+' (group 1) does not count. A DIA-NN channel
+    (MASS_CHANNEL): three decimals."""
     out = []
 
     def add(m, res, num, ok):
