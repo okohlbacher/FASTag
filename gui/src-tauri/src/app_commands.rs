@@ -9,6 +9,7 @@ pub const APP_COMMANDS: &[&str] = &[
     "example_input",
     "cli_capabilities",
     "probe_input",
+    "fasta_stats",
     "run",
     "cancel",
     "outputs_check",

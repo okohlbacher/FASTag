@@ -8,3 +8,7 @@ export const TAXONOMY_ASSET = `FASTag-${APP_VERSION}-taxonomy-k7.tar.gz`
 
 /// The Windows installer.
 export const WINDOWS_SETUP_ASSET = `FASTag-${APP_VERSION}-gui-windows-x64-setup.exe`
+
+// DIAspeXtract's releases (raw DIA needs its pseudo-DDA spectra first): the
+// one URL api.ts openDiaspextract opens, as capabilities/default.json allows.
+export const DIASPEXTRACT_RELEASES = 'https://github.com/okohlbacher/diaspextract/releases/latest'

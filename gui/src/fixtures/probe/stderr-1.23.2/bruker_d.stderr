@@ -1,0 +1,2 @@
+-probe_input does not read Bruker timsTOF runs (.d, .d.zip) yet; tag the run directly with -in, or convert it to mzML first.
+FASTag took 0.00 s (wall), 0.00 s (CPU), 0.00 s (system), 0.00 s (user); Peak Memory Usage: 42 MB.

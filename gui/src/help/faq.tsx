@@ -150,7 +150,7 @@ export const FAQ: FaqEntry[] = [
     id: 'faq-run-disabled',
     group: 'Running',
     question: 'The Run button is grey',
-    symptoms: <>Run (or Run remaining files) cannot be clicked.</>,
+    symptoms: <>Run is grey, or a click on it starts nothing. A grey Run still takes the click: it says why beside the button (also in its tooltip) and moves the focus there, or to the check that holds it. So do a batch's Run n files and Retry failed.</>,
     causes: [
       <>No input file is chosen yet.</>,
       <>The tags output path is empty. Choose where to save the tags TSV under Spectra › Output.</>,
@@ -163,7 +163,7 @@ export const FAQ: FaqEntry[] = [
       <>A run is still in progress.</>
     ],
     fixes: [
-      <>Fix what the message above the Run button names. For an input check, wait for it to finish, then read its suggested fix. Run anyway sits in Inputs, beside the red flag (from Settings or Outputs, <strong>Review input checks</strong> in the bar's message goes there); choose it only once you understand the flag; a blocking check cannot be overridden. See <L to="faq-inspector">What the checks mean</L>.</>,
+      <>Click Run, or hover over it: the reason it holds is shown. Fix what the message above the Run button names. For an input check, wait for it to finish, then read its suggested fix. Run anyway sits in Inputs, beside the red flag (from Settings or Outputs, <strong>Review input checks</strong> in the bar's message goes there); choose it only once you understand the flag; a blocking check cannot be overridden. See <L to="faq-inspector">What the checks mean</L>.</>,
       <>If FASTag cannot start, see <L to="faq-will-not-start">Restoring the bundled program</L>; if its version does not match, see <L to="faq-version-mismatch">The FASTag program does not match the app</L>. Loading FASTag defaults changes parameters only; it cannot fix missing files or an unavailable program.</>
     ]
   },
@@ -222,6 +222,20 @@ export const FAQ: FaqEntry[] = [
     ]
   },
   {
+    id: 'faq-placement-db',
+    group: 'Running',
+    question: 'The checks warn about decoys or a large database for the mass shifts',
+    symptoms: <>Under Checks before the run: &quot;Decoys in the database tags are placed on&quot;, or &quot;A large database: tags place from N residues&quot;. The log of the run says the same.</>,
+    causes: [
+      <>The database the Mass-shift survey places tags on (<L to="param-recon_fasta">{humanName('recon_fasta')}</L>, else <L to="param-fasta">{humanName('fasta')}</L>) holds decoy entries, by the affixes of <L to="param-shortlist_decoy_affix">{humanName('shortlist_decoy_affix')}</L>. Tags are placed on decoys as on targets, so shifts and placements may come from decoys, and the decoys count toward the database size.</>,
+      <>The shortest tag worth placing is derived from the database size (<L to="param-recon_min_length">{humanName('recon_min_length')}</L> 0): 8 residues up to 54.5 million residues, 9 up to 801 million and 10 above. Only longer tags then place, and fewer spectra place than on a smaller database. A target-decoy database doubles the size.</>
+    ],
+    fixes: [
+      <>Give a target-only FASTA (the same proteins without the decoy entries) as the database for the placements.</>,
+      <>Or set {humanName('recon_min_length')} yourself: a shorter floor places more tags, and more of them by chance.</>
+    ]
+  },
+  {
     id: 'faq-incomplete',
     group: 'Running',
     question: 'The Tags tab says Outdated, Removed or Incomplete',
@@ -257,6 +271,12 @@ export const FAQ: FaqEntry[] = [
     ],
     fixes: [
       <>Generate <L to="gloss-acquisition">pseudo-DDA spectra</L> first with DIAspeXtract (for Bruker .d also diaTracer), then run FASTag on the .pseudo.mzML file it writes; that file passes the check. The app shows the DIAspeXtract command to copy.</>,
+      <>
+        DIAspeXtract is free. Its releases on GitHub (github.com/okohlbacher/diaspextract) have the command-line program and a desktop app with installers for Windows, macOS and Linux; the check and the failure banner link there too.{' '}
+        <button type="button" className="link" onClick={() => void window.fastag.openDiaspextract()}>
+          Open download page
+        </button>
+      </>,
       <>Experts who want to tag the raw DIA spectra anyway can set <L to="param-acquisition_check">{humanName('acquisition_check')}</L> (Advanced › {groupOf('acquisition_check')}) to warn, or run the command line with <C>-acquisition_check warn</C>; the flanks and complements are then wrong.</>
     ]
   },
@@ -275,6 +295,7 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>A list of checks under the input on the Setup screen, or over the results after a run.</>,
     causes: [
       <>Before a run, FASTag reads the metadata of the file (instrument, MS2 count, centroid or profile, the index, the acquisition) and the app checks the settings against them. A FASTag without this probe (<C>probe_input</C>, from FASTag 1.12) cannot check a file before the run: the app then says "Not checked" and makes no guess.</>,
+      <>The probe does not read the spectra of Thermo .raw files or timsTOF .d folders and .d.zip archives yet; it checks only that the file is such a run. For them the app says "Not checked before the run" and holds nothing: the run reads them, and the checks after the run come from its reports. Only a FASTag that cannot read the file at all gives a red flag, with FASTag&apos;s reason: the Linux AppImage has no Thermo reader, and a Thermo reader that cannot find its .NET runtime or its files cannot start.</>,
       <>After a run, the app reads the instrument from the digest report and FASTag's own warnings from the log.</>
     ],
     fixes: [
@@ -480,12 +501,12 @@ export const FAQ: FaqEntry[] = [
     causes: [
       <>The file was moved, renamed or deleted after it was chosen (&quot;File not found&quot;, exit code 1).</>,
       <>The file is not mzML, mzPeak, MGF, Thermo .raw or a Bruker timsTOF .d folder or .d.zip archive. A .raw needs a FASTag build with Thermo support (every download but the Linux AppImage); other vendor formats need conversion to mzML first. A Waters .raw folder and an Agilent .d folder are such formats: the input checks say the file is no Thermo .raw file, or that the .d folder has no analysis.tdf.</>,
-      <>The mzML or MGF file is compressed. FASTag reads gzip-compressed mzML and MGF (.mzML.gz, .mgf.gz), but not .bz2 or .zip. A .gz file that is cut short (an incomplete download) fails with exit code 3.</>,
+      <>The mzML or MGF file is compressed other than with gzip (.bz2, .zip), or a .gz file is not really gzip-compressed (a renamed file); FASTag reads .mzML.gz and .mgf.gz, and every other format uncompressed. A .gz file that is cut short (an incomplete download) fails with exit code 3.</>,
       <>The MGF file is cut short, or holds no BEGIN IONS block.</>,
       <>The mzPeak file uses an encoding OpenMS cannot decode.</>
     ],
     fixes: [
-      <>Convert vendor files first, for example with msconvert or ThermoRawFileParser (to mzML). Decompress a .bz2 or .zip file, and download a cut-short .gz again. See <L to="files-inputs">Input files</L>.</>
+      <>Convert vendor files first, for example with msconvert or ThermoRawFileParser (to mzML). Decompress a .bz2 or .zip file, or compress it with gzip instead, and download a cut-short .gz again. See <L to="files-inputs">Input files</L>.</>
     ]
   },
   {

@@ -3,7 +3,7 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
-import { click, pickSingle, renderApp, runButton } from '../testing/render'
+import { click, pickSingle, renderApp, runButton, runHeld } from '../testing/render'
 
 describe('fixed modifications in Inputs', () => {
   it('marks a misspelt name, offers the right one, and holds nothing', async () => {
@@ -13,7 +13,7 @@ describe('fixed modifications in Inputs', () => {
     const box = document.getElementById('p-fixed_modifications') as HTMLTextAreaElement
     await act(async () => void fireEvent.change(box, { target: { value: 'carbamidomethyl c\nIodoacetamide' } }))
     expect(screen.getByText(/“Iodoacetamide” is not a common modification name: write it as Unimod names it/)).toBeDefined()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     await click(screen.getByRole('button', { name: 'Use Carbamidomethyl (C)' }))
     expect(box.value).toBe('Carbamidomethyl (C)\nIodoacetamide')
   })

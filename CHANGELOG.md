@@ -141,6 +141,35 @@
   corner, also on an axis where it fits, instead of where the window manager would place it. On Windows, a window
   that fits but sticks out of the work area is moved inside it too. A window inside the work area opens as before.
 
+### Desktop app (D. Tabb's notes on 1.23.2, 2026-12-16)
+
+- **Vendor input is "Not checked before the run", not a red flag.** The input check (`-probe_input`) does not read the
+  spectra of a Thermo `.raw` or a timsTOF `.d` / `.d.zip`. 1.23.2 showed "FASTag could not read this file" for them,
+  with TOPP's timing line as the reason, although the run reads them. The app now says "Not checked before the run",
+  holds nothing, and takes both 1.23's refusal (exit 6) and the `"status":"not_probed"` record of this version (see
+  Changed). A FASTag that cannot read the file ("this build cannot read", exit 6: built without the vendor reader, or
+  a Thermo reader without its managed files or .NET runtime) keeps a red flag with the command line's reason; a run
+  stops with the same message. The reason of a failed check is never the timing line, and exit 5 no longer reads as
+  "cannot read". Batch checks list the files not checked.
+- **`.mzML.gz` and `.mgf.gz` inputs.** The file dialog, drag and drop, Add folder and Add files take gzip-compressed
+  mzML and MGF, which FASTag streams (see Added; `run.mzML.gz` writes `run.tags.tsv`). Another compressed spectra
+  file (`.bz2`, a zipped mzML, MGF or `.raw`, `.mzpeak.gz`) is named with its compression and "decompress it first"
+  instead of "Not a file FASTag opens"; a batch pick names the files it does not add.
+- **Run never ignores a click.** Run no longer waits for the check of the files on disk that runs when the window
+  gets the focus back (a run looks for its files as it starts). A held Run, and a batch's Run n files and Retry
+  failed, take the click: the tooltip and a line in the bar say why, and focus moves there (to the red flag on
+  Inputs). A held Overview action, or Re-run to add Residue conf., opens Setup at the reason. Every Run click,
+  shortcut or Overview action that did nothing is logged with its reason for feedback reports.
+- **The overwrite question names the earlier run** that wrote each file (when, on which input, which workflow), says
+  that its other files stay but no longer match, and offers **Run under a new name** (`<run>.<workflow>`, the first
+  free name).
+- **Where DIAspeXtract comes from.** The raw-DIA block, the exit-11 banner and the FAQ link its GitHub releases
+  (command-line program, and desktop installers for Windows, macOS and Linux) with an **Open download page** button.
+- **Decoys and a large database before a Mass-shift survey.** The checks before the run count the FASTA tags are
+  placed on and warn when it holds decoys (placed like targets; the shortest placed tag with and without them) or
+  more than 54.5 million residues (the derived floor rises from 8 to 9 residues, and to 10 above about 801 million).
+  The wording follows the command line's warnings (see Added). Warnings only; no setting changes.
+
 ### Acceptance
 
 - **Preregistration drafts for three survey changes** (`acceptance/1.24/`; not frozen, not reviewed, no data

@@ -583,8 +583,10 @@ fixtures are `src/fixtures/probe/`):
   `ms1` and `ms2` null with `whole_file` false and `spectra_read`, and
   `index` `not_checked`; its other records are those of the plain file.
 - Exit 0 whenever the file could be read, whatever it holds (raw DIA too:
-  the probe never refuses); an unreadable file exits as a run would (3, 4 or
-  5) with the reason on stderr.
+  the probe never refuses); an unreadable file exits as a run would (1 to 4,
+  or 6 for a format it refuses) with the reason on stderr. The app shows
+  exit 5 (cannot write) as "Not checked before the run", not as an
+  unreadable file.
 - Vendor input (1.24): the spectra of a Thermo `.raw` or a Bruker `.d` /
   `.d.zip` that this build can read are not probed. The probe checks the
   layout alone (a `.raw` starts with the Thermo RAW header; a `.d` or `.d.zip`
@@ -597,7 +599,10 @@ fixtures are `src/fixtures/probe/`):
   reader or timsTOF support; 1.24: the Thermo reader's managed files or its
   .NET runtime missing, as in the Linux AppImage) exits 6 with a message on
   stderr that starts "this build cannot read", the run's own message, and
-  prints nothing on stdout. Before 1.24 every `.raw` and `.d` exited 6.
+  prints nothing on stdout. Before 1.24 every `.raw` and `.d` exited 6. The
+  app shows `not_probed` (and 1.23's exit-6 "does not read ... yet") as "Not
+  checked before the run" and holds nothing; it shows "this build cannot
+  read" as a red flag with that message.
 - stdout is JSON lines only, one object per line with a `record` key, first
   `{"record":"probe","format":1,...}`, last `{"record":"end"}`:
 

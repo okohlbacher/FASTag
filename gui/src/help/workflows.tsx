@@ -321,6 +321,12 @@ export const WORKFLOWS: HelpPage = {
             never from a ranking.
           </p>
           <p>
+            Give a target-only FASTA: tags are placed on decoy entries as on targets. The checks before the run read
+            your FASTA and warn when it holds decoys, or when it is large enough (decoys included) that the shortest
+            placed tag rises above 8 residues: 9 above 54.5 million residues, 10 above 801 million
+            (<L to="faq-placement-db">why</L>).
+          </p>
+          <p>
             <strong>Placed spectra</strong> counts the spectra placed on the database, those with a gap under 0.5 Da
             in size included; <strong>Shifted</strong> counts those with a gap of 0.5 Da or more in size.{' '}
             <strong>Placements</strong> counts table rows; one spectrum can have several placements.{' '}

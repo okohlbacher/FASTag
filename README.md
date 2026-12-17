@@ -427,7 +427,11 @@ window scheme and recommends generating pseudo-DDA spectra first, for example
 `DIAspeXtract -in run.mzML -out run.pseudo.mzML` (diaTracer also works for
 Bruker .d), and one machine-readable line on stderr,
 `FASTAG_REFUSED reason=raw_dia windows=<n> median_width=<Th>`. FASTag then
-tags the pseudo-DDA file as any DDA run.
+tags the pseudo-DDA file as any DDA run. DIAspeXtract is free:
+[its releases](https://github.com/okohlbacher/diaspextract/releases) have the
+command-line program and a desktop app with installers for Windows, macOS and
+Linux; the desktop app's raw-DIA block and failure banner have an
+"Open download page" button for them.
 
 The check reads the metadata of the first 4000 MS2 (`-acquisition_probe_spectra`)
 before tagging, through the reader the run uses, and logs one
@@ -782,6 +786,11 @@ its decompressed size and access points.
 - **Not read:** `.bz2` and `.zip` of mzML or MGF, and a compressed mzPeak
   (`.mzpeak.gz`; an mzPeak is already a compressed archive), each refused
   with exit 6 and "Decompress it first".
+- **Desktop app.** The file dialog, drag and drop, Add folder and Add files
+  take `.mzML.gz` and `.mgf.gz` (`run.mzML.gz` writes `run.tags.tsv`), and
+  the check before the run reads them as above. Another compressed spectra
+  file (`.bz2`, a zipped mzML, MGF or `.raw`, `.mzpeak.gz`) is named with its
+  compression and "decompress it first" instead of being added.
 
 ### Bruker timsTOF (.d, .d.zip)
 
@@ -839,7 +848,9 @@ FASTag -in run.d.zip -out tags.tsv -fragment_tolerance 20 -fragment_tolerance_un
   merged from several windows has no PSI native ID of its own.
 - **Not yet:** `-dump_spectrum` does not read `.d` (it says so), and
   `-probe_input` answers a `.d` with `"status":"not_probed"` (see Probe and
-  spectrum dump); timsTOF data without ion mobility (`analysis.tsf`) and QTOF
+  spectrum dump). The app then says "Not checked before the run" for a `.d`
+  or `.d.zip`, holds nothing and runs it; the checks come from the run's
+  reports. timsTOF data without ion mobility (`analysis.tsf`) and QTOF
   `.baf` data are refused.
 
 ### Thermo .raw
@@ -916,7 +927,10 @@ message; convert it with
   ThermoRawFileParser); a precursor without a charge stays charge 0, tagged per
   `-unknown_charge` and counted with its charge source like any other input.
 - **Not yet:** `-dump_spectrum` refuses `.raw`, and `-probe_input` answers a
-  `.raw` with `"status":"not_probed"` (see Probe and spectrum dump); a zipped
+  `.raw` with `"status":"not_probed"` (see Probe and spectrum dump). The app
+  then says "Not checked before the run" for a `.raw`, holds nothing and runs
+  it. When the probe exits 6 ("this build cannot read Thermo .raw files: ...",
+  as above), the app shows a red flag with that message instead. A zipped
   `.raw.zip` is refused as compressed.
 - **Licence.** RawFileReader is Thermo Fisher Scientific's, under its own
   licence (`share/OpenMS/LICENSES/ThermoRawFileReader-License.doc` of the
@@ -943,7 +957,7 @@ vendored.
 
 | Option | Default | Meaning |
 |---|---|---|
-| `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (mzML and MGF also gzip-compressed, `.mzML.gz`, `.mgf.gz`, streamed), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
+| `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (mzML and MGF also gzip-compressed, `.mzML.gz`, `.mgf.gz`, streamed), a Thermo `.raw` file (builds with the Thermo reader: every release bundle but the Linux AppImage, see Thermo .raw), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
 | `-out <file>` | — | Tag list, tab-separated |
 | `-preset <name>` | none | The settings of an app workflow, for each option the run does not give: `export_tags` (`-extension 3 -columns res_conf`), `species` (`-extension 2`), `mass_shift` (`-extension 3`), `characterize` (`-extension 2`), `db_reduction` (the shortlist recipe: `-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2`; doc/SHORTLIST.md). An option on the command line wins, and one in an `-ini` file when its value is not the default. The outputs stay to be named. `data/cli/presets.tsv` holds them; the app's workflows read the same file |
 | `-fasta <file>` | none | Report only tags occurring in these sequences |
