@@ -2955,12 +2955,49 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // the ion-trap probe of -tolerance_by_analyzer runs beside the loop
   // (ion-trap MS2 wait for it), the tolerance probe after it. Also off when
   // the ion-trap tolerance fails -isotope_error's resolution check (that
-  // refusal comes before any output) and under FASTAG_GZ_OVERLAP=0.
+  // refusal comes before any output) and under FASTAG_GZ_OVERLAP=0. Off as
+  // well when an output is written directly (a device or pipe such as
+  // /dev/stdout, OutputGuard.h): what it got could not be taken back for
+  // the second reading.
+  //
+  // The run's outputs with the default report paths resolved, in the order
+  // the path guard checks them (phase 5).
+  const auto run_outputs = [&] {
+    std::vector<std::pair<const char*, std::string>> o{
+        {"out", out}, {"out_spectra", out_spectra}, {"recon_out", recon_out}, {"delta_out", delta_out},
+        {"delta_spectra_out", delta_spectra_out}, {"delta_counts_out", delta_counts_out},
+        {"recon_id_out", recon_id_out}, {"digest_out", digest_out}, {"label_out", label_out},
+        {"massgap_out", massgap_out}};
+    if (hdr_check_on) o.emplace_back("check_header_out", check_header_out);
+    o.emplace_back("glyco_out", reportPath_("glyco_out", out, ".glyco.tsv"));
+    o.emplace_back("species_out", reportPath_("species_out", out, ".species.tsv"));
+    // Each 1.12 cluster adds its rows at its own anchor.
+    // ---- 1.12 E: output paths ----
+    // ---- 1.12 A: output paths ----
+    o.emplace_back("shortlist_out", shortlist_out);
+    o.emplace_back("fasta_out", fasta_out);
+    o.emplace_back("search_config_out", search_config_out);
+    // ---- 1.12 D: output paths ----
+    o.emplace_back("alkylation_out", alkylation_out);
+    // ---- 1.12 F: output paths ----
+    if (censusOn_())
+    {
+      o.emplace_back("census_out", censusPath_("census_out", out, ".census.tsv"));
+      if (getFlag_("census_score")) o.emplace_back("census_sorted_out", getStringOption_("census_sorted_out"));
+      o.emplace_back("census_summary_out", censusPath_("census_summary_out", out, ".census_summary.tsv"));
+    }
+    // ---- 1.16 QC: output paths ----
+    o.emplace_back("qc_out", getStringOption_("qc_out"));
+    o.emplace_back("params_out", getStringOption_("params_out"));  // 1.20.1 (G14)
+    return o;
+  };
   const char* gz_overlap_env = std::getenv("FASTAG_GZ_OVERLAP");
   bool gz_live = gz_in && !mgf_in && out_spectra.empty() && !compl_auto &&
                  ion_mode != FASTag::IonSeries::Mode::AUTO && !g_gz_live_off.load() &&
                  !(gz_overlap_env && std::strcmp(gz_overlap_env, "0") == 0) &&
                  (!by_analyzer || FASTag::Hyp::validate(hyp_param, itms_tol, false).empty());
+  if (gz_live)
+    for (const auto& o : run_outputs()) gz_live = gz_live && !FASTag::Outputs::writtenDirectly(o.second);
   // The pass's failure, as the pass before the run reports it.
   const auto gz_failure = [&](const std::string& what) {
     OPENMS_LOG_ERROR << what << " No output was written." << std::endl;
@@ -4198,38 +4235,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     }
     // ---- 1.12 F: guarded inputs ----
     if (censusOn_()) guard.input("census_ids", getStringOption_("census_ids"));
-    guard.output("out", out);
-    guard.output("out_spectra", out_spectra);
-    guard.output("recon_out", recon_out);
-    guard.output("delta_out", delta_out);
-    guard.output("delta_spectra_out", delta_spectra_out);
-    guard.output("delta_counts_out", delta_counts_out);
-    guard.output("recon_id_out", recon_id_out);
-    guard.output("digest_out", digest_out);
-    guard.output("label_out", label_out);
-    guard.output("massgap_out", massgap_out);
-    if (hdr_check_on) guard.output("check_header_out", check_header_out);
-    guard.output("glyco_out", reportPath_("glyco_out", out, ".glyco.tsv"));
-    guard.output("species_out", reportPath_("species_out", out, ".species.tsv"));
-    // Outputs are checked in this order. Each 1.12 cluster adds its rows
-    // at its own anchor.
-    // ---- 1.12 E: output paths ----
-    // ---- 1.12 A: output paths ----
-    guard.output("shortlist_out", shortlist_out);
-    guard.output("fasta_out", fasta_out);
-    guard.output("search_config_out", search_config_out);
-    // ---- 1.12 D: output paths ----
-    guard.output("alkylation_out", alkylation_out);
-    // ---- 1.12 F: output paths ----
-    if (censusOn_())
-    {
-      guard.output("census_out", censusPath_("census_out", out, ".census.tsv"));
-      if (getFlag_("census_score")) guard.output("census_sorted_out", getStringOption_("census_sorted_out"));
-      guard.output("census_summary_out", censusPath_("census_summary_out", out, ".census_summary.tsv"));
-    }
-    // ---- 1.16 QC: output paths ----
-    guard.output("qc_out", getStringOption_("qc_out"));
-    guard.output("params_out", getStringOption_("params_out"));  // 1.20.1 (G14)
+    // Outputs are checked in this order (run_outputs, phase 4).
+    for (const auto& o : run_outputs()) guard.output(o.first, o.second);
     const std::string collision = guard.check();
     if (!collision.empty())
     {
@@ -8651,10 +8658,17 @@ int main(int argc, const char** argv)
       if (!path.empty()) std::filesystem::remove(path, ec);
     }
   } temp_ini;
+  std::string filtered_ini;  // the copy's text (kept: a run read again reads the copy again, below)
+  // Fills the new file @p f at @p p (opened "wbx") with the copy, readable by the user only, and closes it.
+  const auto fill_ini_copy = [&](std::FILE* f, const std::filesystem::path& p) {
+    std::error_code ec;
+    std::filesystem::permissions(p, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, ec);
+    const bool ok = std::fwrite(filtered_ini.data(), 1, filtered_ini.size(), f) == filtered_ini.size();
+    return std::fclose(f) == 0 && ok;
+  };
   {
     std::vector<std::string> messages;
     std::vector<std::string> warnings;
-    std::string filtered_ini;
     try
     {
       FASTag::Removed::check(std::vector<std::string>(argv + 1, argv + argc), messages, warnings, filtered_ini);
@@ -8695,10 +8709,7 @@ int main(int argc, const char** argv)
       if (f)
       {
         temp_ini.path = tmp.string();
-        std::filesystem::permissions(tmp, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
-                                     ec);
-        ok = std::fwrite(filtered_ini.data(), 1, filtered_ini.size(), f) == filtered_ini.size();
-        ok = std::fclose(f) == 0 && ok;
+        ok = fill_ini_copy(f, tmp);
       }
       if (!ok)
       {
@@ -8830,6 +8841,18 @@ int main(int argc, const char** argv)
     g_gz_live_off.store(true);
     g_steps.clear();
     FASTag::Outputs::start();
+    // run_() removed the -ini copy once TOPPBase had read it: written again (the same name) for this reading.
+    if (!temp_ini.path.empty())
+    {
+      std::FILE* f = std::fopen(temp_ini.path.c_str(), "wbx");
+      if (!f || !fill_ini_copy(f, temp_ini.path))
+      {
+        std::cerr << "Error: cannot write a copy of the -ini file without its ignored items to " << temp_ini.path
+                  << std::endl;
+        rc = TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
+        break;
+      }
+    }
   }
   export_read.reset();
   // The outputs: renamed onto their names when the run succeeded (exit

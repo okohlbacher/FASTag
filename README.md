@@ -712,7 +712,8 @@ its decompressed size and access points.
   decoder for `-out_spectra`): each read decompresses from the access point
   before it, or goes on from where that reader stopped.
 - **Tagging beside the index pass.** For an mzML whose spectrumList states
-  its count, the tagging loop does not wait for the pass. The pass finds
+  its count (at most one spectrum per 8 compressed bytes, more than real
+  files hold), the tagging loop does not wait for the pass. The pass finds
   each spectrum's start as it decompresses (as the scan of a file without an
   index finds them) and keeps the last 32 MiB of text; a tagging thread reads
   a spectrum as soon as the pass is past it, from those 32 MiB or else
@@ -722,9 +723,11 @@ its decompressed size and access points.
   found are checked against the file's index (without a usable index,
   against the count): when they differ, the outputs begun are dropped and
   the file is read once more, the pass first, with a WARN. Read after the
-  pass, as described above: MGF, runs with `-out_spectra`, and runs whose
+  pass, as described above: MGF, runs with `-out_spectra`, runs whose
   probes measure the spectra before tagging (`-complement_window auto`,
-  which `-fragment_tolerance_unit Da` implies, and `-ion_series auto`). The
+  which `-fragment_tolerance_unit Da` implies, and `-ion_series auto`), and
+  runs with an output that is a device or pipe (`-out /dev/stdout`, a
+  FIFO), which is written directly and could not be dropped. The
   ion-trap tolerance probe (per-analyser tolerance, the default without
   `-uniform_tolerance`) runs beside the loop, which tags ion-trap MS2 once
   it is done.

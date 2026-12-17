@@ -190,7 +190,8 @@ namespace FASTag
       ends; then liveAgrees() tells whether every read got what the reader of the
       complete file (its index, or scanSpectrumOffsets()) would have given.
 
-      Not ok() when the file has no spectrumList count or no spectrum: the caller
+      Not ok() when the file has no spectrumList count, a count above one spectrum
+      per 8 compressed bytes (more than a real file holds), or no spectrum: the caller
       then waits for the pass (gz->wait()) and opens the reader of the complete file.
       Throws what Gzip::Index::start() throws.
     */

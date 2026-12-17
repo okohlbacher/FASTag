@@ -1448,9 +1448,19 @@ namespace FASTag
     L->bound.advance(1);
     std::unique_ptr<IndexedMzMLReader> r(new IndexedMzMLReader(path, gz, std::vector<std::uint64_t>()));
     // Not ok (the caller then waits for the pass and opens the reader of the complete file): no
-    // spectrumList count, or no spectrum found.
+    // spectrumList count, a count the file cannot hold, or no spectrum found.
+    //
+    // ponytail: the count is trusted up to one spectrum per LIVE_MIN_GZ_BYTES (8) compressed bytes; past
+    // that ceiling the run is read after the pass. The run's tables take about 10 bytes per counted
+    // spectrum (a peak of 1.1 GB for a count of 10^8, 0.16 GB without), so a false count below the
+    // ceiling costs at most about 1.25 bytes per compressed byte until the check reads the file again.
+    // Measured (gzip -6 and -9): 2,500-4,800 bytes per spectrum on real runs (PXD000001, E. coli), about
+    // 290 on the sparse DIA test fixtures, 18-29 for MS2 without peaks. Only hand-made MS2 with no peaks
+    // and nothing but an id and a precursor come near it (6-12); below it such a file is read after the
+    // pass, as one without a count.
+    constexpr std::uint64_t LIVE_MIN_GZ_BYTES = 8;
     L->head.wait(1);
-    if (L->count == 0 || !L->found.wait(1)) return r;
+    if (L->count == 0 || L->count > gz->compressedSize() / LIVE_MIN_GZ_BYTES || !L->found.wait(1)) return r;
     r->impl_->live = L;
     r->impl_->groups = read_param_groups(path, L->starts[0], gz);
     r->impl_->ok = r->impl_->in.open(path, gz);
