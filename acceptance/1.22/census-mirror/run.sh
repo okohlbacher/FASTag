@@ -9,7 +9,8 @@
 # starts (CENSUS_MIRROR_DEV set; it exports OPTINS_DRY_RUN=1 for run_lib.sh), and never on a run of the held-out
 # manifest runs.tsv or of reserves.tsv, nor on a run of a project group of the pool (draw.py groups: a PXD000865
 # sub-project or the PXD037803 series DT_M2105) unless CENSUS_MIRROR_DEV_SIBLINGS (comma-separated run names)
-# names that run; beside FROZEN.sha256, CENSUS_MIRROR_DEV is refused (the scorer refuses both again).
+# names that run; beside FROZEN.sha256, CENSUS_MIRROR_DEV is refused (the scorer refuses both again). A
+# preregistered run re-draws and re-checks the truth before any job (r3e, below).
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ $# -ge 3 ] || { echo "usage: run.sh <FASTag binary> <runs.tsv> <new work dir> [lanes]" >&2; exit 1; }
 if [ -f "$HERE/FROZEN.sha256" ]; then
@@ -36,6 +37,29 @@ else
   export OPTINS_DRY_RUN=1
 fi
 . "$HERE/../optins-common/run_lib.sh"
+# After the freeze tag only (r3e; the owner's PRIDE rule, extended 2026-12-17: script reads of author result files
+# for eligibility and the draw move after the tag, their outputs hashed and checked by the runner). In a
+# preregistered run, after run_lib.sh has verified FROZEN.sha256 and before any job: the frozen draw.py heldout and
+# truthcheck.py run again on the truth tables; the run is INVALID unless the draw reproduces the frozen runs.tsv,
+# reserves.tsv and draw.log byte for byte and the truth check exits 0. Their outputs stay in <work dir>/postfreeze/,
+# hashed in <work dir>/postfreeze.sha256.
+if [ -f "$HERE/FROZEN.sha256" ]; then
+  RD=$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) c[$i] = i; next } { n = split($c["raw"], p, "/")
+         d = substr($c["raw"], 1, length($c["raw"]) - length(p[n]) - 1); print d }' "$RUNS" | sort -u)
+  [ -n "$RD" ] && [ "$(printf '%s\n' "$RD" | wc -l | tr -d ' ')" = 1 ] \
+    || invalid "the manifest's RAWs are not in one directory"
+  MD=$(dirname "$RUNS")
+  mkdir "$W/postfreeze"
+  python3 -I -B "$HERE/draw.py" heldout "$RD" "$W/postfreeze" > "$W/postfreeze/draw.out" 2>&1 \
+    || invalid "draw.py heldout failed after the freeze (postfreeze/draw.out)"
+  for f in runs.tsv reserves.tsv draw.log; do
+    cmp -s "$W/postfreeze/$f" "$MD/$f" || invalid "the draw after the freeze does not reproduce the frozen $f"
+  done
+  python3 -I -B "$HERE/truthcheck.py" "$RUNS" > "$W/postfreeze/truthcheck.out" 2>&1 \
+    || invalid "truthcheck.py failed after the freeze (postfreeze/truthcheck.out)"
+  ( cd "$W/postfreeze" && sha256sum draw.out runs.tsv reserves.tsv draw.log truthcheck.out ) > "$W/postfreeze.sha256"
+  echo "after the freeze: draw reproduced, truth check passed $(date '+%F %T %Z')" >> "$ST"
+fi
 jobs() {
   tail -n +2 "$RUNS" | while IFS=$'\t' read -r run stratum role raw tk truth fasta label; do
     for arm in OFF ON; do printf '%s\t%s\t%s\t%s\t%s|%s\n' "$arm" "$role" "$run" "$raw" "$fasta" "$label"; done
