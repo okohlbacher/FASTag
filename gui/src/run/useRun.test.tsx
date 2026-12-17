@@ -138,6 +138,23 @@ describe('useRun', () => {
     expect(mock.runCalls).toHaveLength(0)
   })
 
+  // D. Tabb, 2026-12-16: a .mzML.gz joins the queue; another archive is
+  // named, not dropped silently.
+  it('adds gzip-compressed spectra and names the archives it does not add', async () => {
+    const mock = installMockBridge()
+    const { result } = hook(mock)
+    mock.nextPickInputs = ['/d/a.mzML.gz', '/d/b.mzML.bz2', '/d/run.d.zip', '/d/other.zip']
+    let note: string | null = null
+    await act(async () => {
+      note = await result.current.addBatchFiles()
+    })
+    expect(result.current.jobs.map((j) => j.input)).toEqual(['/d/a.mzML.gz', '/d/run.d.zip'])
+    expect(note).toBe(
+      'b.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first. ' +
+        'other.zip is not a timsTOF .d.zip archive: of the .zip files, FASTag reads only those.'
+    )
+  })
+
   it('appendLog keeps a bounded tail with a marker of what it dropped', () => {
     const kept = appendLog([], Array.from({ length: 6000 }, (_, i) => `line ${i}`))
     expect(kept).toHaveLength(5000)

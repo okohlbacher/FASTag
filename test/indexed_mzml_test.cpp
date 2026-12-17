@@ -9,6 +9,7 @@
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
 
+#include "GzipInput.h"
 #include "IndexedMzMLReader.h"
 #include "IonSeries.h"
 
@@ -26,7 +27,9 @@
 #include <fstream>
 #include <iostream>
 #include <set>
+#include <limits>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <zlib.h>
@@ -1140,6 +1143,119 @@ int main(int argc, char** argv)
       check(long_.ok() && long_.indexRebuilt(), "an index 1 byte long in its second half is rebuilt");
       if (long_.ok()) same_spectra(long_, reader, "index long in its second half");
     }
+  }
+  // 1.24.x: a .mzML.gz read while its index pass runs (openLive) reads what the reader of the
+  // complete file reads, spectrum by spectrum, whatever its index (exact, none, stale, TRFP- or
+  // SCIEX-style), by two paced readers on two threads; liveAgrees() says so, and says not when
+  // the spectrumList's count is wrong.
+  {
+    const auto live_vs_complete = [&](const std::string& mzml, const std::string& what, bool agree) {
+      if (!std::filesystem::exists(mzml)) return;
+      const std::string gzp = mzml + ".gz";
+      {
+        const std::string b = slurp(mzml);
+        gzFile f = gzopen(gzp.c_str(), "wb");
+        gzwrite(f, b.data(), static_cast<unsigned>(b.size()));
+        gzclose(f);
+      }
+      std::shared_ptr<const FASTag::Gzip::Index> ix;
+      auto live = FASTag::IndexedMzMLReader::openLive(gzp, ix);
+      check(live && live->ok() && live->live(), "live, " + what + ": opened");
+      if (!live || !live->ok()) return;
+      const Size n = live->getNrSpectra();
+      std::vector<MSSpectrum> got(n);
+      FASTag::IndexedMzMLReader other(*live);
+      constexpr Size NONE = std::numeric_limits<Size>::max();
+      std::thread t([&] {
+        other.paceFor(1);
+        for (Size i = 1; i < n; i += 2)
+        {
+          other.paceAt(i);
+          got[i] = other.getSpectrum(i);
+        }
+        other.paceAt(NONE);
+      });
+      live->paceFor(0);
+      for (Size i = 0; i < n; i += 2)
+      {
+        live->paceAt(i);
+        got[i] = live->getSpectrum(i);
+      }
+      live->paceAt(NONE);
+      t.join();
+      check(live->liveAgrees() == agree, "live, " + what + ": liveAgrees() is " + (agree ? "true" : "false"));
+      if (!agree) return;
+      FASTag::IndexedMzMLReader whole(gzp, FASTag::Gzip::Index::build(gzp));
+      check(n == whole.getNrSpectra() && live->indexRebuilt() == whole.indexRebuilt(),
+            "live, " + what + ": count and indexRebuilt() as the complete file's reader");
+      Size bad = 0;
+      std::string why;
+      for (Size i = 0; i < std::min(n, whole.getNrSpectra()); ++i)
+        if (!same_decoded(got[i], whole.getSpectrum(i), why)) ++bad;
+      check(bad == 0, "live, " + what + ": every spectrum as the complete file's reader (" + std::to_string(bad) +
+                          " differ, " + why + ")");
+    };
+    live_vs_complete(indexed, "indexed", true);
+    live_vs_complete(tmp + "/fastag_plain_fixture.mzML", "no index", true);
+    live_vs_complete(tmp + "/fastag_stale_index.mzML", "index shifted as a whole", true);
+    live_vs_complete(tmp + "/fastag_stale_mid.mzML", "index stale from the middle on", true);
+    live_vs_complete(tmp + "/fastag_trfp_index.mzML", "TRFP-style index", true);
+    live_vs_complete(tmp + "/fastag_trfp_part.mzML", "index short in its first half only", true);
+    live_vs_complete(tmp + "/fastag_index_long.mzML", "index long in its second half", true);
+    // The spectrumList's count, one too high and one too low, with and without an index.
+    for (const std::string& base : {indexed, tmp + "/fastag_plain_fixture.mzML"})
+      for (const long long d : {1LL, -1LL})
+      {
+        std::string b = slurp(base);
+        const std::size_t c = b.find("count=\"", b.find("<spectrumList")) + 7;
+        const std::size_t e = b.find('"', c);
+        b.replace(c, e - c, std::to_string(std::stoll(b.substr(c, e - c)) + d));
+        const std::string p = tmp + "/fastag_live_count" + (d > 0 ? "_high" : "_low") + ".mzML";
+        spit(p, b);
+        live_vs_complete(p, std::string("count one too ") + (d > 0 ? "high" : "low") + (base == indexed ? ", indexed" : ""),
+                         false);
+      }
+    // No spectrumList count: not opened live (the caller waits for the pass).
+    {
+      std::string b = slurp(tmp + "/fastag_plain_fixture.mzML");
+      const std::size_t c = b.find("count=\"", b.find("<spectrumList"));
+      b.replace(c, 5, "cnt__");
+      spit(tmp + "/fastag_live_nocount.mzML", b);
+      const std::string gzp = tmp + "/fastag_live_nocount.mzML.gz";
+      gzFile f = gzopen(gzp.c_str(), "wb");
+      gzwrite(f, b.data(), static_cast<unsigned>(b.size()));
+      gzclose(f);
+      std::shared_ptr<const FASTag::Gzip::Index> ix;
+      auto live = FASTag::IndexedMzMLReader::openLive(gzp, ix);
+      check(live && !live->ok() && ix, "live: no spectrumList count, not opened");
+      if (ix) ix->wait();
+    }
+  }
+  // An index longer than the 4 MiB pieces it is read in: every offset kept,
+  // the chromatogram index after it left out.
+  {
+    const std::size_t n = 100000;
+    std::string b = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<indexedmzML>\n<mzML version=\"1.1.0\">\n<run id=\"r\">\n"
+                    "<spectrumList count=\"" + std::to_string(n) + "\">\n";
+    std::string index = "<indexList count=\"2\">\n<index name=\"spectrum\">\n";
+    for (std::size_t i = 0; i < n; ++i)
+    {
+      const std::string id = "controllerType=0 controllerNumber=1 scan=" + std::to_string(i + 1);
+      index += "<offset idRef=\"" + id + "\">" + std::to_string(b.size()) + "</offset>\n";
+      b += "<spectrum index=\"" + std::to_string(i) + "\" id=\"" + id + "\" defaultArrayLength=\"0\">\n</spectrum>\n";
+    }
+    b += "</spectrumList>\n</run>\n</mzML>\n";
+    index += "</index>\n<index name=\"chromatogram\">\n<offset idRef=\"TIC\">" + std::to_string(b.size() + 1) +
+             "</offset>\n</index>\n</indexList>\n";
+    const std::size_t at = b.size();
+    b += index + "<indexListOffset>" + std::to_string(at) + "</indexListOffset>\n</indexedmzML>\n";
+    check(index.size() > (std::size_t{4} << 20), "long index: longer than one piece");
+    const std::string p = tmp + "/fastag_long_index.mzML";
+    spit(p, b);
+    FASTag::IndexedMzMLReader r(p);
+    check(r.ok() && !r.indexRebuilt() && r.getNrSpectra() == n, "long index: read from the index, every spectrum");
+    if (r.ok() && r.getNrSpectra() == n)
+      check(r.spectrumByteRange(n - 1).first == b.rfind("<spectrum ", at), "long index: the last offset");
   }
   // Per-peak ion mobility: -digest_out's timsTOF rule reads containsIMData(),
   // so the fast reader must see the array as OpenMS's own reader does, in

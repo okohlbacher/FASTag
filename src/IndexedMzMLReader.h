@@ -99,6 +99,8 @@
 
 namespace FASTag
 {
+  namespace Gzip { class Index; }  // access points into a gzip file's content (src/GzipInput.h)
+
   /**
     @brief Random access over an indexed mzML that also fills spectrum metadata.
 
@@ -123,6 +125,33 @@ namespace FASTag
       @param[in] path Path of the mzML file.
     */
     explicit IndexedMzMLReader(const std::string& path);
+    /**
+      @brief Reads a gzip-compressed mzML (1.24).
+
+      @p gz gives the decompressed content, which the reader reads exactly as
+      it reads the bytes of a plain file (the file's own index points into
+      it), streamed through zlib: every per-thread copy reads through a
+      cursor of its own (src/GzipInput.h). When @p gz is null this is the
+      constructor above.
+
+      @param[in] path The file's path: used only in messages.
+      @param[in] gz The access points into the decompressed content.
+    */
+    IndexedMzMLReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz);
+    /**
+      @brief Reads the spectra at @p offsets of a gzip-compressed mzML, without its index (1.24, -probe_input).
+
+      For a probe that reads the first spectra of a .mzML.gz only: @p offsets
+      are where the first spectra start, ascending, and the end of the last
+      one, as a scan finds them (scanSpectrumOffsets). Nothing past them is
+      read; indexRebuilt() is false.
+
+      @param[in] path The file's path: used only in messages.
+      @param[in] gz The access points into the decompressed content (as far as the probe read).
+      @param[in] offsets The spectrum offsets and the end of the last one.
+    */
+    IndexedMzMLReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz,
+                      std::vector<std::uint64_t> offsets);
     /**
       @brief A per-thread reader over the same file.
 
@@ -149,6 +178,42 @@ namespace FASTag
         offsets came from scanning the file instead.
     */
     bool indexRebuilt() const;
+
+    /**
+      @brief Opens a gzip mzML while its index pass runs (1.24.x).
+
+      Starts the pass (Gzip::Index::start) into @p gz and returns as soon as the
+      spectrumList's count and its first spectrum are known. The reader finds the
+      spectra the way scanSpectrumOffsets() does, from the text the pass has
+      decompressed; a read waits only until the pass has passed its spectrum.
+      getNrSpectra() is the spectrumList's count, taken on trust until the pass
+      ends; then liveAgrees() tells whether every read got what the reader of the
+      complete file (its index, or scanSpectrumOffsets()) would have given.
+
+      Not ok() when the file has no spectrumList count, a count above one spectrum
+      per 8 compressed bytes (more than a real file holds), or no spectrum: the caller
+      then waits for the pass (gz->wait()) and opens the reader of the complete file.
+      Throws what Gzip::Index::start() throws.
+    */
+    static std::unique_ptr<IndexedMzMLReader> openLive(const std::string& path,
+                                                       std::shared_ptr<const Gzip::Index>& gz);
+    /// @brief Whether the reader was opened by openLive() (and ok()).
+    bool live() const;
+    /**
+      @brief After the pass ended: whether every read got what the reader of the
+        complete file would have given (true when not live()). Waits for the pass.
+    */
+    bool liveAgrees() const;
+    /**
+      @brief Lets this reader's position hold a live pass back (see Gzip::Pace).
+
+      @p slot (< 4096) names one reader; paceAt() then tells which spectrum it reads
+      next (max() when none). The pass does not overwrite text a paced reader still
+      needs while none waits for text it has not reached. Never changes what is read.
+    */
+    void paceFor(std::size_t slot);
+    /// @brief The spectrum this reader reads next (see paceFor()).
+    void paceAt(OpenMS::Size i);
 
     /**
       @brief The byte offset of every <spectrum> element inside the spectrumList.
@@ -284,6 +349,18 @@ namespace FASTag
     std::pair<std::uint64_t, std::uint64_t> spectrumByteRange(OpenMS::Size i) const;
 
     /**
+      @brief The file's bytes [@p offset, @p offset + @p n), read through this
+      copy's own handle: of a gzip-compressed file, its decompressed text,
+      through this copy's cursor, which still holds a spectrum head it has just
+      read (1.24, -probe_input).
+
+      @param[in] offset Where to start.
+      @param[in] n The most bytes to read.
+      @return The bytes; empty when they could not be read whole.
+    */
+    std::string readBytes(std::uint64_t offset, std::size_t n);
+
+    /**
       @brief Turns direct decoding of MS2 peaks on or off for this reader.
 
       MS2 peaks are decoded by MzMLDirectDecoder, and by OpenMS's
@@ -335,6 +412,12 @@ namespace FASTag
 
   private:
     OpenMS::MSSpectrum read_(OpenMS::Size i, bool want_peaks, unsigned fields, bool any_level = false);
+    /// Spectrum @p i's bytes; a live reader waits for the pass. false when there is no such spectrum.
+    bool range_(OpenMS::Size i, std::uint64_t& begin, std::uint64_t& end);
+    /// scanSpectrumOffsets over @p gz's decompressed content when it is given, else over the file.
+    static std::vector<std::uint64_t> scanOffsets_(const std::string& path,
+                                                   const std::shared_ptr<const Gzip::Index>& gz,
+                                                   std::size_t chunk_bytes);
 
     struct Impl;
     std::unique_ptr<Impl> impl_;

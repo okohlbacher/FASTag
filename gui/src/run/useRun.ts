@@ -15,7 +15,8 @@ import { conflicts, inertBecause, isChanged, isInputPath, PARAM_BY_NAME, RENDERE
 import { cliText } from '../app/format'
 import type { ParamValue } from '../ParamField'
 import { baseName, value, type Report } from '../digestReport'
-import { dirName, perJobOutputs, REPORT_PARAMS } from '../app/paths'
+import { dirName, notSpectraInput, notSpectraNote, perJobOutputs, rebaseOutputs, REPORT_PARAMS, stripExt } from '../app/paths'
+import { deadClick } from '../feedback/consoleRing'
 import { cleanupLines, failText } from '../app/format'
 import type { Tab, ViewStore } from '../app/viewStore'
 import { loadReports, sameRun, sameRunFiles, sameRunIn, sniffPath, type RunOf, type SameRun } from '../results/reports'
@@ -37,6 +38,7 @@ import {
   queueView,
   runReducer,
   type BatchEnd,
+  type EarlierRun,
   type Failure,
   type OverwriteAsk,
   type Reports,
@@ -165,6 +167,9 @@ export interface RunHooks {
   // The input check's answer on @p input as a run of it starts (#172, owner
   // decision 18), or null: the run's record keeps it as Run QC's snapshot.
   inputCheck?(input: string, batch: boolean): InputCheck | null
+  // A run was started under a new name (the overwrite question's Run under
+  // a new name): the form's tags output moves to @p out.
+  onRename?(out: string): void
 }
 
 // The workflow a run was sent with: a Re-run's is its record's, not the
@@ -375,9 +380,14 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     if (sm && (sm.after != null || sm.tags != null)) lastTags.current = sm.after ?? (sm.tags ?? 0) - sm.subsumed
   }
 
-  async function addBatchFiles(): Promise<void> {
-    // The picker offers .zip for a timsTOF .d.zip; another archive is no input.
-    addBatchPaths((await window.fastag.pickInputs()).filter((p) => !/\.zip$/i.test(p) || /\.d\.zip$/i.test(p)))
+  // Files picked for the batch join the queue; resolves with why the others
+  // did not, in one note, or null (the picker offers .zip for a timsTOF
+  // .d.zip and .gz for a gzip-compressed mzML or MGF: another archive is not
+  // an input).
+  async function addBatchFiles(): Promise<string | null> {
+    const picked = await window.fastag.pickInputs()
+    addBatchPaths(picked.filter((p) => !notSpectraInput(p)))
+    return notSpectraNote(picked)
   }
 
   // Files added to the queue by a pick or a drop (shell/dropRoute.ts).
@@ -387,14 +397,16 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   }
 
   // The spectra files of a folder, picked (the Batch view's Add folder…), to
-  // the queue. Resolves with the folder and how many files it held; null
-  // when no folder was picked. Rejects when the folder cannot be listed.
-  async function addBatchFolder(): Promise<{ dir: string; files: number } | null> {
+  // the queue. Resolves with the folder, how many files it held and the
+  // spectra in it compressed in a way FASTag does not read (named, as a
+  // dropped folder's are); null when no folder was picked. Rejects when the
+  // folder cannot be listed.
+  async function addBatchFolder(): Promise<{ dir: string; files: number; compressed: string[] } | null> {
     const dir = await window.fastag.pickFolder()
     if (!dir) return null
-    const files = await window.fastag.folderSpectra(dir)
-    addBatchPaths(files)
-    return { dir, files: files.length }
+    const { spectra, compressed } = await window.fastag.folderSpectra(dir)
+    addBatchPaths(spectra)
+    return { dir, files: spectra.length, compressed }
   }
 
   // The batch's output folder (null: beside each input); the jobs not run
@@ -516,15 +528,18 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // Run (a shortcut, the menu) would ask again over the pending question.
   const asking = useRef(false)
   // @p asks: a History Re-run's red flags and warnings (decision 20), asked
-  // in the same question, with or without files to replace.
-  const askOverwrite = (files: string[], asks: RunAsk[] = []): Promise<boolean> => {
+  // in the same question, with or without files to replace. @p more: the
+  // runs that wrote the files, and the name a run may take instead.
+  const askOverwrite = (files: string[], asks: RunAsk[] = [], more: { earlier?: EarlierRun[]; rename?: string } = {}): Promise<boolean | 'rename'> => {
     asking.current = true
-    return new Promise<boolean>((answer) =>
+    return new Promise<boolean | 'rename'>((answer) =>
       dispatch({
         type: 'ASK',
         ask: {
           files,
           ...(asks.length ? { asks } : {}),
+          ...(more.earlier?.length ? { earlier: more.earlier } : {}),
+          ...(more.rename ? { rename: more.rename } : {}),
           answer: (yes) => {
             asking.current = false
             answer(yes)
@@ -532,6 +547,50 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         }
       })
     )
+  }
+
+  // The runs that wrote @p files, as History knows them (D. Tabb,
+  // 2026-12-16: the question did not say that the tags table of the
+  // Characterize run before would be replaced). A file of no known run is
+  // in none.
+  async function earlierRuns(files: string[]): Promise<EarlierRun[]> {
+    const recs = await Promise.all(files.map((f) => Promise.resolve().then(() => window.fastag.historyOf(f)).catch(() => null)))
+    const by = new Map<string, { r: RunRecord; files: string[] }>()
+    files.forEach((f, i) => {
+      const r = recs[i]
+      if (!r) return
+      const e = by.get(r.id) ?? { r, files: [] }
+      e.files.push(f)
+      by.set(r.id, e)
+    })
+    return [...by.values()].map(({ r, files: mine }) => ({
+      workflow: r.workflow ?? null,
+      input: r.input,
+      at: r.start,
+      files: mine,
+      others: r.outputs.filter((o) => !files.includes(o)).length
+    }))
+  }
+
+  // Run under a new name: <run>.<workflow> (run01.mass-shift; run01.new for
+  // Generate tags or no workflow), then -2, -3, …, the first whose outputs are all free, with
+  // every report moved beside it; null when none of 20 is.
+  async function freeName(call: Record<string, unknown>): Promise<{ out: string; call: Record<string, unknown> } | null> {
+    const out = String(call['out'] ?? '')
+    if (!out) return null
+    const ext = out.endsWith('.tags.tsv') ? '.tags.tsv' : out.slice(stripExt(out).length)
+    const wf = workflowOf(call)
+    const suffix = wf && wf !== 'export-tags' ? wf : 'new'
+    // A name taken this way before is not extended again (run01.mass-shift-2, not run01.mass-shift.mass-shift).
+    const stem = out.slice(0, out.length - ext.length).replace(new RegExp(`\\.${suffix}(-\\d+)?$`), '')
+    const params = (call['params'] ?? {}) as Record<string, unknown>
+    for (let i = 1; i <= 20; i++) {
+      const next = `${stem}.${suffix}${i > 1 ? `-${i}` : ''}${ext}`
+      const c = { ...call, out: next, params: { ...params, ...rebaseOutputs(params, next) } }
+      const check = await existingOutputs([c])
+      if (!check.existing.length && !check.clashes.length) return { out: next, call: c }
+    }
+    return null
   }
 
   // Run one file and resolve when it finishes. Shared by single and batch runs.
@@ -900,6 +959,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   ): Promise<boolean> {
     if (checking.current || asking.current) {
       if (re) throw new NotStarted('Not started: another run is starting or being checked. Re-run it once that is done.', false)
+      deadClick('Run', asking.current ? 'the question about this run is still open' : 'another run is starting or being checked')
       return false
     }
     checking.current = true
@@ -921,8 +981,26 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     }
     const overwrite = existing.length > 0
     const asks = re?.asks ?? []
-    // The question shows a Re-run's other warnings too, when it is asked.
-    if ((overwrite || asks.length > 0) && !(await askOverwrite(existing, [...asks, ...(re?.notes ?? [])]))) return false
+    // The question shows a Re-run's other warnings too, when it is asked;
+    // a Setup run's, the runs that wrote the files and a name free of them.
+    if (overwrite || asks.length > 0) {
+      // Held while they are looked up, as during the outputs check.
+      checking.current = true
+      let earlier: EarlierRun[] = []
+      let free: Awaited<ReturnType<typeof freeName>> = null
+      try {
+        if (overwrite) earlier = await earlierRuns(existing)
+        if (overwrite && !re && hooks.onRename) free = await freeName(call)
+      } finally {
+        checking.current = false
+      }
+      const answer = await askOverwrite(existing, [...asks, ...(re?.notes ?? [])], { earlier, rename: free?.out })
+      if (!answer) return false
+      if (answer === 'rename' && free) {
+        hooks.onRename?.(free.out)
+        return single(inFile, free.out, free.call, beforeStart, changed)
+      }
+    }
     // Held until the run has started (review round 4): a second Run while
     // the files are looked up again waits, as during the outputs check.
     checking.current = true
@@ -962,6 +1040,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // Nor while another run is live (round 11: a delayed Re-run).
     if (batchStarted.current || currentJob.current) {
       if (re) throw new NotStarted('Not started: another run started while this one was checked. Re-run it once that is done.', false)
+      deadClick('Run', 'another run started while this one was checked')
       return false
     }
     beforeStart?.()

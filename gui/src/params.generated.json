@@ -518,7 +518,7 @@
       "name": "in",
       "type": "input-file",
       "default": "",
-      "description": "Input spectra (mzML, mzpeak, MGF; Thermo .raw or a Bruker timsTOF .d directory or .d.zip in a build with that vendor's support)",
+      "description": "Input spectra (mzML, mzpeak, MGF; mzML and MGF also gzip-compressed, .mzML.gz and .mgf.gz, streamed through zlib, never held whole; Thermo .raw or a Bruker timsTOF .d directory or .d.zip in a build with that vendor's support)",
       "required": false,
       "toppAdvanced": false
     },
@@ -722,7 +722,7 @@
       "name": "probe_input",
       "type": "input-file",
       "default": "",
-      "description": "Print the metadata of this spectra file (mzML, mzpeak or MGF) as JSON lines and exit: instrument and MS2 analyzer, activation, spectrum counts, centroid/profile, mzML index state, the acquisition check's call and, with -fasta, its protein and decoy counts. A FASTA file (.fasta, .fa, .faa, .fas) alone gives only those counts. Reads metadata only; needs no -in or -out",
+      "description": "Print the metadata of this spectra file (mzML, mzpeak or MGF, also .mzML.gz and .mgf.gz) as JSON lines and exit: instrument and MS2 analyzer, activation, spectrum counts, centroid/profile, mzML index state, the acquisition check's call and, with -fasta, its protein and decoy counts. A FASTA file (.fasta, .fa, .faa, .fas) alone gives only those counts. A Thermo .raw or Bruker .d / .d.zip this build reads is not probed: status not_probed, exit 0 (exit 3 when it is no such run: no Thermo header, no analysis.tdf; exit 6 when this build cannot read it: no Thermo reader, or its managed files or .NET runtime missing). Reads metadata only (a .mzML.gz or .mgf.gz is decompressed only as far as the spectra it reads; when that stops before the end, the spectrum counts are null, whole_file false and the index not_checked); needs no -in or -out",
       "required": false,
       "toppAdvanced": true
     },
@@ -803,7 +803,7 @@
       "name": "recon_fasta",
       "type": "input-file",
       "default": "",
-      "description": "Protein database for -recon_out, or the name of a shipped proteome for -recon_out: human, mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation; tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli); -shortlist_out, -fasta_out and -search_config_out need a FASTA file). Default: the -fasta file",
+      "description": "Protein database for -recon_out, or the name of a shipped proteome for -recon_out: human, mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation; tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli); -shortlist_out, -fasta_out and -search_config_out need a FASTA file). Decoy entries are placed like targets. Default: the -fasta file",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -853,7 +853,7 @@
       "name": "recon_min_length",
       "type": "int",
       "default": "0",
-      "description": "Shortest tag worth reconciling; 0 derives it from database size (the length where chance matches fall below 5%). Overridable because the floor is a noise gate, not a correctness rule",
+      "description": "Shortest tag worth reconciling; 0 derives it from database size, decoys included (the length where chance matches fall below 5%; 8 up to 54.5 M residues, 9 up to 801 M, 10 above). Overridable because the floor is a noise gate, not a correctness rule",
       "required": false,
       "toppAdvanced": true,
       "min": 0
@@ -1338,7 +1338,7 @@
     {
       "name": "version",
       "type": "string",
-      "default": "1.23.2",
+      "default": "1.24.1",
       "description": "Version of the tool that generated this parameters file.",
       "required": false,
       "toppAdvanced": true

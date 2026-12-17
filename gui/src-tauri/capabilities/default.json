@@ -11,6 +11,7 @@
     "allow-example-input",
     "allow-cli-capabilities",
     "allow-probe-input",
+    "allow-fasta-stats",
     "allow-run",
     "allow-cancel",
     "allow-outputs-check",
@@ -61,6 +62,9 @@
       "allow": [
         {
           "url": "https://www.ncbi.nlm.nih.gov/Taxonomy/*"
+        },
+        {
+          "url": "https://github.com/okohlbacher/diaspextract/releases/latest"
         }
       ]
     },

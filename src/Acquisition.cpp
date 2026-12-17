@@ -5,10 +5,12 @@
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #include "Acquisition.h"
+#include "GzipInput.h"
 
 #include <OpenMS/METADATA/DataProcessing.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -365,10 +367,11 @@ namespace FASTag::Acquisition
 
   bool mzmlHeaderProvenance(const std::string& path)
   {
-    std::ifstream in(path, std::ios::binary);
-    if (!in) return false;
     constexpr std::size_t MAX_BYTES = std::size_t{4} << 20, PIECE = 1 << 16;
-    std::string head;
+    // A gzip-compressed mzML (1.24): its decompressed head.
+    std::string head = Gzip::isGzip(path) ? Gzip::readUntil(path, "<spectrumList", MAX_BYTES) : std::string();
+    std::ifstream in;
+    if (head.empty()) in.open(path, std::ios::binary);
     std::vector<char> buf(PIECE);
     while (head.size() < MAX_BYTES && in)
     {
@@ -391,9 +394,14 @@ namespace FASTag::Acquisition
 
   namespace
   {
-    std::string pseudoPath(const std::string& in)
+    std::string pseudoPath(const std::string& in_path)
     {
-      // <stem>.pseudo.mzML: the extension cut only if the dot is in the file name.
+      // <stem>.pseudo.mzML: the extension cut only if the dot is in the file name;
+      // a gzip-compressed input (x.mzML.gz, 1.24) loses ".gz" first.
+      std::string in = in_path;
+      if (in.size() > 3 && in[in.size() - 3] == '.' && std::tolower(static_cast<unsigned char>(in[in.size() - 2])) == 'g' &&
+          std::tolower(static_cast<unsigned char>(in[in.size() - 1])) == 'z')
+        in.resize(in.size() - 3);
       const std::size_t slash = in.find_last_of("/\\");
       const std::size_t dot = in.find_last_of('.');
       const std::string stem = dot != std::string::npos && (slash == std::string::npos || dot > slash) ? in.substr(0, dot) : in;

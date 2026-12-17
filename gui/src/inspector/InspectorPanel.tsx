@@ -11,6 +11,7 @@ import { focusLater } from '../app/focus'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { NOT_CHECKED_NO_PROBE, type Check, type CheckFix, type Detected, type Level } from './checks'
 import type { ParamValue } from '../ParamField'
+import { DiaspextractLink } from './DiaspextractLink'
 
 const LEVEL_WORD: Record<Level, string> = { block: 'Blocks the run', flag: 'Red flag', warn: 'Warning', info: 'Note' }
 
@@ -64,6 +65,7 @@ export function CheckItem(p: {
       <p>{c.detail}</p>
       <p className="hint">From {c.source}.</p>
       {c.command && <CopyCommand argv={c.command} label={`Copy ${c.command[0]} command`} />}
+      {c.faq === 'faq-raw-dia' && c.level !== 'info' && <DiaspextractLink />}
       <div className="row tight check-actions">
         {c.fix && p.onFix && (
           <button type="button" className="small" onClick={p.onFix} disabled={p.fixDisabled}>
@@ -156,7 +158,7 @@ function focusNext(section: HTMLElement | null, heading: HTMLElement | null): vo
   focusLater(
     () =>
       section?.querySelector<HTMLElement>('li.check[data-unanswered] .check-actions button') ??
-      document.querySelector<HTMLButtonElement>('button[data-run]:not(:disabled)') ??
+      document.querySelector<HTMLButtonElement>("button[data-run]:not(:disabled):not([aria-disabled='true'])") ??
       heading
   )
 }
@@ -308,6 +310,7 @@ export function RefusalBlock(p: RefusalProps): JSX.Element {
         first (diaTracer for .d), then run FASTag on the .pseudo.mzML file.
       </p>
       {p.command && <CopyCommand argv={p.command} label="Copy DIAspeXtract command" />}
+      <DiaspextractLink />
     </div>
   )
 }

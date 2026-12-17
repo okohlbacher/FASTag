@@ -63,3 +63,5 @@ e2e-tauri/results
 !src/fixtures/cli-1.16/**/*.tsv
 # ...and the recorded 1.21.6 CLI outputs (gui/src/fixtures/cli-1.21.6/README.md)
 !src/fixtures/cli-1.21.6/**/*.tsv
+# ...and the recorded 1.23 CLI outputs (gui/src/fixtures/cli-1.23/README.md)
+!src/fixtures/cli-1.23/**/*.tsv

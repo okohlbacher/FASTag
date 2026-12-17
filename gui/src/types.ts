@@ -377,6 +377,8 @@ export interface DropRoute {
   sdrf: string | null
   // A settings file to import (an .ini, a .fastag-preset.json).
   settings?: string | null
+  // Spectra compressed in a way FASTag does not read (run.mzML.bz2; 1.24).
+  compressed?: string[]
   ignored: string[]
 }
 
@@ -430,12 +432,17 @@ export interface FastagApi extends FeedbackApi {
   // a wide table (P4c) from a long-form report without reading it whole.
   reportHead: (path: string) => Promise<string | null>
   openTaxon: (taxid: number) => Promise<boolean>
+  // DIAspeXtract's releases page in the browser (a fixed URL).
+  openDiaspextract: () => Promise<boolean>
   probe: () => Promise<BinaryInfo>
   // The options of the CLI (--helphelp), cached per binary by the backend.
   cliCapabilities: () => Promise<CliOptions>
   // The metadata probe of a spectra file; refused (supported: false) when
   // the CLI has no -probe_input. fasta: probed too, when given.
   probeInput: (input: string, fasta?: string | null) => Promise<ProbeRun>
+  // The entries, residues and decoys of a FASTA (fasta_stats.rs), counted
+  // as the CLI counts them; rejects when the file cannot be read.
+  fastaStats: (path: string, affixes: string[]) => Promise<FastaStats>
   pickInput: () => Promise<string | null>
   pickInputs: () => Promise<string[]>
   // File > Open Example Data: the example run shipped with the app, copied to
@@ -454,9 +461,10 @@ export interface FastagApi extends FeedbackApi {
   // A folder (the Batch view's Add folder… and output folder).
   pickFolder: () => Promise<string | null>
   // The spectra files directly inside folder @p dir, sorted by name, as a
-  // dropped folder adds them (drop.rs folder_spectra_list). Rejects when
-  // @p dir is not a folder.
-  folderSpectra: (dir: string) => Promise<string[]>
+  // dropped folder adds them, and the spectra compressed in a way FASTag
+  // does not read (.mzML.bz2, .mgf.zip), which a dropped folder names
+  // (drop.rs folder_spectra_list). Rejects when @p dir is not a folder.
+  folderSpectra: (dir: string) => Promise<{ spectra: string[]; compressed: string[] }>
   // Write the batch summary TSV to @p dest (report.rs summary_write, via a
   // .part file). Rejects with the reason.
   // protect: files the write must never replace (the loaded SDRF); the
@@ -612,4 +620,14 @@ export interface SpectrumDump {
   // The last stderr line when it failed.
   reason: string | null
   cached: boolean
+}
+
+// A FASTA's size and decoys (fasta_stats.rs), for the placement floor.
+export interface FastaStats {
+  entries: number
+  residues: number
+  decoys: number
+  decoyResidues: number
+  // The decoy affix that marked the most entries, as given; null without decoys.
+  affix: string | null
 }

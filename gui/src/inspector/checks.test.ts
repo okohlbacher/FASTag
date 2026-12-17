@@ -4,7 +4,10 @@
 import { describe, expect, it } from 'vitest'
 import { parseReport } from '../digestReport'
 import { parseProbe } from './probe'
-import { NOT_CHECKED_NO_PROBE, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
+import { failureReason } from '../testing/mockBridge'
+import capabilities from '../../src-tauri/capabilities/default.json'
+import { DIASPEXTRACT_RELEASES } from '../releaseAssets'
+import { derivedFloor, electronReadAsBy, noActivationMeta, placementDb, placementDbChecks, NOT_CHECKED_NO_PROBE, NOT_CHECKED_VENDOR, NOTE_LINE, noTaxdbCheck, postRunChecks, preStartChecks, pseudoPath, refusalOf, TAXONOMY_ASSET } from './checks'
 import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
 import orbitrapProbe from '../fixtures/probe/orbitrap.probe.jsonl?raw'
 import diaRawProbe from '../fixtures/probe/dia_raw.probe.jsonl?raw'
@@ -14,6 +17,11 @@ import profileProbe from '../fixtures/probe/profile.probe.jsonl?raw'
 import fastaProbe from '../fixtures/probe/fasta_nodecoys.probe.jsonl?raw'
 import newerProbe from '../fixtures/probe/newer_format.probe.jsonl?raw'
 import truncatedProbe from '../fixtures/probe/truncated.probe.jsonl?raw'
+import cli124Raw from '../fixtures/probe/cli-1.24/raw.probe.jsonl?raw'
+import cli124RawNoDotnet from '../fixtures/probe/cli-1.24/raw_no_dotnet.stderr?raw'
+import cli124RawNoDotnetRc from '../fixtures/probe/cli-1.24/raw_no_dotnet.rc?raw'
+import cli124MzmlGz from '../fixtures/probe/cli-1.24/mzml_gz.probe.jsonl?raw'
+import cli124MgfGzCut from '../fixtures/probe/cli-1.24/mgf_gz_cut.probe.jsonl?raw'
 import it20Digest from '../fixtures/cli-1.12/iontrap_20ppm.digest.tsv?raw'
 import it20Label from '../fixtures/cli-1.12/iontrap_20ppm.label.tsv?raw'
 import it20Err from '../fixtures/cli-1.12/iontrap_20ppm.stderr?raw'
@@ -253,10 +261,15 @@ describe('preStartChecks (from the probe)', () => {
     expect(pre(truncatedProbe).checks).toEqual([])
     // A probe that exits as a run on an unreadable file would (A-4 of the
     // 1.16.5 UI test): a block, since the run would stop the same way.
-    const failed = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'exit code 5' })
+    const failed = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'exit code 3' })
     expect(failed.notChecked).toBeNull()
     // A red flag with Run anyway (the issue review), not a block.
     expect(failed.checks.map((c) => `${c.level}:${c.id}`)).toEqual(['flag:unreadable-input'])
+    // Exit 5 (CANNOT_WRITE_OUTPUT_FILE: the probe's own stdout) says
+    // nothing of the file: "not checked", nothing held (Dave's report).
+    const five = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'exit code 5: -probe_input: cannot write to stdout.' })
+    expect(five.checks).toEqual([])
+    expect(five.notChecked).toBe('Not checked before the run: the input check failed (exit code 5: -probe_input: cannot write to stdout.).')
     const timedOut = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'timed out' })
     expect(timedOut.notChecked).toMatch(/input check failed \(timed out\)/)
   })
@@ -265,6 +278,179 @@ describe('preStartChecks (from the probe)', () => {
     expect(pseudoPath('/d/run.mzML')).toBe('/d/run.pseudo.mzML')
     expect(pseudoPath('/d.v2/run')).toBe('/d.v2/run.pseudo.mzML')
     expect(pseudoPath('C:\\d\\run.mzML')).toBe('C:\\d\\run.pseudo.mzML')
+  })
+})
+
+// The real stderr of FASTag 1.23.2's -probe_input refusals (the fixtures'
+// README), read as the app reads them: the exit code, and the reason
+// inspect.rs failure_reason takes (never TOPP's timing line), as
+// preRun.ts whyFailed joins them.
+const REFUSALS = import.meta.glob('../fixtures/probe/stderr-1.23.2/*.{stderr,rc}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const refusal = (name: string): string => {
+  const at = (ext: string): string => REFUSALS[`../fixtures/probe/stderr-1.23.2/${name}.${ext}`]
+  return `exit code ${at('rc').trim()}: ${failureReason(at('stderr'))}`
+}
+const checkOf = (input: string, probeError: string | null, probe: string | null = null) =>
+  preStartChecks({ input, values: ppm, supported: true, probe: probe == null ? null : parseProbe(probe), probeError })
+
+// D. Tabb, 2026-12-16: a Mass-shift survey on a target-decoy FASTA placed
+// tags on decoys, and the decoys raised the derived floor; nothing said so
+// before the run.
+describe('the database tags are placed on', () => {
+  it('derives the floor as the CLI does (Recon index lines of the 1.23.2 build)', () => {
+    // human+mouse+yeast+ecoli with reversed decoys: 51,070,368 residues, "min tag length 8 (derived)";
+    // that twice: 102,140,736 residues, 9.
+    expect(derivedFloor(51_070_368)).toBe(8)
+    expect(derivedFloor(102_140_736)).toBe(9)
+    expect(derivedFloor(25_535_184)).toBe(8)
+    expect(derivedFloor(54_500_000)).toBe(8)
+    expect(derivedFloor(54_600_000)).toBe(9)
+    // The CLI's next step (FASTag.cpp: "9 up to 801.3 M, 10 above").
+    expect(derivedFloor(801_000_000)).toBe(9)
+    expect(derivedFloor(801_400_000)).toBe(10)
+    expect(derivedFloor(0)).toBe(1)
+  })
+
+  const ms = { recon_out: 'recon.tsv', recon_fasta: '/db/td.fasta', recon_min_length: '0' }
+  it('is -recon_fasta, else -fasta, for the mass shifts; none for a shipped proteome, a .gz or a hand-off', () => {
+    expect(placementDb(ms)).toBe('/db/td.fasta')
+    expect(placementDb({ ...ms, recon_fasta: '', fasta: '/db/t.fa' })).toBe('/db/t.fa')
+    expect(placementDb({ ...ms, recon_fasta: 'human' })).toBe('')
+    expect(placementDb({ ...ms, recon_fasta: '/db/td.fasta.gz' })).toBe('')
+    expect(placementDb({ ...ms, shortlist_out: 'sl.tsv' })).toBe('')
+    expect(placementDb({ recon_fasta: '/db/td.fasta' })).toBe('')
+  })
+
+  it('warns of decoys placed like targets, and of a floor above 8; never blocks', () => {
+    const big = { entries: 192652, residues: 102_140_736, decoys: 96326, decoyResidues: 51_070_368, affix: 'rev_' }
+    const c = placementDbChecks(ms, '/db/td.fasta', big)
+    expect(c.map((x) => [x.id, x.level])).toEqual([['recon-decoys', 'warn'], ['recon-floor', 'warn']])
+    expect(c[0].detail).toBe(
+      'td.fasta holds 96,326 decoy entries (prefix rev_): tags are placed on them as on targets, in the mass shifts and the reports built on the placements. Derived from the database size, the shortest placed tag is 9 residues with the decoys and 8 without them. Give a target-only FASTA to place on targets alone.'
+    )
+    expect(c[1].title).toBe('A large database: tags place from 9 residues')
+    expect(c[1].detail).toMatch(/^td\.fasta holds 102,140,736 residues, so the shortest placed tag is derived as 9 residues \(8 up to 54\.5 million residues, 9 up to 801 million, 10 above\)/)
+    // A floor set by hand: no floor warning; the decoy one says what the run places from.
+    const set = placementDbChecks({ ...ms, recon_min_length: '7' }, '/db/td.fasta', big)
+    expect(set.map((x) => x.id)).toEqual(['recon-decoys'])
+    expect(set[0].detail).toContain('9 residues with the decoys and 8 without them; this run places from 7 (')
+    // A small target-decoy database: the floor is the same either way.
+    const td = placementDbChecks(ms, '/db/td.fasta', { entries: 96326, residues: 51_070_368, decoys: 48163, decoyResidues: 25_535_184, affix: '_rev' })
+    expect(td.map((x) => x.id)).toEqual(['recon-decoys'])
+    expect(td[0].detail).toContain('(suffix _rev)')
+    expect(td[0].detail).toContain('the shortest placed tag is 8 residues, with or without them.')
+    // No decoys, a small database: nothing to say.
+    expect(placementDbChecks(ms, '/db/t.fasta', { entries: 4, residues: 1000, decoys: 0, decoyResidues: 0, affix: null })).toEqual([])
+  })
+})
+
+// The DIAspeXtract download page the app opens is the one URL besides
+// NCBI's that the opener allows (D. Tabb, 2026-12-16).
+describe('DIAspeXtract download page', () => {
+  it('is allowed by the app capability, exactly', () => {
+    const opener = capabilities.permissions.find((p) => typeof p === 'object' && p.identifier === 'opener:allow-open-url') as { allow: { url: string }[] }
+    expect(opener.allow.map((a) => a.url)).toContain(DIASPEXTRACT_RELEASES)
+  })
+})
+
+describe('vendor, compressed and broken inputs (Dave Tabb, 2026-12-16)', () => {
+  it('a gzip-compressed MGF has no activation metadata, as an MGF', () => {
+    expect(noActivationMeta('/d/a.mgf.gz')).toBe(true)
+    expect(noActivationMeta('/d/a.mzML.gz')).toBe(false)
+    expect(electronReadAsBy('auto', '/d/a.MGF.GZ')).toBe(true)
+  })
+
+  it('the reason is FASTag\'s, never the timing line', () => {
+    expect(refusal('raw')).toBe('exit code 6: -probe_input does not read Thermo .raw files yet; tag the run directly with -in, or convert it to mzML first.')
+    for (const n of ['raw', 'bruker_d', 'mzml_gz', 'mgf_gz', 'mzml_bz2', 'corrupt_mzml', 'missing']) expect(refusal(n)).not.toMatch(/took|Peak Memory/)
+  })
+
+  it('a .raw or .d the 1.23 probe refused is "not checked", with no red flag and nothing held', () => {
+    for (const [input, name] of [['/d/run01.raw', 'raw'], ['/d/run01.RAW', 'raw'], ['/d/run01.d', 'bruker_d'], ['/d/run01.d.zip', 'bruker_d']]) {
+      const r = checkOf(input, refusal(name))
+      expect(r.checks).toEqual([])
+      expect(r.pending).toBe(false)
+      expect(r.notChecked).toBe(NOT_CHECKED_VENDOR)
+    }
+    expect(NOT_CHECKED_VENDOR).toBe(
+      'Not checked before the run: the input check does not read Thermo .raw / timsTOF files yet; the run reads them and the checks come from its reports afterwards.'
+    )
+  })
+
+  it('1.24: a vendor input the probe calls not_probed (exit 0) is "not checked" too', () => {
+    const notProbed = (input: string) =>
+      `{"record":"probe","format":1,"version":"1.24.0","input":"${input}","status":"not_probed","reason":"-probe_input does not read Thermo .raw files yet; the run reads them."}\n{"record":"end"}\n`
+    const raw = checkOf('/d/run01.raw', null, notProbed('/d/run01.raw'))
+    expect(raw).toEqual({ checks: [], detected: null, notChecked: NOT_CHECKED_VENDOR, pending: false })
+    // A record without "end", or the status on a record of its own: the same.
+    expect(checkOf('/d/run01.d', null, '{"record":"not_probed","status":"not_probed","reason":"timsTOF"}\n').notChecked).toBe(NOT_CHECKED_VENDOR)
+    expect(parseProbe(notProbed('/d/run01.raw'))).toMatchObject({ status: 'not_probed', notProbed: '-probe_input does not read Thermo .raw files yet; the run reads them.' })
+    // Another file the probe did not read: its reason.
+    expect(checkOf('/d/run01.mzML.gz', null, '{"record":"probe","format":1,"status":"not_probed","reason":"compressed input is read in the run only"}\n{"record":"end"}\n').notChecked).toBe(
+      "Not checked before the run: the input check did not read this file (compressed input is read in the run only); the checks come from the run's reports afterwards."
+    )
+  })
+
+  it('a build that cannot read the vendor input keeps a red flag, with its reason', () => {
+    const r = checkOf('/d/run01.raw', 'exit code 6: this build cannot read Thermo .raw files: it has no Thermo reader. Convert the run to mzML first.')
+    expect(ids(r.checks)).toEqual(['flag:vendor-unreadable'])
+    expect(r.checks[0].title).toBe('This FASTag cannot read this file')
+    expect(r.checks[0].detail).toMatch(/^The input check says: this build cannot read Thermo \.raw files: it has no Thermo reader\. Convert the run to mzML first\. A run with this FASTag stops with the same error\./)
+    expect(r.checks[0].detail).toContain('every download but the Linux AppImage reads Thermo .raw')
+    expect(r.notChecked).toBeNull()
+    // With FASTag's prefix too.
+    expect(ids(checkOf('/d/run01.raw', 'exit code 6: -probe_input: this build cannot read Thermo .raw files.').checks)).toEqual(['flag:vendor-unreadable'])
+  })
+
+  // The real output of the 1.24 command line (#386; fixtures/probe/cli-1.24):
+  // the app and the CLI agree on not_probed, "this build cannot read" and the
+  // .gz probe that stops early.
+  it('1.24 CLI: a .raw it reads is "Not checked before the run", nothing held', () => {
+    expect(parseProbe(cli124Raw)).toMatchObject({ status: 'not_probed', fileFormat: 'Thermo RAW' })
+    expect(checkOf('/d/run01.raw', null, cli124Raw)).toEqual({ checks: [], detected: null, notChecked: NOT_CHECKED_VENDOR, pending: false })
+  })
+
+  it('1.24 CLI: a Thermo reader without its .NET runtime is a red flag with the CLI\'s message', () => {
+    const why = `exit code ${cli124RawNoDotnetRc.trim()}: ${failureReason(cli124RawNoDotnet)}`
+    expect(why).toMatch(/^exit code 6: this build cannot read Thermo \.raw files: no \.NET 8 \(or newer\) runtime was found/)
+    const r = checkOf('/d/run01.raw', why)
+    expect(ids(r.checks)).toEqual(['flag:vendor-unreadable'])
+    expect(r.notChecked).toBeNull()
+    expect(r.checks[0].detail).toMatch(/^The input check says: this build cannot read Thermo \.raw files: no \.NET 8/)
+    expect(r.checks[0].detail).toContain('A run with this FASTag stops with the same error. Every FASTag download but the Linux AppImage carries the Thermo reader\'s files and a .NET runtime, so reinstalling FASTag restores them.')
+    // The managed files message gets the same advice.
+    const managed = checkOf('/d/run01.raw', "exit code 6: this build cannot read Thermo .raw files: the Thermo reader's managed files (ThermoWrapperManaged.dll and its runtimeconfig.json) are missing (looked in /x and OPENMS_THERMO_MANAGED_DIR).")
+    expect(managed.checks[0].detail).toContain('reinstalling FASTag restores them')
+  })
+
+  it('1.24 CLI: a .mzML.gz probe is used as the plain file\'s; one that stopped early has no counts and holds nothing', () => {
+    const gz = parseProbe(cli124MzmlGz)
+    expect(gz).toMatchObject({ status: 'ok', fileFormat: 'mzML', spectra: { ms1: 0, ms2: 139 }, index: { state: 'ok' } })
+    const full = checkOf('/d/ecoli_ms2_small.mzML.gz', null, cli124MzmlGz)
+    expect(full.notChecked).toBeNull()
+    expect(ids(full.checks).filter((c) => c.startsWith('block:'))).toEqual([])
+    const cut = parseProbe(cli124MgfGzCut)
+    expect(cut).toMatchObject({ status: 'ok', fileFormat: 'MGF', spectra: { ms1: null, ms2: null, probed: 1 } })
+    // index "not_applicable" for MGF; an unknown state such as not_checked is dropped.
+    expect(parseProbe(cli124MzmlGz.replace('"state":"ok"', '"state":"not_checked"')).index).toBeUndefined()
+    const r = checkOf('/d/ecoli_ms2_small.mgf.gz', null, cli124MgfGzCut)
+    expect(r.notChecked).toBeNull()
+    expect(ids(r.checks)).not.toContain('block:no-ms2')
+  })
+
+  it('compressed, corrupt or missing spectra stay a red flag that names FASTag\'s reason', () => {
+    for (const [input, name, why] of [
+      ['/d/run01.mzML.gz', 'mzml_gz', "Input 'run01.mzML.gz' is compressed"],
+      ['/d/run01.mgf.gz', 'mgf_gz', "Input 'run01.mgf.gz' is compressed"],
+      ['/d/run01.mzML.bz2', 'mzml_bz2', "Input 'run01.mzML.bz2' is compressed"],
+      ['/d/run01.mzML', 'corrupt_mzml', "Couldn't find end of Start Tag cv("],
+      ['/data/gone.mzML', 'missing', 'Error: File not found']
+    ]) {
+      const r = checkOf(input, refusal(name))
+      expect(ids(r.checks)).toEqual(['flag:unreadable-input'])
+      expect(r.checks[0].detail).toContain(why)
+      expect(r.checks[0].detail).not.toMatch(/took|Peak Memory/)
+    }
   })
 })
 
