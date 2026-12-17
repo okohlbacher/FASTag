@@ -70,7 +70,8 @@ OFF-03 was a held-out run of 1.12 #2 and #6 (scored, no default changed) and of 
 item; PXD076528 7673_YD12 is in the 1.12 species-call DEV lists and the 1.13 #23 evaluation manifest; the three
 Q Exactive-family runs are in 1.12 chemistry-call DEV tables, the 1.12 #7 DIA-refusal sweep and 1.13 DEV tables
 (#8 label call, alknodb). All of these are opt-in reports or the DIA refusal, which does not act on DDA input.
-The full list is `acceptance/1.13/disjointness/item12-realchimera-reuse.tsv`.
+The full list is `acceptance/archive/acceptance/1.13/1.13/disjointness/item12-realchimera-reuse.tsv` (the
+`acceptance/1.13` branch's table, archived).
 
 DEV (PXD003531 NO_03, development only): union 0.722, H1 -0.163, H2 +0.021, H3 +0.244, H4 +0.178.
 

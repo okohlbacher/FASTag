@@ -236,13 +236,16 @@ No test downloads anything. Tests whose tools or data are absent skip themselves
 | `mzpeak_validate` | `mzpeak-validate` is on `PATH` or in `MZPEAK_VALIDATE` (install with `pip install -r test/mzpeak-validator-requirements.txt`, which needs the network) |
 | `mzml_to_mgf_test` | the Python in `FASTAG_PYTHON` (default `python3`) has pyteomics |
 | Python tests (`readme_options_test`, `census_triage_eval_*`) | `python3` (or `FASTAG_PYTHON`) exists |
+| `doc_cited_tables_test` | `python3` exists and the source tree is a git work tree |
 | mzPeak tests (`mzpeak_roundtrip`, `mzpeak_stream_test`) | OpenMS was built with mzPeak |
 | `mzpeak_random_test` | OpenMS has `OnDiscMzPeakExperiment` (mzPeak read by index, FASTag's default above 8 threads) |
 | CLI tests | the binary starts (`OPENMS_DATA_PATH` set) |
 
 CI requires `mzpeak_roundtrip`, `mzpeak_validate`, `mzpeak_stream_test` and `mzpeak_random_test` to pass, not skip.
 `readme_options_test` checks that every option `src/FASTagOptions.cpp` registers has a row in
-README's command-line table: a new option needs one.
+README's command-line table: a new option needs one. `doc_cited_tables_test` checks that every `.tsv`
+or `.csv` path README, `doc/` and `acceptance/` cite is committed: `.gitignore` ignores `*.tsv`, so add a cited
+table with `git add -f`, or list a table written at run time in `test/doc_cited_tables_allow.txt` with a reason.
 
 ## 5. Desktop app (optional)
 

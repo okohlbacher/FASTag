@@ -1,0 +1,22 @@
+# Cited .tsv/.csv paths that are not in the tree, for test/doc_cited_tables_test.py.
+# One entry per line, three tab-separated fields: the cited path, the citing file (both may be
+# globs; * matches across /), the reason. An entry that excuses no missing citation fails the
+# test: drop it when the file is committed or the citation goes.
+
+# Archived records (acceptance/archive/) cite their test branch; the archive keeps the records,
+# the data and scripts stay on the branch (acceptance/archive/README.md).
+acceptance/1.1[2-5]/*	acceptance/archive/*	on the test branch of the archived record (acceptance/archive/README.md)
+acceptance/1.13.1/*	acceptance/archive/post1131/*	on the test branch of the archived record (acceptance/archive/README.md)
+src/data/digest/massgap_mods.tsv	acceptance/archive/acc113r/shifts/1.13/PREREG-item17r.md	the cluster copy of git archive 28cc8ce (its sha256 is recorded), not a path of this repository
+
+# Cited as committed but never added (.gitignore has *.tsv); found 2026-12-17. Owner: commit them
+# with git add -f (and drop the line) or reword the citation.
+acceptance/1.16/dha/score/G7_blind.tsv	acceptance/1.16/RESULT-dha.md	not committed; the run copy is in the held-out DHA harness on Ceph (heldout-dha/score/)
+acceptance/1.16/dha/score/run_checks.tsv	acceptance/1.16/RESULT-dha.md	not committed; the run copy is in the held-out DHA harness on Ceph (heldout-dha/score/)
+acceptance/1.16/dha/score/watch_main.tsv	acceptance/1.16/RESULT-dha.md	not committed; the run copy is in the held-out DHA harness on Ceph (heldout-dha/score/)
+acceptance/1.17/silac-v3/prereg/pride_silac_candidates.tsv	acceptance/1.17/silac-v3/PREREG-silac-v3.md	not committed; sha256 in acceptance/1.17/silac-v3/FREEZE-SHA256.txt
+acceptance/1.17/silac-v3/prereg/screen-v3.tsv	acceptance/1.17/silac-v3/PREREG-silac-v3.md	not committed; sha256 in acceptance/1.17/silac-v3/FREEZE-SHA256.txt
+acceptance/1.17/silac-v4/prereg/pride_silac_candidates.tsv	acceptance/1.17/silac-v4/PREREG-silac-v4.md	not committed; sha256 in acceptance/1.17/silac-v4/FREEZE-SHA256.txt
+acceptance/1.17/silac-v4/prereg/screen-v4.tsv	acceptance/1.17/silac-v4/PREREG-silac-v4.md	not committed; sha256 in acceptance/1.17/silac-v4/FREEZE-SHA256.txt
+acceptance/1.19/silac-v5/prereg/pride_silac_candidates.tsv	acceptance/1.19/silac-v5/PREREG-silac-v5.md	not committed; sha256 in acceptance/1.19/silac-v5/FREEZE-SHA256.txt
+acceptance/1.19/silac-v5/prereg/screen-v5.tsv	acceptance/1.19/silac-v5/PREREG-silac-v5.md	not committed; sha256 in acceptance/1.19/silac-v5/FREEZE-SHA256.txt

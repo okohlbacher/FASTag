@@ -1249,6 +1249,16 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_removed_names.py
                    ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(removed_names_docs_test PROPERTIES SKIP_RETURN_CODE 77)
+  # Every .tsv/.csv path README.md, doc/ and acceptance/ cite is tracked, or
+  # listed with a reason in test/doc_cited_tables_allow.txt (.gitignore ignores
+  # *.tsv, and a cited table once lived only in its author's checkout), after a
+  # self-test on planted citations. Skips (77) without python3 or outside a git
+  # work tree.
+  add_test(NAME doc_cited_tables_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; \"\$PY\" \"\$0\" --self-test && exec \"\$PY\" \"\$0\" \"\$1\""
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/doc_cited_tables_test.py
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(doc_cited_tables_test PROPERTIES SKIP_RETURN_CODE 77)
   # The baseline harness's version masks (tools/baseline_canon.py --self-test):
   # the running version is masked, a release named in fixed text ("the default
   # since 1.21.3") is not, so a later candidate compares equal to the baseline.
