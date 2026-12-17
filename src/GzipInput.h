@@ -13,12 +13,20 @@
 //
 // Each reader copy then reads through a Cursor of its own: from the access
 // point before the bytes it wants, or on from where it stopped when that is
-// closer, decompressing into a ring of the last HISTORY bytes it read (so a
-// short step back is served from there). The readers (IndexedMzMLReader,
+// closer, decompressing into a ring of the last bytes it read (so a short
+// step back is served from there). The readers (IndexedMzMLReader,
 // MgfReader, the OpenMS-style mzML reader of src/GzipMzML.h) read the
 // decompressed bytes at the offsets a plain file has, by the same code, so
-// every output is the plain file's. Memory: the windows, plus one ring, a
-// zlib state and a read buffer per reader copy.
+// every output is the plain file's.
+//
+// Memory: the windows (at most 64 MiB), plus per reader copy a ring, zlib's
+// state with its 32 KiB window and a 32 KiB read buffer (a Stream adds a
+// 32 KiB buffer). A ring is 1 MiB (Cursor::HISTORY) while the 1 MiB rings in
+// use stay within Cursor::HISTORY_BUDGET (32 MiB) in the process, else
+// 64 KiB (Cursor::HISTORY_SMALL): the rings take at most 32 MiB plus 64 KiB
+// per copy, whatever -threads is. The tagging loop reads forward and gains
+// nothing from a larger ring; the MS1 reads of -check_header_charge step back
+// up to a MiB and are served from a large one.
 //
 // -probe_input stops early instead (Index::build with a Consumer): the pass
 // ends once the probe has the heads it needs, and the index reaches that far.
@@ -211,13 +219,18 @@ namespace FASTag::Gzip
 
     One per reader copy (not thread-safe). Decompresses from the access point
     before the bytes, or on from where it stopped when that is closer; the
-    last HISTORY bytes it decompressed are kept and served again.
+    last bytes it decompressed are kept in a ring (history()) and served
+    again. Bytes just read, up to half the ring, are always still there.
   */
   class Cursor
   {
   public:
-    /// The decompressed bytes a cursor keeps to serve again (a ring).
+    /// The ring of a cursor made while the large rings in use stay within HISTORY_BUDGET.
     static constexpr std::size_t HISTORY = std::size_t{1} << 20;
+    /// The ring of a cursor made when they would not.
+    static constexpr std::size_t HISTORY_SMALL = std::size_t{1} << 16;
+    /// The most memory the HISTORY rings of all cursors in the process take together.
+    static constexpr std::size_t HISTORY_BUDGET = std::size_t{32} << 20;
 
     /**
       @brief A cursor over @p index's file, opened on its first read.
@@ -244,6 +257,8 @@ namespace FASTag::Gzip
     std::uint64_t inflated() const;
     /// @brief Times it started from an access point (statistics).
     std::uint64_t jumps() const;
+    /// @brief The size of its ring: HISTORY or HISTORY_SMALL, taken on the first read; 0 before.
+    std::size_t history() const;
 
   private:
     struct Impl;

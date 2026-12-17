@@ -27,6 +27,7 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
@@ -432,6 +433,12 @@ namespace FASTag::Gzip
   }
 
   /****************************************************************************/
+  namespace
+  {
+    /// The bytes of Cursor::HISTORY rings in use in the process (at most Cursor::HISTORY_BUDGET).
+    std::atomic<std::size_t> large_rings{0};
+  }
+
   struct Cursor::Impl
   {
     std::shared_ptr<const Index> ix;
@@ -439,9 +446,10 @@ namespace FASTag::Gzip
     bool opened = false;
     z_stream zs{};
     bool zs_ready = false;
-    std::vector<unsigned char> in = std::vector<unsigned char>(std::size_t{1} << 16);
+    std::vector<unsigned char> in = std::vector<unsigned char>(std::size_t{1} << 15);
     std::uint64_t in_pos = 0;  ///< the file offset of the next byte to load
-    std::vector<char> ring;    ///< the last HISTORY bytes decompressed (made on first use)
+    std::vector<char> ring;    ///< the last hist bytes decompressed (made on first use)
+    std::size_t hist = 0;      ///< the ring's size: HISTORY or HISTORY_SMALL; 0 before it is made
     std::uint64_t pos = 0;     ///< the decompressed offset of the next byte the stream gives
     std::uint64_t have = 0;    ///< bytes before pos held in the ring
     bool active = false;       ///< zs is decompressing at pos
@@ -451,6 +459,21 @@ namespace FASTag::Gzip
     ~Impl()
     {
       if (zs_ready) inflateEnd(&zs);
+      if (hist == HISTORY) large_rings.fetch_sub(HISTORY, std::memory_order_relaxed);
+    }
+
+    /// The ring: HISTORY bytes while the large rings in use stay within HISTORY_BUDGET, else HISTORY_SMALL.
+    void makeRing()
+    {
+      hist = HISTORY_SMALL;
+      std::size_t used = large_rings.load(std::memory_order_relaxed);
+      while (used + HISTORY <= HISTORY_BUDGET)
+        if (large_rings.compare_exchange_weak(used, used + HISTORY, std::memory_order_relaxed))
+        {
+          hist = HISTORY;
+          break;
+        }
+      ring.resize(hist);
     }
 
     bool fail(const std::string& why)
@@ -482,7 +505,7 @@ namespace FASTag::Gzip
         if (file.size() != ix->compressedSize()) return fail("the gzip file changed after it was indexed");
         opened = true;
       }
-      if (ring.empty()) ring.resize(HISTORY);
+      if (ring.empty()) makeRing();
       if (!zs_ready)
       {
         if (inflateInit2(&zs, -MAX_WBITS) != Z_OK) return fail("zlib could not be initialised");
@@ -504,7 +527,7 @@ namespace FASTag::Gzip
       // The window is the text just before the point: history to serve.
       const std::size_t dict = p.window.size();
       for (std::size_t j = 0; j < dict; ++j)
-        ring[static_cast<std::size_t>((p.out - dict + j) % HISTORY)] = static_cast<char>(p.window[j]);
+        ring[static_cast<std::size_t>((p.out - dict + j) % hist)] = static_cast<char>(p.window[j]);
       pos = p.out;
       have = dict;
       active = true;
@@ -526,18 +549,19 @@ namespace FASTag::Gzip
       return true;
     }
 
-    /// Decompresses the next bytes into the ring.
+    /// Decompresses the next bytes into the ring: at most half of it, so
+    /// the bytes a read of up to half the ring just took are still held.
     bool produce()
     {
       if (!load()) return false;
-      const std::size_t w = static_cast<std::size_t>(pos % HISTORY);
+      const std::size_t w = static_cast<std::size_t>(pos % hist);
       zs.next_out = reinterpret_cast<Bytef*>(ring.data() + w);
-      zs.avail_out = static_cast<uInt>(HISTORY - w);
+      zs.avail_out = static_cast<uInt>(std::min(hist - w, hist / 2));
       const uInt before = zs.avail_out;
       const int rc = inflate(&zs, Z_NO_FLUSH);
       const std::size_t produced = before - zs.avail_out;
       pos += produced;
-      have = std::min<std::uint64_t>(HISTORY, have + produced);
+      have = std::min<std::uint64_t>(hist, have + produced);
       inflated += produced;
       if (rc == Z_STREAM_END)
       {
@@ -576,6 +600,7 @@ namespace FASTag::Gzip
   std::uint64_t Cursor::size() const { return impl_->ix->size(); }
   std::uint64_t Cursor::inflated() const { return impl_->inflated; }
   std::uint64_t Cursor::jumps() const { return impl_->jumps; }
+  std::size_t Cursor::history() const { return impl_->hist; }
 
   bool Cursor::read(std::uint64_t offset, char* dst, std::size_t n)
   {
@@ -594,8 +619,8 @@ namespace FASTag::Gzip
         {
           // Held in the ring: copied, in up to two pieces.
           const std::size_t k = static_cast<std::size_t>(std::min<std::uint64_t>(n, s.pos - offset));
-          const std::size_t r = static_cast<std::size_t>(offset % HISTORY);
-          const std::size_t a = std::min(k, HISTORY - r);
+          const std::size_t r = static_cast<std::size_t>(offset % s.hist);
+          const std::size_t a = std::min(k, s.hist - r);
           std::memcpy(dst, s.ring.data() + r, a);
           if (k > a) std::memcpy(dst + a, s.ring.data(), k - a);
           dst += k;
@@ -630,7 +655,7 @@ namespace FASTag::Gzip
   }
 
   /****************************************************************************/
-  StreamBuf::StreamBuf(std::shared_ptr<const Index> index) : cursor_(std::move(index)), buf_(std::size_t{1} << 16)
+  StreamBuf::StreamBuf(std::shared_ptr<const Index> index) : cursor_(std::move(index)), buf_(std::size_t{1} << 15)
   {
     setg(buf_.data(), buf_.data(), buf_.data());
   }

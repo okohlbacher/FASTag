@@ -6,8 +6,11 @@
 //     empty one (as bgzip writes them), bytes after the last member (zeros,
 //     other bytes), an empty member, content that shrank 1000 times; the
 //     content read front to back and at random offsets (forward, backward,
-//     across access points and members) equals what was compressed; more
-//     candidate points than MAX_POINTS thin to at most that many;
+//     across access points and members) equals what was compressed, through
+//     a cursor with a large ring and one with a small ring (once the large
+//     rings in use reach HISTORY_BUDGET); bytes just read are read again
+//     without a jump; more candidate points than MAX_POINTS thin to at most
+//     that many;
 //  3. a truncated, a damaged and a wrong-CRC file fail when indexed, naming
 //     the file and the reason; a file that changed after indexing fails to read;
 //  4. a Consumer ends the pass early; readUntil.
@@ -36,6 +39,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -105,8 +109,50 @@ namespace
     return std::string(std::istreambuf_iterator<char>(f), {});
   }
 
+  /// 300 random reads through @p c against @p want, each followed by a step
+  /// back and, when it took at most half the ring, the same bytes again
+  /// (served from the ring: no jump).
+  void random_reads(const std::string& label, G::Cursor& c, const std::string& want)
+  {
+    std::mt19937_64 rng(want.size());
+    std::string buf;
+    for (int i = 0; i < 300 && !want.empty(); ++i)
+    {
+      const std::uint64_t off = rng() % want.size();
+      // Mostly short reads, some long ones (across points and members).
+      const std::size_t n = static_cast<std::size_t>(
+          std::min<std::uint64_t>(want.size() - off, i % 10 == 0 ? rng() % (std::size_t{3} << 20) : rng() % 70000));
+      buf.assign(n, '\0');
+      if (!c.read(off, buf.data(), n))
+      {
+        check(false, label + ": read " + std::to_string(n) + " at " + std::to_string(off) + ": " + c.error());
+        return;
+      }
+      if (buf != want.substr(off, n))
+      {
+        check(false, label + ": read " + std::to_string(n) + " at " + std::to_string(off) + " differs");
+        return;
+      }
+      if (n > 0 && n <= c.history() / 2)
+      {
+        const std::uint64_t jumps = c.jumps();
+        check(c.read(off, buf.data(), n) && buf == want.substr(off, n) && c.jumps() == jumps,
+              label + ": bytes just read, again from the ring");
+      }
+      // A step back within the cursor's history.
+      if (off >= 1000 && n > 0)
+      {
+        buf.assign(10, '\0');
+        check(c.read(off - 1000, buf.data(), 10) && buf == want.substr(off - 1000, 10), label + ": a step back");
+      }
+    }
+    char x = 0;
+    check(!c.read(want.size(), &x, 1), label + ": a read past the end fails");
+  }
+
   /// The index of @p path against @p want: its size, its members, the
-  /// content through a Stream, and random reads through one Cursor.
+  /// content through a Stream, and random reads through a Cursor with a
+  /// large ring and one with a small ring.
   void reads_as(const std::string& label, const std::string& path, const std::string& want, std::size_t want_members,
                 std::uint64_t first_span = G::Index::FIRST_SPAN)
   {
@@ -123,35 +169,29 @@ namespace
         const std::string got{std::istreambuf_iterator<char>(in), {}};
         check(got == want, label + ": the content that was compressed, front to back");
       }
-      G::Cursor c(ix);
-      std::mt19937_64 rng(want.size());
-      std::string buf;
-      for (int i = 0; i < 300 && !want.empty(); ++i)
       {
-        const std::uint64_t off = rng() % want.size();
-        // Mostly short reads, some long ones (across points and members).
-        const std::size_t n = static_cast<std::size_t>(
-            std::min<std::uint64_t>(want.size() - off, i % 10 == 0 ? rng() % (std::size_t{3} << 20) : rng() % 70000));
-        buf.assign(n, '\0');
-        if (!c.read(off, buf.data(), n))
-        {
-          check(false, label + ": read " + std::to_string(n) + " at " + std::to_string(off) + ": " + c.error());
-          break;
-        }
-        if (buf != want.substr(off, n))
-        {
-          check(false, label + ": read " + std::to_string(n) + " at " + std::to_string(off) + " differs");
-          break;
-        }
-        // A step back within the cursor's history.
-        if (off >= 1000 && n > 0)
-        {
-          buf.assign(10, '\0');
-          check(c.read(off - 1000, buf.data(), 10) && buf == want.substr(off - 1000, 10), label + ": a step back");
-        }
+        G::Cursor c(ix);
+        random_reads(label, c, want);
+        check(want.empty() || c.history() == G::Cursor::HISTORY, label + ": a large ring while the budget allows");
       }
+      if (want.empty()) return;
+      // Cursors that hold large rings until the budget is used up; the next gets a small ring.
+      std::vector<std::unique_ptr<G::Cursor>> large;
+      std::unique_ptr<G::Cursor> small;
       char x = 0;
-      check(!c.read(want.size(), &x, 1), label + ": a read past the end fails");
+      while (!small && large.size() <= G::Cursor::HISTORY_BUDGET / G::Cursor::HISTORY)
+      {
+        auto c = std::make_unique<G::Cursor>(ix);
+        check(c->read(0, &x, 1), label + ": a first read");
+        if (c->history() == G::Cursor::HISTORY_SMALL) small = std::move(c);
+        else large.push_back(std::move(c));
+      }
+      check(small && large.size() == G::Cursor::HISTORY_BUDGET / G::Cursor::HISTORY,
+            label + ": " + std::to_string(large.size()) + " large rings before a small one");
+      if (small) random_reads(label + " (small ring)", *small, want);
+      large.clear();
+      G::Cursor again(ix);
+      check(again.read(0, &x, 1) && again.history() == G::Cursor::HISTORY, label + ": the budget is given back");
     }
     catch (const std::exception& e)
     {
