@@ -10,7 +10,7 @@
 #       profile MS2 under legacy and auto, raw DIA (refuse, still exit 0;
 #       warn does not refuse), the index states ok, absent and stale,
 #       -fasta counts, and a FASTA alone (probe, fasta and end records)
-#   (c) -probe_input refusals: a missing file, an unsupported or compressed
+#   (c) -probe_input refusals: a missing file, an unsupported or bzip2-compressed
 #       one, a corrupt mzML, with -dump_spectrum, under -stream; nothing on
 #       stdout for any of them
 #   (d) -dump_spectrum: the schema {mz, int, precursor, charge, native_id,
@@ -394,7 +394,9 @@ refused() { # refused <name> <min exit> args: nonzero exit, empty stdout, a reas
 refused missing -probe_input "$TMP/does_not_exist.mzML"
 printf 'x\n' > "$TMP/x.txt"; refused txt -probe_input "$TMP/x.txt"
 [ $RC = 6 ] || fail "(c) unsupported file exits $RC, not 6"
-gzip -c "$IN" > "$TMP/e.mzML.gz"; refused gz -probe_input "$TMP/e.mzML.gz"
+bzip2 -c "$IN" > "$TMP/e.mzML.bz2" 2>/dev/null || printf 'BZh' > "$TMP/e.mzML.bz2"
+refused bz2 -probe_input "$TMP/e.mzML.bz2"
+[ $RC = 6 ] || fail "(c) a bzip2-compressed mzML exits $RC, not 6"
 head -c 3000 "$IN" > "$TMP/cut.mzML"; refused corrupt -probe_input "$TMP/cut.mzML"
 refused both -probe_input "$IN" -in "$IN" -dump_spectrum "x"
 [ $RC = 6 ] || fail "(c) -probe_input with -dump_spectrum exits $RC, not 6"

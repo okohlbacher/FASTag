@@ -12,7 +12,7 @@ import App from '../App'
 import { DEFAULTS } from '../setup/tasks'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
-import { addBatch, click, flush, key, pickSingle, renderApp, runButton, showView, startBatch } from '../testing/render'
+import { addBatch, click, flush, isHeld, key, pickSingle, renderApp, runButton, runHeld, showView, startBatch } from '../testing/render'
 import { CancelQuestion, CloseQuestion, OverwriteQuestion } from './Questions'
 import HelpView from '../help/HelpView'
 import { act } from 'react'
@@ -87,7 +87,7 @@ describe('a program of another version is refused with one message', () => {
       expect(chip.getAttribute('title')).toBe(message)
       expect(screen.queryByText('FASTag ready')).toBeNull()
       await pickSingle(mock, '/d/a.mzML')
-      expect(runButton()).toHaveProperty('disabled', true)
+      expect(runHeld()).toBe(true)
       // Above Run: the backend's message, whole.
       const pre = container.querySelector('.preflight')
       expect(pre?.textContent).toContain(message)
@@ -101,7 +101,7 @@ describe('a program of another version is refused with one message', () => {
       expect(mock.probeCalls).toHaveLength(0)
       // A batch is held too.
       await addBatch(mock, ['/d/b.mzML', '/d/c.mzML'])
-      for (const b of screen.getAllByRole('button', { name: /^Run \d+ files?$/ })) expect(b).toHaveProperty('disabled', true)
+      for (const b of screen.getAllByRole('button', { name: /^Run \d+ files?$/ })) expect(isHeld(b)).toBe(true)
       expect(mock.runCalls).toHaveLength(0)
     })
   }
@@ -115,13 +115,13 @@ describe('a program of another version is refused with one message', () => {
     await flush()
     expect(screen.getByTestId('version-mismatch').textContent).toContain('1.16.6')
     await pickSingle(mock, '/d/a.mzML')
-    expect(runButton()).toHaveProperty('disabled', true)
+    expect(runHeld()).toBe(true)
     // And back: the program of the app's version again.
     mock.binaryInfo = { ...mock.binaryInfo, ok: true, version: APP, detail: `FASTag ${APP} (from FASTAG_BIN)`, versionMismatch: false }
     await act(async () => window.dispatchEvent(new Event('focus')))
     await flush()
     expect(screen.queryByTestId('version-mismatch')).toBeNull()
-    expect(runButton()).toHaveProperty('disabled', false)
+    expect(runHeld()).toBe(false)
   })
 
   it('About names the app’s version and the message', async () => {

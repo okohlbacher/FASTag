@@ -303,7 +303,7 @@ describe('UX: a known-failing species run stays one click away', () => {
     await click(fileButton())
     await openGroup('Species')
     await click(document.getElementById('out-species_out')!)
-    expect((screen.getByRole('button', { name: /^Run( on .+)?$/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: /^Run( on .+)?$/ }).getAttribute('aria-disabled') === 'true').toBe(true)
     // Default tab is Tags: the reason is beside Run, not only in the Species tab.
     await goTo('results')
     expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Tags')

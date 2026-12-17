@@ -7,8 +7,9 @@
 
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import RunBar, { type RunBarProps } from './RunBar'
+import RunBar, { batchHoldOf, type RunBarProps } from './RunBar'
 import { click } from '../testing/render'
+import { clearRing, recent } from '../feedback/consoleRing'
 
 function bar(p: Partial<RunBarProps> = {}): { c: HTMLElement; props: RunBarProps; rerender: (q: Partial<RunBarProps>) => void } {
   const base: RunBarProps = {
@@ -82,7 +83,7 @@ describe('the run bar', () => {
     expect(props.onRunBatch).toHaveBeenCalledWith('failed')
     rerender({ jobs: 3, remaining: 2, failedJobs: 1, busy: true, batchRunning: true, running: true })
     expect(screen.queryByRole('button', { name: 'Retry failed' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Running batch…' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Running batch…' }).getAttribute('aria-disabled')).toBe('true')
   })
 
   it('after a batch with only failed files left, Retry failed is the one filled button; no Run 0', async () => {
@@ -93,10 +94,68 @@ describe('the run bar', () => {
     expect(document.querySelectorAll('.runbar button.primary')).toHaveLength(1)
     await click(retry)
     expect(props.onRunBatch).toHaveBeenCalledWith('failed')
-    // Nothing failed and nothing left: a disabled All files run.
+    // Nothing failed and nothing left: a held All files run, which says so.
     rerender({ jobs: 3, remaining: 0, failedJobs: 0 })
     expect(screen.queryByRole('button', { name: 'Retry failed' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'All files run' }).hasAttribute('disabled')).toBe(true)
+    const done = screen.getByRole('button', { name: 'All files run' })
+    expect(done.getAttribute('aria-disabled')).toBe('true')
+    expect(done.getAttribute('title')).toBe('Every file in the queue has run: add files to run more.')
+  })
+
+  // D. Tabb, 2026-12-16: a click on Run is never ignored silently; the
+  // batch's Run and Retry failed neither (review of PR 384).
+  it("a held batch Run or Retry failed takes the click: its tooltip, the line and the log say why, nothing starts", async () => {
+    const held = 'Run waits for the checks of the batch files: fix them, or choose Run anyway beside each red flag in Inputs.'
+    const { props, rerender } = bar({ jobs: 3, remaining: 2, failedJobs: 1, batchHeld: held })
+    const run = screen.getByRole('button', { name: 'Run 2 remaining files' })
+    const retry = screen.getByRole('button', { name: 'Retry failed' })
+    for (const b of [run, retry]) expect(b.hasAttribute('disabled')).toBe(false)
+    expect(run.getAttribute('aria-disabled')).toBe('true')
+    expect(run.getAttribute('title')).toBe(held)
+    expect(run.getAttribute('aria-describedby')).toBe('batch-held')
+    // Retry failed is free: the checks of its files hold nothing.
+    expect(retry.getAttribute('aria-disabled')).toBeNull()
+    clearRing()
+    await click(run)
+    expect(props.onRunBatch).not.toHaveBeenCalled()
+    expect(document.activeElement?.id).toBe('batch-held')
+    expect(recent().map((e) => e.text)).toEqual([`Run (batch) click did nothing: ${held}`])
+
+    // Only Retry failed held: the line names it, as Run is free.
+    rerender({ jobs: 3, remaining: 2, failedJobs: 1, batchHeld: null, retryHeld: held })
+    expect(document.getElementById('batch-held')!.textContent).toContain('Retry failed waits for the checks of the batch files')
+    expect(screen.getByRole('button', { name: 'Run 2 remaining files' }).getAttribute('aria-disabled')).toBeNull()
+    clearRing()
+    await click(screen.getByRole('button', { name: 'Retry failed' }))
+    expect(props.onRunBatch).not.toHaveBeenCalled()
+    expect(recent().map((e) => e.text)).toEqual([`Retry failed click did nothing: ${held}`])
+
+    // A refused value: the preflight says it, and takes the focus.
+    rerender({ jobs: 3, remaining: 2, failedJobs: 0, invalid: { tol: 'below 0' } })
+    const b = screen.getByRole('button', { name: 'Run 2 remaining files' })
+    expect(b.getAttribute('title')).toBe('1 value to fix before running.')
+    clearRing()
+    await click(b)
+    expect(document.activeElement?.id).toBe('run-preflight')
+    expect(recent()).toHaveLength(1)
+
+    // What only App knows (a History Re-run being checked): its own line.
+    rerender({ jobs: 3, remaining: 2, failedJobs: 0, holdNote: 'A History Re-run is being checked; Run waits for it.' })
+    expect(document.getElementById('run-hold')!.textContent).toBe('A History Re-run is being checked; Run waits for it.')
+    expect(screen.getByRole('button', { name: 'Run 2 remaining files' }).getAttribute('aria-describedby')).toBe('run-hold')
+    expect(props.onRunBatch).not.toHaveBeenCalled()
+  })
+
+  it('batchHoldOf: the order of the batch holds, and none when it starts', () => {
+    const p = { running: false, batchRunning: false, holdNote: null, binOk: true, invalid: {}, refused: [], remaining: 2, held: null }
+    expect(batchHoldOf(p)).toBeNull()
+    expect(batchHoldOf({ ...p, remaining: 0 }, 'failed')).toBeNull()
+    expect(batchHoldOf({ ...p, remaining: 0 })?.kind).toBe('done')
+    expect(batchHoldOf({ ...p, held: 'x' })).toEqual({ text: 'x', kind: 'checks' })
+    expect(batchHoldOf({ ...p, held: 'x', binOk: false })?.kind).toBe('note')
+    expect(batchHoldOf({ ...p, held: 'x', refused: [{ params: ['in_file'], note: 'Not found: /d/a.mzML.' }] })).toEqual({ text: 'Not found: /d/a.mzML.', kind: 'fix' })
+    expect(batchHoldOf({ ...p, held: 'x', holdNote: 'n', invalid: { a: 'b' } })).toEqual({ text: 'n', kind: 'note' })
+    expect(batchHoldOf({ ...p, held: 'x', holdNote: 'n', batchRunning: true })?.kind).toBe('busy')
   })
 
   // Cancel has one home, the run status pill in the app bar
@@ -136,7 +195,30 @@ describe('the run bar', () => {
   it('a value to fix blocks Run and says why', () => {
     const { c } = bar({ invalid: { tag_length: 'below 1' }, canRun: false })
     expect(c.querySelector('.preflight .warn')?.textContent).toMatch(/^1 value to fix before running: .+ \(below 1\)\.$/)
-    expect(screen.getByRole('button', { name: 'Run' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled') === 'true').toBe(true)
+  })
+
+  // D. Tabb, 2026-12-16: a held Run takes the click, never runs, and says why.
+  it('a held Run is aria-disabled, names its reason and moves focus to it on a click', async () => {
+    const onRun = vi.fn()
+    const { c, rerender } = bar({ canRun: false, holdNote: 'Waiting for the FASTag program to answer…', onRun })
+    const run = screen.getByRole('button', { name: 'Run' })
+    expect(run.hasAttribute('disabled')).toBe(false)
+    expect(run.getAttribute('aria-disabled')).toBe('true')
+    expect(run.getAttribute('title')).toBe('Waiting for the FASTag program to answer…')
+    expect(run.getAttribute('aria-describedby')).toBe('run-hold')
+    await click(run)
+    expect(onRun).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(c.querySelector('#run-hold'))
+    // A value to fix is said first, in the preflight.
+    rerender({ canRun: false, holdNote: null, invalid: { tag_length: 'below 1' }, onRun })
+    expect(run.getAttribute('title')).toBe('1 value to fix before running.')
+    await click(run)
+    expect(document.activeElement).toBe(c.querySelector('#run-preflight'))
+    rerender({ canRun: true, holdNote: null, onRun })
+    expect(run.hasAttribute('aria-disabled')).toBe(false)
+    await click(run)
+    expect(onRun).toHaveBeenCalledTimes(1)
   })
 
   it('the announcement is always in the page', () => {

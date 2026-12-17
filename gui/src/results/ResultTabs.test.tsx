@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from 'vitest'
 import ResultTabs, { type ResultTabsProps } from './ResultTabs'
 import type { Tab } from '../app/viewStore'
 import { installMockBridge } from '../testing/mockBridge'
-import { click } from '../testing/render'
+import { click, flush } from '../testing/render'
+import { buildOverview } from './overview'
 
 function Harness(p: Partial<ResultTabsProps>): JSX.Element {
   const [tab, setTab] = useState<Tab>(p.tab ?? 'results')
@@ -207,5 +208,38 @@ describe('result tabs', () => {
     render(<Harness species={SPECIES} />)
     expect(screen.getByRole('tab', { name: /Species/ }).textContent).toBe('Species1')
     expect(screen.queryByRole('tab', { name: /Digest/ })).toBeNull()
+  })
+})
+
+// D. Tabb's report on 1.23.2 (chart.md M6a): a Mass-shift survey writes no
+// mass-gap report, and the chart assumed a 0.5 Da window. The run shown
+// tells the unit of its fragment tolerance: the CLI's window for it.
+describe('Mass shifts: the gap window of the run shown', () => {
+  const DELTA = '/d/x/run.delta.tsv'
+  const delta = 'delta\tspectra\ttop_interps\n0.0000\t50\t?:50\n54.0105\t15\t?:15\n'
+  const overview = (params: Record<string, unknown>) => ({
+    model: buildOverview({ log: [], reports: [], species: null, census: null, params, instrument: null }),
+    input: '/d/x/run.mzML',
+    locked: false,
+    params
+  })
+  it.each([
+    ['ppm', { fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }, "window 0.02 Da, as FASTag sets it for a fragment tolerance in ppm (no mass-gap report)"],
+    ['Da', { fragment_tolerance: '0.5', fragment_tolerance_unit: 'Da' }, "window 0.5 Da, as FASTag sets it for a fragment tolerance in Da (no mass-gap report)"]
+  ])('a %s run', async (_unit, params, caption) => {
+    const mock = installMockBridge()
+    mock.reportFiles = { [DELTA]: delta }
+    render(<Harness tab="recon" overview={overview(params)} reports={{ list: [], errors: [], tables: { delta: DELTA } }} />)
+    await flush()
+    await flush()
+    expect(document.querySelector('.mg-chart figcaption')?.textContent).toContain(caption)
+  })
+  it('a table opened from disk (no run shown): assumed', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles = { [DELTA]: delta }
+    render(<Harness tab="recon" reports={{ list: [], errors: [], tables: { delta: DELTA } }} />)
+    await flush()
+    await flush()
+    expect(document.querySelector('.mg-chart figcaption')?.textContent).toContain('window assumed 0.5 Da (no mass-gap report)')
   })
 })

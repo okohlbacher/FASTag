@@ -70,11 +70,11 @@ button {
   cursor: pointer;
   white-space: nowrap;
 }
-button:hover:not(:disabled) { background: var(--panel); border-color: var(--foreground); }
+button:hover:not(:disabled):not([aria-disabled='true']) { background: var(--panel); border-color: var(--foreground); }
 button.secondary { background: var(--card); border-color: var(--control); color: var(--foreground); }
-button.secondary:hover:not(:disabled) { background: var(--panel); border-color: var(--foreground); }
+button.secondary:hover:not(:disabled):not([aria-disabled='true']) { background: var(--panel); border-color: var(--foreground); }
 button.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); font-weight: 600; }
-button.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+button.primary:hover:not(:disabled):not([aria-disabled='true']) { background: var(--primary-hover); border-color: var(--primary-hover); }
 /* Back in the action bar: text only. */
 button.ghost { background: none; border-color: transparent; }
 button.ghost:hover:not(:disabled) { background: var(--panel); border-color: transparent; }
@@ -86,7 +86,8 @@ button.danger-quiet { background: var(--card); border-color: var(--destructive);
 button.danger-quiet:hover:not(:disabled) { background: var(--destructive-bg); border-color: var(--destructive); }
 button.small { height: 28px; padding: 0 10px; }
 button.big { height: 40px; padding: 0 var(--space-4); border-radius: var(--radius-md); }
-button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* A held Run is aria-disabled: it takes the click to say why (RunBar.tsx). */
+button:disabled, button[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
 button.link {
   height: auto;
   background: none;

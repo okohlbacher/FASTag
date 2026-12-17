@@ -432,4 +432,12 @@ namespace FASTag
   }
 
   int ProteomeIndex::autoMinLen() const { return autoMinFilterLen(residues_, true); }
+
+  size_t ProteomeIndex::residueCountOf(uint32_t i) const
+  {
+    if (i >= starts_.size()) return 0;
+    const size_t end = i + 1 < starts_.size() ? starts_[i + 1] : text_.size();
+    return static_cast<size_t>(std::count_if(text_.begin() + starts_[i], text_.begin() + static_cast<std::ptrdiff_t>(end),
+                                             [](char c) { return c != RESIDUE_AMBIG; }));
+  }
 }

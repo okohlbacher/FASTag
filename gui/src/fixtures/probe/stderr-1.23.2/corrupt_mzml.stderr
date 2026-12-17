@@ -1,0 +1,4 @@
+IndexedMzMLHandler: Could not find element indexListOffset at the end of run01.mzML. Maybe this is not an indexedMzML.
+XMLHandler.cpp(75): While loading 'run01.mzML': Couldn't find end of Start Tag cv( in line 44 column 7)
+-probe_input: While loading 'run01.mzML': Couldn't find end of Start Tag cv( in line 44 column 7) in: run01.mzML
+FASTag took 0.05 s (wall), 0.05 s (CPU), 0.00 s (system), 0.05 s (user); Peak Memory Usage: 55 MB.

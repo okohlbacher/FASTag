@@ -1,0 +1,2 @@
+this build cannot read Thermo .raw files: no .NET 8 (or newer) runtime was found (looked in /tmp/no-dotnet (DOTNET_ROOT)). The release bundles carry one (dotnet/ beside the executable); otherwise install it, or set DOTNET_ROOT to where it is. Or convert the file to mzML first (ThermoRawFileParser).
+FASTag took 0.00 s (wall), 0.00 s (CPU), 0.00 s (system), 0.00 s (user); Peak Memory Usage: 42 MB.

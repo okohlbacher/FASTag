@@ -187,11 +187,11 @@ describe('App wiring', () => {
     await click(screen.getByRole('button', { name: /Continue last run/ }))
     await pickSingle(mock, '/d/a.mzML')
     const fix = await screen.findByRole('button', { name: 'Use extension 2' })
-    expect((screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled') === 'true').toBe(true)
     expect(screen.getByRole('button', { name: /Set seed length to 7 \(changes every tag\)/ })).toBeDefined()
     await click(fix)
     expect(screen.queryByRole('button', { name: 'Use extension 2' })).toBeNull()
-    expect((screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled') === 'true').toBe(false)
   })
 
   it('native menu actions run, cancel and open help; Ctrl+Enter runs once', async () => {

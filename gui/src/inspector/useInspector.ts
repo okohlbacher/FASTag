@@ -11,10 +11,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ParamValue } from '../ParamField'
 import { capabilitiesOf, NO_CAPABILITIES, type CliCapabilities } from './capabilities'
-import { shippedDataNeeds, type Check, type PreStart } from './checks'
+import { decoyAffixes, placementDb, placementDbChecks, shippedDataNeeds, type Check, type PreStart } from './checks'
 import type { ProbeFasta, ProbeReport } from './probe'
 import { inputChecks, probeFasta, probeSpectra, wantsFasta, type Probed } from './preRun'
-import type { DataStatus, TaxonomyStatus } from '../types'
+import type { DataStatus, FastaStats, TaxonomyStatus } from '../types'
 import { reportOn } from '../paramLayout'
 
 export { probeableFasta } from './preRun'
@@ -152,13 +152,36 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     }
   }, [fk, wantFasta, generation])
 
+  // The database tags are placed on (D. Tabb, 2026-12-16): its decoys and
+  // size, counted by the app (fasta_stats.rs), debounced as the FASTA probe;
+  // a file it cannot read gives no check.
+  const db = placementDb(values)
+  const dbKey = db ? `${db}\u0000${decoyAffixes(values).join('\u0000')}` : ''
+  const [dbStats, setDbStats] = useState<Record<string, FastaStats | null>>({})
+  useEffect(() => {
+    if (!dbKey || typeof window.fastag.fastaStats !== 'function') return
+    let live = true
+    const [path, ...affixes] = dbKey.split('\u0000')
+    const t = setTimeout(() => {
+      window.fastag.fastaStats(path, affixes).then(
+        (st) => live && setDbStats((m) => ({ ...m, [dbKey]: st })),
+        () => live && setDbStats((m) => ({ ...m, [dbKey]: null }))
+      )
+    }, FASTA_PROBE_DELAY_MS)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [dbKey, generation])
+  const stats = dbKey ? dbStats[dbKey] : null
+
   const probed = probes[input]
   const fastaRecord = wantFasta ? fastas[fk] : undefined
   // The same checks a History Re-run runs (preRun.ts, decision 20).
-  const pre = useMemo<PreStart>(
-    () => inputChecks({ input, values, caps, probed, fasta: fastaRecord, taxonomy, data }),
-    [input, values, caps, probed, fastaRecord, taxonomy, data]
-  )
+  const pre = useMemo<PreStart>(() => {
+    const base = inputChecks({ input, values, caps, probed, fasta: fastaRecord, taxonomy, data })
+    return stats ? { ...base, checks: [...base.checks, ...placementDbChecks(values, db, stats)] } : base
+  }, [input, values, caps, probed, fastaRecord, taxonomy, data, stats, db])
 
   const isAnswered = useCallback((id: string) => answered.has(`${input} ${id}`), [answered, input])
   const blocks = pre.checks.filter((c) => c.level === 'block')
