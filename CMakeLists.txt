@@ -596,12 +596,23 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/delta_sites.mgf)
   set_tests_properties(recon_loc_detail_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # F5 follow-up: pep_start when one peptide lies in several proteins (and twice in one).
+  add_test(NAME recon_pep_start_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_pep_start_cli_test.sh $<TARGET_FILE:FASTag>)
+  set_tests_properties(recon_pep_start_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # Feedback 422372a2: -recon_proteome, a shipped proteome as the -recon_out database.
   add_test(NAME recon_proteome_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_proteome_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta)
   set_tests_properties(recon_proteome_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # F2: a database above 4 GiB of text is indexed in parts; FASTAG_INDEX_PART_LIMIT
+  # splits the shipped E. coli proteome the same way, outputs byte-identical.
+  add_test(NAME index_parts_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/index_parts_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/alkylation)
+  set_tests_properties(index_parts_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.16: Bruker timsTOF input (.d, .d.zip, dia-PASEF refusal) on a trimmed
   # real run; a build without WITH_OPENTIMS checks its refusal instead.
@@ -712,6 +723,13 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
                    ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(cli_review_fixes_test PROPERTIES SKIP_RETURN_CODE 77)
+  # An mzML with a non-ASCII userParam name, which OpenMS refuses since
+  # OpenMS/OpenMS#11046: tagged without -out_spectra; with it, exit 3 and the
+  # hint to run again without it (other ParseErrors unchanged).
+  add_test(NAME nonascii_userparam_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/nonascii_userparam_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/nonascii_userparam.mzML)
+  set_tests_properties(nonascii_userparam_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # 1.16.6: atomic outputs (src/OutputGuard.h): earlier outputs survive a
   # failed run, a failed commit and SIGTERM/SIGINT; no temporary file left;
   # the written configuration names the final -fasta_out.

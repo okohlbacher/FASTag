@@ -1,13 +1,16 @@
 # PREREG: Mass-shift survey on a targets-only index (decoys by affix not indexed; tag floor from target residues)
 
-Status: **DRAFT r2, not frozen** (2026-12-17). r2 fixes the findings of a first review of r1; the adversarial review
-of the freeze checklist is still to come. No candidate data have been selected, fetched or opened. No PRIDE
-description or file listing of a candidate project has been read. The pool is defined by rule only and built only by
-the frozen `pool.py` (§3); by the owner's rule of 2026-12-16 (§9 Q1) a hand reading spends a PXD. No candidate code
-exists yet. Frozen when the tag `prereg/survey-targets-only-1` names a commit that holds this file,
-`survey-targets-only/` (run.sh, score.py, pool.py, `fixed-exclusions.txt`, `exclusions.tsv`, `runs.tsv`,
-`fastas.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once. Later changes are dated amendments. An
-amendment written after any held-out output was opened says so.
+Status: **DRAFT r3, not frozen; freeze-ready** (2026-12-17). r3 records the owner's answers of 2026-12-17: the
+switch is `-recon_decoys index|skip`, default `index`; hand-off runs keep decoys; Q4 as proposed (§9). No owner
+question is open. What is left are the freeze steps of §8 (2-6): the candidate code (not written yet), the exclusion
+tool, the pool and the adversarial review of the freeze checklist. r2 fixed the findings of a first review of r1. No
+candidate data have been selected, fetched or opened. No PRIDE description or file listing of a candidate project has
+been read. The pool is defined by rule only and built only by the frozen `pool.py` (§3); by the owner's rule of
+2026-12-16 (§9 Q1) a hand reading spends a PXD, and by its extension of 2026-12-17 so does a script's read of a
+deposited result or search file before the freeze tag (§3). Frozen when the tag `prereg/survey-targets-only-1`
+names a commit that holds this file, `survey-targets-only/` (run.sh, score.py, pool.py, `fixed-exclusions.txt`,
+`exclusions.tsv`, `runs.tsv`, `fastas.tsv`, `FROZEN.sha256`) and the shared tools (§3). Scored once. Later changes
+are dated amendments. An amendment written after any held-out output was opened says so.
 
 Origin: D. Tabb's notes on the 1.23.2 GUI, "no decoy warning" (`output/dave-usability-2026-12-16/science.md` §1,
 measure 1c; `critique.md`, "Science 1c" and "Output changes and preregistration"). Owner decisions that apply:
@@ -31,10 +34,12 @@ over all R indexed residues, decoys included (`autoMinFilterLen`, `src/FastaFilt
   The log's index line gives the number of decoy entries left out.
 - C2. The derived floor counts the indexed (target) residues only. The hand-off already counts only target residues
   for its digest (`FASTag.cpp:1659-1660`).
-- C3. Runs with a hand-off output are unchanged (they list decoys by design; §9 Q2).
-- C4. C1 and C2 are behind a switch (name to be chosen; §9 Q3) that is **off by default** until this test passes.
-  With the switch off, a run behaves as in 1.23. So the release that carries the code changes no default, and the
-  test turns the switch on explicitly (§4).
+- C3. Runs with a hand-off output are unchanged and keep decoys, which they list by design (owner 2026-12-17,
+  §9 Q2). The switch applies to survey runs only: `-recon_decoys skip` beside a hand-off output is refused with
+  exit 6.
+- C4. C1 and C2 are behind the switch `-recon_decoys index|skip` (owner 2026-12-17, §9 Q3), which is **off by
+  default** (`index`) until this test passes. With `index`, a run behaves as in 1.23. So the release that carries the
+  code changes no default, and the test sets `-recon_decoys skip` explicitly (§4).
 
 **Claim under test.** On public runs and databases that FASTag's development never saw:
 - (a) the survey outputs of a target-decoy database equal those of its target part, byte for byte;
@@ -95,7 +100,18 @@ once at the freeze step: nobody, person or agent, reads a candidate project's PR
 before or beside it, and a PXD read by hand is spent and goes on the fixed exclusion list. This rule reads organism,
 instrument, labelling, file list and publication date, and never a project description or a deposited result file.
 
-**Databases** (`fastas.tsv`, fixed at the freeze; sha256 of each):
+**Script reads of deposited files (owner decision 2026-12-17).** The rule extends to committed scripts: a script
+that reads a candidate project's deposited result or search file before the freeze tag spends that PXD, as a hand
+reading does. Such reads (for eligibility, the draw or sizing) therefore move after the freeze tag, into the frozen
+pipeline; their outputs are hashed, and the runner checks the hashes. Before the tag, scripts read only PRIDE
+metadata (the fields above, the file list included). Here this concerns the authors' deposited FASTAs (D_auth and
+database (v) below), which are treated as search files. Whether a project holds a FASTA is read from its file list.
+No deposited FASTA is fetched or opened before the tag: `run.sh` fetches those of the drawn projects and their
+reserves after the tag (PRIDE checksums), and writes `fastas-deposited.tsv` (file, sha256, and the decoy check that
+decides D_auth). `score.py` checks those hashes before it scores.
+
+**Databases** (`fastas.tsv`, fixed at the freeze; sha256 of each; the deposited FASTAs D_auth and (v) are fetched
+after the tag and hashed into `fastas-deposited.tsv`, as above):
 - T_s: the UniProt reference proteome (canonical) of the run's organism, release current at the freeze.
 - T_l: T_s, then UniProtKB/Swiss-Prot entries of other organisms in file order, until the target residues first
   exceed 40 M. Then T_l is below the 54.5 M step and T_l + reversed is above it.
@@ -105,8 +121,9 @@ instrument, labelling, file list and publication date, and never a project descr
   any convention.
 - For the false-hit test only, real target accessions: (i) UniProtKB/Swiss-Prot complete, (ii) the UniProt
   reference proteomes, canonical and isoforms, of the eight organisms above, (iii) UniProtKB/TrEMBL human, (iv)
-  RefSeq and Ensembl human proteins, (v) every FASTA deposited by the six drawn projects and their reserves. All are
-  current at the freeze. (i)-(iv) hold no decoys.
+  RefSeq proteins of the eight organisms above and Ensembl human proteins (RefSeq of the other seven added by §9 Q4,
+  owner 2026-12-17), (v) every FASTA deposited by the six drawn projects and their reserves (fetched after the tag).
+  (i)-(iv) are current at the freeze and hold no decoys.
 
 **Exclusions (never eligible).** PXD045734 and every run examined in this or any earlier FASTag development are
 excluded. Implemented with the shared exclusion tool of the 1.21 opt-in preregistrations,
@@ -130,21 +147,23 @@ copy, and it is reviewed with this draft. `exclusions.tsv` (its output) and the 
 
 - **Binary.** One binary: A, the first FASTag release with C1-C4 (switch off by default), the Linux x64 bundle,
   installed read-only under `/ceph/ibmi/abi/oliver/opt/` and hashed. Every comparison is within A: arm **on** sets
-  the switch, arm **off** leaves it at its default. A second release is not used as the control, because the
-  release that carries C1-C4 may change other text (for example option descriptions in `params.ini`) for reasons
-  unrelated to this test. Freeze step 2 checks that A with the switch off reproduces the 1.23.2 base build.
+  `-recon_decoys skip`, arm **off** leaves it at its default `index`. A second release is not used as the control,
+  because the release that carries C1-C4 may change other text (for example option descriptions in `params.ini`)
+  for reasons unrelated to this test. Freeze step 2 checks that A with `index` reproduces the 1.23.2 base build.
 - **Command** (both arms, every run × database): the GUI's Mass-shift survey,
   `-in <run> -out tags.tsv -recon_fasta <db> -recon_out recon.tsv -delta_out delta.tsv -delta_spectra_out
-  delta_spectra.tsv -delta_counts_out delta_counts.tsv -extension 3 -threads 16 -params_out params.ini`, plus the
-  switch in arm on. No hand-off option. Each arm runs in its own directory with these relative output names and
-  the same absolute `<run>` path, so that the paths written to `params.ini` and the log agree between arms.
+  delta_spectra.tsv -delta_counts_out delta_counts.tsv -extension 3 -threads 16 -params_out params.ini`, plus
+  `-recon_decoys skip` in arm on. No hand-off option. Each arm runs in its own directory with these relative output
+  names and the same absolute `<run>` path, so that the paths written to `params.ini` and the log agree between
+  arms.
 - **Arms.** on(T), on(D) and off(T) for T ∈ {T_s, T_l} and every decoy variant D of that T, plus D_auth where it
   exists. off(D) is run too, but only reported (§5.3).
 - **Normalization.** The data outputs (`tags.tsv`, `recon.tsv`, `delta.tsv`, `delta_spectra.tsv`,
   `delta_counts.tsv`) hold no path, version or time (checked on 1.23.2 outputs), so they are compared byte for byte
   without any change. In `params.ini`, `score.py` removes exactly one line: the database path (`recon_fasta`) for E1,
-  the switch for E2. Every other byte is compared. The log is not gating: it is compared after removing timing
-  lines, the index line (`Recon index: ...`) and C1's decoy line, and its remaining differences are reported.
+  the switch (`recon_decoys`) for E2. Every other byte is compared. The log is not gating: it is compared after
+  removing timing lines, the index line (`Recon index: ...`) and C1's decoy line, and its remaining differences are
+  reported.
   Constructed variants keep the targets in T's order, with the decoys after them, so that the target part of each
   indexed database is T itself.
 
@@ -187,8 +206,8 @@ This is the effect size that motivates the change. It is not a criterion.
 
 ## 6. Outcome
 
-- **PASS**: E1, E2 and E3 hold. The switch may then be turned on by default in a later minor release. CHANGELOG
-  and README say that decoys are not placed and that the floor counts targets.
+- **PASS**: E1, E2 and E3 hold. `skip` may then become the default of `-recon_decoys` (survey runs only; C3) in a
+  later minor release. CHANGELOG and README say that decoys are not placed and that the floor counts targets.
 - **FAIL**: any of E1-E3 fails. Nothing ships. An E3 hit is a defect of the affix list: a fix needs a new
   preregistration on new data.
 - **INVALID**: a frozen file's hash differs, a binary is not the frozen one, or fewer than 4 of the 6 strata
@@ -205,18 +224,21 @@ This is the effect size that motivates the change. It is not a criterion.
 
 ## 8. Freeze checklist (in order)
 
-1. Owner answers §9 Q2-Q4 (Q1 answered 2026-12-16) and approves this draft.
-2. Candidate code merged with the switch off by default (C4). With the switch off, the CLI outputs on the test
+1. Owner answers §9 Q2-Q4 (Q1 answered 2026-12-16) and approves this draft. **Done 2026-12-17:** Q2-Q4 answered,
+   the draft accepted as proposed.
+2. Candidate code merged with `-recon_decoys` defaulting to `index` (C4). With `index`, the CLI outputs on the test
    fixtures are byte-identical to the 1.23.2 base build; ctest and the GUI tests green; binary A installed.
    Dry run of `run.sh` and `score.py` on D. Tabb's run (spent, §2) with UP000005640 and its `rev_` variant: E1 and
    E2 hold there, and arm on logs C1's decoy line. A failure there is a defect to fix before the freeze. The numbers
    are reported in the freeze notes, not used.
 3. The tool copy with the `acceptance/1.24` globs. `exclusions.tsv` written from the repository, `output/`, `work/`
    and the mirror dump. The fixed list hashed.
-4. The pool built by rule (§3); `runs.tsv` and `fastas.tsv` written; databases downloaded and hashed. No run file
-   fetched yet.
+4. The pool built by rule (§3); `runs.tsv` and `fastas.tsv` written; T_s, T_l, their constructed variants and
+   databases (i)-(iv) downloaded or built and hashed. No run file and no deposited FASTA fetched yet (§3, owner
+   decision 2026-12-17).
 5. Adversarial review of steps 1-4; `FROZEN.sha256`; tag `prereg/survey-targets-only-1`; push.
-6. Fetch the runs (checksums), run `run.sh`, score once.
+6. Fetch the runs (checksums), run `run.sh` (it fetches the deposited FASTAs and writes `fastas-deposited.tsv`),
+   score once.
 
 ## 9. Owner questions (each with a recommendation)
 
@@ -224,11 +246,18 @@ This is the effect size that motivates the change. It is not a criterion.
   2026-12-16:** reading the fields a frozen selection rule reads (description, organism part, instrument, file list)
   keeps a PXD eligible; reading result or search files, or browsing a project by hand (an agent reading its text to
   develop a rule counts), spends it. So the pool is built only by the frozen `pool.py` (§3), and rule R (projects
-  published after the freeze) is not needed. This rule still reads no description and no result file.
+  published after the freeze) is not needed. This rule still reads no description and no result file. **Extended by
+  the owner, 2026-12-17:** a committed script's read of a deposited result or search file before the freeze tag
+  spends the PXD too; such reads move after the tag, with hashed outputs that the runner checks. Here: the deposited
+  FASTAs (D_auth, database (v)) are fetched only after the tag (§3).
 - Q2. Should hand-off runs also skip decoys? They list decoys in the shortlist today. Recommendation: keep C3 for
-  1.24, and decide separately.
+  1.24, and decide separately. **Answered by the owner, 2026-12-17:** hand-off runs keep decoys; the switch applies
+  to survey runs only (C3).
 - Q3. Switch name and form. Recommendation: `-recon_decoys index|skip`, default `index` (1.23 behaviour) until
   this test passes; arm on runs `-recon_decoys skip`. `skip` is refused with exit 6 when combined with a hand-off
-  output if Q2 keeps decoys there.
+  output if Q2 keeps decoys there. **Answered by the owner, 2026-12-17:** as recommended: `-recon_decoys
+  index|skip`, default `index` until this test passes; `skip` beside a hand-off output is refused with exit 6 (C3,
+  C4).
 - Q4. Is E3's census over (i)-(iv) enough, or should NCBI nr be added (about 1 billion accessions, many formats)?
-  Recommendation: not nr. Add the eight organisms' RefSeq proteins.
+  Recommendation: not nr. Add the eight organisms' RefSeq proteins. **Answered 2026-12-17** by the owner's
+  acceptance of the drafts as proposed: not nr; the RefSeq proteins of the eight organisms are in (iv) (§3).

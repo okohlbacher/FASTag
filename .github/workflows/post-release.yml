@@ -85,6 +85,10 @@ jobs:
         run: bash .github/scripts/post-release.sh pages "$TAG"
       - name: Software Heritage save (at most weekly; never fails)
         if: steps.rel.outputs.published == 'true'
+        env:
+          # Optional: an SWH bearer token (archive.softwareheritage.org, profile
+          # page). Unset: anonymous requests, as before.
+          SWH_TOKEN: ${{ secrets.SWH_TOKEN }}
         run: bash .github/scripts/post-release.sh swh "$TAG"
       - name: Report on the release PR
         if: always() && steps.rel.outputs.published == 'true'

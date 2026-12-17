@@ -1369,7 +1369,16 @@ Two workflows take a release from green candidates to a verified release without
 3. **Software Heritage**: a save request only if no request (any status) is younger than 7 days and the
    history is readable (SWH answered every save with HTTP 400, empty body, from 2026-12-04 on, after ~8 saves
    in 5 days). Never fails the job; says whether the swh:1:rel id resolves yet. ci.yml's per-tag save step is
-   gone: this is the only save.
+   gone: this is the only save. Every SWH request sends `Accept: application/json` (SWH's bot filter, Anubis,
+   lets API clients through by it), a User-Agent naming this repository and, if the optional secret `SWH_TOKEN`
+   (an SWH bearer token, from the profile page at archive.softwareheritage.org) exists, `Authorization: Bearer`
+   from a header file. A refusal is reported with its HTTP code and the first words of its body. **Since
+   2026-12-15 SWH answers GitHub-hosted runners HTTP 403 on every read** (the save list and the release lookup
+   alike; 1.23.2, 1.24.0, 1.24.1), while the same anonymous reads from other networks answer 200: the runner is
+   refused, not the URL or the save. Last save from CI: 2026-12-14 (1.23.0). SWH's own GitHub webhook
+   (`https://archive.softwareheritage.org/api/1/origin/save/webhook/github/`, content type application/json,
+   push events; at most one save per hour) asks for a save from GitHub's servers instead, with no runner involved;
+   its saves count for the 7-day rule here.
 4. **Report**: a comment on the release PR (mentioning the owner on failure) and the job summary. Tap or website
    failed or did not finish: the job fails. The laptop's `brew upgrade` is not part of it.
 
