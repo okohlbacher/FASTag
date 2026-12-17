@@ -9,7 +9,7 @@ import App from '../App'
 import { perJobOutputs } from '../app/paths'
 import { SPECTRA } from '../api'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { stopNow, addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, showView, startBatch, fileButton, stopBatchNow } from '../testing/render'
+import { stopNow, addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, runHeld, showView, startBatch, fileButton, stopBatchNow } from '../testing/render'
 import { applyLastUsed, formValue } from '../testing/lastUsed'
 
 // fireEvent wraps only the synchronous handler in act; the async continuations
@@ -254,7 +254,7 @@ describe('run/batch orchestration', () => {
     expect(SPECTRA[0].extensions).toEqual(expect.arrayContaining(['mzML', 'mzpeak', 'mgf', 'MGF']))
     const mock = installMockBridge()
     await renderApp(mock)
-    expect(screen.getByText('mzML, mzPeak, MGF, Thermo .raw or timsTOF .d.zip (drop a .d folder)')).toBeDefined()
+    expect(screen.getByText('mzML, MGF (also .gz), mzPeak, Thermo .raw or timsTOF .d.zip (drop a .d folder)')).toBeDefined()
     await pickSingle(mock, '/d/run.mgf')
     expect(outField().value).toBe('run')
     await click(runButton())
@@ -289,16 +289,16 @@ describe('run/batch orchestration', () => {
   it('gates Run on having an input and no run in flight', async () => {
     const mock = installMockBridge()
     await renderApp(mock)
-    expect(runButton()).toHaveProperty('disabled', true)
+    expect(runHeld()).toBe(true)
     await pickSingle(mock, '/d/a.mzML')
-    expect(runButton()).toHaveProperty('disabled', false)
+    expect(runHeld()).toBe(false)
     await click(runButton())
     await goTo('setup') // the run bar and the form (P2a: a run moves to Results)
-    expect(screen.getByRole('button', { name: 'Running…' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Running…' }).getAttribute('aria-disabled')).toBe('true')
     // The form is locked mid-run: the input controls give way to a summary.
     expect(screen.queryByRole('button', { name: /^(Add files for a batch|Add)…$/ })).toBeNull()
     await emitDone(mock, 1, true)
-    await waitFor(() => expect(runButton()).toHaveProperty('disabled', false))
+    await waitFor(() => expect(runHeld()).toBe(false))
   })
 
   it('gates Run on a runnable binary', async () => {
@@ -309,7 +309,7 @@ describe('run/batch orchestration', () => {
     await act(async () => {})
     mock.nextPickInput = '/d/a.mzML'
     await click(fileButton())
-    expect(runButton()).toHaveProperty('disabled', true)
+    expect(runHeld()).toBe(true)
     void container
   })
 
@@ -324,7 +324,7 @@ describe('run/batch orchestration', () => {
     await click(runButton())
     await emitDone(mock, 1, true)
     await waitFor(() => expect(logText(container)).toContain('Could not show the results: species boom'))
-    expect(runButton()).toHaveProperty('disabled', false)
+    expect(runHeld()).toBe(false)
   })
 
   it('a rejecting species on the last batch job still releases the batch controls', async () => {
@@ -352,7 +352,7 @@ describe('run/batch orchestration', () => {
     await click(runButton())
     await emitDone(mock, 1, true)
     await waitFor(() => expect(screen.getByText(/Cannot read results: file vanished/)).toBeDefined())
-    expect(runButton()).toHaveProperty('disabled', false)
+    expect(runHeld()).toBe(false)
   })
 
   it('shows the browser for a run and its rows come from resultsQuery', async () => {
@@ -441,7 +441,7 @@ describe('run/batch orchestration', () => {
     expect(await formValue('max_peaks')).toBe('2000') // guard: the refused values are in the form
     expect(await formValue('recon_out')).toBe('/res/old.recon.tsv')
     await pickSingle(mock, '/d/b.mzML')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     expect(screen.getByText('The placements need a protein database: choose one in Inputs.')).toBeDefined()
     expect(screen.getByText(/1 value to fix before running: Peaks kept \(must be at most 1024\)/)).toBeDefined()
     await click(runButton())

@@ -138,6 +138,8 @@ namespace FASTag
     }
     /// @brief Residues indexed (ambiguity residues and sentinels excluded).
     size_t residueCount() const { return residues_; }
+    /// @brief See ProteomeIndex::residueCountOf (part ordinal).
+    size_t residueCountOf(uint32_t i) const;
     /// @brief Proteins in this part.
     size_t proteinCount() const { return starts_.size(); }
     /// @brief Collapse rules derived at build().
@@ -449,6 +451,12 @@ namespace FASTag
     /// @brief Number of residues indexed.
     /// @return The count.
     size_t residueCount() const { return residues_; }
+    /**
+      @brief The residues of protein @p i that residueCount() counts (ambiguity residues not).
+      @param[in] i Protein ordinal (database order).
+      @return The count; 0 for an ordinal out of range.
+    */
+    size_t residueCountOf(uint32_t i) const;
     /// @brief Number of proteins indexed.
     /// @return The count.
     size_t proteinCount() const { return proteins_; }

@@ -445,10 +445,18 @@ int main()
               "10. counts" + at);
         size_t diff = 0, occs = 0, wins = 0;
         double worst = 0;
+        size_t residues = 0;
         for (uint32_t i = 0; i < one.proteinCount(); ++i)
+        {
           if (split.proteinText(i) != one.proteinText(i) || split.proteinLength(i) != one.proteinLength(i) ||
-              split.accession(i) != one.accession(i))
+              split.accession(i) != one.accession(i) || split.residueCountOf(i) != one.residueCountOf(i))
             ++diff;
+          residues += split.residueCountOf(i);
+        }
+        // residueCountOf (1.24.0, the decoy residues of the derived floor) per part.
+        check(residues == split.residueCount() &&
+              split.residueCountOf(static_cast<uint32_t>(split.proteinCount())) == 0,
+              "10. per-protein residue counts" + at);
         for (int trial = 0; trial < 1500; ++trial)
         {
           const std::string& s = seqs[rng() % seqs.size()];

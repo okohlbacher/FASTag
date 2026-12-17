@@ -450,6 +450,14 @@ namespace FASTag
     return i > 0 ? pos - starts_[i - 1] : pos;
   }
 
+  size_t ProteomeIndexPart::residueCountOf(uint32_t i) const
+  {
+    if (i >= starts_.size()) return 0;
+    const size_t end = i + 1 < starts_.size() ? starts_[i + 1] : text_.size();
+    return static_cast<size_t>(std::count_if(text_.begin() + starts_[i], text_.begin() + static_cast<std::ptrdiff_t>(end),
+                                             [](char c) { return c != RESIDUE_AMBIG; }));
+  }
+
   int ProteomeIndex::autoMinLen() const { return autoMinFilterLen(residues_, true); }
 
   std::vector<size_t> ProteomeIndex::planParts(size_t count, const std::function<uint64_t(size_t)>& length,
@@ -618,5 +626,12 @@ namespace FASTag
       if (a < b) s += parts_[k].foldedText(static_cast<uint32_t>(a - off), static_cast<uint32_t>(b - off));
     }
     return s;
+  }
+
+  size_t ProteomeIndex::residueCountOf(uint32_t i) const
+  {
+    if (i >= proteins_) return 0;
+    const size_t k = partOfProtein_(i);
+    return parts_[k].residueCountOf(i - first_protein_[k]);
   }
 }

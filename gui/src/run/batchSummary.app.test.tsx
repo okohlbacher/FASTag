@@ -73,6 +73,22 @@ describe('the batch summary', () => {
     expect(foot.textContent).toContain('no majority (no calls)')
   })
 
+  // The batch's Run is aria-disabled while the pass runs (it keeps the
+  // focus, PR 384): the summary still takes the focus when the pass ends.
+  it('a pass started from a focused Run hands the focus to the summary when it ends', async () => {
+    const mock = installMockBridge()
+    await renderCharacterizeNoAlkylation(mock)
+    const cases = [BATCH_CASES.pxd003531, BATCH_CASES.pxd004541]
+    ;['a', 'b'].forEach((s, i) => serve(mock, s, cases[i]))
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await goTo('batch')
+    const run = screen.getByRole('button', { name: 'Run 2 files' })
+    await waitFor(() => expect(run.getAttribute('aria-disabled')).toBeNull())
+    run.focus()
+    await runAll(mock, cases)
+    await waitFor(() => expect(document.activeElement?.id).toBe('sum-h'))
+  })
+
   it('Characterize asks every job for the alkylation report by default (1.16): its column is there', async () => {
     const mock = installMockBridge()
     await renderCharacterizeApp(mock)
@@ -225,8 +241,30 @@ describe('folder input and the output folder', () => {
     mock.nextPickFolder = '/empty'
     mock.folderFiles['/empty'] = []
     await click(screen.getByRole('button', { name: 'Add folder…' }))
-    expect(await screen.findByText('No spectra files (mzML, mzPeak, MGF, .raw, timsTOF .d) directly in /empty.')).toBeDefined()
+    expect(await screen.findByText('No spectra files (mzML, MGF, mzML.gz, mgf.gz, mzPeak, .raw, timsTOF .d) directly in /empty.')).toBeDefined()
     expect(screen.getByText('No batch yet')).toBeDefined()
+  })
+
+  // Review of PR 384: Add folder… names the compressed spectra it does not
+  // add, as a dropped folder does.
+  it('a folder with compressed spectra names them: alone, and beside spectra it adds', async () => {
+    const mock = installMockBridge()
+    await renderColdApp(mock)
+    await goTo('batch')
+    mock.nextPickFolder = '/packed'
+    mock.folderFiles['/packed'] = ['/packed/a.mzML.bz2', '/packed/b.mgf.zip']
+    await click(screen.getByRole('button', { name: 'Add folder…' }))
+    expect(
+      await screen.findByText(
+        'No spectra files (mzML, MGF, mzML.gz, mgf.gz, mzPeak, .raw, timsTOF .d) directly in /packed. ' +
+          'a.mzML.bz2 is bzip2-compressed, b.mgf.zip is zip-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress them first.'
+      )
+    ).toBeDefined()
+    expect(screen.getByText('No batch yet')).toBeDefined()
+    mock.folderFiles['/packed'] = ['/packed/a.mzML.bz2', '/packed/c.mzML']
+    await click(screen.getByRole('button', { name: 'Add folder…' }))
+    await waitFor(() => expect(bodyRows()).toHaveLength(1))
+    expect(await screen.findByText('a.mzML.bz2 is bzip2-compressed; FASTag reads .mzML.gz and .mgf.gz, or uncompressed files: decompress it first.')).toBeDefined()
   })
 
   it('an output folder takes every output of the batch; Beside inputs puts them back', async () => {
@@ -345,7 +383,7 @@ describe('what a summary cell says when a read goes wrong, and where notes show'
     mock.nextPickFolder = '/empty'
     mock.folderFiles['/empty'] = []
     await click(screen.getByRole('button', { name: 'Add folder…' }))
-    const note = await screen.findByText('No spectra files (mzML, mzPeak, MGF, .raw, timsTOF .d) directly in /empty.')
+    const note = await screen.findByText('No spectra files (mzML, MGF, mzML.gz, mgf.gz, mzPeak, .raw, timsTOF .d) directly in /empty.')
     expect(note.closest('.view')!.getAttribute('data-view')).toBe('setup')
     expect(note.closest('.view')!.hasAttribute('hidden')).toBe(false)
     expect(note.getAttribute('role')).toBe('status')

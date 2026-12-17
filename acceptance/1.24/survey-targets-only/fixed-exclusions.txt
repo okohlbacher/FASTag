@@ -1,0 +1,4 @@
+# PREREG-survey-targets-only (DRAFT): PXDs never eligible whatever exclusions.py finds (§3). One per line.
+PXD045734  # aged lens: D. Tabb's run S4_93, 1.16 development (6 runs) and held-out (171 runs, spent), GUI fixture, Pro+16 development 2026-12-17
+PXD000001  # GUI survey fixture (gui/src/fixtures/cli-1.16/pxd000001-survey), item17 test run
+PXD000865  # PREREG-delta-shifts test runs (Kuster, spent)

@@ -165,6 +165,8 @@ export interface SetupFormProps {
   onOpenBatch(): void
   // Add the spectra files of a folder to the batch (P2b).
   onAddFolder?(): void
+  // Add files… for the batch (App.tsx: names a picked file FASTag does not read).
+  onAddFiles?(): void
   // What Add folder… found here (App.tsx): its live region.
   folderNote?: JSX.Element
   // The Batch input's "Add files…" button, where focus goes when the queue
@@ -194,6 +196,7 @@ export default function SetupForm({
   actionBar,
   onOpenBatch,
   onAddFolder,
+  onAddFiles,
   folderNote,
   addBatchRef,
   onOpenResults,
@@ -982,7 +985,7 @@ export default function SetupForm({
               <IconUpload />
               <div className="drop-text">
                 <span className="drop-title">Drop a spectra file here</span>
-                <span>mzML, mzPeak, MGF, Thermo .raw or timsTOF .d.zip (drop a .d folder)</span>
+                <span>mzML, MGF (also .gz), mzPeak, Thermo .raw or timsTOF .d.zip (drop a .d folder)</span>
               </div>
               <button type="button" onClick={onPickInput}>
                 Choose file…
@@ -1024,11 +1027,11 @@ export default function SetupForm({
                 <IconUpload />
                 <div className="drop-text">
                   <span className="drop-title">Drop spectra files here</span>
-                  <span>mzML, mzPeak, MGF, .raw or timsTOF .d; each runs in turn with these settings</span>
+                  <span>mzML, MGF (also .gz), mzPeak, .raw or timsTOF .d; each runs in turn with these settings</span>
                 </div>
               </>
             )}
-            <button type="button" ref={addBatchRef} className="secondary" onClick={run.addBatchFiles}>
+            <button type="button" ref={addBatchRef} className="secondary" onClick={onAddFiles ?? (() => void run.addBatchFiles())}>
               Add files…
             </button>
             {onAddFolder && (

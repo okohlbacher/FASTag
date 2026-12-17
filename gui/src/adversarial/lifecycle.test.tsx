@@ -9,7 +9,7 @@ import App from '../App'
 import { appendLog } from '../run/useRun'
 import { LOG_WINDOW } from '../run/LogDrawer'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { stopNow, addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, stopBatchNow } from '../testing/render'
+import { stopNow, addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, runHeld, stopBatchNow } from '../testing/render'
 import { applyAndCheck } from '../testing/lastUsed'
 import type { SpeciesReport } from '../types'
 
@@ -308,12 +308,12 @@ describe('lifecycle: run gating races', () => {
     await click(runButton())
     await done(mock, mock.lastRunId, true) // the job has its result but no reply yet
     expect(runButton().textContent).toBe('Running…')
-    expect(runButton()).toHaveProperty('disabled', true)
+    expect(runHeld()).toBe(true)
     await click(runButton())
     expect(mock.runCalls).toHaveLength(1)
     await act(async () => mock.releaseRun())
     expect(runButton().textContent).toMatch(/^Run( on .+)?$/)
-    expect(runButton()).toHaveProperty('disabled', false)
+    expect(runHeld()).toBe(false)
   })
 
   it('a refused start keeps the reason in the banner', async () => {

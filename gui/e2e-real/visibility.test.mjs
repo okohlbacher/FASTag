@@ -175,7 +175,7 @@ async function runWorkflow(s, label, { fasta } = {}) {
   const before = (await history(s)).map((r) => r.id)
   await toStep(s, 'Outputs & run')
   await until('the run name run01', () => s.exec("const e = document.getElementById('out-name'); return !!e && e.value === 'run01'"), 20000)
-  const run = await until('the Run button', () => s.exec("const b = document.querySelector('button[data-run]'); return b && !b.disabled ? b : null"), 20000)
+  const run = await until('the Run button', () => s.exec("const b = document.querySelector('button[data-run]'); return b && !b.disabled && b.getAttribute('aria-disabled') !== 'true' ? b : null"), 20000)
   await s.click(run[ELEMENT] ?? Object.values(run)[0])
   // An overwrite question (a file of an earlier run) is answered yes.
   const rec = await until(
