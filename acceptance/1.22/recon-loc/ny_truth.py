@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""PREREG-recon-loc-detail §3.1, before the freeze: NY truth (PXD009449 ProteomeTools pY pool) in the scorer's
-`library` format, from the authors' own MaxQuant search of the run (SEARCH_Ymod_Phospho.zip, msms.txt). Standard
-library; uses score.py's MaxQuant parsing.
+"""PREREG-recon-loc-detail §3.1 (r3e: after the freeze tag, §3.2; PXD009449 is spent): NY truth (PXD009449
+ProteomeTools pY pool) in the scorer's `library` format, from the authors' own MaxQuant search of the run
+(SEARCH_Ymod_Phospho.zip, msms.txt). Standard library; uses score.py's MaxQuant parsing.
 
 usage: ny_truth.py msms.txt RUN out.tsv [sequences.fasta out.fasta]
 

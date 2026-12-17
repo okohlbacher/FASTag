@@ -1,4 +1,4 @@
-# Fixed exclusions of PREREG-recon-loc-detail and -neutral-loss §3 (r3b, 2026-12-16): read by optins-common/exclusions.py --fixed
+# Fixed exclusions of PREREG-recon-loc-detail and -neutral-loss §3 (r3b, 2026-12-16; r3e 2026-12-17): read by optins-common/exclusions.py --fixed
 PXD003531  # development (F5)
 PXD045734  # F5 Ox/CAM arms
 PXD000865  # delta-shifts development and held-out
@@ -9,3 +9,6 @@ PXD068395  # msms.txt header and first rows read, protocols printed by hand 2026
 PXD071012  # msms.txt header and first rows read 2026-12-08 (draft r1 research); owner's PRIDE rule of 2026-12-16
 PXD074392  # msms.txt header and first rows read 2026-12-08 (draft r1 research); owner's PRIDE rule of 2026-12-16
 PXD000138  # msms.txt header read 2026-12-08 (draft r1 research); owner's PRIDE rule of 2026-12-16
+PXD068397  # NU: its mqpar.xml read before the freeze by the committed sizing.py (2026-12-16); spent under the owner's PRIDE rule as extended on 2026-12-17 (pre-freeze reads of author result or search files by committed scripts spend a PXD)
+PXD009449  # NY: the authors' search (SEARCH_Ymod_Phospho.zip, msms.txt) read before the freeze by the committed ny_truth.py, its export by n5_bound.py (2026-12-16); spent under the owner's PRIDE rule as extended on 2026-12-17
+PXD007058  # L3: left out by the owner 2026-12-17, no exception; also in run records of the 1.13 hybrid tag test, and its paper was read 2026-12-08 (draft r1 research)

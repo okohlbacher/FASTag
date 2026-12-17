@@ -1,8 +1,9 @@
 # Gate thresholds of PREREG-recon-loc-detail §5 (D1, D2) and PREREG-recon-loc-neutral-loss §5 (N1-N5), the one place
 # score.py reads them (r3b, 2026-12-16). `value` is what the scorer uses; it must equal `r2` or `r3_proposal`, else the
-# run is INVALID (so is a missing, repeated or unknown key). Default: the r2 value, which r2 promised would not move
-# after the dry run (detail §8.2). Freeze checklist (detail §8.1): set `value` to `r3_proposal` only for the rows the
-# owner accepts (detail §8.3), before FROZEN.sha256 hashes this file. Counts are "at least"; N3 and N5 shares "at most".
+# run is INVALID (so is a missing, repeated or unknown key). r3e (2026-12-17): `value` holds the owner's answer of
+# 2026-12-17, r3 accepted: D2_coverage, N2_n, N2_accuracy and N3_lost_share at `r3_proposal` (every other key has
+# r2 = r3). r2 had said thresholds do not move after the dry run (detail §8.2); the owner accepted the move knowingly.
+# FROZEN.sha256 hashes this file at the freeze. Counts are "at least"; N3 and N5 shares "at most".
 key	value	r2	r3_proposal	gate	meaning
 D1_n_ev2	250	250	250	D1	unique calls with evidence >= 2
 D1_n_ev1	50	50	50	D1	unique calls with evidence 1
@@ -12,15 +13,15 @@ D1_lift	0.03	0.03	0.03	D1	accuracy(>= 2) - accuracy(1)
 D1_study_acc	0.90	0.90	0.90	D1	accuracy of evidence >= 2 in each study with D1_study_n such calls
 D1_study_n	30	30	30	D1	calls for the per-study check
 D2_n	100	100	100	D2	tied calls on a strict subset of the region S/T/Y
-D2_coverage	0.80	0.80	0.75	D2	share of those ties whose loc_sites hold the authors site
+D2_coverage	0.75	0.80	0.75	D2	share of those ties whose loc_sites hold the authors site
 D2_lift	0.15	0.15	0.15	D2	coverage - mean expectation
 N1_n_hard	300	300	300	N1	hard evaluable units (>= 2 S/T/Y)
 N1_pooled	0.05	0.05	0.05	N1	CU share NL - DET, pooled
 N1_study	0.02	0.02	0.02	N1	the same in each study with N1_study_n hard units
 N1_study_n	50	50	50	N1	hard units for the per-study check
-N2_n	30	30	100	N2	hard units tied under DET and unique under NL
-N2_accuracy	0.80	0.80	0.70	N2	share CU among them
-N3_lost_share	0.03	0.03	0.05	N3	DET CU units not CU under NL, share of DET CU (at most)
+N2_n	100	30	100	N2	hard units tied under DET and unique under NL
+N2_accuracy	0.70	0.80	0.70	N2	share CU among them
+N3_lost_share	0.05	0.03	0.05	N3	DET CU units not CU under NL, share of DET CU (at most)
 N4_ratio	1.15	1.15	1.15	N4	CU count NL / DET
 N5_units	60	60	60	N5	(run, peptide, site) units of true pY, CU under DET, S/T in the region
 N5_moved_share	0.08	0.08	0.08	N5	share of those units NL moves to a unique S/T call (at most)

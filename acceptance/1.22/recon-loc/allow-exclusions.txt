@@ -1,6 +1,5 @@
 # Owner exceptions to the shared exclusion tool (optins-common/exclusions.py --allow; PREREG-recon-loc-detail §3, §8.1,
 # §8.3), r4 2026-12-16. One line per PXD the owner has allowed despite a run record or a RAW in the mirror:
 #   PXDnnnnnn  # owner's grant: who, date, reason
-# A line without a reason stops the tool. Empty (comments only) until the owner answers §8.3. If the owner grants the
-# L3 exception, the line is:
-#   PXD007058  # <owner, date>: its run records are the 1.13 hybrid tag test only (EThcD U2OS runs; no localization)
+# A line without a reason stops the tool. r3e (2026-12-17): the owner granted no exception (L3 PXD007058 left out, §8.3),
+# so this file stays empty (comments only); PXD007058 is in fixed-exclusions.txt as well.

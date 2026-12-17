@@ -14,13 +14,14 @@ Truth (independent of FASTag), per (run, scan):
            site = argmax of 'Phospho (STY) Probabilities' (the string's letters must equal 'Sequence'), confident at
            >= 0.75 (tier 0.99 reported), no other modification inside the region. Conflicting PSMs of one scan drop.
   library  TSV run, scan, peptide, site (0-based)[, other_mods] from the authors' own identification of the
-           synthetic runs (prepared before the freeze by ny_truth.py / the L3 export, hashed); the site is the
-           synthesis site. The development dry run converts Sage PSMs to this format (dev_truth_sage.py).
+           synthetic runs (prepared by ny_truth.py after the freeze tag since r3e, hashed in the amendment file the
+           runner checks); the site is the synthesis site. The development dry run converts Sage PSMs to this
+           format (dev_truth_sage.py).
 Evaluable: truth peptide = placement peptide (I = L) and truth site inside the region.
 Development dry run (PREREG-recon-loc-detail §8.2): RECON_LOC_DRY_RUN=1 relaxes the manifest's role counts and the
 two-study rule, and marks result.json "dry_run": true; refused when FROZEN.sha256 sits next to this file.
-Gate thresholds: thresholds.tsv beside this file, column `value` (r2 by default; the owner's answer to the r3
-proposals is set there before the freeze, PREREG-recon-loc-detail §8.1); result.json reports them and the table's
+Gate thresholds: thresholds.tsv beside this file, column `value` (r3e: the owner's answer of 2026-12-17, the r3
+proposals accepted, PREREG-recon-loc-detail §8.1-8.3); result.json reports them and the table's
 sha256. The r2 values and the r3 proposals are pinned in this file (PINNED, r4): the table's `r2` and `r3_proposal`
 columns must equal them, so an edit of the table can only choose, per key, between the two. Exit 2 = invalid input.
 """

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PREREG-recon-loc-detail §3.1: eligibility, sizing and the draw, on the author files only (no RAW). Standard library.
+"""PREREG-recon-loc-detail §3.1: eligibility, sizing and the draw, on the author files only (no RAW; r3e: after the
+freeze tag, §3.2). Standard library.
 
 usage: sizing.py plan.tsv out_dir
 

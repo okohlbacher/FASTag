@@ -1,12 +1,15 @@
 # PREREG: `-recon_loc_neutral_loss` on fresh phospho data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3d, not frozen and not freeze-ready: its data are PREREG-recon-loc-detail's, whose L1 and L2 are
-spent under the owner's PRIDE rule of 2026-12-16 (that draft's §3 r3d)** (2026-12-16; r2 2026-12-08 after review, §8; r3 after the development dry run,
-§9, which found development moving 3 of 4 true pY units: an owner question before the freeze; corrected the same day
-after an independent review: N5 counted in (run, peptide, site) units throughout, N5's author-table bound, §7 cost,
-r2's "thresholds do not move"; r3b the same day: thresholds read from `recon-loc/thresholds.tsv`, r2's by default;
-r2's history corrected, §9; r3c the same day: the r2 values and r3 proposals pinned in `score.py`, PREREG-recon-loc-detail
-§8.1, §10). Frozen and run together with
+Status: **DRAFT r3e, not frozen; not freeze-ready until the new pool exists (PREREG-recon-loc-detail §3.2).** r3e
+(2026-12-17) records the owner's answers of 2026-12-17 (PREREG-recon-loc-detail §8.3): N2 and N3 at r3's values,
+accepted knowingly against r2's "thresholds do not move"; N5 frozen unchanged (per (run, peptide, site), floor 60, a
+shortfall FAILs); L3 left out, so N6 is N/A; and under the owner's PRIDE rule as extended on 2026-12-17 every study of
+the shared data is spent or left out, so the data come from a new pool (§3). History: r2 2026-12-08 after review, §8;
+r3 2026-12-16 after the development dry run, §9, which found development moving 3 of 4 true pY units, corrected the
+same day after an independent review (N5 counted in (run, peptide, site) units throughout, N5's author-table bound,
+§7 cost, r2's "thresholds do not move"); r3b thresholds read from `recon-loc/thresholds.tsv`; r2's history corrected,
+§9; r3c the r2 values and r3 proposals pinned in `score.py`; r3d the owner's PRIDE rule of 2026-12-16 (L1 and L2
+spent). Frozen and run together with
 PREREG-recon-loc-detail (tag `prereg/recon-loc-1`; same runs, arms, scorer, `recon-loc/`, `optins-common/`). Scored
 once; later changes are dated amendments.
 
@@ -46,12 +49,17 @@ from +79.966; columns 1-11 and the tag TSV identical. True-pY behaviour was not 
 
 ## 3. Data
 
-As PREREG-recon-loc-detail §3: L1 PXD068908 (label-free), L2 PXD068672 (TMTpro), L3 PXD007058 synthetic library
-(conditional), NY PXD009449 pY pool (the N5 control), NU PXD068397 (unenriched, reported). Same exclusions, sizing,
-eligibility, independent per-scan truth and owner questions. **r3d (2026-12-16):** under the owner's PRIDE rule of
-2026-12-16, L1 and L2 are spent (their `msms.txt` rows and protocols were read on 2026-12-08), and NU and NY are spent
-unless the owner exempts the detail draft's own pre-freeze reads; see PREREG-recon-loc-detail §3 r3d and §8.3. N5's
-bound of 218 units below was computed on L1's and L2's author tables and goes with them.
+As PREREG-recon-loc-detail §3: same exclusions, pool, sizing, eligibility, independent per-scan truth and owner
+answers. r3d's studies were L1 PXD068908 (label-free), L2 PXD068672 (TMTpro), L3 PXD007058 synthetic library
+(conditional), NY PXD009449 pY pool (the N5 control) and NU PXD068397 (unenriched, reported). **r3d (2026-12-16):**
+under the owner's PRIDE rule of 2026-12-16, L1 and L2 are spent (their `msms.txt` rows and protocols were read on
+2026-12-08). **r3e (2026-12-17):** under the rule as extended on 2026-12-17 (pre-freeze reads of author result files
+by committed scripts spend a PXD), NU and NY are spent too (the detail draft's `sizing.py` and `ny_truth.py` read
+their files on 2026-12-16), and the owner left L3 out with no exception. All five are in
+`recon-loc/fixed-exclusions.txt`. The enriched studies, the unenriched study and the pY library (N5's control) come
+from the new pool of PREREG-recon-loc-detail §3.2, and its author files are read only after the tag. N5's bound of
+218 units below was computed on the spent tables and is void; for the new pool it is computed after the tag and
+reported only.
 
 ## 4. Pipeline
 
@@ -62,29 +70,34 @@ bound of 218 units below was computed on L1's and L2's author tables and goes wi
 
 Unit, truth, join (INVALID otherwise) and evaluability as PREREG-recon-loc-detail §5, defined on DET; the NL call is
 the NL row at the same index (N7 asserts the same rows and placements). **Per evaluable spectrum and arm one class:**
-CU (correct unique), WU (wrong unique), T (tied), N (no call). Studies = L1, L2 (and L3 when in the manifest).
-Every threshold below comes from `recon-loc/thresholds.tsv` (PREREG-recon-loc-detail §5): r2's values unless the
-owner accepts r3's proposals for N2 and N3 (§9; PREREG-recon-loc-detail §8.1-8.3). `score.py` pins both columns
-(r3c): the table can only choose, per key, between the r2 value and the r3 proposal shown here.
+CU (correct unique), WU (wrong unique), T (tied), N (no call). Studies = the two enriched studies (L1, L2 in r3d;
+L3 left out).
+Every threshold below comes from `recon-loc/thresholds.tsv` (PREREG-recon-loc-detail §5). r3e: the owner accepted
+r3's proposals for N2 and N3 on 2026-12-17, knowing that r2 had said thresholds do not move after the dry run (§9;
+PREREG-recon-loc-detail §8.2-8.3), and `value` holds them. `score.py` pins both columns (r3c): the table can only
+choose, per key, between the r2 value and the r3 proposal.
 
 | gate | measure (paired NL vs DET) | threshold | dev |
 |---|---|---|---|
 | N1 | hard regions (≥ 2 S/T/Y): CU share under NL − under DET | ≥ 300 hard evaluable; pooled ≥ +0.05; each study with ≥ 50 hard evaluable ≥ +0.02 | +144 CU on the hard set (dry run gives the share) |
-| N2 | hard spectra tied under DET and unique under NL: share CU | ≥ 30 such spectra; ≥ 0.80 (r2, the default; r3 proposes ≥ 100 and ≥ 0.70; owner, §9) | 0.763 (164/215, dry run) |
-| N3 | CU under DET that are not CU under NL | ≤ 3 % of DET's CU (r2, the default; r3 proposes 5 %; owner, §9) | 3.5 % (41/1,169, dry run) |
+| N2 | hard spectra tied under DET and unique under NL: share CU | ≥ 100 such spectra; ≥ 0.70 (r3, accepted by the owner 2026-12-17; r2 had ≥ 30 at 0.80, §9) | 0.763 (164/215, dry run) |
+| N3 | CU under DET that are not CU under NL | ≤ 5 % of DET's CU (r3, accepted by the owner 2026-12-17; r2 had 3 %, §9) | 3.5 % (41/1,169, dry run) |
 | N4 | CU count NL / DET, all regions | pooled ≥ 1.15 | 1.33 |
-| N5 | true pY (NY + the authors' pY) that are CU under DET with an S/T in the region, one unit per (run, peptide, site) (its first such spectrum in file order; r3): NL makes a unique S/T call | ≥ 60 such units; moved ≤ 8 % | 3 of 4 units (dry run; §9) |
-| N6 | L3 library, when in the manifest | NL CU ≥ DET CU (a broken L3 join is INVALID; an L3 left out before the freeze is N/A) | none |
+| N5 | true pY (the pY library + the authors' pY) that are CU under DET with an S/T in the region, one unit per (run, peptide, site) (its first such spectrum in file order; r3): NL makes a unique S/T call | ≥ 60 such units; moved ≤ 8 % (frozen unchanged, owner 2026-12-17) | 3 of 4 units (dry run; §9) |
+| N6 | L3 library, when in the manifest | **N/A: L3 left out (owner 2026-12-17, no exception)**; the scorer reports it as not included | none |
 | N7 | integrity | NL vs DET: same rows, columns 1-11 and `pep_start` identical, every changed row a phospho gap (label-aware, ±0.1 Da), `tags.tsv` and `-delta_out` byte-identical and non-empty; NLX vs OFF: columns 1-11 identical | identical |
 
 N5's margin: at 60 units an 8 % ceiling allows 4 moves; at a true 3 % the chance of more than 4 moves is 0.034,
-at a true 15 % the chance of at most 4 is 0.042 (binomial, units independent). r2 counted spectra; NY repeats
-each peptide (30,653 truth scans of 157 peptides, §9), so its spectra are not independent. A unit is (run, peptide,
-site): NY is one run, so its units are distinct peptides; an L1 or L2 peptide seen in several runs gives one unit per
-run, and those units are not independent either (the four drawn L2 runs hold 80 author pY units of 74 peptides, §9).
-Fewer than 60 units FAILs N5 like a move share above 8 % does; `result.json` tells the two apart (`floor_met`). Reported without a verdict: the full transition tables (all and hard), the
-0.99 tier, evidence calibration under NL (the scale shifts: dev evidence ≥ 3 at 0.977), N5 ties that keep Y, N5 counted per spectrum, the
-changed-row share of the NU runs (prevalence, not a gate: N7 already bounds what can change).
+at a true 15 % the chance of at most 4 is 0.042 (binomial, units independent). r2 counted spectra; a pY library
+repeats each peptide (r3d's NY: 30,653 truth scans of 157 peptides, §9), so its spectra are not independent. A unit
+is (run, peptide, site): the library is one run, so its units are distinct peptides; an enriched study's peptide seen
+in several runs gives one unit per run, and those units are not independent either (r3d's four drawn L2 runs held 80
+author pY units of 74 peptides, §9). Fewer than 60 units FAILs N5 like a move share above 8 % does; `result.json`
+tells the two apart (`floor_met`). Owner 2026-12-17: N5 is frozen unchanged with this floor and this unit (option
+(a); PREREG-recon-loc-detail §8.3). Reported without a verdict: the full transition tables (all and hard), the 0.99
+tier, evidence calibration under NL (the scale shifts: dev evidence ≥ 3 at 0.977), N5 ties that keep Y, N5 counted
+per spectrum, the changed-row share of the unenriched runs (prevalence, not a gate: N7 already bounds what can
+change).
 
 ## 6. Outcome
 
@@ -95,10 +108,11 @@ changed-row share of the NU runs (prevalence, not a gate: N7 already bounds what
 
 ## 7. Cost
 
-Shared with PREREG-recon-loc-detail §7: 20.0 GB of RAW for the 12 drawn runs (r2: ~20-70 GB before the draw) and
-minutes of node time on dax (r2: ≈ 0.5-1 node-hour; the dry run took 11 s of FASTag and 32 s of scoring for 6 runs
-× 4 arms). The dry run on PXD003531 gives N1-N3's development values (and N5's, if the dev set holds enough pY); if
-development already moves > 8 % of true pY, that goes to the owner before the freeze (r3: it did, 3 of 4 units; §9).
+Shared with PREREG-recon-loc-detail §7: the RAW volume is known after the post-tag draw (r3d's draw, now void: 20.0
+GB for 12 runs; r2: ~20-70 GB before the draw) and minutes of node time on dax (r2: ≈ 0.5-1 node-hour; the dry run
+took 11 s of FASTag and 32 s of scoring for 6 runs × 4 arms). The dry run on PXD003531 gives N1-N3's development
+values (and N5's, if the dev set holds enough pY); if development already moves > 8 % of true pY, that goes to the
+owner before the freeze (r3: it did, 3 of 4 units; §9; owner 2026-12-17: N5 frozen unchanged).
 
 ## 8. Review of the draft and changes (2026-12-08)
 
@@ -144,12 +158,16 @@ Transitions (all evaluable): CU→CU 1,128, CU→T 35, CU→WU 6, T→CU 384, T�
   changes go against that and need the owner's consent (PREREG-recon-loc-detail §8.2-8.3). Without it N2 (≥ 30 at
   0.80) and N3 (≤ 3 %) stay as in r2: they are the default `value` in `recon-loc/thresholds.tsv` (r3b). The r3b
   rerun scores this dry run with them: N2 and N3 fail, besides N5 (PREREG-recon-loc-detail §10).
+  **r3e: the owner accepted N2 ≥ 100 at 0.70 and N3 5 % on 2026-12-17**, knowing that r2 had promised otherwise
+  (the conflict stays on the record, PREREG-recon-loc-detail §8.2); `value` holds them. With them the dry run fails
+  N5 only.
 - **N5 (pY), the prereg's own trigger "more than 8 % moved in development goes to the owner":** of the 4 dev pY
   units (4 spectra, one per unit; 3 distinct peptides) that DET calls right and uniquely with an S/T in the region,
   NL moves 3 to a unique S (`SLYASSPGGVYATR` Y53 → S51; `LCDFGSASHVADNDITPYLVSR` Y849 → S852 in two runs, so two
   units) and ties the fourth (`QLVRGEPNVSYICSR`, Y279;S282).
   Sage's site is the reference here, and n = 4, but every move goes the way the mechanism predicts (§1: the loss is
   credited to S/T only, at the mass of an unshifted ion's water loss).
+  **Owner 2026-12-17:** freeze N5 unchanged and run; the held-out test decides.
 - **N5's floor against the author tables (2026-12-16, after review; `recon-loc/n5_bound.py`, `n5/`).** Counted from
   the truth alone (no RAW, no FASTag run): confident pY truth whose peptide also holds an S/T, one unit per (run,
   peptide, site). Upper bound on N5's units: **218** = L1 16 (4 runs; 13 distinct peptides) + L2 80 (4 runs; 74
@@ -162,3 +180,7 @@ Transitions (all evaluable): CU→CU 1,128, CU→T 35, CU→WU 6, T→CU 384, T�
   runs would not help much: another run of the NY pool repeats the same 122 peptides, and all 12 L2 fractions
   instead of 4 would add 165 author units (245 in all, of 173 distinct peptides), about 5 qualifying at the
   development rate, for 12.8 GB more RAW.
+  **r3e:** the owner kept the floor of 60 (option (a): a shortfall FAILs N5, recorded as `floor_met`). The bound
+  above was computed on tables that are now spent, so it is void. For the new pool, `n5_bound.py` runs only after the
+  tag (reported, no verdict), so the risk cannot be sized before the freeze. It depends mostly on the new pY library:
+  in r3d, NY held 122 of the 218 units.

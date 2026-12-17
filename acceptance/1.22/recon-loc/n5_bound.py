@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""PREREG-recon-loc-neutral-loss §5, before the freeze: an upper bound on N5's units from the truth tables alone (no
-RAW, no FASTag run). Standard library; reads the truth with score.py's own readers.
+"""PREREG-recon-loc-neutral-loss §5 (r3e: after the freeze tag, reported only): an upper bound on N5's units from
+the truth tables alone (no RAW, no FASTag run). Standard library; reads the truth with score.py's own readers.
 
 usage: n5_bound.py runs.tsv out.tsv
 
