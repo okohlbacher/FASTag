@@ -27,9 +27,9 @@ name: windows-installer-smoke
 # Defender real-time scanning as shipped, OneDrive folders, HiDPI and a
 # second monitor, a standard (non-admin) user.
 #
-# Started by hand (release_tag, default the latest release) and by pushes
-# to its own branch ci/windows-installer-smoke (so it runs before it is on
-# main). Read-only: it changes no release.
+# Started by hand only, after each release is published:
+# gh workflow run windows-installer-smoke.yml -f release_tag=vX.Y.Z
+# (release_tag empty: the latest release). Read-only: it changes no release.
 
 on:
   workflow_dispatch:
@@ -42,13 +42,6 @@ on:
         description: 'Share-lock case D: repetitions of the example mzML (a run long enough to interfere with)'
         type: string
         default: '300'
-  push:
-    branches: [ci/windows-installer-smoke]
-    paths:
-      - .github/workflows/windows-installer-smoke.yml
-      - tools/windows_desktop_smoke.ps1
-      - tools/windows_share_lock_check.ps1
-      - tools/windows_install_lib.ps1
 
 permissions:
   contents: read
