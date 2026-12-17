@@ -139,13 +139,14 @@ if [ "${1:-}" = "-probe_input" ]; then
   [ -f "$f.probe.jsonl" ] && { cat "$f.probe.jsonl"; exit 0; }
   # Vendor input (1.24): this build reads it, the probe does not, so it says
   # "not_probed" and exits 0. STUB_PROBE_VENDOR=old answers as 1.23 did
-  # (exit 6, "does not read ... yet"), =cannot as a build without the
-  # reader (the AppImage for .raw).
+  # (exit 6, "does not read ... yet"), =cannot as a build that cannot
+  # read it (no reader, or a Thermo reader without its .NET runtime; the
+  # record and messages are those of FASTagModes.cpp and Thermo::readerMissing).
   lf=$(printf '%s' "$f" | tr 'A-Z' 'a-z')
   what=""
   case "$lf" in
-    *.raw) what="Thermo .raw files" ;;
-    *.d|*.d/|*.d.zip) what="Bruker timsTOF runs (.d, .d.zip)" ;;
+    *.raw) what="Thermo .raw files"; ff="Thermo RAW" ;;
+    *.d|*.d/|*.d.zip) what="Bruker timsTOF runs (.d, .d.zip)"; ff="Bruker TDF" ;;
   esac
   if [ -n "$what" ]; then
     case "${STUB_PROBE_VENDOR:-}" in
@@ -154,11 +155,15 @@ if [ "${1:-}" = "-probe_input" ]; then
         echo "$took" >&2
         exit 6 ;;
       cannot)
-        echo "this build cannot read $what: it was built without the vendor reader. Convert the run to mzML first." >&2
+        case "$ff" in
+          "Thermo RAW") echo "this build cannot read Thermo .raw files: no .NET 8 (or newer) runtime was found (looked in /usr/share/dotnet). The release bundles carry one (dotnet/ beside the executable); otherwise install it, or set DOTNET_ROOT to where it is. Or convert the file to mzML first (ThermoRawFileParser)." >&2 ;;
+          *) echo "this build cannot read Bruker timsTOF runs (.d, .d.zip): the OpenMS it uses was built without WITH_OPENTIMS. Convert the run to mzML or mzPeak first." >&2 ;;
+        esac
         echo "$took" >&2
         exit 6 ;;
     esac
-    printf '{"record":"probe","format":1,"version":"%s","input":"%s","status":"not_probed","reason":"-probe_input does not read %s yet; the run reads them."}\n{"record":"end"}\n' "$version" "$f" "$what"
+    case "$ff" in "Thermo RAW") rwhat="Thermo .raw files" ;; *) rwhat="Bruker timsTOF runs" ;; esac
+    printf '{"record":"probe","format":1,"version":"%s","input":"%s","file_format":"%s","status":"not_probed","reason":"-probe_input does not read %s; this build reads them when it tags them (-in), and the run'"'"'s reports give the instrument, the spectra and the acquisition check."}\n{"record":"end"}\n' "$version" "$f" "$ff" "$rwhat"
     exit 0
   fi
   exit 0

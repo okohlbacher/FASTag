@@ -4,6 +4,7 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "IndexedMzMLReader.h"
+#include "GzipInput.h"
 #include "MzMLDirectDecoder.h"
 #include "RunQC.h"
 
@@ -337,9 +338,16 @@ namespace FASTag
       PositionedFile& operator=(const PositionedFile&) = delete;
       ~PositionedFile() { close_(); }
 
-      bool open(const std::string& path)
+      /// Opens @p path, or, when @p gz is given, reads the decompressed
+      /// content of that gzip file through a cursor of its own (1.24).
+      bool open(const std::string& path, const std::shared_ptr<const Gzip::Index>& gz = nullptr)
       {
         close_();
+        if (gz)
+        {
+          gz_ = std::make_unique<Gzip::Cursor>(gz);
+          return true;
+        }
 #ifdef _WIN32
         // Shared as std::ifstream shares; CreateFileA, as it opens a narrow path: under FASTag's
         // UTF-8 code page manifest both take UTF-8. No FILE_FLAG_RANDOM_ACCESS: the scan reads
@@ -359,6 +367,12 @@ namespace FASTag
       /// end of file, with the reason in error().
       bool read(std::uint64_t offset, char* dst, std::size_t n)
       {
+        if (gz_)
+        {
+          if (gz_->read(offset, dst, n)) return true;
+          error_ = gz_->error();
+          return false;
+        }
         // At most 1 GiB per call: ReadFile takes a DWORD, and Darwin's pread
         // fails with EINVAL above INT_MAX bytes (Linux shortens the read).
         constexpr std::size_t MAX_CALL = std::size_t{1} << 30;
@@ -409,6 +423,7 @@ namespace FASTag
     private:
       void close_()
       {
+        gz_.reset();
 #ifdef _WIN32
         if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
         h_ = INVALID_HANDLE_VALUE;
@@ -422,6 +437,7 @@ namespace FASTag
 #else
       int fd_ = -1;
 #endif
+      std::unique_ptr<Gzip::Cursor> gz_;  ///< the decompressed content of a gzip file, instead of the file
       std::string error_;
     };
 
@@ -472,7 +488,8 @@ namespace FASTag
     /// The file's referenceableParamGroupList, read from the bytes before the
     /// first spectrum (@p head_len of them, the run header). Empty when the
     /// file has none or the head cannot be read; never throws.
-    std::shared_ptr<const ParamGroups> read_param_groups(const std::string& path, std::uint64_t head_len)
+    std::shared_ptr<const ParamGroups> read_param_groups(const std::string& path, std::uint64_t head_len,
+                                                         const std::shared_ptr<const Gzip::Index>& gz)
     {
       auto groups = std::make_shared<ParamGroups>();
       try
@@ -481,11 +498,19 @@ namespace FASTag
         // starts beyond this cap keeps no groups rather than a huge read.
         constexpr std::uint64_t MAX_HEAD = std::uint64_t{64} << 20;
         if (head_len == 0 || head_len > MAX_HEAD) return groups;
-        std::ifstream f(path, std::ios::binary);
-        if (!f) return groups;
         std::string head(static_cast<std::size_t>(head_len), '\0');
-        f.read(head.data(), static_cast<std::streamsize>(head_len));
-        if (!f) return groups;
+        if (gz)
+        {
+          Gzip::Cursor c(gz);
+          if (!c.read(0, head.data(), static_cast<std::size_t>(head_len))) return groups;
+        }
+        else
+        {
+          std::ifstream f(path, std::ios::binary);
+          if (!f) return groups;
+          f.read(head.data(), static_cast<std::streamsize>(head_len));
+          if (!f) return groups;
+        }
         const std::string_view h(head);
         const std::size_t lb = h.find("<referenceableParamGroupList");
         if (lb == std::string_view::npos) return groups;
@@ -522,6 +547,10 @@ namespace FASTag
   struct IndexedMzMLReader::Impl
   {
     std::string path;
+    /// A gzip-compressed mzML (1.24): the access points into its
+    /// decompressed content, shared by every per-thread copy (each reads
+    /// through a cursor of its own); null for a file read from disk.
+    std::shared_ptr<const Gzip::Index> gz;
     /// Byte offset of each spectrum, ascending, plus a terminator: the offset
     /// one past the last spectrum, so every spectrum has an end.
     std::shared_ptr<const std::vector<std::uint64_t>> offsets;
@@ -557,7 +586,7 @@ namespace FASTag
     /// The offsets the file's own index gives, plus the end of the last
     /// spectrum; null when there is no index or it does not describe this
     /// file's bytes. Stream @p f is open on a file of @p size bytes.
-    std::shared_ptr<const std::vector<std::uint64_t>> offsets_from_index(std::ifstream& f,
+    std::shared_ptr<const std::vector<std::uint64_t>> offsets_from_index(std::istream& f,
                                                                          std::int64_t size)
     {
       // indexListOffset sits in the last few hundred bytes of an indexed mzML.
@@ -710,10 +739,20 @@ namespace FASTag
   }
 
   /****************************************************************************/
-  IndexedMzMLReader::IndexedMzMLReader(const std::string& path)
+  IndexedMzMLReader::IndexedMzMLReader(const std::string& path) : IndexedMzMLReader(path, nullptr) {}
+
+  IndexedMzMLReader::IndexedMzMLReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz)
     : impl_(std::make_unique<Impl>(path))
   {
+    impl_->gz = std::move(gz);
     std::shared_ptr<const std::vector<std::uint64_t>> offsets;
+    if (impl_->gz)
+    {
+      if (impl_->gz->size() == 0) return;
+      Gzip::Stream f(impl_->gz);
+      offsets = offsets_from_index(f, static_cast<std::int64_t>(impl_->gz->size()));
+    }
+    else
     {
       std::ifstream f(path, std::ios::binary);
       if (!f) return;
@@ -725,19 +764,38 @@ namespace FASTag
     // No index, or a stale one: find the spectra in the bytes themselves.
     if (!offsets)
     {
-      auto scanned = scanSpectrumOffsets(path);
+      auto scanned = scanOffsets_(path, impl_->gz, std::size_t{4} << 20);
       if (scanned.size() < 2) return; // no spectrumList, or an empty one
       offsets = std::make_shared<const std::vector<std::uint64_t>>(std::move(scanned));
       impl_->rebuilt = true;
     }
 
     impl_->offsets = offsets;
-    impl_->groups = read_param_groups(path, offsets->front());
-    impl_->ok = impl_->in.open(path);
+    impl_->groups = read_param_groups(path, offsets->front(), impl_->gz);
+    impl_->ok = impl_->in.open(path, impl_->gz);
+  }
+
+  IndexedMzMLReader::IndexedMzMLReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz,
+                                       std::vector<std::uint64_t> offsets)
+    : impl_(std::make_unique<Impl>(path))
+  {
+    impl_->gz = std::move(gz);
+    if (offsets.size() < 2) return;
+    auto offs = std::make_shared<const std::vector<std::uint64_t>>(std::move(offsets));
+    impl_->offsets = offs;
+    impl_->groups = read_param_groups(path, offs->front(), impl_->gz);
+    impl_->ok = impl_->in.open(path, impl_->gz);
   }
 
   std::vector<std::uint64_t> IndexedMzMLReader::scanSpectrumOffsets(const std::string& path,
                                                                      std::size_t chunk_bytes)
+  {
+    return scanOffsets_(path, nullptr, chunk_bytes);
+  }
+
+  std::vector<std::uint64_t> IndexedMzMLReader::scanOffsets_(const std::string& path,
+                                                             const std::shared_ptr<const Gzip::Index>& gz,
+                                                             std::size_t chunk_bytes)
   {
     constexpr std::string_view OPEN = "<spectrum";
     constexpr std::string_view LIST_OPEN = "<spectrumList";
@@ -747,6 +805,12 @@ namespace FASTag
     constexpr std::size_t OVERLAP = 32;
 
     std::uint64_t size = 0;
+    if (gz)
+    {
+      if (gz->size() == 0) return {};
+      size = gz->size();
+    }
+    else
     {
       std::ifstream f(path, std::ios::binary | std::ios::ate);
       if (!f) return {};
@@ -777,7 +841,7 @@ namespace FASTag
       // on Windows the scan got slower, not faster (ETW traces of the 1.9.0
       // scan). On Linux one call per piece is what the stream did already.
       PositionedFile in;
-      const bool opened = in.open(path);
+      const bool opened = in.open(path, gz);
       // Page-aligned and never zero-filled. The kernel's copy from the page
       // cache into a std::string (malloc'd, 16 bytes past a page boundary)
       // ran at half the speed: a 3.2 GB scan took 1.69 s against 0.77 s on
@@ -846,12 +910,13 @@ namespace FASTag
   IndexedMzMLReader::IndexedMzMLReader(const IndexedMzMLReader& other)
     : impl_(std::make_unique<Impl>(other.impl_->path))
   {
+    impl_->gz = other.impl_->gz;
     impl_->offsets = other.impl_->offsets;
     impl_->groups = other.impl_->groups;
     impl_->rebuilt = other.impl_->rebuilt;
     impl_->direct_on = other.impl_->direct_on;
     if (!other.impl_->ok) return;
-    impl_->ok = impl_->in.open(impl_->path);
+    impl_->ok = impl_->in.open(impl_->path, impl_->gz);
   }
 
   IndexedMzMLReader::~IndexedMzMLReader() = default;
@@ -952,6 +1017,13 @@ namespace FASTag
   {
     if (!impl_->ok || i + 1 >= impl_->offsets->size()) return {0, 0};
     return {(*impl_->offsets)[i], (*impl_->offsets)[i + 1]};
+  }
+
+  std::string IndexedMzMLReader::readBytes(std::uint64_t offset, std::size_t n)
+  {
+    std::string s(n, '\0');
+    if (!impl_->ok || !impl_->in.read(offset, s.data(), n)) return {};
+    return s;
   }
 
   bool IndexedMzMLReader::reportsSpectrumMetadata()

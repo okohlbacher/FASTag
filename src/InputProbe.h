@@ -227,7 +227,7 @@ namespace FASTag::Probe
   enum class Status
   {
     OK,           ///< the stream is complete; exit 0
-    UNSUPPORTED,  ///< neither mzML, mzPeak nor MGF, or compressed; exit ILLEGAL_PARAMETERS
+    UNSUPPORTED,  ///< neither mzML, mzPeak nor MGF, or compressed other than .mzML.gz/.mgf.gz; exit ILLEGAL_PARAMETERS
     NOT_READABLE,  ///< exit INPUT_FILE_NOT_READABLE
     EMPTY,        ///< an MGF without BEGIN IONS; exit INPUT_FILE_EMPTY
     CORRUPT,      ///< the reader failed; exit INPUT_FILE_CORRUPT

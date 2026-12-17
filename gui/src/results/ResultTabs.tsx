@@ -22,7 +22,7 @@ import type { Tab } from '../app/viewStore'
 import type { Evidence, Failure, Reports, Results } from '../run/useRun'
 import type { speciesReach } from '../paramLayout'
 import OverviewPanel from './OverviewPanel'
-import { daSpeciesTolerance, speciesMinSpectra, toleranceKnown, type Overview, type TileAction } from './overview'
+import { daSpeciesTolerance, runToleranceUnit, speciesMinSpectra, toleranceKnown, type Overview, type TileAction } from './overview'
 import ReconView from './ReconView'
 import ReportTable from './ReportTable'
 import { shownArtifact, workflowPaths, type WorkflowReports } from './workflowReports'
@@ -625,7 +625,19 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
           <div className="tablewrap recon-tab">
             {(hasRecon || (!wr.deltaSpectra && !wr.deltaCounts)) && (
               <SpectrumLinkContext.Provider value={linkFor(reconFile)}>
-                <ReconView massgap={massgap} tables={tables} gen={reports.gen} notice={reports.notice} action={p.reconAction} extend={p.reconExtend} onOpen={p.openReport} batchDeltas={p.batchDeltas} />
+                <ReconView
+                  massgap={massgap}
+                  tables={tables}
+                  gen={reports.gen}
+                  notice={reports.notice}
+                  action={p.reconAction}
+                  extend={p.reconExtend}
+                  onOpen={p.openReport}
+                  batchDeltas={p.batchDeltas}
+                  // The run shown wrote these tables (opening another run's file closes it): its
+                  // fragment tolerance unit gives the CLI's gap window when no mass-gap report does.
+                  toleranceUnit={p.overview ? runToleranceUnit(reports.list, p.overview.params) : null}
+                />
               </SpectrumLinkContext.Provider>
             )}
             {wr.deltaSpectra && (

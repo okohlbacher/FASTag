@@ -24,7 +24,7 @@ export interface FaqEntry {
   fixes: ReactNode[]
 }
 
-export const FAQ_GROUPS = ['Running', 'Few or no tags', 'Species tab', 'Digest tab', 'Files', 'Batch runs', 'Installing']
+export const FAQ_GROUPS = ['Running', 'Few or no tags', 'Species tab', 'Digest tab', 'Mass shifts tab', 'Files', 'Batch runs', 'Installing']
 
 const C = ({ children }: { children: string }): JSX.Element => <code className="cli">{children}</code>
 
@@ -228,7 +228,7 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>Under Checks before the run: &quot;Decoys in the database tags are placed on&quot;, or &quot;A large database: tags place from N residues&quot;. The log of the run says the same.</>,
     causes: [
       <>The database the Mass-shift survey places tags on (<L to="param-recon_fasta">{humanName('recon_fasta')}</L>, else <L to="param-fasta">{humanName('fasta')}</L>) holds decoy entries, by the affixes of <L to="param-shortlist_decoy_affix">{humanName('shortlist_decoy_affix')}</L>. Tags are placed on decoys as on targets, so shifts and placements may come from decoys, and the decoys count toward the database size.</>,
-      <>The shortest tag worth placing is derived from the database size (<L to="param-recon_min_length">{humanName('recon_min_length')}</L> 0): 8 residues up to 54.5 million residues, 9 above. Only longer tags then place, and fewer spectra place than on a smaller database. A target-decoy database doubles the size.</>
+      <>The shortest tag worth placing is derived from the database size (<L to="param-recon_min_length">{humanName('recon_min_length')}</L> 0): 8 residues up to 54.5 million residues, 9 up to 801 million and 10 above. Only longer tags then place, and fewer spectra place than on a smaller database. A target-decoy database doubles the size.</>
     ],
     fixes: [
       <>Give a target-only FASTA (the same proteins without the decoy entries) as the database for the placements.</>,
@@ -295,7 +295,7 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>A list of checks under the input on the Setup screen, or over the results after a run.</>,
     causes: [
       <>Before a run, FASTag reads the metadata of the file (instrument, MS2 count, centroid or profile, the index, the acquisition) and the app checks the settings against them. A FASTag without this probe (<C>probe_input</C>, from FASTag 1.12) cannot check a file before the run: the app then says "Not checked" and makes no guess.</>,
-      <>The probe does not read Thermo .raw files or timsTOF .d folders and .d.zip archives yet. For them the app says "Not checked before the run" and holds nothing: the run reads them, and the checks after the run come from its reports. Only a FASTag that cannot read the file at all (the Linux AppImage has no Thermo reader) gives a red flag, with FASTag&apos;s reason.</>,
+      <>The probe does not read the spectra of Thermo .raw files or timsTOF .d folders and .d.zip archives yet; it checks only that the file is such a run. For them the app says "Not checked before the run" and holds nothing: the run reads them, and the checks after the run come from its reports. Only a FASTag that cannot read the file at all gives a red flag, with FASTag&apos;s reason: the Linux AppImage has no Thermo reader, and a Thermo reader that cannot find its .NET runtime or its files cannot start.</>,
       <>After a run, the app reads the instrument from the digest report and FASTag's own warnings from the log.</>
     ],
     fixes: [
@@ -337,6 +337,21 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>A warning naming the input file; the run still finishes.</>,
     causes: [<>The mzML file has no index (a table of where each spectrum starts), or a tool changed the file without updating it. FASTag rebuilt the index by reading the file once more.</>],
     fixes: [<>Nothing is wrong with the results. To skip the extra pass next time, write the file again with an index, for example with OpenMS FileConverter.</>]
+  },
+
+  {
+    id: 'faq-placement-floor',
+    group: 'Few or no tags',
+    question: 'The log warns about decoy entries, or about the shortest placed tag',
+    symptoms: <>A warning in the log of a run that places tags on a protein database (the Mass-shift survey, for one): the database &quot;holds N decoy entries&quot;, or &quot;the shortest placed tag is derived as 9 residues&quot;. The run still finishes.</>,
+    causes: [
+      <>The protein database is a target-decoy FASTA: its decoy entries are named by a decoy marker such as REV_ or DECOY_ ({humanName('shortlist_decoy_affix')}). Tags are placed on decoys as on targets, in the placements, the mass-gap table and the reports built on them, and the decoys count toward the database size from which the shortest placed tag is derived. The warning gives that length with and without the decoys. A run that writes a protein shortlist or a search configuration gives its own warning instead: decoys never enter the shortlist.</>,
+      <>The database is large. At {humanName('recon_min_length')} 0 (the default), the shortest placed tag is 8 residues up to 54.5 million residues, 9 up to 801 million and 10 above, so on a large database fewer tags are long enough to place and fewer spectra get a placement.</>
+    ],
+    fixes: [
+      <>For the survey, give a FASTA of the target proteins only; keep the target-decoy FASTA for the search engine.</>,
+      <>To place shorter tags, set <L to="param-recon_min_length">{humanName('recon_min_length')}</L> yourself. A shorter length lets more tags place, and more of them by chance.</>
+    ]
   },
 
   // Species tab
@@ -415,6 +430,68 @@ export const FAQ: FaqEntry[] = [
   },
   ...DIGEST_REASONS.map((k) => ({ id: `faq-digest-${k}`, group: 'Digest tab', ...DIGEST[k] })),
 
+  // Mass shifts tab (D. Tabb's report on 1.23.2)
+  {
+    id: 'faq-mass-shift-lines',
+    group: 'Mass shifts tab',
+    question: 'A tall peak in the mass-shift chart has no bronze line, or a dotted one',
+    symptoms: <>The gap chart of the Mass shifts tab draws gray sticks; some carry a full or a dotted bronze line, others, tall ones among them, none.</>,
+    causes: [
+      <>
+        A bronze line is one of the 68 known masses of a bundled list (the mass-gap report&apos;s 38 modifications and 30 more common deltas; exact isobars among them are named together), drawn when a row of 2
+        spectra or more lies within the matching window. It matches on mass alone and shows the site the modification usually has, not the site observed. A mass the list does not hold gets no line: a
+        fixed-modification replacement (−43.0 Da is Methyl in place of Carbamidomethyl on C), an extension or truncation, an unknown shift.
+      </>,
+      <>A dotted line is not a modification: an isotope error (+1.003 or +2.007 Da, the precursor&apos;s 13C peak was picked) or the residue of a missed cleavage (K +128.095 Da, R +156.101 Da).</>,
+      <>At ±650 Da dozens of rows share a pixel, so a small shift sits beside the tall zero stick.</>
+    ],
+    fixes: [
+      <>
+        Read the row&apos;s <strong>Best name</strong> in the Mass-shift table or in the chart&apos;s tooltip: it is FASTag&apos;s own reading. A name with sites (Oxidation@W/M) rests on localized spectra: the row&apos;s own,
+        whose Sites column says how many spectra a site rests on, or for a 13C isotope variant its parent row&apos;s. A name without sites comes from the mass alone: an isotope error, or a composition of the mass-gap
+        report&apos;s list. So a row without localized spectra can have a name.
+      </>,
+      <>
+        Zoom in: <strong>±25 Da</strong> for small shifts, or drag across the chart; the Bins table then lists the gaps of the zoom. See <L to="workflow-shift-reading">Reading the mass-shift chart and tables</L>.
+      </>
+    ]
+  },
+  {
+    // On an aged-lens run: no beta-elimination in the survey.
+    id: 'faq-shift-dha',
+    group: 'Mass shifts tab',
+    question: 'Looking for beta-elimination: no dehydroalanine or dehydrobutyrine in the Mass-shift survey',
+    symptoms: (
+      <>
+        A sample expected to carry dehydroalanine (DHA, from serine or cysteine) or dehydrobutyrine (DHB, from threonine) shows no row named Dehydrated on S or T. The rows at −18.011 Da are unlocalized, of Observation class loss, or read as Glu-&gt;pyro-Glu.
+      </>
+    ),
+    causes: [
+      <>
+        Under the default <L to="param-delta_loc_model">{humanName('delta_loc_model')}</L>, <em>strict</em>, a peak of a shifted fragment that could be the water or ammonia loss of an observed unshifted fragment does not count as site evidence. In HCD spectra such loss peaks are common, and a −18.011 Da gap moves every fragment that carries it onto exactly such a peak. Strict keeps water losses from being localized as modifications, and so it leaves a dehydrated residue unlocalized too.
+      </>,
+      <>
+        The survey classes a gap before it names one, and a −18.011 Da gap is a loss (H2O) before it is a residue: in the Mass-shift table such rows are of Observation class loss, even when their gaps are localized on S or T.
+      </>,
+      <>
+        −18.011 Da is an exact isobar of Glu-&gt;pyro-Glu (N-term E) and of a water loss. The mass-gap report&apos;s list has Glu-&gt;pyro-Glu but not Dehydrated, so the Composition column reads such a row as Glu-&gt;pyro-Glu; mass alone cannot choose.
+      </>,
+      <>
+        Other forms have other masses: DHA from cysteine is −91.009 Da against carbamidomethylated cysteine (named <code>Cys-&gt;Dha@C[-Carbamidomethyl]</code>), and DHA or DHB together with an oxidation or a deamidation on the same peptide gives the sum (−2.016 or −17.027 Da), which the survey does not read as DHA or DHB (−17.027 Da is also Gln-&gt;pyro-Glu).
+      </>,
+      <>A gap is seen only where a placed tag leaves the modified residue in the gap: most modified peptides of a run are placed exactly elsewhere, or not at all.</>
+    ],
+    fixes: [
+      <>
+        Set {humanName('delta_loc_model')} (Advanced › {groupOf('delta_loc_model')}) to <em>unique</em> (on the command line <C>-delta_loc_model unique</C>) and run again: loss peaks then count as site evidence, so −18.011 Da gaps can be localized on S or T. Expect some water losses to be localized as well.
+      </>,
+      <>
+        In the Mass-shift table, read the rows at −18.011 Da whose Observation class is loss: <strong>Sites</strong> and <strong>Unimod match</strong> say where their localized spectra sit. S or T (Dehydrated@S/T) is a beta-elimination candidate, an N-terminal E is pyro-Glu, and a row without localized spectra leaves every reading open: its Best name, without sites (Glu-&gt;pyro-Glu), comes from the mass alone. See <L to="workflow-shift-reading">Reading the mass-shift chart and tables</L>.
+      </>,
+      <>Every such row is a candidate, not an identification: confirm it with a database search that has Dehydrated (S, T) as a variable modification (and Cys-&gt;Dha (C) for cysteine).</>
+    ]
+  },
+
   // Files
   {
     id: 'faq-input',
@@ -423,13 +500,13 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>The run fails with exit code 1, 2, 3, 4 or 6, and the reason names the input.</>,
     causes: [
       <>The file was moved, renamed or deleted after it was chosen (&quot;File not found&quot;, exit code 1).</>,
-      <>The file is not mzML, mzPeak, MGF, Thermo .raw or a Bruker timsTOF .d folder or .d.zip archive. A .raw needs a FASTag build with Thermo support (every download but the Linux AppImage); other vendor formats need conversion to mzML first.</>,
-      <>The mzML or MGF file is compressed other than with gzip (.bz2, .zip), or a .gz file is not really gzip-compressed (a renamed file); FASTag reads .mzML.gz and .mgf.gz, and every other format uncompressed.</>,
+      <>The file is not mzML, mzPeak, MGF, Thermo .raw or a Bruker timsTOF .d folder or .d.zip archive. A .raw needs a FASTag build with Thermo support (every download but the Linux AppImage); other vendor formats need conversion to mzML first. A Waters .raw folder and an Agilent .d folder are such formats: the input checks say the file is no Thermo .raw file, or that the .d folder has no analysis.tdf.</>,
+      <>The mzML or MGF file is compressed other than with gzip (.bz2, .zip), or a .gz file is not really gzip-compressed (a renamed file); FASTag reads .mzML.gz and .mgf.gz, and every other format uncompressed. A .gz file that is cut short (an incomplete download) fails with exit code 3.</>,
       <>The MGF file is cut short, or holds no BEGIN IONS block.</>,
       <>The mzPeak file uses an encoding OpenMS cannot decode.</>
     ],
     fixes: [
-      <>Convert vendor files first, for example with msconvert or ThermoRawFileParser (to mzML). Decompress a .bz2 or .zip, or compress it with gzip instead. See <L to="files-inputs">Input files</L>.</>
+      <>Convert vendor files first, for example with msconvert or ThermoRawFileParser (to mzML). Decompress a .bz2 or .zip file, or compress it with gzip instead, and download a cut-short .gz again. See <L to="files-inputs">Input files</L>.</>
     ]
   },
   {
@@ -588,7 +665,7 @@ export const CLASSES: [RegExp, string][] = [
   [/Cannot open output file|Failed writing|Cannot write|disk full|name the same file|is the input file/i, 'faq-cannot-write'],
   [/runs only with the program of its own version|does not match the app/, 'faq-version-mismatch'],
   [/could not start|cannot start|cannot (run|execute)/i, 'faq-will-not-start'],
-  [/^Input '|is neither|BEGIN IONS|File not found|not readable|does not exist|compressed|mzPeak support|cannot be (read|opened|decoded)/i, 'faq-input']
+  [/^Input '|is neither|BEGIN IONS|File not found|not readable|does not exist|compressed|mzPeak support|cannot be (read|opened|decoded)|this build cannot read|gzip stream ends early|gzip data are damaged|no Thermo \.raw file|not a Thermo \.raw file|no analysis\.tdf|no \.d directory with analysis\.tdf/i, 'faq-input']
 ]
 export function faqForMessage(text: string): string {
   return CLASSES.find(([re]) => re.test(text))?.[1] ?? 'faq-run-failed'

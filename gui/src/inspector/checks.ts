@@ -294,7 +294,7 @@ export function placementDbChecks(values: Record<string, ParamValue>, db: string
       id: 'recon-floor',
       level: 'warn',
       title: `A large database: tags place from ${floor} residues`,
-      detail: `${name} holds ${st.residues.toLocaleString('en-US')} residues, so the shortest placed tag is derived as ${floor} residues (8 up to 54.5 million residues): only tags of ${floor} or more residues place, and fewer spectra place than on a smaller database. ${humanName('recon_min_length')} sets the floor; a shorter one lets more tags place by chance.`,
+      detail: `${name} holds ${st.residues.toLocaleString('en-US')} residues, so the shortest placed tag is derived as ${floor} residues (8 up to 54.5 million residues, 9 up to 801 million, 10 above): only tags of ${floor} or more residues place, and fewer spectra place than on a smaller database. ${humanName('recon_min_length')} sets the floor; a shorter one lets more tags place by chance.`,
       faq: 'faq-placement-db',
       source: 'the database file'
     })
@@ -381,13 +381,14 @@ export const NOT_CHECKED_VENDOR =
 /// ("-probe_input does not read Thermo .raw files yet; tag the run directly
 /// with -in ..."); 1.24 says "not_probed" instead. The same meaning.
 const VENDOR_NOT_YET = /^exit code 6: -probe_input does not read (Thermo \.raw files|Bruker timsTOF runs)[^;]* yet\b/
-/// A build that cannot read the vendor input at all (built without the
-/// Thermo or Bruker reader: the Linux AppImage has no Thermo reader): exit 6,
-/// "this build cannot read ...". A run stops the same way. Whether an
-/// install's Thermo reader starts (.NET, its openms_thermo_bridge/managed
-/// folder) the probe does not find out: it says not_probed, and the run
-/// reports it.
+/// A build that cannot read the vendor input at all: exit 6, "this build
+/// cannot read ...". Built without the Thermo or Bruker reader, or (1.24,
+/// Thermo::readerMissing) a Thermo reader whose managed files
+/// (openms_thermo_bridge/managed) or .NET 8 runtime are not found, as in the
+/// Linux AppImage. The probe and a run stop with the same message.
 const CANNOT_READ_HERE = /^exit code 6: (?:[^:]*: )?this build cannot read\b/i
+/// The 1.24 message of a Thermo reader without its managed files or runtime.
+const THERMO_READER_MISSING = /\bmanaged files\b|\.NET 8\b/
 
 /// The checks before a run of @p input with @p values. @p probe: the probe's
 /// output, null when there is none (no -probe_input, or not run yet);
@@ -475,7 +476,9 @@ export function preStartChecks(o: {
       id: 'vendor-unreadable',
       level: 'flag',
       title: 'This FASTag cannot read this file',
-      detail: `The input check says: ${why.replace(/\.$/, '')}. A run with this FASTag stops with the same error. Convert the run to mzML first (for example with msconvert or ThermoRawFileParser), or use a FASTag download that reads it: every download but the Linux AppImage reads Thermo .raw, and every one reads timsTOF .d.`,
+      detail: THERMO_READER_MISSING.test(why)
+        ? `The input check says: ${why.replace(/\.$/, '')}. A run with this FASTag stops with the same error. Every FASTag download but the Linux AppImage carries the Thermo reader's files and a .NET runtime, so reinstalling FASTag restores them. Otherwise convert the run to mzML first (for example with msconvert or ThermoRawFileParser).`
+        : `The input check says: ${why.replace(/\.$/, '')}. A run with this FASTag stops with the same error. Convert the run to mzML first (for example with msconvert or ThermoRawFileParser), or use a FASTag download that reads it: every download but the Linux AppImage reads Thermo .raw, and every one reads timsTOF .d.`,
       faq: 'faq-input',
       source: 'the input check'
     })

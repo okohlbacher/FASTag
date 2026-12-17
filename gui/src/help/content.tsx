@@ -1455,8 +1455,14 @@ export const FILES: HelpPage = {
             </li>
           </ul>
           <p>
-            mzML and MGF may be gzip-compressed (<strong>.mzML.gz</strong>, <strong>.mgf.gz</strong>). Other compressed
-            files (.bz2, .zip, a compressed mzPeak) need decompressing first; the app says so when one is chosen or dropped.
+            mzML and MGF files may be gzip-compressed (<strong>.mzML.gz</strong>, <strong>.mgf.gz</strong>), with the
+            same results as the uncompressed file; the file dialog, drag and drop and Add folder take them. FASTag
+            reads such a file as a stream and never holds it whole: one pass through the file checks it first (a
+            cut-short or damaged file stops there, before anything is written) and keeps a few small access points, so
+            a compressed file needs little more memory than the uncompressed one (136 MiB more for a 24.7 GB mzML
+            tagged with 64 threads). That first pass runs in one thread, so a large compressed file takes longer to
+            tag. Other compressed files (.bz2, .zip, a compressed mzPeak) need decompressing first; the app says so
+            when one is chosen or dropped.
           </p>
           <p>
             The bundled FASTag also reads vendor files: a Bruker timsTOF <strong>.d</strong> folder (drop it on the
@@ -1466,10 +1472,11 @@ export const FILES: HelpPage = {
             spectra in an mzML file are tagged without centroiding, which finds fewer tags.
           </p>
           <p>
-            The check before the run (<L to="faq-inspector">what the checks mean</L>) does not read .raw or .d files yet. For
-            them Inputs says &quot;Not checked before the run&quot;, nothing holds Run, and the checks come from the
-            run&apos;s reports afterwards. A FASTag that cannot read the file at all (the AppImage and a .raw) says so
-            with a red flag instead.
+            The check before the run (<L to="faq-inspector">what the checks mean</L>) does not read the spectra of .raw
+            or .d files yet; it checks only that the file is such a run. For them Inputs says &quot;Not checked before
+            the run&quot;, nothing holds Run, and the checks come from the run&apos;s reports afterwards. A FASTag that
+            cannot read the file at all says so with a red flag and its reason instead: the AppImage for a .raw, or a
+            FASTag whose Thermo reader cannot find its .NET runtime or its files.
           </p>
           <p>
             The usual input is <G to="gloss-acquisition">DDA</G>, where a precursor is selected for fragmentation.

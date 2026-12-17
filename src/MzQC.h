@@ -131,7 +131,8 @@ namespace FASTag::MzQC
   */
   std::vector<std::string> inputNames(const std::vector<std::string>& paths);
 
-  /// @brief The run label of an input name: without .mzML, .mgf, .mzpeak, .raw, .d or .d.zip (any case).
+  /// @brief The run label of an input name: without .mzML, .mgf, .mzpeak, .raw, .d or .d.zip (any case), and a
+  /// gzip-compressed .mzML.gz or .mgf.gz (1.24) without both suffixes, as the plain file is labelled.
   /// @param[in] name The inputFile name.
   /// @return The label.
   std::string labelOf(const std::string& name);

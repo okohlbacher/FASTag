@@ -103,7 +103,8 @@ gui/
                        overview.ts (tiles, checks, suggested settings) and calls.ts (the
                        parser of the calls FASTag wrote); P4c: ReconView.tsx (Mass gaps &
                        recon), MassGapChart.tsx (the gap sticks with the bundled Unimod
-                       deltas of unimod.ts), GlycoTable.tsx, DataTable.tsx (the shared
+                       deltas of unimod.ts drawn over them, the zoom and its range bar,
+                       the Bins table), GlycoTable.tsx, DataTable.tsx (the shared
                        keyboard table) and tables.ts (readers of -recon_out, -delta_out,
                        the mzTab -recon_id_out and -glyco_out), tableStore.ts (the parsed
                        tables and their filters and sort, kept across tab switches)
@@ -346,8 +347,10 @@ from the species report, label from the `label_call` rows of `-label_out`,
 cysteine mass-gap counts from a mass-gap report, which needs a FASTA; otherwise
 "not assessed (needs a FASTA)"), the checks (the 1.12 acquisition check
 line, a Da tolerance, electron activation) and suggested search settings,
-each line naming its evidence (a call, a default, a preset or the run).
-Every tile names its cutoff or caveat; the species ranking reads "too little
+each line naming its evidence (a call, a default, a preset or the run); the
+variable modifications are Oxidation (M) only, a default, not measured (FASTag
+does not suggest modifications from data, and the line points to the Mass-shift
+survey). Every tile names its cutoff or caveat; the species ranking reads "too little
 evidence" below the minimum the species call needs (200 spectra with taxon
 evidence by default), and the other calls give FASTag's own no call with its reason. The Overview does not turn report counts into a call: `calls.ts`
 only parses what the CLI wrote, and what an older CLI does not write reads
@@ -572,23 +575,44 @@ fixtures are `src/fixtures/probe/`):
 
     FASTag -probe_input <file> [-acquisition_probe_spectra <n>] [-fasta <file>]
 
-- Reads metadata only, through FASTag's own mzML, mzPeak and MGF readers;
-  writes no file and needs no `-in` or `-out`.
+- Reads metadata only, through FASTag's own mzML, mzPeak and MGF readers
+  (also gzip-compressed: `.mzML.gz`, `.mgf.gz`, from 1.24, streamed and
+  decompressed only as far as the spectra the probe reads: the acquisition
+  probe's, and for mzML at least the first 5,000); writes no file and needs
+  no `-in` or `-out`. A `.gz` probe that stops before the end gives `spectra`
+  `ms1` and `ms2` null with `whole_file` false and `spectra_read`, and
+  `index` `not_checked`; its other records are those of the plain file.
 - Exit 0 whenever the file could be read, whatever it holds (raw DIA too:
   the probe never refuses); an unreadable file exits as a run would (1 to 4,
   or 6 for a format it refuses) with the reason on stderr. The app shows
   exit 5 (cannot write) as "Not checked before the run", not as an
   unreadable file.
+- Vendor input (1.24): the spectra of a Thermo `.raw` or a Bruker `.d` /
+  `.d.zip` that this build can read are not probed. The probe checks the
+  layout alone (a `.raw` starts with the Thermo RAW header; a `.d` or `.d.zip`
+  holds an `analysis.tdf`) and exits 0 with the `probe` record (`file_format`
+  `Thermo RAW` or `Bruker TDF`, `status` `not_probed`, and a `reason`), the
+  `fasta` record with `-fasta`, and `end`; the other records are absent, so
+  their checks say "not checked". A `.raw` or `.d` that fails the layout
+  check (a Waters `.raw` folder, an Agilent `.d`) exits 3 with the reason on
+  stderr, as the run would. A build that cannot read the format (no Thermo
+  reader or timsTOF support; 1.24: the Thermo reader's managed files or its
+  .NET runtime missing, as in the Linux AppImage) exits 6 with a message on
+  stderr that starts "this build cannot read", the run's own message, and
+  prints nothing on stdout. Before 1.24 every `.raw` and `.d` exited 6. The
+  app shows `not_probed` (and 1.23's exit-6 "does not read ... yet") as "Not
+  checked before the run" and holds nothing; it shows "this build cannot
+  read" as a red flag with that message.
 - stdout is JSON lines only, one object per line with a `record` key, first
   `{"record":"probe","format":1,...}`, last `{"record":"end"}`:
 
 | record | fields |
 |---|---|
-| `probe` | `format`, `version`, `input`, `file_format` (`mzML`, `mzPeak`, `MGF`) |
+| `probe` | `format`, `version`, `input`, `file_format` (`mzML`, `mzPeak`, `MGF`; `Thermo RAW`, `Bruker TDF` when not probed), `compression` (`gzip`, for a `.mzML.gz` or `.mgf.gz`; absent otherwise), `status` and `reason` (vendor input only: `not_probed`) |
 | `instrument` | `name`, `model` (CV names or null), `ms2_analyzer` (CV name of the analyser of the instrument configuration most MS2 reference, or null), `ms2_analyzer_from` (`spectra`, `run_default` or null), `ion_mobility` (`1/K0`, `drift`, `FAIMS` or null), `ms2_filter_itms`, `ms2_filter_ftms` (1.16.4: probed MS2 whose filter string names ITMS / FTMS) |
-| `spectra` | `ms1`, `ms2` (whole file), `ms2_probed`, `ms2_centroid`, `ms2_profile`, `ms2_type_unknown` (of the probed MS2) |
+| `spectra` | `ms1`, `ms2` (whole file; null when a `.gz` probe stopped early, 1.24), `ms2_probed`, `ms2_centroid`, `ms2_profile`, `ms2_type_unknown` (of the probed MS2); `whole_file` (false) and `spectra_read` only when a `.gz` probe stopped early |
 | `activation` | `of`, `collisional`, `electron`, `hybrid`, `unknown` (the RunMeta activation classes, of the probed MS2) |
-| `index` | `state`: `ok`, `stale`, `absent` or `not_applicable` |
+| `index` | `state`: `ok`, `stale`, `absent` or `not_applicable`; `not_checked` (1.24) when a `.gz` probe stopped early, which the app reads as not checked |
 | `acquisition` | `mode` (Acquisition::modeName), `why` (the reason of the "Acquisition check:" line), `warn`, `refuse` (true exactly when `-acquisition_check refuse` would exit 11), `windows`, `median_width` (as in the `FASTAG_REFUSED` sentinel) |
 | `fasta` | with `-fasta` only: `path`, `proteins`, `decoys`, `decoy_affix` |
 
@@ -721,7 +745,10 @@ orchestration), `results/digest.app.test.tsx` (the Digest tab),
 `results/viewers.app.test.tsx` (Mass gaps & recon and Glyco; the component
 and parser tests `results/viewers.test.tsx`, `results/tables.test.ts` and
 `results/unimod.test.ts` read the real recon, delta, mzTab and glyco output
-in `src/fixtures/cli/`),
+in `src/fixtures/cli/`; `results/massGapZoom.test.tsx` the chart's geometry,
+picking, labels, legend and zoom on a 1.23.2 survey run in
+`src/fixtures/cli-1.23/`, and `e2e-web/specs/mass-shift-zoom.spec.ts` its
+drag-to-zoom in a browser),
 `results/overview.app.test.tsx` (the Overview and the running state; the
 parser and model tests `results/calls.test.ts` and `results/overview.test.ts`
 read real CLI output on the gate PXDs from `src/fixtures/cli/`),

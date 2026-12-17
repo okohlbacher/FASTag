@@ -17,6 +17,11 @@ import profileProbe from '../fixtures/probe/profile.probe.jsonl?raw'
 import fastaProbe from '../fixtures/probe/fasta_nodecoys.probe.jsonl?raw'
 import newerProbe from '../fixtures/probe/newer_format.probe.jsonl?raw'
 import truncatedProbe from '../fixtures/probe/truncated.probe.jsonl?raw'
+import cli124Raw from '../fixtures/probe/cli-1.24/raw.probe.jsonl?raw'
+import cli124RawNoDotnet from '../fixtures/probe/cli-1.24/raw_no_dotnet.stderr?raw'
+import cli124RawNoDotnetRc from '../fixtures/probe/cli-1.24/raw_no_dotnet.rc?raw'
+import cli124MzmlGz from '../fixtures/probe/cli-1.24/mzml_gz.probe.jsonl?raw'
+import cli124MgfGzCut from '../fixtures/probe/cli-1.24/mgf_gz_cut.probe.jsonl?raw'
 import it20Digest from '../fixtures/cli-1.12/iontrap_20ppm.digest.tsv?raw'
 import it20Label from '../fixtures/cli-1.12/iontrap_20ppm.label.tsv?raw'
 import it20Err from '../fixtures/cli-1.12/iontrap_20ppm.stderr?raw'
@@ -300,6 +305,9 @@ describe('the database tags are placed on', () => {
     expect(derivedFloor(25_535_184)).toBe(8)
     expect(derivedFloor(54_500_000)).toBe(8)
     expect(derivedFloor(54_600_000)).toBe(9)
+    // The CLI's next step (FASTag.cpp: "9 up to 801.3 M, 10 above").
+    expect(derivedFloor(801_000_000)).toBe(9)
+    expect(derivedFloor(801_400_000)).toBe(10)
     expect(derivedFloor(0)).toBe(1)
   })
 
@@ -321,7 +329,7 @@ describe('the database tags are placed on', () => {
       'td.fasta holds 96,326 decoy entries (prefix rev_): tags are placed on them as on targets, in the mass shifts and the reports built on the placements. Derived from the database size, the shortest placed tag is 9 residues with the decoys and 8 without them. Give a target-only FASTA to place on targets alone.'
     )
     expect(c[1].title).toBe('A large database: tags place from 9 residues')
-    expect(c[1].detail).toMatch(/^td\.fasta holds 102,140,736 residues, so the shortest placed tag is derived as 9 residues \(8 up to 54\.5 million residues\)/)
+    expect(c[1].detail).toMatch(/^td\.fasta holds 102,140,736 residues, so the shortest placed tag is derived as 9 residues \(8 up to 54\.5 million residues, 9 up to 801 million, 10 above\)/)
     // A floor set by hand: no floor warning; the decoy one says what the run places from.
     const set = placementDbChecks({ ...ms, recon_min_length: '7' }, '/db/td.fasta', big)
     expect(set.map((x) => x.id)).toEqual(['recon-decoys'])
@@ -392,6 +400,42 @@ describe('vendor, compressed and broken inputs (Dave Tabb, 2026-12-16)', () => {
     expect(r.notChecked).toBeNull()
     // With FASTag's prefix too.
     expect(ids(checkOf('/d/run01.raw', 'exit code 6: -probe_input: this build cannot read Thermo .raw files.').checks)).toEqual(['flag:vendor-unreadable'])
+  })
+
+  // The real output of the 1.24 command line (#386; fixtures/probe/cli-1.24):
+  // the app and the CLI agree on not_probed, "this build cannot read" and the
+  // .gz probe that stops early.
+  it('1.24 CLI: a .raw it reads is "Not checked before the run", nothing held', () => {
+    expect(parseProbe(cli124Raw)).toMatchObject({ status: 'not_probed', fileFormat: 'Thermo RAW' })
+    expect(checkOf('/d/run01.raw', null, cli124Raw)).toEqual({ checks: [], detected: null, notChecked: NOT_CHECKED_VENDOR, pending: false })
+  })
+
+  it('1.24 CLI: a Thermo reader without its .NET runtime is a red flag with the CLI\'s message', () => {
+    const why = `exit code ${cli124RawNoDotnetRc.trim()}: ${failureReason(cli124RawNoDotnet)}`
+    expect(why).toMatch(/^exit code 6: this build cannot read Thermo \.raw files: no \.NET 8 \(or newer\) runtime was found/)
+    const r = checkOf('/d/run01.raw', why)
+    expect(ids(r.checks)).toEqual(['flag:vendor-unreadable'])
+    expect(r.notChecked).toBeNull()
+    expect(r.checks[0].detail).toMatch(/^The input check says: this build cannot read Thermo \.raw files: no \.NET 8/)
+    expect(r.checks[0].detail).toContain('A run with this FASTag stops with the same error. Every FASTag download but the Linux AppImage carries the Thermo reader\'s files and a .NET runtime, so reinstalling FASTag restores them.')
+    // The managed files message gets the same advice.
+    const managed = checkOf('/d/run01.raw', "exit code 6: this build cannot read Thermo .raw files: the Thermo reader's managed files (ThermoWrapperManaged.dll and its runtimeconfig.json) are missing (looked in /x and OPENMS_THERMO_MANAGED_DIR).")
+    expect(managed.checks[0].detail).toContain('reinstalling FASTag restores them')
+  })
+
+  it('1.24 CLI: a .mzML.gz probe is used as the plain file\'s; one that stopped early has no counts and holds nothing', () => {
+    const gz = parseProbe(cli124MzmlGz)
+    expect(gz).toMatchObject({ status: 'ok', fileFormat: 'mzML', spectra: { ms1: 0, ms2: 139 }, index: { state: 'ok' } })
+    const full = checkOf('/d/ecoli_ms2_small.mzML.gz', null, cli124MzmlGz)
+    expect(full.notChecked).toBeNull()
+    expect(ids(full.checks).filter((c) => c.startsWith('block:'))).toEqual([])
+    const cut = parseProbe(cli124MgfGzCut)
+    expect(cut).toMatchObject({ status: 'ok', fileFormat: 'MGF', spectra: { ms1: null, ms2: null, probed: 1 } })
+    // index "not_applicable" for MGF; an unknown state such as not_checked is dropped.
+    expect(parseProbe(cli124MzmlGz.replace('"state":"ok"', '"state":"not_checked"')).index).toBeUndefined()
+    const r = checkOf('/d/ecoli_ms2_small.mgf.gz', null, cli124MgfGzCut)
+    expect(r.notChecked).toBeNull()
+    expect(ids(r.checks)).not.toContain('block:no-ms2')
   })
 
   it('compressed, corrupt or missing spectra stay a red flag that names FASTag\'s reason', () => {

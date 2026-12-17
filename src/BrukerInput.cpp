@@ -62,6 +62,33 @@ namespace FASTag::Bruker
       return best;
     }
 
+    /// Where the analysis.tdf of @p path (normalised) is, by the directory or
+    /// the archive's entry list alone: @p tdf the file in a directory, @p entry
+    /// the archive entry. Returns the error (and sets @p tsf for TSF data) when
+    /// there is none; empty when found. Opens nothing but the archive's index.
+    std::string locateTdf(const std::string& path, std::string& tdf, std::string& entry, bool& tsf)
+    {
+      tsf = false;
+      if (File::isDirectory(path))
+      {
+        tdf = path + "/analysis.tdf";
+        if (File::exists(tdf)) return {};
+        tsf = File::exists(path + "/analysis.tsf");
+        return tsf ? "'" + path + "' holds timsTOF data without ion mobility (analysis.tsf), "
+                     "which FASTag does not read; convert it to mzML first."
+                   : "'" + path + "' has no analysis.tdf: not a timsTOF .d directory.";
+      }
+      std::vector<std::string> entries;
+      if (!ZipArchiveFile::listEntries(path, entries)) return "'" + path + "' cannot be read as a ZIP archive.";
+      entry = tdfEntry(entries);
+      if (!entry.empty()) return {};
+      tsf = std::any_of(entries.begin(), entries.end(),
+                        [](const std::string& e) { return StringUtils::hasSuffix(e, "/analysis.tsf"); });
+      return tsf ? "'" + path + "' holds timsTOF data without ion mobility (analysis.tsf), "
+                   "which FASTag does not read; convert it to mzML first."
+                 : "'" + path + "' holds no .d directory with analysis.tdf.";
+    }
+
     // Rows of a derived table: SqliteConnector counts "SELECT count(*) FROM <table>",
     // and a parenthesised SELECT is a table there.
     std::size_t count(SqliteConnector& db, const std::string& select)
@@ -130,40 +157,10 @@ namespace FASTag::Bruker
     std::string tdf;
     try
     {
-      if (File::isDirectory(path))
-      {
-        tdf = path + "/analysis.tdf";
-        if (!File::exists(tdf))
-        {
-          f.tsf = File::exists(path + "/analysis.tsf");
-          f.error = f.tsf ? "'" + path + "' holds timsTOF data without ion mobility (analysis.tsf), "
-                            "which FASTag does not read; convert it to mzML first."
-                          : "'" + path + "' has no analysis.tdf: not a timsTOF .d directory.";
-          return f;
-        }
-      }
-      else
-      {
-        std::vector<std::string> entries;
-        if (!ZipArchiveFile::listEntries(path, entries))
-        {
-          f.error = "'" + path + "' cannot be read as a ZIP archive.";
-          return f;
-        }
-        const std::string entry = tdfEntry(entries);
-        if (entry.empty())
-        {
-          const bool tsf = std::any_of(entries.begin(), entries.end(), [](const std::string& e) {
-            return StringUtils::hasSuffix(e, "/analysis.tsf");
-          });
-          f.tsf = tsf;
-          f.error = tsf ? "'" + path + "' holds timsTOF data without ion mobility (analysis.tsf), "
-                          "which FASTag does not read; convert it to mzML first."
-                        : "'" + path + "' holds no .d directory with analysis.tdf.";
-          return f;
-        }
-        tdf = ZipArchiveFile::extractEntryToTempFile(path, entry, tmp);
-      }
+      std::string entry;
+      f.error = locateTdf(path, tdf, entry, f.tsf);
+      if (!f.error.empty()) return f;
+      if (!entry.empty()) tdf = ZipArchiveFile::extractEntryToTempFile(path, entry, tmp);
 
       SqliteConnector db(tdf, SqliteConnector::SqlOpenMode::READ_ONLY);
       if (!db.tableExists("Frames"))
@@ -215,6 +212,21 @@ namespace FASTag::Bruker
       f.error = "'" + path + "': cannot read analysis.tdf (" + std::string(e.what()) + ").";
     }
     return f;
+  }
+
+  std::string layoutError(const std::string& path_in)
+  {
+    const std::string path = normalizePath(path_in);
+    std::string tdf, entry;
+    bool tsf = false;
+    try
+    {
+      return locateTdf(path, tdf, entry, tsf);
+    }
+    catch (const std::exception& e)
+    {
+      return "'" + path + "' cannot be read (" + std::string(e.what()) + ").";
+    }
   }
 
   std::string checkTempSpace(const std::string& path_in, std::string& tmp_dir, std::uintmax_t& free_bytes)

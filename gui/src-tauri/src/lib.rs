@@ -31,6 +31,7 @@ mod spectrum;
 mod sweep;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod webview_args;
+mod window_fit;
 
 use std::time::Duration;
 
@@ -125,7 +126,11 @@ pub fn run() {
             if let Some(args) = webview_args::merged(std::env::var(webview_args::ENV).ok().as_deref()) {
                 window = window.additional_browser_args(&args);
             }
-            window.build()?;
+            let window = window.build()?;
+            // A frame larger than the monitor's work area (a small screen,
+            // or a large scale) is shrunk to it and moved into it, so the
+            // Setup footer does not open under the taskbar (window_fit.rs).
+            window_fit::apply(&window, (cfg.min_width, cfg.min_height));
             #[cfg(debug_assertions)]
             if let Some(out) = std::env::var_os(feedback_capture::SELFTEST) {
                 let handle = app.handle().clone();

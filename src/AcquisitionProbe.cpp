@@ -186,7 +186,6 @@ namespace FASTag::Acquisition
         // could hold the same text).
         const bool provenance = !src.mgf && !src.ra && !src.bruker && mzmlHeaderProvenance(in);
         std::function<MSSpectrum(Size)> head;
-        std::shared_ptr<PeakMap> od_meta;
         if (src.mgf)
           head = [&](Size i) {
             try
@@ -202,8 +201,8 @@ namespace FASTag::Acquisition
           head = [&](Size i) { return i < src.ra->getNrSpectra() ? FASTag::Thermo::ms2Metadata(*src.ra, i) : MSSpectrum(); };
         else if (src.fastmz)
           head = nullptr;  // collectFastMs2Meta() below
-        else if (src.ondisc && (od_meta = src.ondisc->getMetaData()))
-          head = [&](Size i) { return i < od_meta->size() ? (*od_meta)[i] : MSSpectrum(); };
+        else if (src.ondisc_meta)
+          head = [&](Size i) { return i < src.ondisc_meta->size() ? (*src.ondisc_meta)[i] : MSSpectrum(); };
         else if (src.exp)
           head = [&](Size i) { return i < src.exp->size() ? (*src.exp)[i] : MSSpectrum(); };
         else
@@ -262,7 +261,7 @@ namespace FASTag::Acquisition
         }
         else if (ondisc->openFile(in))
         {
-          src.ondisc = ondisc.get();
+          src.ondisc_meta = ondisc->getMetaData().get();
           src.n_total = ondisc->getNrSpectra();
         }
         else

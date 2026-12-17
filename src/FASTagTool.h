@@ -55,6 +55,8 @@
 #include "FASTagger.h"
 #include "FastaFilter.h"
 #include "Glyco.h"
+#include "GzipInput.h"
+#include "GzipMzML.h"
 #include "IndexedMzMLReader.h"
 #include "InputProbe.h"
 #include "IonSeries.h"

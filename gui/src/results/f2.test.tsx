@@ -181,7 +181,8 @@ describe('M9: mass shifts read in words', () => {
     render(<ReconView massgap={null} tables={{ delta: '/d/run.delta.tsv' }} onOpen={vi.fn()} />)
     await flush()
     const grid = screen.getByRole('grid', { name: 'Mass-shift table' })
-    expect(within(grid).getByRole('button', { name: /^Nearest Unimod mass/ })).toBeDefined()
+    // D. Tabb (1.23.2): the bundled list names a usual site, not one seen in the run.
+    expect(within(grid).getByRole('button', { name: /^Nearest known mass \(usual site, not observed\)/ })).toBeDefined()
     expect(grid.textContent).not.toMatch(/\? \d/)
     // C-M9: no default filter, so no shift is hidden.
     expect(grid.getAttribute('aria-rowcount')).toBe('271')

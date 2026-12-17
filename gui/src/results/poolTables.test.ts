@@ -140,11 +140,13 @@ describe('poolTables: the unshifted rows', () => {
     const b = table('/b', [['0.0005', 100, 2, 'C-term|R:2', 0], ['15.9950', 7, 1, 'M:1', 6]])
     const m = poolTables([a, b])
     expect(keys(m)).toEqual(['-0.5000', '0.5000', '15.9950'])
-    expect([m.unshiftedRows, m.unshiftedSpectra]).toEqual([4, 1876])
+    expect([m.unshiftedRows, m.unshiftedSpectra, m.unshiftedLocalized]).toEqual([4, 1876, 15])
     expect(m.parts).toEqual([
-      { path: '/a', rows: 2, spectra: 7, unshiftedRows: 3, unshiftedSpectra: 1776 },
-      { path: '/b', rows: 1, spectra: 7, unshiftedRows: 1, unshiftedSpectra: 100 }
+      { path: '/a', rows: 2, spectra: 7, unshiftedRows: 3, unshiftedSpectra: 1776, unshiftedLocalized: 13 },
+      { path: '/b', rows: 1, spectra: 7, unshiftedRows: 1, unshiftedSpectra: 100, unshiftedLocalized: 2 }
     ])
+    // The shifted spectra and their localized ones, whatever a filter shows.
+    expect([m.spectra, m.localized]).toEqual([14, 1])
     // The 0 Da row's C-term sites are gone with it.
     expect(m.columns).toEqual(['M'])
   })

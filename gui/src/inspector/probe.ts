@@ -17,15 +17,23 @@
 //     too: the probe never refuses); a file that cannot be read exits as a
 //     run would (1 to 4, or 6 for a format it refuses) with the reason on
 //     stderr;
-//   - 1.24: a vendor input this build reads but the probe does not (Thermo
-//     .raw, Bruker .d / .d.zip) exits 0 with a record whose "status" is
-//     "not_probed" and whose "reason" says why; a build that cannot read it
-//     at all (no Thermo reader) exits 6, its message starting "this build
-//     cannot read";
+//   - vendor input (1.24): a Thermo .raw or Bruker .d/.d.zip this build can
+//     read exits 0 with the probe record ("status":"not_probed", a
+//     "reason"), the fasta record with -fasta, and end: every check is
+//     "not checked", and nothing holds Run. One that is no such run by its
+//     layout (no Thermo RAW header, no analysis.tdf: a Waters .raw folder,
+//     an Agilent .d) exits 3 with the reason. A build that cannot read the
+//     format exits 6, stderr starting "this build cannot read": built
+//     without the reader, or a Thermo reader whose managed files or .NET 8
+//     runtime are not found (the run stops with the same message); the app
+//     shows a red flag with it;
 //   - stdout holds JSON lines only, one object per line, each with a
 //     "record" key. The first is {"record":"probe","format":1,...}, the last
 //     {"record":"end"}. Records:
-//       probe        format, version, input, file_format (mzML|mzPeak|MGF)
+//       probe        format, version, input, file_format (mzML|mzPeak|MGF;
+//                    Thermo RAW|Bruker TDF when not probed), compression
+//                    ("gzip" for .mzML.gz/.mgf.gz, 1.24), status and reason
+//                    (vendor input only)
 //       instrument   name, model (CV names or null), ms2_analyzer (the CV
 //                    name of the mass analyzer of the instrument
 //                    configuration most MS2 spectra reference, or null),
@@ -37,11 +45,15 @@
 //                    ms2_filter_itms, ms2_filter_ftms (1.16.4: of the
 //                    probed MS2, those whose Thermo filter string names
 //                    ITMS / FTMS; absent from older probes)
-//       spectra      ms1, ms2 (whole file), ms2_probed, ms2_centroid,
-//                    ms2_profile, ms2_type_unknown (of the probed MS2)
+//       spectra      ms1, ms2 (whole file; null when a .gz probe stopped
+//                    early, 1.24), ms2_probed, ms2_centroid, ms2_profile,
+//                    ms2_type_unknown (of the probed MS2); whole_file
+//                    (false) and spectra_read only when it stopped early
 //       activation   of, collisional, electron, hybrid, unknown (of the
 //                    probed MS2; the classes of the RunMeta activation rows)
 //       index        state: ok | stale | absent | not_applicable
+//                    (1.24: not_checked when a .gz probe stopped early; an
+//                    unknown state leaves the index check "not checked")
 //       acquisition  mode (Acquisition::modeName), why (the reason of the
 //                    "Acquisition check:" line), warn, refuse (true exactly
 //                    when -acquisition_check refuse would exit 11), windows,

@@ -1,0 +1,7 @@
+{"record":"probe","format":1,"version":"1.23.2","input":"ecoli_ms2_small.mgf.gz","file_format":"MGF","compression":"gzip"}
+{"record":"instrument","name":null,"model":null,"ms2_analyzer":null,"ms2_analyzer_from":null,"ion_mobility":null,"ms2_filter_itms":0,"ms2_filter_ftms":0}
+{"record":"spectra","ms1":null,"ms2":null,"ms2_probed":1,"ms2_centroid":1,"ms2_profile":0,"ms2_type_unknown":0,"verdict":"centroid","pick_profile":"legacy","will_pick":false,"may_pick_unknown":false,"whole_file":false,"spectra_read":10}
+{"record":"activation","of":1,"collisional":0,"electron":0,"hybrid":0,"unknown":1}
+{"record":"index","state":"not_applicable"}
+{"record":"acquisition","mode":"undetermined","why":"too few repeated precursor m/z to judge (0 repeat gaps, 1 MS2 probed, 0% uncharged)","warn":false,"refuse":false,"check":"refuse","ms2_probed":1,"windows":1,"median_width":0}
+{"record":"end"}
