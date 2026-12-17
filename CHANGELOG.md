@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Changed
+
+- **-out_spectra and a non-ASCII userParam name: a hint.** Since 1.22.0 (OpenMS/OpenMS#11046), a run with
+  `-out_spectra` stops with exit code 3 on an mzML (or, read since 1.24.0, an `.mzML.gz`) in which a userParam name
+  holds a non-ASCII character (`Column temperature (°C)`, say): it reads the input through OpenMS, which refuses such
+  a file. OpenMS's message on the `Error: Unable to read file (...)` line is unchanged; a second line now says to run
+  FASTag again without `-out_spectra` (FASTag's own mzML reader accepts such names) or, to write the spectra as well,
+  to replace those characters first. The exit code (3) and the outputs (none) are as before. Unlike before, stdout
+  now ends with TOPPBase's `FASTag took ...` timing line, as it does after FASTag's other handled read errors (a `.d`
+  without analysis.tdf, say). Every other read error is reported exactly as before (stdout, stderr and exit code),
+  and so is this one where the advice would not help (a file FASTag's own reader turns down, e.g. a truncated one).
+  OpenMS keeps the rule (OpenMS/OpenMS#11073, closed 2026-12-09). Tested by `nonascii_userparam_cli_test` on a new
+  6-spectrum fixture; `bruker_cli_test` now also checks that a stored `.d.zip` whose text names diaTracer is still
+  called DDA (its bytes are not read as an mzML header, #322).
+
+- **mzPeak input read by index: the reader is kept to the end of the process.** It is no longer destroyed when the
+  run is done (its metadata map, the reader of every thread and the decoded row groups, freed block by block on one
+  thread after every output was written); the process ends right after the run and the system takes its memory back.
+  Streamed archives (up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) are unchanged. The tags and every
+  other output are byte-identical; the `FASTAG_TIMING` teardown line no longer includes the reader.
+
 ### Fixed
 
 - **GUI on Linux: Undo and Redo in text fields.** Ctrl+Z and Ctrl+Shift+Z did nothing in the text fields of the
@@ -9,6 +30,14 @@
   Edit menu has Undo and Redo, as on macOS; they run WebKitGTK's own undo and redo. The Edit items show their
   shortcuts but take no key from the window, so the Feedback mark-up editor keeps Ctrl+Z for its shapes and the
   Results table keeps Ctrl+C for the row. macOS and Windows are unchanged.
+
+### Documentation
+
+- **`-recon_out`: `protein` and `pep_start` described as written.** `protein` is the database entry's identifier,
+  the first word of its FASTA header (the README said "accession line"). `pep_start` (with `-recon_loc_detail`)
+  counts the protein's letters only, as `loc_site` does, so a `*` in a FASTA sequence is skipped; a peptide found in
+  several proteins, or twice in one, gives one row per occurrence with that occurrence's `protein`, `peptide`
+  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); the output is unchanged.
 
 ## 1.24.1 (2026-12-17)
 
