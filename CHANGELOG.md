@@ -17,6 +17,20 @@
   6-spectrum fixture; `bruker_cli_test` now also checks that a stored `.d.zip` whose text names diaTracer is still
   called DDA (its bytes are not read as an mzML header, #322).
 
+- **mzPeak input read by index: the reader is kept to the end of the process.** It is no longer destroyed when the
+  run is done (its metadata map, the reader of every thread and the decoded row groups, freed block by block on one
+  thread after every output was written); the process ends right after the run and the system takes its memory back.
+  Streamed archives (up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) are unchanged. The tags and every
+  other output are byte-identical; the `FASTAG_TIMING` teardown line no longer includes the reader.
+
+### Documentation
+
+- **`-recon_out`: `protein` and `pep_start` described as written.** `protein` is the database entry's identifier,
+  the first word of its FASTA header (the README said "accession line"). `pep_start` (with `-recon_loc_detail`)
+  counts the protein's letters only, as `loc_site` does, so a `*` in a FASTA sequence is skipped; a peptide found in
+  several proteins, or twice in one, gives one row per occurrence with that occurrence's `protein`, `peptide`
+  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); the output is unchanged.
+
 ## 1.24.1 (2026-12-17)
 
 ### Changed
