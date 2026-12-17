@@ -242,7 +242,7 @@ test('characterize: species, digest, label reports and the Overview', { timeout:
       assert.match(check, /FASTag-\d+\.\d+\.\d+-taxonomy-k7\.tar\.gz/, check)
       const want = join(taxDir, 'tax_k7.taxdb').toLowerCase()
       assert.ok(check.toLowerCase().includes(want), `the check does not name ${want}: ${check}`)
-      const runBlocked = await s.exec("const b = document.querySelector('button[data-run]'); return !b || b.disabled")
+      const runBlocked = await s.exec("const b = document.querySelector('button[data-run]'); return !b || b.disabled || b.getAttribute('aria-disabled') === 'true'")
       assert.equal(runBlocked, true, 'Run is not blocked without the taxonomy index')
       copyFileSync(taxdb, join(taxDir, basename(taxdb)))
       await s.exec("window.dispatchEvent(new Event('focus'))")

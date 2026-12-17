@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -extension_ppm_stop (#151 follow-up): opt-in. The stop of -extension_da_stop for MS2 tagged at a ppm tolerance.
-# Without it (the default) every run is the run of 1.23 and earlier (score_identity_test, baseline_identity_test);
+# Without it (the default) every run is the run of 1.24 and earlier (score_identity_test, baseline_identity_test);
 # with it only -extension runs at a ppm tolerance change. The fixture's MS2 are ion trap: by analyzer they are
 # tagged at 0.5 Da (the flag must change nothing), with -uniform_tolerance at 20 ppm (the flag acts).
 #   extension_ppm_stop_cli_test.sh <FASTag> <Ecoli_MS2_small.mzML (ion-trap MS2)>

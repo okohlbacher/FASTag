@@ -14,7 +14,7 @@ import { parseReport } from '../digestReport'
 import { PARAM_BY_NAME, RENDERED } from '../paramLayout'
 import manifest from '../params.generated.json'
 import { installMockBridge } from '../testing/mockBridge'
-import { click, goTo, openGroup, pickSingle, renderApp, runButton } from '../testing/render'
+import { click, goTo, openGroup, pickSingle, renderApp, runButton, runHeld } from '../testing/render'
 import { applyAndCheck } from '../testing/lastUsed'
 import type { SpeciesReport } from '../types'
 import digestTsv from '../fixtures/digest.tsv?raw'
@@ -65,7 +65,7 @@ describe('docs: species precondition (README "FASTag refuses the run up front")'
     const c = await renderApp(mock)
     await applyAndCheck(mock.settings.lastUsed!) // D6: the offer, clicked; guards the form
     await pickSingle(mock, '/d/a.mzML')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     expect(c.querySelector('.controls')!.textContent).toMatch(/cannot reach the species index k = 7/)
   })
 })
@@ -189,7 +189,7 @@ describe('docs: code comments that promise the CLI will not reject a GUI value',
     })
     expect(f.getAttribute('aria-invalid')).toBe('true')
     await pickSingle(mock, '/d/a.mzML')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     await click(runButton())
     expect(mock.runCalls).toHaveLength(0)
   })

@@ -7,7 +7,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
 import type { RunRecord } from '../types'
-import { addBatch, click, goTo, pickSingle, renderApp, renderColdApp, runButton, chooseTask } from '../testing/render'
+import { addBatch, click, goTo, pickSingle, renderApp, renderColdApp, runButton, runHeld, chooseTask } from '../testing/render'
 import qcTsv from '../fixtures/cli-1.15/ecoli_ms2_small_0.3da.qc.tsv?raw'
 import ecoliProbe from '../fixtures/probe/ecoli_ms2_small.probe.jsonl?raw'
 import { inputCheckOf, probeTypeLine, profileLine, spectrumTypesOf, typesOfCheck } from './qcModel'
@@ -200,7 +200,7 @@ describe('#172: profile or centroided from the input check at run start (owner d
     mock.probeOutputs['/d/a.mzML'] = ecoliProbe.replace('"ms2_centroid":139,"ms2_profile":0', '"ms2_centroid":129,"ms2_profile":10')
     await pickSingle(mock, '/d/a.mzML')
     await waitFor(() => expect(mock.probeCalls.map((c) => c.input)).toEqual(['/d/a.mzML', '/d/a.mzML']))
-    await waitFor(() => expect((runButton() as HTMLButtonElement).disabled).toBe(false))
+    await waitFor(() => expect(runHeld()).toBe(false))
     await click(runButton())
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     expect((mock.runCalls[0] as unknown as { inputCheck?: { profile: number } }).inputCheck?.profile).toBe(10)

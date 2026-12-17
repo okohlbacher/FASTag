@@ -11,7 +11,7 @@ import { useKeys } from './shell/useKeys'
 import { useSession } from './setup/useSession'
 import SetupForm, { ownerOf } from './setup/SetupForm'
 import { besideInput, useRun } from './run/useRun'
-import RunBar, { NavBar, Preflight, type ActionNav } from './run/RunBar'
+import RunBar, { NavBar, Preflight, batchHoldOf, heldClick, runHoldOf, type ActionNav, type RunHold } from './run/RunBar'
 import PageHeader from './shell/PageHeader'
 import EmptyState from './shell/EmptyState'
 import LogDrawer from './run/LogDrawer'
@@ -24,7 +24,7 @@ import { useSpectrumSupport } from './spectrum/support'
 import FailureBanner from './results/FailureBanner'
 import { createViewStore, useView } from './app/viewStore'
 import { createExportJobs, ExportJobsContext } from './results/exportJobs'
-import { defaultOut, rebaseOutputs } from './app/paths'
+import { defaultOut, notSpectraInput, notSpectraNote, rebaseOutputs } from './app/paths'
 import { focusLater, focusLost } from './app/focus'
 import { useTheme, type Theme } from './app/theme'
 import TopBar from './shell/TopBar'
@@ -39,7 +39,8 @@ import { useFinish } from './shell/useFinish'
 import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/tasks'
 import PlanFooter from './setup/PlanFooter'
 import { INPUTS, aboutParams, inputParams, taskInputs, type Step } from './setup/inputs'
-import { usePathStatusPending } from './setup/usePathStatus'
+import { usePathStatus } from './setup/usePathStatus'
+import { deadClick } from './feedback/consoleRing'
 import { PARAM_BY_NAME, SECTION_OF, isInputPath, reportOn, sentColumn, withColumn } from './paramLayout'
 import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
@@ -58,10 +59,8 @@ import BatchChecks from './run/BatchChecks'
 // The tab a workflow's run lands on (doc/GUI-WORKFLOWS.md 3): its own view.
 // Generate tags and Species keep the Tags/Species rule of useRun.
 const LANDING_TAB: Partial<Record<TaskId, Tab>> = { 'run-qc': 'qc', 'mass-shift': 'recon', 'db-reduction': 'shortlist', triage: 'triage', characterize: 'overview' }
-// A .zip the picker let through that is not a timsTOF .d.zip.
-const notSpectraZip = (p: string): boolean => /\.zip$/i.test(p) && !/\.d\.zip$/i.test(p)
 // The checks of the settings and the install alone (inspector/checks.ts).
-const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|da-species|cz-species)/
+const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|da-species|cz-species|recon-decoys|recon-floor)/
 // Focus @p el, and again on the next frame when the closing search dialog
 // gave focus back to the page (its own focus restore can land after ours).
 function focusStays(el: HTMLElement): void {
@@ -181,7 +180,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     onStart: () => setView('results'),
     // A Mass-shift survey without a database wrote the tags only: no Mass shifts tab to land on.
     landing: (wf, params) => (wf === 'mass-shift' && params && !params['recon_out'] ? null : wf ? (LANDING_TAB[wf as TaskId] ?? null) : null),
-    workflow: () => taskRef.current ?? null
+    workflow: () => taskRef.current ?? null,
+    onRename: (o) => session.moveOut(o)
   })
   const { running, batchRunning, busy, jobs } = run
   // The queued inputs reach the session's checks (mzPeak refusals per file).
@@ -257,7 +257,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const latest = useRef({ run, remainingHeld, retryHeld, remainingFiles, failedFiles })
   latest.current = { run, remainingHeld, retryHeld, remainingFiles, failedFiles }
   const startBatch = (only?: Parameters<typeof run.runBatch>[0]): void => {
-    if (batchStarting.current) return
+    const what = only === 'failed' ? 'Retry failed' : 'Run (batch)'
+    if (batchStarting.current) return deadClick(what, 'the batch is starting: its files are being checked on disk.')
     batchStarting.current = true
     const files = only === 'failed' ? failedFiles : remainingFiles
     void batchChecks
@@ -265,7 +266,12 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       .then((changed) => {
         const l = latest.current
         const held = only === 'failed' ? l.retryHeld : l.remainingHeld
-        return changed || held || l.run.busy || l.run.rerunChecking ? undefined : l.run.runBatch(only)
+        // Never silently (D. Tabb, 2026-12-16): the bar says why, the log too.
+        const why = changed
+          ? 'a file changed since its check and is checked again; press Run again once that is done.'
+          : (held ?? (l.run.busy ? 'FASTag is running.' : l.run.rerunChecking ? 'A History Re-run is being checked; Run waits for it.' : null))
+        if (why) deadClick(what, why)
+        return why ? undefined : l.run.runBatch(only)
       })
       .finally(() => {
         batchStarting.current = false
@@ -465,9 +471,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   async function pickInput(): Promise<void> {
     if (running || batchRunning) return
     const p = await window.fastag.pickInput()
-    // The picker offers .zip for a timsTOF .d.zip; another archive is no input.
-    if (p && notSpectraZip(p)) {
-      setFolderNote({ text: `${p} is not a timsTOF .d.zip archive: FASTag reads only those of the .zip files.`, from: 'setup' })
+    // The picker offers .zip for a timsTOF .d.zip and .gz for a gzip-compressed
+    // mzML or MGF; another archive is not an input.
+    const no = p ? notSpectraInput(p) : null
+    if (no) {
+      setFolderNote({ text: no, from: 'setup' })
       return
     }
     setFolderNote(null)
@@ -480,10 +488,19 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     setFolderNote(null)
     try {
       const r = await run.addBatchFolder()
-      if (r && r.files === 0) setFolderNote({ text: `No spectra files (mzML, mzPeak, MGF, .raw, timsTOF .d) directly in ${r.dir}.`, from })
+      // Spectra compressed in a way FASTag does not read are named, as a
+      // dropped folder's are (drop.rs route).
+      const packed = r ? notSpectraNote(r.compressed) : null
+      const none = r && r.files === 0 ? `No spectra files (mzML, MGF, mzML.gz, mgf.gz, mzPeak, .raw, timsTOF .d) directly in ${r.dir}.` : null
+      if (none || packed) setFolderNote({ text: [none, packed].filter(Boolean).join(' '), from })
     } catch (e) {
       setFolderNote({ text: `Cannot read the folder: ${e instanceof Error ? e.message : String(e)}`, from })
     }
+  }
+  // Add files… for a batch: a picked file FASTag does not read is named.
+  async function addFiles(from: 'setup' | 'batch'): Promise<void> {
+    const no = await run.addBatchFiles()
+    setFolderNote(no ? { text: no, from } : null)
   }
   // The folder note's live region at @p from: always mounted, empty there
   // unless the note was asked from there.
@@ -590,8 +607,16 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // with it. An output named by its file (digest.tsv) goes beside -out.
   async function overviewAction(a: TileAction): Promise<void> {
     // Not over a value the CLI would refuse, a file not found or a check
-    // that holds Run: Run is disabled for them too (review round 1).
-    if (busy || run.rerunChecking || blocked || notFound.length > 0 || pathsPending || inspector.held) return
+    // that holds Run: Run is held for them too (review round 1). Never
+    // silently (D. Tabb, 2026-12-16; review of PR 384): the log says why,
+    // and Setup shows the reason, with the focus on it. While a run goes the
+    // actions are disabled, and the run status pill says why.
+    if (busy || run.rerunChecking || blocked || notFound.length > 0 || inspector.held) {
+      const hold = runHold ?? { text: 'A run is starting or going.', kind: 'busy' as const }
+      deadClick(a.label, hold.text)
+      showHold(hold)
+      return
+    }
     let set: Record<string, ParamValue>
     if (a.kind === 'add-fasta') {
       const p = await window.fastag.pickFile(FASTA_FORMATS)
@@ -608,6 +633,28 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     await run.runWith(over)
   }
 
+  // Setup at the step that clears what holds a run, with the focus on the
+  // line that says why, as a click on a held Run moves it (RunBar): an
+  // Overview action asked from Results.
+  function showHold(hold: RunHold): void {
+    if (hold.kind === 'busy' || hold.kind === 'done') return
+    setView('setup')
+    if (hold.kind === 'checks') {
+      session.setStep(2)
+      focusHeldCheck()
+      return
+    }
+    const first = Object.keys(session.invalid)[0] ?? refused.find((c) => c.params.length > 0)?.params[0]
+    const st = hold.kind === 'fix' && first ? stepOfParam(first, session.task ? (taskById(session.task) ?? null) : null, values) : hold.kind === 'out' ? 4 : null
+    session.setStep(st ?? (session.step >= 2 ? session.step : 2))
+    const at = { note: '#run-hold', fix: '#run-preflight', missing: '.runbar .still-missing, #run-hold', out: '#run-output-required' }[hold.kind]
+    focusLater(() => {
+      const el = document.querySelector<HTMLElement>(at)
+      if (el && !el.hasAttribute('tabindex')) el.tabIndex = -1
+      return el
+    })
+  }
+
   // Not behind a batch queue, nor in Batch mode with an empty queue: the
   // single-file controls are hidden there, so neither Run nor a shortcut
   // may start that hidden single-file setup.
@@ -620,15 +667,15 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // were never checked).
   // The jobs the next pass runs (round 5: a failed file Retry failed would
   // run is checked when it starts, never holding the others).
-  const pathStatus = usePathStatusPending([
+  // Not held while a refresh on focus is on its way (D. Tabb, 2026-12-16: a
+  // click on Run right after the window got the focus did nothing): a run
+  // looks for its files itself as it starts (useRun missingReads).
+  const notFound = usePathStatus([
     ...(batchMode || !input ? [] : [input]),
     ...(batchMode ? remainingFiles : []),
     ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values, batchMode ? (remainingFiles[0] ?? failedFiles[0] ?? jobs[0]?.input ?? '') : input)
   ])
-  const notFound = pathStatus.missing
-  // An answer still on its way (a refresh on focus) holds Run too.
-  const pathsPending = pathStatus.pending
-  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !run.rerunChecking && !batchMode && !blocked && !inspector.held && notFound.length === 0 && !pathsPending
+  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !run.rerunChecking && !batchMode && !blocked && !inspector.held && notFound.length === 0
   // A file not found is refused in the run bar too, with its field's step.
   // A FASTag program of another version (decision 19) too, with the
   // message that names both versions and the fix.
@@ -641,6 +688,34 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     ],
     [versionNote, session.refused, notFound]
   )
+  // Why Run does nothing now (RunBar, the Run shortcut, the menu, an
+  // Overview action), or null; the holds only App knows first.
+  const runHoldNote = run.rerunChecking
+    ? 'A History Re-run is being checked; Run waits for it.'
+    : !bin
+      ? 'Waiting for the FASTag program to answer…'
+      : !bin.ok && !bin.versionMismatch
+        ? `FASTag cannot start: ${bin.detail}`
+        : null
+  // The same for the batch's Run and its Retry failed.
+  const batchHoldIn = { running, batchRunning, holdNote: runHoldNote, binOk: !!bin?.ok, invalid: session.invalid, refused, remaining: run.remaining }
+  const queueHold = batchHoldOf({ ...batchHoldIn, held: remainingHeld })
+  const retryHold = batchHoldOf({ ...batchHoldIn, held: retryHeld }, 'failed')
+  const runHold = runHoldOf({
+    canRun,
+    running,
+    batchRunning,
+    holdNote: runHoldNote,
+    binOk: !!bin?.ok,
+    invalid: session.invalid,
+    refused,
+    batchMode,
+    input,
+    out,
+    inspectorHeld: inspector.held,
+    inspectorChecking: inspector.checking,
+    inspectorBlocks: inspector.blocks.length
+  })
 
   // The checks after a run, from its reports and FASTag's log lines.
   // The ion series of the run shown (its sent options: none is by), else the form's.
@@ -885,8 +960,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && !remainingHeld && notFound.length === 0 && !pathsPending && run.remaining > 0) startBatch()
+          if (!queueHold) startBatch()
+          else deadClick('Run (batch)', queueHold.text)
         } else if (canRun) void run.run()
+        else deadClick('Run', runHold?.text ?? 'Run is not ready yet.')
         break
       case 'cancel':
         requestCancel()
@@ -1007,8 +1084,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       onRun={run.run}
       onRunBatch={(only) => startBatch(only)}
       runSuffix={runSuffix}
-      batchHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : remainingHeld}
-      retryHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : retryHeld}
+      holdNote={runHoldNote}
+      batchHeld={busy ? null : remainingHeld}
+      retryHeld={busy ? null : retryHeld}
       batchInstrument={
         jobs.length > 0 && !busy && run.remaining > 0
           ? {
@@ -1048,10 +1126,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // the slot Run has elsewhere; filled on Outputs, the wizard's last step
   // (doc/GUI-SETUP-WIZARD.md 2.3). After a failed batch with nothing left,
   // Retry failed takes the slot.
-  const queueBase = batchRunning || running || run.rerunChecking || !bin?.ok || !!blocked || notFound.length > 0 || pathsPending
-  const queueDisabled = queueBase || !!remainingHeld
-  const retryDisabled = queueBase || !!retryHeld
-  // Why the queue's Run is disabled, said beside it (as in the run bar).
+  // Why the queue's Run does nothing, said beside it (as in the run bar):
+  // a refusal, the checks of its files, or what else holds it.
+  const footHold: RunHold | null = jobs.length === 0 ? null : run.remaining > 0 ? queueHold : run.failedJobs > 0 ? retryHold : null
   const queueBlocked = !busy && (Object.keys(session.invalid).length > 0 || refused.length > 0)
   const queueHeld = !busy && !queueBlocked && jobs.length > 0 ? (run.remaining > 0 ? remainingHeld : retryHeld) : null
   const queuePreflight = queueBlocked ? (
@@ -1060,41 +1137,41 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     <p className="warn" id="queue-preflight">
       {queueHeld}
     </p>
+  ) : footHold?.kind === 'note' ? (
+    <p className="hint" id="queue-preflight">
+      {footHold.text}
+    </p>
   ) : null
+  // Held, they take the click (aria-disabled): the log says why, and focus
+  // moves to the line that says it.
   const queueRun = (nav: ActionNav): JSX.Element | null => {
     const cls = nav.next ? 'secondary' : 'primary'
-    if (run.remaining > 0)
-      return (
-        <button
-          type="button"
-          className={cls}
-          disabled={queueDisabled}
-          aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
-          onClick={() => {
-            startBatch()
-            setView('batch')
-          }}
-        >
-          Run {run.remaining} {run.remaining === 1 ? 'file' : 'files'}
-          {runSuffix}
-        </button>
-      )
-    if (run.failedJobs > 0)
-      return (
-        <button
-          type="button"
-          className={cls}
-          disabled={retryDisabled}
-          aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
-          onClick={() => {
-            startBatch('failed')
-            setView('batch')
-          }}
-        >
-          Retry failed
-        </button>
-      )
-    return null
+    const only = run.remaining > 0 ? undefined : run.failedJobs > 0 ? ('failed' as const) : null
+    if (only === null) return null
+    const describe = queuePreflight && footHold ? 'queue-preflight' : undefined
+    return (
+      <button
+        type="button"
+        className={cls}
+        aria-disabled={footHold ? true : undefined}
+        title={footHold?.text}
+        aria-describedby={describe}
+        onClick={() => {
+          if (footHold) return heldClick(only ? 'Retry failed' : 'Run (batch)', footHold, describe ? '#queue-preflight' : null)
+          startBatch(only)
+          setView('batch')
+        }}
+      >
+        {only ? (
+          'Retry failed'
+        ) : (
+          <>
+            Run {run.remaining} {run.remaining === 1 ? 'file' : 'files'}
+            {runSuffix}
+          </>
+        )}
+      </button>
+    )
   }
 
   return (
@@ -1226,6 +1303,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                 }
                 onOpenBatch={() => setView('batch')}
                 onAddFolder={() => void addFolder('setup')}
+                onAddFiles={() => void addFiles('setup')}
                 folderNote={folderNoteAt('setup')}
                 addBatchRef={addBatchRef}
                 onOpenResults={openResults}
@@ -1303,7 +1381,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                   run.results?.input && run.results.input === input && run.shownRerunnable && jobs.length === 0 && bin?.ok && !sentColumn(shown?.params, 'res_conf')
                     ? {
                         run: () => void overviewAction({ kind: 'enable', label: 'Re-run to add Residue conf. (%)', values: { columns: withColumn(values['columns'], 'res_conf') } }),
-                        disabled: busy || !!blocked
+                        disabled: busy
                       }
                     : null
                 }
@@ -1312,7 +1390,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                   shown && overview && !overview.locked && bin?.ok
                     ? (() => {
                         const a = reconRerun(shown.params)
-                        return { label: a.label, run: () => void overviewAction(a), disabled: busy || !!blocked }
+                        return { label: a.label, run: () => void overviewAction(a), disabled: busy }
                       })()
                     : null
                 }
@@ -1321,7 +1399,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                   shown && overview && !overview.locked && bin?.ok
                     ? (() => {
                         const a = reconExtend(shown.params)
-                        return a ? { label: a.label, run: () => void overviewAction(a), disabled: busy || !!blocked } : null
+                        return a ? { label: a.label, run: () => void overviewAction(a), disabled: busy } : null
                       })()
                     : null
                 }
@@ -1384,7 +1462,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                           results={run.results}
                           logJob={logJob}
                           logOpen={logOpen}
-                          onAdd={run.addBatchFiles}
+                          onAdd={() => void addFiles('batch')}
                           onAddFolder={() => void addFolder('batch')}
                           outDir={run.outDir}
                           onChooseOutDir={() => void run.chooseOutDir()}
@@ -1440,7 +1518,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                       title="No batch yet"
                       actions={
                         <>
-                          <button type="button" className="secondary" ref={emptyBatchRef} onClick={run.addBatchFiles} disabled={busy}>
+                          <button type="button" className="secondary" ref={emptyBatchRef} onClick={() => void addFiles('batch')} disabled={busy}>
                             Add files for a batch…
                           </button>
                           <button type="button" className="secondary" onClick={() => void addFolder('batch')} disabled={busy}>

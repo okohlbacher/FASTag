@@ -4,7 +4,7 @@
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
-import { chooseTask, click, flush, pickSingle, renderColdApp, runButton, showStep } from '../testing/render'
+import { chooseTask, click, flush, pickSingle, renderColdApp, runButton, runHeld, showStep } from '../testing/render'
 import { PRODUCT_OF, isOn, neededBy, renameSearchConfig, setProduct } from './products'
 import { startValues } from './tasks'
 
@@ -15,9 +15,9 @@ describe('Batch mode', () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
     await pickSingle(mock, '/d/run01.mzML')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runHeld()).toBe(false)
     await click(screen.getByRole('radio', { name: 'Batch' }))
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(runHeld()).toBe(true)
     const bar = document.querySelector('.view-setup .runbar')!
     expect(bar.textContent).toContain('no files yet')
     // What is missing is said once, for the batch, not for the single file.

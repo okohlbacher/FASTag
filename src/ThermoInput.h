@@ -61,6 +61,15 @@ namespace FASTag::Thermo
   bool isThermoPath(const std::string& path);
 
   /**
+    @brief Why @p path is not a Thermo .raw file, by its first 18 bytes alone: a
+    directory (a Waters .raw run), or no Thermo RAW header (01 A1 and
+    "Finnigan" in UTF-16LE). Empty when the header is there; that does not
+    say the file is complete (the reader finds that out). For -probe_input
+    (1.24); the run lets the reader decide.
+  */
+  std::string layoutError(const std::string& path);
+
+  /**
     @brief The text RawFileReader's distribution licence (section 3.2) requires in
     the About text of software that includes it, verbatim.
   */
@@ -107,6 +116,20 @@ namespace FASTag::Thermo
     the MS level only (no scan header is read for them).
   */
   OpenMS::MSSpectrum ms2Metadata(OpenMS::IMSExperimentRandomAccess& reader, OpenMS::Size index);
+
+  /**
+    @brief Why this build cannot start the Thermo reader, as the message to print
+    ("this build cannot read Thermo .raw files: ..."), or empty when it can as far
+    as the files show: the bridge's managed files (ThermoWrapperManaged.dll and
+    its runtimeconfig.json) where OpenMS and the bridge look for them, and a
+    .NET 8 (or newer) runtime (hostfxr and Microsoft.NETCore.App) where the
+    bridge looks for one: hostfxr in DOTNET_ROOT, else where the .NET host
+    looks (DOTNET_ROOT_<ARCH>, else DOTNET_ROOT, else the install locations);
+    the runtime in DOTNET_ROOT when that is a directory, else beside hostfxr.
+    Starts nothing. Empty in a build without Thermo support (supported() says that).
+    Call after useBundledRuntime().
+  */
+  std::string readerMissing();
 
   /**
     @brief A one-line hint for a failed open(): the .NET runtime and managed-file

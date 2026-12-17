@@ -104,7 +104,7 @@ describe('critic: CLI up-front refusals the form never anticipates', () => {
     expect(inertBecause('entrapment_fasta', v)).toBeNull()
     expect(inertBecause('species_out', v)).toBeNull()
     expect(conflicts(v).map((c) => c.params[0])).toContain('entrapment_fasta')
-    expect((runBtn() as HTMLButtonElement).disabled).toBe(true)
+    expect(runBtn().getAttribute('aria-disabled') === 'true').toBe(true)
     expect(screen.getByText(/entrapment_fasta cannot be combined with the species report/)).toBeDefined()
     await act(async () => {
       fireEvent.click(runBtn())
@@ -116,7 +116,7 @@ describe('critic: CLI up-front refusals the form never anticipates', () => {
     const mock = await renderWith({ fasta: '/d/t.fasta', entrapment_fasta: '/d/e.fasta', tag_lengths: ['5', '6'] })
     expect(inertBecause('entrapment_fasta', { fasta: '/d/t.fasta', tag_lengths: ['5', '6'] })).toBeNull()
     expect(conflicts({ fasta: '/d/t.fasta', entrapment_fasta: '/d/e.fasta', tag_lengths: ['5', '6'] })).not.toHaveLength(0)
-    expect((runBtn() as HTMLButtonElement).disabled).toBe(true)
+    expect(runBtn().getAttribute('aria-disabled') === 'true').toBe(true)
     await act(async () => {
       fireEvent.click(runBtn())
     })
@@ -127,7 +127,7 @@ describe('critic: CLI up-front refusals the form never anticipates', () => {
     const mock = await renderWith({ recon_out: '/d/a.recon.tsv' })
     expect(inertBecause('recon_out', { recon_out: '/d/a.recon.tsv' })).toBeNull()
     expect(conflicts({ recon_out: '/d/a.recon.tsv' })).not.toHaveLength(0)
-    expect((runBtn() as HTMLButtonElement).disabled).toBe(true)
+    expect(runBtn().getAttribute('aria-disabled') === 'true').toBe(true)
     expect(screen.getByText('The placements need a protein database: choose one in Inputs.')).toBeDefined()
     await act(async () => {
       fireEvent.click(runBtn())
