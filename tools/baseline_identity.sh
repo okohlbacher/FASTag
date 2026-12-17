@@ -43,10 +43,11 @@
 #   - the set of files written;
 #   - every file, canonicalised, with cmp (the first differing lines are shown);
 #     two changes are accepted and reported as PREFIX: a -qc_out report
-#     (qc.tsv) of qc_version 3 or 4 against 4 or 5, when the baseline's rows
+#     (qc.tsv) of qc_version 3, 4 or 5 against 4, 5 or 6, when the baseline's rows
 #     with the version raised are a byte prefix of the candidate's and the
 #     rest are the rows the later versions append (6 ion-current rows in 4,
-#     7 run-level rows in 5; qc_up); and -label_out (label.tsv)
+#     7 run-level rows in 5, tag_end_kr_share in 6; qc_up; the optional PSM
+#     estimate rows stay last, byte for byte); and -label_out (label.tsv)
 #     may end in the label_call rows FASTag 1.12 appends (#3a), when the
 #     baseline's file is a byte prefix of the candidate's and every added
 #     line is a label_call row;
@@ -177,33 +178,57 @@ label_prefix() {
   tail -c +"$((nb + 1))" "$2" | awk -F'\t' '$1 != "label_call" { bad = 1 } END { if (bad || NR == 0) exit 1; print NR }'
 }
 
-# qc_up BASE CAND: a -qc_out report of an older qc_version (BASE: 3 or 4)
-# against a newer one (CAND: 4 or 5): BASE with its qc_version row raised to
+# qc_up BASE CAND: a -qc_out report of an older qc_version (BASE: 3, 4 or 5)
+# against a newer one (CAND: 4, 5 or 6): BASE with its qc_version row raised to
 # CAND's is a byte prefix of CAND, and the further lines of CAND are the rows
 # each later version appends (src/RunQC.h), five fields each, in that order:
-# 4 the ion current, 5 the run-level times and rates. Prints their number.
+# 4 the ion current, 5 the run-level times and rates, 6 tag_end_kr_share.
+# The optional PSM estimate rows (-qc_psm_calibration) end a report, after the
+# version rows: when BASE has them, the prefix is BASE up to them, and CAND
+# must end in the same rows, byte for byte, after the new ones. When only CAND
+# has them (a BASE before 1.18), they may follow the new rows.
+# Prints the number of new rows, BASE's and CAND's version.
 QC4_KEYS="tic_area_ms1 tic_area_ms2 tic_area base_peak_intensity_max half_tic_median_ms1 half_tic_median_ms2"
 QC5_KEYS="run_duration ms2_rate empty_ms2 peak_density_median_ms2 injection_time_median_ms1 injection_time_median_ms2 cycle_time_median_ms1"
+QC6_KEYS="tag_end_kr_share"
 # The PSM estimate's optional rows (1.18; -qc_psm_calibration since 1.21), allowed after the version rows when
 # the candidate wrote them.
 PSM_KEYS="psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated"
 # A v2 calibration table (wave 2026-12-02) adds these five after them.
 PSM2_KEYS="psm_estimate_model psm_estimate_sparse_ms2 psm_estimate_qc psm_estimate_qc_reasons psm_estimate_unflagged"
 qc_up() {
-  local up="$1.up" nb vb vc keys=""
+  local up="$1.up" nb nh nk vb vc keys=""
   vb=$(awk -F'\t' '$1 == "qc" && $2 == "qc_version" { print $3; exit }' "$1")
   vc=$(awk -F'\t' '$1 == "qc" && $2 == "qc_version" { print $3; exit }' "$2")
   case "$vb>$vc" in
     "3>4") keys="$QC4_KEYS" ;;
     "3>5") keys="$QC4_KEYS $QC5_KEYS" ;;
     "4>5") keys="$QC5_KEYS" ;;
+    "3>6") keys="$QC4_KEYS $QC5_KEYS $QC6_KEYS" ;;
+    "4>6") keys="$QC5_KEYS $QC6_KEYS" ;;
+    "5>6") keys="$QC6_KEYS" ;;
     *) return 1 ;;
   esac
   awk -F'\t' -v vb="$vb" -v vc="$vc" 'BEGIN { OFS = "\t" }
     $1 == "qc" && $2 == "qc_version" && $3 == vb { $3 = vc; sub("format " vb "\\.", "format " vc ".", $5); v = 1 }
     { print } END { exit !v }' "$1" > "$up" || return 1
-  nb=$(wc -c < "$up" | tr -d ' ')
-  head -c "$nb" "$2" | cmp -s - "$up" || return 1
+  # BASE's version rows (up to its first PSM estimate row) and its PSM estimate rows (from there to the end).
+  nh=$(awk -F'\t' '$1 == "qc" && $2 ~ /^psm_estimate/ { print NR - 1; f = 1; exit } END { if (!f) print NR }' "$up")
+  head -n "$nh" "$up" > "$up.head"
+  tail -n +"$((nh + 1))" "$up" > "$up.tail"
+  nb=$(wc -c < "$up.head" | tr -d ' ')
+  head -c "$nb" "$2" | cmp -s - "$up.head" || return 1
+  if [ -s "$up.tail" ]; then
+    # CAND: the new rows, then BASE's PSM estimate rows unchanged.
+    nk=$(echo $keys | wc -w | tr -d ' ')
+    tail -c +"$((nb + 1))" "$2" | head -n "$nk" | awk -F'\t' -v keys="$keys" '
+      BEGIN { n = split(keys, k, " ") }
+      { sub(/\r$/, ""); if (NF != 5 || $1 != "qc" || $2 != k[NR]) bad = 1 }
+      END { exit (bad || NR != n) }' || return 1
+    tail -c +"$((nb + 1))" "$2" | tail -n +"$((nk + 1))" | cmp -s - "$up.tail" || return 1
+    echo "$nk $vb $vc"
+    return 0
+  fi
   tail -c +"$((nb + 1))" "$2" | awk -F'\t' -v keys="$keys" -v psm="$PSM_KEYS" -v psm2="$PSM2_KEYS" -v vb="$vb" -v vc="$vc" '
     BEGIN { n = split(keys, k, " "); m = split(psm, p, " "); for (j = 1; j <= m; ++j) k[n + j] = p[j]
             m2 = split(psm2, p2, " "); for (j = 1; j <= m2; ++j) k[n + m + j] = p2[j] }

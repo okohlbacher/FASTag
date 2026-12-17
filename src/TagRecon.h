@@ -79,8 +79,9 @@ namespace FASTag
     /// observed unshifted ion. 0 under the other models.
     int         loc_excluded = 0;
     /// Text positions of the placement's window [win_start, win_end), for a
-    /// localization after the fact (TagReconciler::localize).
-    uint32_t    win_start = 0, win_end = 0;
+    /// localization after the fact (TagReconciler::localize). 64-bit: a
+    /// database above 4 GiB of text has positions past 2^32.
+    uint64_t    win_start = 0, win_end = 0;
     /// Neutral monoisotopic mass of the database peptide, fixed mods included.
     double      pep_mass = 0.0;
     /// The peptide starts its protein (position 0, or 1 after an initiator

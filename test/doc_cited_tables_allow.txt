@@ -20,3 +20,11 @@ acceptance/1.17/silac-v4/prereg/pride_silac_candidates.tsv	acceptance/1.17/silac
 acceptance/1.17/silac-v4/prereg/screen-v4.tsv	acceptance/1.17/silac-v4/PREREG-silac-v4.md	not committed; sha256 in acceptance/1.17/silac-v4/FREEZE-SHA256.txt
 acceptance/1.19/silac-v5/prereg/pride_silac_candidates.tsv	acceptance/1.19/silac-v5/PREREG-silac-v5.md	not committed; sha256 in acceptance/1.19/silac-v5/FREEZE-SHA256.txt
 acceptance/1.19/silac-v5/prereg/screen-v5.tsv	acceptance/1.19/silac-v5/PREREG-silac-v5.md	not committed; sha256 in acceptance/1.19/silac-v5/FREEZE-SHA256.txt
+
+# Written by a preregistration's freeze checklist (section 8), which adds them with git add -f.
+acceptance/1.22/extension-*-stop/exclusions-mirror.tsv	acceptance/1.22/PREREG-extension-*-stop.md	written at the freeze (section 8, exclusion scan) and added there with git add -f
+acceptance/1.22/extension-*-stop/exclusions-report.tsv	acceptance/1.22/PREREG-extension-*-stop.md	written at the freeze (section 8, exclusion scan) and added there with git add -f
+acceptance/1.22/extension-*-stop/exclusions.tsv	acceptance/1.22/PREREG-extension-*-stop.md	written at the freeze (section 8, exclusion scan) and added there with git add -f
+acceptance/1.22/extension-*-stop/studies.tsv	acceptance/1.22/PREREG-extension-*-stop.md	written at the freeze (section 8, by hand) and added there with git add -f
+acceptance/1.22/extension-*-stop/eligibility.tsv	acceptance/1.22/PREREG-extension-*-stop.md	written at the freeze (section 8, eligibility.py) and added there with git add -f
+acceptance/1.22/extension-*-stop/drawn.tsv	acceptance/1.22/PREREG-extension-*-stop.md	written at the freeze (section 8, draw.py) and added there with git add -f
