@@ -242,7 +242,8 @@ deletes the app data. Installing in one scope removes an install of FASTag in
 the other scope first, so an upgrade of a 1.13.x per-user install to all users
 leaves one copy and one Apps entry (a standard user cannot remove an
 all-users install and is told so). Uninstall also keeps the install folder's
-registry entry (`Software\openms\FASTag`), which the next install reuses. For
+registry entry (`Software\OpenMS\FASTag`; registry names ignore case, so it is
+the `Software\openms\FASTag` of earlier versions), which the next install reuses. For
 AppLocker or WDAC rules, the all-users install is the one under `%ProgramFiles%`.
 
 **macOS 13.4 or later.** macOS ships as a disk image only, signed with a

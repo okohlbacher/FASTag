@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Windows: the installer names OpenMS as publisher.** Settings > Apps showed "openms": with no publisher set, Tauri
+  takes the second part of the identifier `de.openms.fastag`. `bundle.publisher` is now "OpenMS". The installer also
+  keeps the install folder and the installer language under `Software\<publisher>\FASTag` (HKCU or HKLM); registry
+  names ignore case, so an upgrade from 1.24.x or earlier reads the same key and keeps the install folder. The Apps
+  entry (`...\Uninstall\FASTag`) and the app data folders do not depend on the publisher.
+
 ## 1.24.1 (2026-12-17)
 
 ### Changed

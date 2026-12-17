@@ -53,6 +53,7 @@
     "active": true,
     "targets": "all",
     "category": "Education",
+    "publisher": "OpenMS",
     "resources": ["resources/fastag"],
     "licenseFile": "installer-license.txt",
     "icon": [
