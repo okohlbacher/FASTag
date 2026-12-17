@@ -2196,9 +2196,10 @@ PXD000001 Thermo `.raw` (vendor centroids, whole spectra) 2.46 and 3.43 s at
 one thread. A run without `-qc_out` reads
 and writes exactly what it did before. With `-subsample` every count covers
 the spectra read (`spectra_read`, `subsampled`). It cannot be combined with
-`-stream`. `qc_version` (now 5) changes when a key, its meaning or its order
+`-stream`. `qc_version` (now 6) changes when a key, its meaning or its order
 changes; 4 added the ion current rows at the end, 5 the run-level rows after
-them.
+them, 6 `tag_end_kr_share` after those. The optional PSM estimate rows, when
+written, come last.
 
 - **Instrument and acquisition**, from the input's run metadata, for
   large-scale QC across runs. `instrument_model`: the PSI-MS model name
@@ -2356,8 +2357,22 @@ them.
   with `-subsample` the run-wide ones (duration, rate, empty MS2, cycle
   time) are `n/a`, the medians cover the spectra read.
 
-- **PSM estimate** (only with `-qc_psm_calibration <your lab's table>`; appended after the
-  run-level rows; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
+- **Tag-end K/R share** (qc_version 6; in the TSV only: PSI-MS has no term
+  for it, so an `.mzQC` report does not hold it). `tag_end_kr_share`: of the
+  tag ends that match a residue (ungapped tags with E <= 1 that stop one
+  residue before the peptide's C-terminus), the share that are K or R,
+  labelled K and Arg10 included: `share.kr` of `-digest_out`, with four
+  decimals like the other shares (n = those ends). It is a
+  tag-based cleavage specificity: about 0.11 when the ends fall on random
+  residues, higher after a K/R-specific digest (0.89-0.97 on 22 tryptic
+  PXD000561 runs). It is `n/a` with a Da fragment tolerance and when most
+  tags come from MS2 tagged at a Da tolerance (ion-trap MS2 are, unless
+  `-uniform_tolerance` is given), where the 0.008 Da residue windows do not
+  hold. It is not an identification metric and was not tested against
+  identification rates.
+
+- **PSM estimate** (only with `-qc_psm_calibration <your lab's table>`; appended at the end, after
+  `tag_end_kr_share`; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
   identify (1 % PSM FDR), estimated from the tag yield as
   `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
   MS2 read and n_tagged = those with a tag at E <= 0.01 (`ms2_tagged_e001`).

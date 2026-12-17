@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Added
+
+- **Run QC qc_version 6: the tag-end K/R share in the TSV** (`-qc_out <name>.tsv`). The QC report gains a row:
+  after the run-level rows comes `tag_end_kr_share`, which needs no database: the share of the
+  tag ends matching a residue that are K or R (the `-digest_out` `share.kr` of the same run, with four decimals like
+  the other shares; n = those ends), a tag-based cleavage specificity: 0.89-0.97 on 22 tryptic PXD000561 runs, about
+  0.11 for ends at random residues; `n/a` on a Da fragment tolerance and when most tags come from MS2 tagged at a Da
+  tolerance (ion trap). The optional PSM estimate rows (`-qc_psm_calibration`) still come last, after it. No PSI-MS
+  term exists for the row, so the mzQC file holds the same metrics as before; its description names qc_version 6
+  and the new TSV-only row. The row is not an identification metric and was not tested against identification
+  rates. The earlier rows, the tags and every other output are unchanged; the GUI lists the row under Run QC, All
+  values, Tags. The identity gate (`tools/baseline_identity.sh`) accepts a qc_version 5 report against a 6 one with
+  or without the PSM estimate rows.
+
 ### Changed
 
 - **-out_spectra and a non-ASCII userParam name: a hint.** Since 1.22.0 (OpenMS/OpenMS#11046), a run with

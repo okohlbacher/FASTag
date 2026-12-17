@@ -4344,6 +4344,16 @@
    ]
   },
   {
+   "id": "CLI-OUT-45",
+   "title": "-qc_out qc_version 6 tag_end_kr_share (TSV only, no PSI-MS term) [= -digest_out share.kr with four decimals, n = its n; n/a on a Da tolerance and when most tags are Da-tagged; after cycle_time_median_ms1, before the optional PSM estimate rows; thread independent; the earlier rows unchanged]",
+   "tests": [
+    "ctest:run_qc_test",
+    "ctest:run_qc_cli_test",
+    "ctest:mzqc_test",
+    "ctest:qc_up_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [
