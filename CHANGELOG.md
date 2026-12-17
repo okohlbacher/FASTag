@@ -23,6 +23,14 @@
   Streamed archives (up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) are unchanged. The tags and every
   other output are byte-identical; the `FASTAG_TIMING` teardown line no longer includes the reader.
 
+### Fixed
+
+- **GUI on Linux: Undo and Redo in text fields.** Ctrl+Z and Ctrl+Shift+Z did nothing in the text fields of the
+  Linux app, because WebKitGTK binds no key to undo and redo. They now undo and redo in a text field, and the Linux
+  Edit menu has Undo and Redo, as on macOS; they run WebKitGTK's own undo and redo. The Edit items show their
+  shortcuts but take no key from the window, so the Feedback mark-up editor keeps Ctrl+Z for its shapes and the
+  Results table keeps Ctrl+C for the row. macOS and Windows are unchanged.
+
 ### Documentation
 
 - **`-recon_out`: `protein` and `pep_start` described as written.** `protein` is the database entry's identifier,
