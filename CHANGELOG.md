@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- **mzPeak input read by index: the reader is kept to the end of the process.** It is no longer destroyed when the
+  run is done (its metadata map, the reader of every thread and the decoded row groups, freed block by block on one
+  thread after every output was written); the process ends right after the run and the system takes its memory back.
+  Streamed archives (up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) are unchanged. The tags and every
+  other output are byte-identical; the `FASTAG_TIMING` teardown line no longer includes the reader.
+
 ### Documentation
 
 - **`-recon_out`: `protein` and `pep_start` described as written.** `protein` is the database entry's identifier,
