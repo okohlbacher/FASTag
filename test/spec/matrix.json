@@ -3886,7 +3886,7 @@
   },
   {
    "id": "CLI-IN-06",
-   "title": "Bruker .d.zip",
+   "title": "Bruker .d.zip [the tags of the .d; a stored archive whose text names diaTracer is not read as an mzML header: DDA, not pseudo-DDA]",
    "tests": [
     "case:^cli\\.in\\.bruker-dzip",
     "ctest:bruker_cli_test"
@@ -4682,6 +4682,13 @@
    "title": "Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged",
    "tests": [
     "ctest:mzpeak_passes_test"
+   ]
+  },
+  {
+   "id": "CLI-E-15",
+   "title": "mzML with a non-ASCII userParam name, which OpenMS refuses since OpenMS/OpenMS#11046: tagged without -out_spectra (the tags of the same file with ASCII names); with -out_spectra exit 3, OpenMS's message on the Error: Unable to read file ( line, then the hint to run again without -out_spectra, no output; another ParseError, and this one for a file FASTag's reader turns down, without the hint",
+   "tests": [
+    "ctest:nonascii_userparam_cli_test"
    ]
   },
   {

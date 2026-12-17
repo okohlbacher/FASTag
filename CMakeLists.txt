@@ -716,6 +716,13 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
                    ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(cli_review_fixes_test PROPERTIES SKIP_RETURN_CODE 77)
+  # An mzML with a non-ASCII userParam name, which OpenMS refuses since
+  # OpenMS/OpenMS#11046: tagged without -out_spectra; with it, exit 3 and the
+  # hint to run again without it (other ParseErrors unchanged).
+  add_test(NAME nonascii_userparam_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/nonascii_userparam_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/nonascii_userparam.mzML)
+  set_tests_properties(nonascii_userparam_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # 1.16.6: atomic outputs (src/OutputGuard.h): earlier outputs survive a
   # failed run, a failed commit and SIGTERM/SIGINT; no temporary file left;
   # the written configuration names the final -fasta_out.

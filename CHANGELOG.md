@@ -4,6 +4,19 @@
 
 ### Changed
 
+- **-out_spectra and a non-ASCII userParam name: a hint.** Since 1.22.0 (OpenMS/OpenMS#11046), a run with
+  `-out_spectra` stops with exit code 3 on an mzML (or, read since 1.24.0, an `.mzML.gz`) in which a userParam name
+  holds a non-ASCII character (`Column temperature (°C)`, say): it reads the input through OpenMS, which refuses such
+  a file. OpenMS's message on the `Error: Unable to read file (...)` line is unchanged; a second line now says to run
+  FASTag again without `-out_spectra` (FASTag's own mzML reader accepts such names) or, to write the spectra as well,
+  to replace those characters first. The exit code (3) and the outputs (none) are as before. Unlike before, stdout
+  now ends with TOPPBase's `FASTag took ...` timing line, as it does after FASTag's other handled read errors (a `.d`
+  without analysis.tdf, say). Every other read error is reported exactly as before (stdout, stderr and exit code),
+  and so is this one where the advice would not help (a file FASTag's own reader turns down, e.g. a truncated one).
+  OpenMS keeps the rule (OpenMS/OpenMS#11073, closed 2026-12-09). Tested by `nonascii_userparam_cli_test` on a new
+  6-spectrum fixture; `bruker_cli_test` now also checks that a stored `.d.zip` whose text names diaTracer is still
+  called DDA (its bytes are not read as an mzML header, #322).
+
 - **mzPeak input read by index: the reader is kept to the end of the process.** It is no longer destroyed when the
   run is done (its metadata map, the reader of every thread and the decoded row groups, freed block by block on one
   thread after every output was written); the process ends right after the run and the system takes its memory back.
