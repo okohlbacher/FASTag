@@ -31,7 +31,9 @@
 #     release-finish.yml (gui-matrix's workflow_run) and post-release.yml
 #     (build's workflow_run): GitHub-hosted, scripts only from the default
 #     branch, no event value inside run, the PAT only in release-finish's job
-#     apply (doc/CI.md "Release finish and post-release"); and
+#     apply and in post-release's one job (Environment release), whose only
+#     other secret is the optional SWH_TOKEN, in its Software Heritage step
+#     alone (doc/CI.md "Release finish and post-release"); and
 #     release-notify.yml (workflow_run: job comment for dispatches on
 #     release/*, no checkout, PR comments only; job tag-run for red v* push
 #     runs of ci.yml and windows.yml, the default branch's scripts, comments,
@@ -236,8 +238,17 @@ for name in sorted(os.listdir(wfdir)):
                 else:
                     check("secrets." not in jt, "%s: job %s names no secret (only apply sees RELEASE_TOKEN)" % (name, jn))
             else:
-                check(j.get("environment") == "release" and "secrets.RELEASE_TOKEN" in jt and jt.count("secrets.") == 1,
-                      "%s: job %s names RELEASE_TOKEN only, in Environment release" % (name, jn))
+                # The PAT once and, besides it, only the optional SWH bearer
+                # token (low privilege: Software Heritage's rate limit), and
+                # that only in the env of the step that asks Software Heritage.
+                named = re.findall(r"secrets\.(\w*)", jt)
+                check(j.get("environment") == "release" and named.count("RELEASE_TOKEN") == 1
+                      and set(named) <= {"RELEASE_TOKEN", "SWH_TOKEN"} and named.count("SWH_TOKEN") <= 1,
+                      "%s: job %s names RELEASE_TOKEN and, besides it, at most SWH_TOKEN, in Environment release" % (name, jn))
+                sw = [st for st in j.get("steps") or [] if "secrets.SWH_TOKEN" in json.dumps(st)]
+                check(len(sw) == named.count("SWH_TOKEN") and all(st.get("env") == {"SWH_TOKEN": "${{ secrets.SWH_TOKEN }}"}
+                      and (st.get("run") or "").strip() == 'bash .github/scripts/post-release.sh swh "$TAG"' for st in sw),
+                      "%s: job %s gives SWH_TOKEN only to its Software Heritage step (post-release.sh swh)" % (name, jn))
         continue
     check(not events & {"pull_request_target", "workflow_run", "issue_comment"},
           "%s: no pull_request_target / workflow_run / issue_comment trigger" % name)

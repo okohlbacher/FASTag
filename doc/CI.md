@@ -1378,7 +1378,7 @@ Two workflows take a release from green candidates to a verified release without
    refused, not the URL or the save. Last save from CI: 2026-12-14 (1.23.0). SWH's own GitHub webhook
    (`https://archive.softwareheritage.org/api/1/origin/save/webhook/github/`, content type application/json,
    push events; at most one save per hour) asks for a save from GitHub's servers instead, with no runner involved;
-   its saves count for the 7-day rule here.
+   its saves count for the 7-day rule here. Only this step's env holds `SWH_TOKEN` (`studio_runner_test.sh`).
 4. **Report**: a comment on the release PR (mentioning the owner on failure) and the job summary. Tap or website
    failed or did not finish: the job fails. The laptop's `brew upgrade` is not part of it.
 
@@ -1443,7 +1443,10 @@ token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (do
 that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads; the
 relay's step as written in release-label-relay.yml: which dispatch each branch name starts), `release_commit_test.sh`
 (version-bump commit or not; every skip path asks it, every merge gate re-checks it with the base's copy) and `studio_runner_test.sh` (no `pull_request_target` anywhere; both label hops' and
-the tag-run job's exact triggers, conditions, steps and permissions).
+the tag-run job's exact triggers, conditions, steps and permissions; the secrets each release workflow may name:
+none in either label hop or in release-notify.yml, `RELEASE_TOKEN` only in release-finish's job apply, and in
+post-release's one job, in Environment `release`, `RELEASE_TOKEN` once and besides it only the optional, low-privilege
+`SWH_TOKEN`, in the env of the Software Heritage step alone).
 
 # CI: One conda solve per run
 
