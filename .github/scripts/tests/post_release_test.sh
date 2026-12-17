@@ -24,23 +24,32 @@ case " $* " in
 esac
 exec "$(dirname "$0")/stub-gh" "$@"
 SH
-# curl: the live page is $F/live.html; SWH's list $F/swh-list.json (absent: fails),
-# a POST answers $F/swh-post.code (default 200); release lookups 404.
+# curl: the live page is $F/live.html; SWH's list $F/swh-list.json with HTTP
+# $F/swh-list.code (default 200; no list file: no connection), a POST answers
+# $F/swh-post.code (default 200) with $F/swh-post.body; release lookups 404.
+# Each SWH call's headers (-H, a header file's lines for -H @file) go to
+# $F/headers, one "== URL" line first.
 cat > "$W/bin/fakecurl" <<'SH'
 #!/usr/bin/env bash
 F=${GH_FIXTURES:?}
 echo "$*" >> "$F/curls"
-o=""; w=""; post=0; url=""
-while [ $# -gt 0 ]; do case "$1" in -o) o=$2; shift 2;; -w) w=$2; shift 2;; -X) [ "$2" = POST ] && post=1; shift 2;; --max-time) shift 2;; -*) shift;; *) url=$1; shift;; esac; done
+o=""; w=""; post=0; url=""; hs=()
+while [ $# -gt 0 ]; do case "$1" in -o) o=$2; shift 2;; -w) w=$2; shift 2;; -H) hs+=("$2"); shift 2;; -X) [ "$2" = POST ] && post=1; shift 2;; --max-time) shift 2;; -*) shift;; *) url=$1; shift;; esac; done
 emit() { if [ -n "$o" ]; then cat > "$o"; else cat; fi; }
+case "$url" in *softwareheritage.org/*)
+  echo "== $url" >> "$F/headers"
+  for h in ${hs[@]+"${hs[@]}"}; do case "$h" in @*) cat "${h#@}" >> "$F/headers";; *) echo "$h" >> "$F/headers";; esac; done;;
+esac
 case "$url" in
   *github.io*) [ -f "$F/live.html" ] || exit 22; emit < "$F/live.html";;
   */release/*) echo -n | emit; [ -n "$w" ] && printf 404;;
   */origin/save/*)
     if [ $post = 1 ]; then echo POST >> "$F/swh-posts"; c=$(cat "$F/swh-post.code" 2>/dev/null || echo 200)
-      [ "$c" = 200 ] && echo '{"save_request_status": "accepted", "save_task_status": "pending"}' | emit || echo -n | emit
+      if [ "$c" = 200 ]; then echo '{"save_request_status": "accepted", "save_task_status": "pending"}' | emit
+      else cat "$F/swh-post.body" 2>/dev/null | emit; fi
       printf %s "$c"
-    else [ -f "$F/swh-list.json" ] || { echo "curl: (22) 503" >&2; exit 22; }; emit < "$F/swh-list.json"; fi;;
+    else [ -f "$F/swh-list.json" ] || { echo "curl: (7) Failed to connect" >&2; [ -n "$w" ] && printf 000; exit 7; }
+      emit < "$F/swh-list.json"; if [ -n "$w" ]; then cat "$F/swh-list.code" 2>/dev/null || printf 200; fi; fi;;
 esac
 exit 0
 SH
@@ -164,6 +173,25 @@ fixtures; echo 400 > "$F/swh-post.code"; run swh; rc=$?; chk swh skip "HTTP 400:
 fixtures; rm "$F/swh-list.json"; run swh; chk swh skip "list unreadable: no blind POST"; [ ! -e "$F/swh-posts" ] && ok "swh: no POST without the list" || bad "swh: blind post"
 fixtures; echo '[]' > "$F/swh-list.json"; run swh; chk swh ok "never saved: save requested"
 grep -q 'does not resolve yet' "$F/res/swh" && ok "swh: says whether swh:1:rel resolves" || bad "swh: resolve note" "$F/res/swh"
+# Since 2026-12-15 SWH answers GitHub-hosted runners 403 on every read: the code and the body's first words are
+# reported, nothing is posted, the job does not fail.
+fixtures; echo 403 > "$F/swh-list.code"
+printf '<!DOCTYPE html>\n<html><head><title>403 Forbidden access</title><style>p{x:1}</style></head>\n<body><h1>Error 403 Forbidden access</h1></body></html>\n' > "$F/swh-list.json"
+run swh; rc=$?; chk swh skip "the list answers HTTP 403: skip"; [ ! -e "$F/swh-posts" ] && [ $rc = 0 ] && ok "swh: no POST and exit 0 on a 403" || bad "swh: 403 posted or failed"
+grep -q 'HTTP 403: 403 Forbidden access Error 403 Forbidden access)' "$F/res/swh" && grep -q 'SWH refuses this runner' "$F/res/swh" && ! grep -q '[<>{]' "$F/res/swh" \
+  && ok "swh: a 403 names its code and the body's words, without markup" || bad "swh: 403 text" "$F/res/swh"
+fixtures; rm "$F/swh-list.json"; run swh; grep -q 'curl: (7) Failed to connect' "$F/res/swh" && ok "swh: no connection names curl's error" || bad "swh: no-connection text" "$F/res/swh"
+fixtures; echo 429 > "$F/swh-post.code"; echo '{"exception": "Throttled", "reason": "Request was throttled."}' > "$F/swh-post.body"; echo '[]' > "$F/swh-list.json"
+run swh; grep -q 'refused: HTTP 429 .*Request was throttled' "$F/res/swh" && ok "swh: a refused POST names its code and body" || bad "swh: POST refusal text" "$F/res/swh"
+# Every SWH request asks for JSON (SWH's bot filter passes API clients by it) and names this repository; the token,
+# when set, only in a header file, never on the command line, in the log or in the result.
+fixtures; run swh SWH_TOKEN=sekrit-swh-token
+n_req=$(grep -c '^== ' "$F/headers"); n_acc=$(grep -cx 'Accept: application/json' "$F/headers"); n_tok=$(grep -cx 'Authorization: Bearer sekrit-swh-token' "$F/headers")
+[ "$n_req" = 3 ] && [ "$n_acc" = 3 ] && [ "$n_tok" = 3 ] && [ "$(grep -c '^User-Agent: FASTag-post-release (+https://github.com/o/r)$' "$F/headers")" = 3 ] \
+  && ok "swh: lookup, list and POST send Accept, User-Agent and the token" || bad "swh: headers ($n_req $n_acc $n_tok)" "$F/headers"
+! grep -q sekrit "$F/curls" "$F/log" "$F/res/swh" && ok "swh: the token is not in curl's arguments, the log or the result" || bad "swh: token leaked"
+fixtures; run swh; ! grep -q '^Authorization' "$F/headers" && [ "$(grep -cx 'Accept: application/json' "$F/headers")" = 3 ] \
+  && ok "swh: without SWH_TOKEN no Authorization header (anonymous, as before)" || bad "swh: anonymous headers" "$F/headers"
 
 # report
 fixtures; echo "ok: t" > "$F/res/tap"; echo "ok: p" > "$F/res/pages"; echo "skip: s" > "$F/res/swh"; run report; rc=$?

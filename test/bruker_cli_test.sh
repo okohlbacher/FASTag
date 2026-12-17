@@ -109,6 +109,25 @@ ck "-probe_input .d.zip exit 0" "$?" "0"
 has "-probe_input .d.zip status not_probed" '"file_format":"Bruker TDF","status":"not_probed"' "$W/pz.out"
 ck "-probe_input .d.zip unpacks nothing" "$(find "$OPENMS_TMPDIR" -mindepth 1 | head -1)" ""
 
+# A .d.zip is no mzML: the acquisition probe does not scan its bytes for the
+# pseudo-DDA provenance of an mzML header (#322, ProbeSource::bruker). In a
+# stored (not deflated) archive a member's text is there as written; here a
+# note that names diaTracer as an mzML header does.
+python3 -I - "$FIX" "$W/stored.d.zip" <<'EOF'
+import os, sys, zipfile
+src, out = sys.argv[1], sys.argv[2]
+d = os.path.basename(src)
+with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+    z.writestr(d + "/notes.txt", '<software id="diaTracer" version="2.2.1"/>\n')
+    for f in sorted(os.listdir(src)):
+        z.write(os.path.join(src, f), d + "/" + f)
+EOF
+has "stored .d.zip holds the diaTracer text" '<software id="diaTracer"' "$W/stored.d.zip"
+"$BIN" -in "$W/stored.d.zip" -out "$W/s.tsv" "${A[@]}" > /dev/null 2> "$W/s.err"
+ck "stored .d.zip exit code" "$?" "0"
+has "stored .d.zip: acquisition check DDA (its bytes not read as an mzML header)" "Acquisition check: DDA" "$W/s.err"
+ck "stored .d.zip same tags as .d" "$(cmp -s "$W/d.tsv" "$W/s.tsv" && echo same)" "same"
+
 # USI: the msRun is the run name without .d / .d.zip; OpenMS's merged
 # per-precursor native IDs are no PSI format, so the index is the position.
 "$BIN" -in "$W/PXD040281_SA_02_trim.d.zip" -out "$W/u.tsv" -usi_collection PXD040281 "${A[@]}" > /dev/null 2>&1

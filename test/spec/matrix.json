@@ -3886,7 +3886,7 @@
   },
   {
    "id": "CLI-IN-06",
-   "title": "Bruker .d.zip",
+   "title": "Bruker .d.zip [the tags of the .d; a stored archive whose text names diaTracer is not read as an mzML header: DDA, not pseudo-DDA]",
    "tests": [
     "case:^cli\\.in\\.bruker-dzip",
     "ctest:bruker_cli_test"
@@ -4344,6 +4344,16 @@
    ]
   },
   {
+   "id": "CLI-OUT-45",
+   "title": "-qc_out qc_version 6 tag_end_kr_share (TSV only, no PSI-MS term) [= -digest_out share.kr with four decimals, n = its n; n/a on a Da tolerance and when most tags are Da-tagged; after cycle_time_median_ms1, before the optional PSM estimate rows; thread independent; the earlier rows unchanged]",
+   "tests": [
+    "ctest:run_qc_test",
+    "ctest:run_qc_cli_test",
+    "ctest:mzqc_test",
+    "ctest:qc_up_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [
@@ -4418,7 +4428,8 @@
    "title": "Placement, advanced: recon_fasta <shipped proteome>, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length",
    "tests": [
     "case:^cli\\.w3\\.(proteome|localize)",
-    "ctest:recon_loc_detail_cli_test"
+    "ctest:recon_loc_detail_cli_test",
+    "ctest:recon_pep_start_cli_test"
    ]
   },
   {
@@ -4681,6 +4692,13 @@
    "title": "Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged",
    "tests": [
     "ctest:mzpeak_passes_test"
+   ]
+  },
+  {
+   "id": "CLI-E-15",
+   "title": "mzML with a non-ASCII userParam name, which OpenMS refuses since OpenMS/OpenMS#11046: tagged without -out_spectra (the tags of the same file with ASCII names); with -out_spectra exit 3, OpenMS's message on the Error: Unable to read file ( line, then the hint to run again without -out_spectra, no output; another ParseError, and this one for a file FASTag's reader turns down, without the hint",
+   "tests": [
+    "ctest:nonascii_userparam_cli_test"
    ]
   },
   {

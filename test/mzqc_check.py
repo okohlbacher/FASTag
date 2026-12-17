@@ -529,7 +529,7 @@ def check_phase2(m, units, in_path, subsampled, bad, qc=None):
         return
     # The TSV's half-TIC medians (qc_version 4) and run-level rows (5) against the same independent reading.
     tsv = want.pop("_tsv", {})
-    if qc and qc.get("qc_version") in ("4", "5"):
+    if qc and qc.get("qc_version") in ("4", "5", "6"):
         for key, v in tsv.items():
             if key not in ("half_tic_median_ms1", "half_tic_median_ms2") and qc.get("qc_version") == "4":
                 continue
@@ -682,7 +682,7 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
                 bad(f"{acc} unit {unit!r} is not UO:0000189 count unit")
     check_phase2(m, {q.accession: q.unit for q in rq.qualityMetrics}, in_path, qc.get("subsampled") == "1", bad, qc)
     # qc_version 4: the ion-current values are the TSV's, exactly; a TSV n/a means the metric is left out.
-    if qc.get("qc_version") in ("4", "5"):
+    if qc.get("qc_version") in ("4", "5", "6"):
         for acc, key in ION_TSV.items():
             tv = qc.get(key)
             if tv is None:
@@ -692,8 +692,9 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
                     bad(f"{acc} {m[acc]!r} written, but the TSV's {key} is n/a")
             elif acc not in m or float(tv) != m[acc]:
                 bad(f"{acc} {m.get(acc)!r} != TSV {key} {tv}")
-    # qc_version 5: the run-level rows the mzQC file holds as single values are the same numbers.
-    if qc.get("qc_version") == "5":
+    # qc_version 5 (and 6, which adds one TSV-only row, tag_end_kr_share): the run-level rows the mzQC file holds
+    # as single values are the same numbers.
+    if qc.get("qc_version") in ("5", "6"):
         for acc, key in (("MS:4000067", "run_duration"), ("MS:4000100", "empty_ms2"),
                          ("MS:4000192", "cycle_time_median_ms1")):
             tv = qc.get(key)

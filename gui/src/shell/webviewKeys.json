@@ -1,0 +1,14 @@
+{
+  "about": "Keys that parts of the page handle themselves, in menu.rs notation. No accelerator of the native menus may be one of them: GTK (Linux) runs a window accelerator before the webview sees the key. menu.rs no_accelerator_of_ours_takes_a_key_the_webview_handles checks the menus against this list; shell/webviewKeys.test.ts checks that the field undo (fieldUndo.ts) and the mark-up editor (feedback/shapes.ts historyKey) take no key that is not listed. The menu actions that useKeys.ts maps to the same action as the menu are not listed.",
+  "keys": [
+    { "key": "CmdOrCtrl+Z", "where": "feedback/MarkupEditor.tsx: undo a shape; shell/fieldUndo.ts: undo in a text field (Linux)" },
+    { "key": "CmdOrCtrl+Shift+Z", "where": "feedback/MarkupEditor.tsx: redo a shape; shell/fieldUndo.ts: redo in a text field (Linux)" },
+    { "key": "CmdOrCtrl+Y", "where": "feedback/MarkupEditor.tsx: redo a shape" },
+    { "key": "CmdOrCtrl+Shift+Y", "where": "feedback/MarkupEditor.tsx: redo a shape (Y with Shift too)" },
+    { "key": "CmdOrCtrl+C", "where": "ResultsTable.tsx: copy the active row; a text field's Copy" },
+    { "key": "CmdOrCtrl+Shift+C", "where": "ResultsTable.tsx: copy the active row's USI" },
+    { "key": "CmdOrCtrl+X", "where": "a text field's Cut" },
+    { "key": "CmdOrCtrl+V", "where": "a text field's Paste" },
+    { "key": "CmdOrCtrl+A", "where": "a text field's Select All" }
+  ]
+}

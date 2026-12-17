@@ -1161,6 +1161,117 @@ int main()
                 e0.decoy, dl.maxlen);
   }
 
+  // 25. the same stop at a ppm tolerance, opt-in apart (extension_ppm_stop; #151 follow-up)
+  //
+  // Test 24's counts do not work at 20 ppm: a decoy one residue below y1 is
+  // already inside a seed (decoy, y1, y2, y3), whose walk up the ladder needs
+  // no ambiguous step, so greedy and stop report the same tags through it.
+  // The complement rule is tested on FHWMYEK's y ladder alone (no b ion, so
+  // no peak has a complementary ion), the ambiguity rule by (d):
+  // (mutation check 2026-12-16: with the ambiguity branch switched off at ppm,
+  // (d) fails with 1 tag; (a)-(c) still pass)
+  //   (a) the greedy walk extends the seeds; the ppm stop extends none;
+  //   (b) the full b/y ladder (every peak complemented) still extends with it;
+  //   (c) extension_ppm_stop leaves a Da tolerance alone, extension_da_stop
+  //       leaves ppm alone (24 c), on both spectra.
+  //   (d) the ambiguity rule at ppm (two peaks; one peak with two residue
+  //       masses cannot occur at 20 ppm): the full ladder plus decoys, each
+  //       with its complement, at y1 - A and y1 - S (two ways down from y1)
+  //       and y3 + G (two ways up from y3). A tag holding a decoy and y5 spans
+  //       5 residues, so no seed holds one; only extension can make it. The
+  //       greedy walk does (seed y2..y5 extended down through y1); with the
+  //       stop no tag does, while one decoy alone (dA with its complement, no
+  //       ambiguity) is reached with the stop too (the walk gets there).
+  {
+    const std::string pep = "FHWMYEK";
+    const AASequence aa = AASequence::fromString(pep);
+    double pmz = 0;
+    const MSSpectrum ladder = synth(pep, 0, 1, pmz);
+    MSSpectrum yonly;
+    for (const auto& pk : ladder)
+      for (size_t i = 1; i < pep.size(); ++i)
+        if (std::fabs(pk.getMZ() - aa.getSuffix(i).getMonoWeight(Residue::YIon, 1)) < 1e-6) { yonly.push_back(pk); break; }
+    CHECK(yonly.size() == pep.size() - 1, "25 fixture: %zu y ions found, %zu expected", yonly.size(), pep.size() - 1);
+    FASTag::Param pp;
+    pp.frag_tol = 20; pp.tol_ppm = true; pp.complement_tol = 0.02; pp.max_extension = 6;  // complement_tol is in Da
+    pp.max_tag_count = 0; pp.max_evalue = 0;
+    FASTag::Param pp_stop = pp; pp_stop.extension_ppm_stop = true;
+    FASTag::Param pp_da = pp; pp_da.extension_da_stop = true;
+    FASTag::Param da;
+    da.frag_tol = 0.5; da.tol_ppm = false; da.complement_tol = 0.5; da.max_extension = 6;
+    da.max_tag_count = 0; da.max_evalue = 0;
+    FASTag::Param da_ppm = da; da_ppm.extension_ppm_stop = true;
+    const FASTag::Tables tpp(pp), tst(pp_stop), tpd(pp_da), tda(da), tdp(da_ppm);
+    struct Count { int n = 0, ext = 0; size_t maxlen = 0; };
+    const auto count = [&](const MSSpectrum& sp, const FASTag::Param& p, const FASTag::Tables& tb) {
+      Count c;
+      for (const auto& t : FASTag::tagSpectrum(sp, pmz, 2, p, tb))
+      {
+        ++c.n; c.maxlen = std::max(c.maxlen, t.seq.size());
+        if (t.extended) ++c.ext;
+      }
+      return c;
+    };
+    const auto same = [&](const MSSpectrum& sp, const FASTag::Param& p0, const FASTag::Tables& t0,
+                          const FASTag::Param& p1, const FASTag::Tables& t1) {
+      const auto r0 = FASTag::tagSpectrum(sp, pmz, 2, p0, t0), r1 = FASTag::tagSpectrum(sp, pmz, 2, p1, t1);
+      bool eq = r0.size() == r1.size() && !r0.empty();
+      for (size_t i = 0; eq && i < r0.size(); ++i) eq = r0[i].seq == r1[i].seq && r0[i].evalue == r1[i].evalue;
+      return eq;
+    };
+    const Count yg = count(yonly, pp, tpp), ys = count(yonly, pp_stop, tst);
+    CHECK(yg.ext > 0 && yg.maxlen > 3, "25 (a) y ladder at ppm: the greedy walk should extend (%d extended, max %zu)",
+          yg.ext, yg.maxlen);
+    CHECK(ys.n > 0 && ys.ext == 0 && ys.maxlen == 3,
+          "25 (a) y ladder at ppm with the stop: %d tags, %d extended, max length %zu (no complements: none may extend)",
+          ys.n, ys.ext, ys.maxlen);
+    const Count fs = count(ladder, pp_stop, tst);
+    CHECK(fs.ext > 0 && fs.maxlen > 3, "25 (b) full ladder at ppm with the stop: %d extended, max length %zu", fs.ext, fs.maxlen);
+    for (const MSSpectrum* sp : {static_cast<const MSSpectrum*>(&yonly), &ladder})
+    {
+      CHECK(same(*sp, da, tda, da_ppm, tdp), "25 (c) a Da tolerance changed with extension_ppm_stop");
+      CHECK(same(*sp, pp, tpp, pp_da, tpd), "25 (c) a ppm tolerance changed with extension_da_stop");
+    }
+    // (d) ambiguity at ppm: tags whose path holds a decoy and y5
+    const double M = aa.getMonoWeight();
+    const auto yion = [&](size_t i) { return aa.getSuffix(i).getMonoWeight(Residue::YIon, 1); };
+    const auto res = [](char r) { return ResidueDB::getInstance()->getResidue(r)->getMonoWeight(Residue::Internal); };
+    const auto compl1 = [&](double mz) { return M + 2 * Constants::PROTON_MASS_U - mz; };
+    const double dA = yion(1) - res('A'), dS = yion(1) - res('S'), uG = yion(3) + res('G'), y5 = yion(5);
+    const auto with = [&](const std::vector<double>& extra) {
+      MSSpectrum t = ladder;
+      for (double mz : extra) t.emplace_back(mz, 1.0);
+      t.sortByPosition();
+      return t;
+    };
+    const auto spans = [&](const MSSpectrum& sp, const FASTag::Param& p, const FASTag::Tables& tb) {
+      int n = 0;
+      for (const auto& t : FASTag::tagSpectrum(sp, pmz, 2, p, tb))
+      {
+        bool decoy = false, top = false;
+        for (double mz : t.path_mz)
+        {
+          decoy = decoy || std::fabs(mz - dA) < 1e-6 || std::fabs(mz - dS) < 1e-6;
+          top = top || std::fabs(mz - y5) < 1e-6;
+        }
+        n += decoy && top;
+      }
+      return n;
+    };
+    const MSSpectrum amb = with({dA, dS, uG, compl1(dA), compl1(dS), compl1(uG)});
+    const MSSpectrum one = with({dA, compl1(dA)});
+    const int dg = spans(amb, pp, tpp), ds = spans(amb, pp_stop, tst), d1 = spans(one, pp_stop, tst);
+    const Count sa = count(amb, pp_stop, tst);
+    CHECK(dg > 0, "25 (d) the greedy walk should extend through a decoy to y5 (%d tags; the fixture would test nothing)", dg);
+    CHECK(d1 > 0, "25 (d) one decoy, no ambiguity: the stop should reach it with y5 (%d tags)", d1);
+    CHECK(ds == 0 && sa.ext > 0, "25 (d) ambiguous steps at ppm with the stop: %d tags hold a decoy and y5 (%d extended)",
+          ds, sa.ext);
+    std::printf("25. ppm extension stop: y ladder without complements, greedy %d extended (max length %zu) -> stop %d "
+                "(max %zu); full ladder with the stop to length %zu; ambiguous steps, tags with a decoy and y5: greedy "
+                "%d -> stop %d (one decoy, no ambiguity: %d); each unit's switch leaves the other alone\n",
+                yg.ext, yg.maxlen, ys.ext, ys.maxlen, fs.maxlen, dg, ds, d1);
+  }
+
   std::printf(failures ? "\n%d FAILURES\n" : "\nall checks passed\n", failures);
   return failures ? 1 : 0;
 }

@@ -85,6 +85,14 @@ namespace FASTag
     /// A ppm tolerance ignores it. The library default keeps the extension of
     /// 1.19.0 and earlier; the CLI's (-extension_da_stop) is off too (opt-in).
     bool   extension_da_stop = false;
+    /// The same stop for MS2 tagged at a ppm tolerance (tol_ppm true), which
+    /// extension_da_stop leaves alone. On 8 Pandey Orbitrap development runs
+    /// (PXD000561, -extension 6) the best extended tag agreed with the PSM
+    /// peptide in 65.5 % of identified spectra without it and 81.6 % with it
+    /// (#151 follow-up). It changes Orbitrap extension and the shortlist recipe
+    /// (-extension 6), so it is opt-in (-extension_ppm_stop) until a
+    /// preregistered held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md).
+    bool   extension_ppm_stop = false;
     int    max_gaps       = 0;      ///< gap edges allowed per tag; 0 = off, 1 = max
     /// Gap edges also for spectra tagged at a Da fragment tolerance (tol_ppm
     /// false). Off tags them as with max_gaps 0: at ion-trap tolerances a gap

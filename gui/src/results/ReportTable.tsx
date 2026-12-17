@@ -278,6 +278,7 @@ const QC_WORDS: Record<string, string> = {
   sps_ms3: 'SPS MS3 spectra',
   ms2_tagged_e001: 'MS2 with a tag at E ≤ 0.01',
   tag_yield: 'Tag yield (E ≤ 0.01)',
+  tag_end_kr_share: 'Tag ends at K or R (cleavage)',
   redundancy_ms2: 'MS2 clustered for redundancy',
   redundancy_share: 'Redundant MS2 (spectrum clusters)',
   redundancy_clusters: 'Spectrum clusters',
