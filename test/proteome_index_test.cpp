@@ -17,6 +17,7 @@
 #include <iostream>
 #include <random>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -285,8 +286,9 @@ int main()
     check(idx.originalText(0, 9) == "MKIILLAIK", "original spelling restores I");
     check(idx.foldedText(0, 9) == "MKLLLLALK", "folded spelling");
 
-    // Prefix masses re-added from checkpoints are the build's one running sum,
-    // bit for bit, at every position (sentinels and X weigh nothing).
+    // The mass of every prefix [0, i) is the running sum of its residues,
+    // bit for bit, across the protein boundary too (sentinels and X weigh
+    // nothing).
     std::string seq;
     for (int i = 0; i < 1000; ++i) seq += "ACDEFGHIKLMNPQRSTVWYX"[rng() % 21];
     idx.build(entries({seq, seq.substr(7, 300)}), {{'C', 57.021464}}, 0);
@@ -302,7 +304,7 @@ int main()
       exact = exact && idx.massBetween(0, static_cast<uint32_t>(i)) == run;
       if (i < folded.size()) run += mass[static_cast<unsigned char>(folded[i])];
     }
-    check(exact, "checkpointed prefix masses == running sum");
+    check(exact, "prefix masses == running sum");
     std::cout << "8. parallel suffix array == serial over " << text.size() << " chars\n";
   }
 
@@ -411,7 +413,8 @@ int main()
           "10. one protein above 4 GiB is refused, naming the limit: " + msg);
 
     // Every query on a split index answers as the one-part index does, with
-    // the same positions and the same masses, bit for bit (one running sum).
+    // the same positions and the same masses, bit for bit (a range that runs
+    // into the next part continues its sum there).
     const char AAX[] = "ACDEFGHIKLMNPQRSTVWYX";
     std::vector<std::string> seqs;
     for (int p = 0; p < 40; ++p)
@@ -520,6 +523,86 @@ int main()
       }
     }
     std::cout << "10. a split index answers as the one-part index\n";
+  }
+
+  // --- 11. masses do not drift with the position in the text ---
+  {
+    // The same proteins at the start of the text and behind 2 million
+    // residues of others (about 2.2e8 Da), in one part and in a later part:
+    // every range inside them weighs the same, bit for bit, within 1e-9 Da of
+    // a compensated sum. One running sum over the whole text (to 1.24.1) put
+    // that sum's rounding into every flank (here ~1e-7 Da; at the 6.8 billion
+    // characters of a target-decoy bacteria database ~1 mDa).
+    const char AA[] = "ACDEFGHIKLMNPQRSTVWY";
+    std::vector<std::string> mine, pad;
+    for (int p = 0; p < 30; ++p)
+    {
+      std::string s;
+      const int n = 50 + static_cast<int>(rng() % 350);
+      for (int i = 0; i < n; ++i) s += AA[rng() % 20];
+      mine.push_back(s);
+    }
+    for (int p = 0; p < 8; ++p)
+    {
+      std::string s(250000, 'A');
+      for (char& c : s) c = AA[rng() % 20];
+      pad.push_back(s);
+    }
+    std::vector<std::string> all = pad;
+    all.insert(all.end(), mine.begin(), mine.end());
+    const std::vector<std::pair<char, double>> fixed = {{'C', 57.021464}};
+    double mass[128] = {0};
+    for (const Residue* r : ResidueDB::getInstance()->getResidues("Natural19WithoutI"))
+      mass[static_cast<unsigned char>(r->getOneLetterCode()[0])] = r->getMonoWeight(Residue::Internal);
+    mass[static_cast<unsigned char>('I')] = mass[static_cast<unsigned char>('L')];
+    mass[static_cast<unsigned char>('C')] += 57.021464;
+    ProteomeIndex::Pos pad_text = 0;
+    for (const auto& s : pad) pad_text += s.size() + 1;
+    ProteomeIndex alone, late, late_split;
+    alone.build(entries(mine), fixed, 0);
+    late.build(entries(all), fixed, 0);
+    late_split.build(entries(all), fixed, 0, 1 + pad_text);  // the padding, then the proteins
+    check(late.partCount() == 1 && late_split.partCount() == 2, "11. one part and two parts");
+    check(late.massBetween(0, pad_text) > 2e8, "11. the padding weighs more than 2e8 Da");
+    size_t ranges = 0, differ = 0, off_bound = 0;
+    double worst = 0.0;
+    ProteomeIndex::Pos start = 0;  // of protein j in `alone`
+    for (const auto& s : mine)
+    {
+      for (size_t a = 0; a < s.size(); ++a)
+      {
+        // Neumaier's compensated sum of the residues [a, b).
+        double sum = 0.0, comp = 0.0;
+        for (size_t b = a; b <= std::min(s.size(), a + 60); ++b)
+        {
+          if (b > a)
+          {
+            const double x = mass[static_cast<unsigned char>(s[b - 1])];
+            const double t = sum + x;
+            comp += std::fabs(sum) >= std::fabs(x) ? (sum - t) + x : (x - t) + sum;
+            sum = t;
+          }
+          const double m = alone.massBetween(start + a, start + b);
+          const double m_late = late.massBetween(pad_text + start + a, pad_text + start + b);
+          const double m_split = late_split.massBetween(pad_text + start + a, pad_text + start + b);
+          ++ranges;
+          if (m_late != m || m_split != m) ++differ;
+          const double err = std::max({std::fabs(m - (sum + comp)), std::fabs(m_late - (sum + comp)),
+                                       std::fabs(m_split - (sum + comp))});
+          worst = std::max(worst, err);
+          if (err > 1e-9) ++off_bound;
+        }
+      }
+      start += s.size() + 1;
+    }
+    check(ranges > 100000, "11. enough ranges compared");
+    check(differ == 0, "11. " + std::to_string(differ) + " of " + std::to_string(ranges) +
+                       " range masses differ behind 2e8 Da of other proteins");
+    std::ostringstream w;
+    w << worst;
+    check(off_bound == 0, "11. " + std::to_string(off_bound) + " of " + std::to_string(ranges) +
+                          " range masses more than 1e-9 Da off a compensated sum, worst " + w.str() + " Da");
+    std::cout << "11. range masses do not depend on the position in the text (worst " << worst << " Da)\n";
   }
 
   if (failures == 0) std::cout << "proteome_index_test: all checks passed\n";
