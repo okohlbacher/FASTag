@@ -122,9 +122,11 @@ namespace FASTag::Thermo
     ("this build cannot read Thermo .raw files: ..."), or empty when it can as far
     as the files show: the bridge's managed files (ThermoWrapperManaged.dll and
     its runtimeconfig.json) where OpenMS and the bridge look for them, and a
-    .NET 8 (or newer) runtime (hostfxr and Microsoft.NETCore.App) where the .NET
-    host looks for one (DOTNET_ROOT when set, else the install locations). Starts
-    nothing. Empty in a build without Thermo support (supported() says that).
+    .NET 8 (or newer) runtime (hostfxr and Microsoft.NETCore.App) where the
+    bridge looks for one: hostfxr in DOTNET_ROOT, else where the .NET host
+    looks (DOTNET_ROOT_<ARCH>, else DOTNET_ROOT, else the install locations);
+    the runtime in DOTNET_ROOT when that is a directory, else beside hostfxr.
+    Starts nothing. Empty in a build without Thermo support (supported() says that).
     Call after useBundledRuntime().
   */
   std::string readerMissing();

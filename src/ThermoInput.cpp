@@ -244,26 +244,36 @@ namespace FASTag::Thermo
              && fs::is_regular_file(dir / "ThermoWrapperManaged.runtimeconfig.json", ec);
     }
 
-    /// A .NET root the reader can start: hostfxr (host/fxr/<version>/) and
-    /// Microsoft.NETCore.App 8 or newer (the managed half asks for 8.0, rollForward Major).
-    bool runtimeIn(const fs::path& root)
+    /// hostfxr under @p root (host/fxr/<version>/).
+    bool fxrIn(const fs::path& root)
     {
-      if (root.empty()) return false;
-      bool fxr = false, app = false;
       std::error_code ec;
-      for (fs::directory_iterator it(root / "host" / "fxr", ec), end; !ec && it != end; it.increment(ec))
-        fxr = true;
-      for (fs::directory_iterator it(root / "shared" / "Microsoft.NETCore.App", ec), end; !ec && it != end; it.increment(ec))
-        app = app || std::atoi(it->path().filename().string().c_str()) >= 8;
-      return fxr && app;
+      return !root.empty() && fs::directory_iterator(root / "host" / "fxr", ec) != fs::directory_iterator();
     }
 
-    /// Where the .NET host (nethost) looks for the runtime: DOTNET_ROOT_<ARCH>
-    /// or DOTNET_ROOT when set (then nowhere else), else the registered and
-    /// the default install locations.
+    /// Microsoft.NETCore.App 8 or newer under @p root (the managed half asks for 8.0, rollForward Major).
+    bool appIn(const fs::path& root)
+    {
+      if (root.empty()) return false;
+      std::error_code ec;
+      for (fs::directory_iterator it(root / "shared" / "Microsoft.NETCore.App", ec), end; !ec && it != end; it.increment(ec))
+        if (std::atoi(it->path().filename().string().c_str()) >= 8) return true;
+      return false;
+    }
+
+    /// A .NET root to look in, and the variable that names it (empty for an install location).
+    struct DotnetRoot
+    {
+      fs::path dir;
+      std::string from;
+    };
+
+    /// Where the .NET host (nethost) looks for hostfxr when it is given no
+    /// root: DOTNET_ROOT_<ARCH>, else DOTNET_ROOT (either, when set, alone),
+    /// else the registered and the default install locations.
     // ponytail: the Windows registry's install location is not read (only
     // %ProgramFiles%\dotnet); a runtime registered elsewhere needs DOTNET_ROOT.
-    std::vector<fs::path> runtimeRoots()
+    std::vector<DotnetRoot> nethostRoots()
     {
 #if defined(__aarch64__) || defined(_M_ARM64)
       const char* arch = "arm64";
@@ -273,11 +283,11 @@ namespace FASTag::Thermo
       const char* arch_env = "DOTNET_ROOT_X64";
 #endif
       for (const char* name : {arch_env, "DOTNET_ROOT"})
-        if (fs::path p = envPath(name); !p.empty()) return {p};
-      std::vector<fs::path> roots;
+        if (fs::path p = envPath(name); !p.empty()) return {{p, name}};
+      std::vector<DotnetRoot> roots;
 #ifdef _WIN32
       static_cast<void>(arch);
-      if (fs::path p = envPath("ProgramFiles"); !p.empty()) roots.push_back(p / "dotnet");
+      if (fs::path p = envPath("ProgramFiles"); !p.empty()) roots.push_back({p / "dotnet", ""});
 #else
       for (const std::string f : {"/etc/dotnet/install_location_" + std::string(arch), std::string("/etc/dotnet/install_location")})
       {
@@ -286,17 +296,54 @@ namespace FASTag::Thermo
         if (std::getline(in, line))
         {
           while (!line.empty() && std::isspace(static_cast<unsigned char>(line.back()))) line.pop_back();
-          if (!line.empty()) roots.emplace_back(line);
+          if (!line.empty()) roots.push_back({line, ""});
         }
       }
 #ifdef __APPLE__
-      roots.emplace_back("/usr/local/share/dotnet");
-      if (std::string(arch) == "x64") roots.emplace_back("/usr/local/share/dotnet/x64");
+      roots.push_back({"/usr/local/share/dotnet", ""});
+      if (std::string(arch) == "x64") roots.push_back({"/usr/local/share/dotnet/x64", ""});
 #else
-      for (const char* d : {"/usr/share/dotnet", "/usr/lib/dotnet", "/usr/lib64/dotnet"}) roots.emplace_back(d);
+      for (const char* d : {"/usr/share/dotnet", "/usr/lib/dotnet", "/usr/lib64/dotnet"}) roots.push_back({d, ""});
 #endif
 #endif
       return roots;
+    }
+
+    /// Empty when the bridge can start a .NET 8+ runtime; else where it was looked for.
+    /// As OpenMS's bridge starts it (thermo_bridge.cpp, hostfxr_path() and
+    /// discover_dotnet_root()): hostfxr from DOTNET_ROOT when that has one,
+    /// else from where nethost looks (nethostRoots()); the runtime from
+    /// DOTNET_ROOT when that is a directory, else from hostfxr's own root.
+    /// So a DOTNET_ROOT_<ARCH> is used only when DOTNET_ROOT has no hostfxr.
+    std::string runtimeLookedIn()
+    {
+      const fs::path dotnet_root = envPath("DOTNET_ROOT");
+      std::vector<DotnetRoot> fxr_roots;
+      if (!dotnet_root.empty()) fxr_roots.push_back({dotnet_root, "DOTNET_ROOT"});
+      for (DotnetRoot& r : nethostRoots()) fxr_roots.push_back(std::move(r));
+      std::string looked;
+      std::vector<fs::path> seen;
+      const auto look = [&](const DotnetRoot& r) {
+        if (std::find(seen.begin(), seen.end(), r.dir) != seen.end()) return;
+        seen.push_back(r.dir);
+        looked += (looked.empty() ? "" : ", ") + r.dir.string() + (r.from.empty() ? "" : " (" + r.from + ")");
+      };
+      for (const DotnetRoot& r : fxr_roots)
+      {
+        if (!fxrIn(r.dir))
+        {
+          look(r);
+          continue;
+        }
+        std::error_code ec;
+        const DotnetRoot app = !dotnet_root.empty() && fs::is_directory(dotnet_root, ec) ? DotnetRoot{dotnet_root, "DOTNET_ROOT"} : r;
+        if (appIn(app.dir)) return {};
+        looked.clear();
+        seen.clear();
+        look(app);
+        break;
+      }
+      return looked.empty() ? std::string("none") : looked;
     }
   }
 #endif
@@ -338,13 +385,9 @@ namespace FASTag::Thermo
              "missing (looked in " + (share.empty() ? std::string("OpenMS's share directory") : share.string()) +
              " and OPENMS_THERMO_MANAGED_DIR). Install a FASTag bundle that carries the Thermo reader, or set "
              "OPENMS_THERMO_MANAGED_DIR to the directory with those files." + convert;
-    std::string looked;
-    for (const fs::path& root : runtimeRoots())
-    {
-      if (runtimeIn(root)) return {};
-      looked += (looked.empty() ? "" : ", ") + root.string();
-    }
-    return head + "no .NET 8 (or newer) runtime was found (looked in " + (looked.empty() ? std::string("none") : looked) +
+    const std::string looked = runtimeLookedIn();
+    if (looked.empty()) return {};
+    return head + "no .NET 8 (or newer) runtime was found (looked in " + looked +
            "). The release bundles carry one (dotnet/ beside the executable); otherwise install it, or set "
            "DOTNET_ROOT to where it is." + convert;
 #else

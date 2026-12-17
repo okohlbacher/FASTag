@@ -16,7 +16,9 @@
 #     folder) or no managed files (OpenMS's share and the bridge library's
 #     folder without them; skipped where OpenMS uses a compiled-in share)
 #     exits 6 with "this build cannot read Thermo .raw files: ...", for
-#     -probe_input and for a run alike.
+#     -probe_input and for a run alike; a stale DOTNET_ROOT_<ARCH> beside a
+#     good DOTNET_ROOT is accepted (the bridge takes DOTNET_ROOT first), and
+#     one alone is refused, naming the variable.
 # With FASTAG_THERMO_RAW=<run.raw> (a DDA run with MS2):
 #   - tags it; Thermo native IDs "controllerType=0 controllerNumber=1 scan=N";
 #     1 and 3 threads give byte-identical tags, -qc_out reports and probe
@@ -112,6 +114,23 @@ missing() {  # missing <label> <env...>
 mkdir -p "$W/no-dotnet"
 missing "no .NET runtime" DOTNET_ROOT="$W/no-dotnet"
 has "no .NET runtime: says so" "no .NET 8 (or newer) runtime was found" "$W/mp.err"
+# As OpenMS's bridge starts the runtime (thermo_bridge.cpp): hostfxr from
+# DOTNET_ROOT first, the per-architecture variable only when DOTNET_ROOT has
+# none. A runtime's layout (host/fxr, shared/Microsoft.NETCore.App 8) is all
+# the check reads; the probe starts nothing.
+mkdir -p "$W/dotnet/host/fxr/8.0.0" "$W/dotnet/shared/Microsoft.NETCore.App/8.0.0"
+DOTNET_ROOT="$W/dotnet" DOTNET_ROOT_ARM64="$W/no-dotnet" DOTNET_ROOT_X64="$W/no-dotnet" \
+  "$BIN" -probe_input "$W/head.raw" > "$W/sa.out" 2> "$W/sa.err"
+ck "a stale DOTNET_ROOT_<ARCH> beside a good DOTNET_ROOT: -probe_input exit 0" "$?" "0"
+has "a stale DOTNET_ROOT_<ARCH> beside a good DOTNET_ROOT: not_probed" '"status":"not_probed"' "$W/sa.out"
+if [ -d "$(dirname "$BIN")/dotnet" ]; then
+  echo "  skip a stale DOTNET_ROOT_<ARCH> alone: a bundled dotnet/ sets DOTNET_ROOT"
+else
+  env -u DOTNET_ROOT DOTNET_ROOT_ARM64="$W/no-dotnet" DOTNET_ROOT_X64="$W/no-dotnet" \
+    "$BIN" -probe_input "$W/head.raw" > /dev/null 2> "$W/sb.err"
+  ck "a stale DOTNET_ROOT_<ARCH> alone: -probe_input exits 6" "$?" "6"
+  has "a stale DOTNET_ROOT_<ARCH> alone: names the variable" "no-dotnet (DOTNET_ROOT_" "$W/sb.err"
+fi
 # No managed files: every place the reader looks must be hidden. OpenMS's
 # share is a copy without openms_thermo_bridge/ (OPENMS_DATA_PATH; OpenMS
 # prefers a compiled-in share that exists, so then the case is skipped), and
