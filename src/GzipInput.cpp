@@ -29,10 +29,16 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <fstream>
 #include <limits>
+#include <mutex>
+#include <shared_mutex>
+#include <thread>
 #include <vector>
 
 using namespace OpenMS;
@@ -295,20 +301,251 @@ namespace FASTag::Gzip
     };
   }
 
+  /****************************************************************************/
+  Progress::Progress(std::uint64_t bucket) : bucket_(std::max<std::uint64_t>(1, bucket)), buckets_(new Bucket[BUCKETS]) {}
+
+  Progress::~Progress() = default;
+
+  void Progress::wake_(std::size_t b, std::uint64_t v) const
+  {
+    Bucket& k = buckets_[b];
+    if (k.waiters.load() == 0 || k.first.load() > v) return;
+    std::lock_guard<std::mutex> lock(k.m);
+    k.first.store(std::numeric_limits<std::uint64_t>::max());  // the waiters still short register again
+    k.cv.notify_all();
+  }
+
+  void Progress::advance(std::uint64_t v)
+  {
+    const std::uint64_t old = value_.load();
+    if (v <= old) return;
+    value_.store(v);
+    // A waiter for w sleeps in bucket slot_((w - 1) / bucket_): those with w in (old, v].
+    const std::uint64_t first = old / bucket_, last = (v - 1) / bucket_;
+    if (last - first + 1 >= BUCKETS)
+    {
+      for (std::size_t b = 0; b < BUCKETS; ++b) wake_(b, v);
+      return;
+    }
+    for (std::uint64_t b = first; b <= last; ++b) wake_(slot_(b), v);
+  }
+
+  void Progress::end()
+  {
+    ended_.store(true);
+    for (std::size_t b = 0; b < BUCKETS; ++b)
+    {
+      std::lock_guard<std::mutex> lock(buckets_[b].m);
+      buckets_[b].cv.notify_all();
+    }
+  }
+
+  bool Progress::wait(std::uint64_t v) const
+  {
+    if (value_.load() >= v) return true;
+    if (ended_.load()) return value_.load() >= v;
+    Bucket& k = buckets_[slot_((v - 1) / bucket_)];
+    std::unique_lock<std::mutex> lock(k.m);
+    k.waiters.fetch_add(1);
+    // Registered (under the lock) before the count is read: advance() either sees it or was seen.
+    for (k.first.store(std::min(k.first.load(), v)); value_.load() < v && !ended_.load();
+         k.first.store(std::min(k.first.load(), v)))
+      k.cv.wait(lock);
+    k.waiters.fetch_sub(1);
+    return value_.load() >= v;
+  }
+
+  void Pace::poke()
+  {
+    {
+      std::lock_guard<std::mutex> lock(m_);
+      ++pokes_;
+    }
+    cv_.notify_all();
+  }
+
+  void Pace::nap(int ms)
+  {
+    std::unique_lock<std::mutex> lock(m_);
+    const std::uint64_t seen = pokes_;
+    cv_.wait_for(lock, std::chrono::milliseconds(ms), [&] { return pokes_ != seen; });
+  }
+
+  /****************************************************************************/
+  struct Index::File : RawFile
+  {
+  };
+
+  /// A live pass's state (start()).
+  struct Index::Live
+  {
+    static constexpr std::size_t SLOTS = LIVE_WINDOW / LIVE_SLOT;
+    static_assert(SLOTS >= 2, "the slot written and the one before it hold a point's window");
+    static_assert(LIVE_SLOT >= WINDOW, "a slot holds a point's window");
+    /// Not initialised: its pages are only taken as the pass writes them (a small file takes little).
+    std::unique_ptr<unsigned char[]> window{new unsigned char[LIVE_WINDOW]};
+    /// Slot s holds the text of generation slot_gen[s] (bytes [g * LIVE_SLOT, (g + 1) * LIVE_SLOT)); a
+    /// reader copies under the shared lock, the pass takes the exclusive one to give the slot a new generation.
+    std::unique_ptr<std::shared_mutex[]> slot_lock = std::make_unique<std::shared_mutex[]>(SLOTS);
+    std::unique_ptr<std::uint64_t[]> slot_gen = std::make_unique<std::uint64_t[]>(SLOTS);
+    Progress frontier{std::uint64_t{256} << 10};  ///< decompressed bytes so far
+    Sink sink;
+    Finished finished;
+    Pace* pace = nullptr;
+    std::atomic<bool> cancel{false};
+    std::atomic<int> state{0};  ///< 0 running, 1 ended, 2 failed
+    std::chrono::steady_clock::time_point ended_at;  ///< set before state leaves 0
+    LiveTimes times;                                 ///< (the pass's thread; read once it ended)
+    std::string error;           ///< set before state 2
+    std::exception_ptr exc;      ///< set before state 2
+    File file;
+    std::thread thread;
+
+    Live()
+    {
+      for (std::size_t s = 0; s < SLOTS; ++s) slot_gen[s] = std::numeric_limits<std::uint64_t>::max();
+    }
+
+    /// Before the pass writes generation @p g: its slot's old text goes, once the pace allows.
+    void beginSlot(std::uint64_t g)
+    {
+      const std::size_t s = static_cast<std::size_t>(g % SLOTS);
+      const std::uint64_t old = slot_gen[s];  // only this thread writes it
+      if (old == g) return;                    // begun already (inflate stopped at a slot's start without output)
+      if (pace && old != std::numeric_limits<std::uint64_t>::max())
+      {
+        const std::uint64_t old_end = (old + 1) * LIVE_SLOT;
+        if (!cancel.load() && pace->waiting.load() == 0 && pace->lowWater() < old_end)
+        {
+          const auto a = std::chrono::steady_clock::now();
+          pace->held.store(true);
+          while (!cancel.load() && pace->waiting.load() == 0 && pace->lowWater() < old_end) pace->nap(20);
+          pace->held.store(false);
+          times.held += std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+          ++times.holds;
+        }
+      }
+      std::unique_lock<std::shared_mutex> lock(slot_lock[s]);
+      slot_gen[s] = g;
+    }
+  };
+
+  Index::Index() = default;
+
+  Index::~Index()
+  {
+    if (!live_) return;
+    live_->cancel.store(true);
+    if (live_->pace) live_->pace->poke();
+    if (live_->thread.joinable())
+    {
+      // The last owner may be the pass's own thread (its finished() callback reads the index).
+      if (live_->thread.get_id() == std::this_thread::get_id()) live_->thread.detach();
+      else live_->thread.join();
+    }
+  }
+
+  std::uint64_t Index::size() const
+  {
+    if (live_) live_->frontier.wait(std::numeric_limits<std::uint64_t>::max());
+    return live_ ? live_->frontier.value() : size_;
+  }
+
+  bool Index::whole() const
+  {
+    if (live_) live_->frontier.wait(std::numeric_limits<std::uint64_t>::max());
+    return whole_ && (!live_ || live_->state.load() == 1);
+  }
+
+  std::size_t Index::members() const
+  {
+    if (live_) live_->frontier.wait(std::numeric_limits<std::uint64_t>::max());
+    return members_;
+  }
+
+  std::uint64_t Index::available() const { return live_ ? live_->frontier.value() : size_; }
+
+  bool Index::ended() const { return !live_ || live_->frontier.ended(); }
+
+  Index::LiveTimes Index::liveTimes() const { return live_ && ended() ? live_->times : LiveTimes(); }
+
+  std::chrono::steady_clock::time_point Index::endedAt() const
+  {
+    return live_ && ended() ? live_->ended_at : std::chrono::steady_clock::time_point();
+  }
+
+  bool Index::failed() const { return live_ && live_->state.load() == 2; }
+
+  std::string Index::error() const { return failed() ? live_->error : std::string(); }
+
+  bool Index::waitFor(std::uint64_t end, Pace* pace) const
+  {
+    if (!live_) return end <= size_;
+    if (live_->frontier.value() >= end) return true;
+    if (pace) pace->waiting.fetch_add(1);
+    if (pace && live_->pace == pace) pace->poke();
+    const bool ok = live_->frontier.wait(end);
+    if (pace) pace->waiting.fetch_sub(1);
+    return ok;
+  }
+
+  void Index::wait() const
+  {
+    if (!live_) return;
+    live_->frontier.wait(std::numeric_limits<std::uint64_t>::max());
+    if (live_->state.load() == 2 && live_->exc) std::rethrow_exception(live_->exc);
+  }
+
+  void Index::cancel() const
+  {
+    if (!live_) return;
+    live_->cancel.store(true);
+    if (live_->pace) live_->pace->poke();
+  }
+
+  bool Index::copyRecent(std::uint64_t offset, char* dst, std::size_t n) const
+  {
+    if (!live_ || n == 0) return false;
+    const std::uint64_t f = live_->frontier.value();
+    if (offset > f || n > f - offset || f - offset > LIVE_WINDOW) return false;
+    while (n > 0)
+    {
+      const std::uint64_t g = offset / LIVE_SLOT;
+      const std::size_t s = static_cast<std::size_t>(g % Live::SLOTS);
+      const std::size_t within = static_cast<std::size_t>(offset % LIVE_SLOT);
+      const std::size_t k = std::min(n, LIVE_SLOT - within);
+      std::shared_lock<std::shared_mutex> lock(live_->slot_lock[s]);
+      if (live_->slot_gen[s] != g) return false;
+      std::memcpy(dst, live_->window.get() + s * LIVE_SLOT + within, k);
+      dst += k;
+      offset += k;
+      n -= k;
+    }
+    return true;
+  }
+
+  std::size_t Index::pointCount() const
+  {
+    std::lock_guard<std::mutex> lock(points_m_);
+    return points_.size();
+  }
+
   std::size_t Index::windowBytes() const
   {
+    std::lock_guard<std::mutex> lock(points_m_);
     std::size_t n = 0;
-    for (const Point& p : points_) n += p.window.capacity();
+    for (const auto& p : points_) n += p->window.capacity();
     return n;
   }
 
-  const Index::Point& Index::pointBefore(std::uint64_t out) const
+  std::shared_ptr<const Index::Point> Index::pointBefore(std::uint64_t out) const
   {
-    static const Point NONE;
+    static const auto NONE = std::make_shared<const Point>();
+    std::lock_guard<std::mutex> lock(points_m_);
     if (points_.empty()) return NONE;
     // The last point whose out is <= out.
     auto it = std::upper_bound(points_.begin(), points_.end(), out,
-                               [](std::uint64_t v, const Point& p) { return v < p.out; });
+                               [](std::uint64_t v, const std::shared_ptr<const Point>& p) { return v < p->out; });
     return it == points_.begin() ? points_.front() : *(it - 1);
   }
 
@@ -317,25 +554,100 @@ namespace FASTag::Gzip
     auto ix = std::make_shared<Index>();
     ix->path_ = path;
     ix->span_ = std::max<std::uint64_t>(1, first_span);
-    RawFile f;
+    File f;
     if (!f.open(path)) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
     ix->file_size_ = f.size();
+    ix->pass_(f, consumer, nullptr);
+    return ix;
+  }
 
+  std::shared_ptr<const Index> Index::start(const std::string& path, Sink sink, Finished finished, Pace* pace,
+                                            std::uint64_t first_span)
+  {
+    auto ix = std::make_shared<Index>();
+    ix->path_ = path;
+    ix->span_ = std::max<std::uint64_t>(1, first_span);
+    ix->live_ = std::make_unique<Live>();
+    Live& lv = *ix->live_;
+    if (!lv.file.open(path)) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
+    ix->file_size_ = lv.file.size();
+    lv.sink = std::move(sink);
+    lv.finished = std::move(finished);
+    lv.pace = pace;
+    Index* raw = ix.get();
+    lv.thread = std::thread([raw] {
+      Live& l = *raw->live_;
+      bool ok = false;
+      try
+      {
+        raw->pass_(l.file, nullptr, &l);
+        ok = true;
+      }
+      catch (const Exception::BaseException& e)
+      {
+        l.error = e.what();
+        l.exc = std::current_exception();
+      }
+      catch (const std::exception& e)
+      {
+        l.error = std::string("Cannot read '") + raw->path_ + "': " + e.what() + ".";
+        l.exc = std::make_exception_ptr(Exception::BaseException(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION,
+                                                                 "GzipError", l.error));
+      }
+      l.ended_at = std::chrono::steady_clock::now();
+      l.state.store(ok ? 1 : 2);
+      l.frontier.end();
+      // Moved out first: the callback may drop the last owner of the index, which then goes with it.
+      Finished fin = std::move(l.finished);
+      if (fin)
+      {
+        try
+        {
+          fin(ok);
+        }
+        catch (...)
+        {
+        }
+      }
+    });
+    return ix;
+  }
+
+  void Index::pass_(File& f, const Consumer& consumer, Live* live)
+  {
+    const std::string& path = path_;
     z_stream zs{};
     // 16 + MAX_WBITS: a gzip header and trailer, the CRC and length checked.
     if (inflateInit2(&zs, 16 + MAX_WBITS) != Z_OK) gzipError(path, "zlib could not be initialised");
     InflateGuard guard{zs};
     std::vector<unsigned char> in(std::size_t{1} << 18);
-    // The output, kept only for the window of the next access point: a ring
-    // of the last RING bytes (at least deflate's window).
+    // The output, kept for the window of the next access point: a ring of
+    // the last ring_size bytes (at least deflate's window). A live pass
+    // writes into its recent window (LIVE_WINDOW), a slot (LIVE_SLOT) at a
+    // time; build() into a ring of its own.
     constexpr std::size_t RING = std::size_t{1} << 18;
     static_assert(RING >= WINDOW, "the ring holds a window");
-    std::vector<unsigned char> ring(RING);
+    std::vector<unsigned char> own_ring;
+    unsigned char* ring = nullptr;
+    std::size_t ring_size = 0, step = 0;
+    if (live)
+    {
+      ring = live->window.get();
+      ring_size = LIVE_WINDOW;
+      step = LIVE_SLOT;
+    }
+    else
+    {
+      own_ring.resize(RING);
+      ring = own_ring.data();
+      ring_size = step = RING;
+    }
     std::uint64_t file_pos = 0;    // the next file byte to read
     bool in_eof = false;
     std::uint64_t total = 0;       // decompressed bytes so far
     std::uint64_t member_beg = 0;  // where the current member's text begins (its window starts empty)
     std::uint64_t last_point = 0;
+    bool any_point = false;
 
     // More input when none is left; false at the end of the file.
     const auto fill = [&](std::size_t keep) -> bool {
@@ -353,40 +665,45 @@ namespace FASTag::Gzip
       return zs.avail_in > keep;
     };
     const auto add_point = [&]() {
-      Point p;
-      p.out = total;
-      p.in = file_pos - zs.avail_in;
-      p.bits = zs.data_type & 7;
+      auto p = std::make_shared<Point>();
+      p->out = total;
+      p->in = file_pos - zs.avail_in;
+      p->bits = zs.data_type & 7;
       const std::size_t dict = static_cast<std::size_t>(std::min<std::uint64_t>(WINDOW, total - member_beg));
-      p.window.resize(dict);
+      p->window.resize(dict);
       // The last dict bytes of output, which end at total in the ring.
-      const std::size_t end = static_cast<std::size_t>(total % RING);
+      const std::size_t end = static_cast<std::size_t>(total % ring_size);
       const std::size_t first = dict <= end ? dict : end;  // the part just before end
       const std::size_t wrapped = dict - first;             // the part at the ring's end
-      if (wrapped > 0) std::memcpy(p.window.data(), ring.data() + RING - wrapped, wrapped);
-      if (first > 0) std::memcpy(p.window.data() + wrapped, ring.data() + end - first, first);
-      ix->points_.push_back(std::move(p));
+      if (wrapped > 0) std::memcpy(p->window.data(), ring + ring_size - wrapped, wrapped);
+      if (first > 0) std::memcpy(p->window.data() + wrapped, ring + end - first, first);
       last_point = total;
-      if (ix->points_.size() > MAX_POINTS)
+      any_point = true;
+      std::lock_guard<std::mutex> lock(points_m_);
+      points_.push_back(std::move(p));
+      if (points_.size() > MAX_POINTS)
       {
         // Too many: twice the span, every point at least that far from the one kept before it.
-        ix->span_ *= 2;
-        std::vector<Point> kept;
-        kept.reserve(ix->points_.size() / 2 + 1);
-        for (Point& q : ix->points_)
-          if (kept.empty() || q.out - kept.back().out >= ix->span_) kept.push_back(std::move(q));
-        ix->points_ = std::move(kept);
-        last_point = ix->points_.back().out;
+        const std::uint64_t span = span_.load() * 2;
+        span_.store(span);
+        std::vector<std::shared_ptr<const Point>> kept;
+        kept.reserve(points_.size() / 2 + 1);
+        for (auto& q : points_)
+          if (kept.empty() || q->out - kept.back()->out >= span) kept.push_back(std::move(q));
+        points_ = std::move(kept);
+        last_point = points_.back()->out;
       }
     };
 
     bool done = false;
     while (!done)
     {
+      if (live && live->cancel.load()) gzipError(path, "the read was stopped");
       if (!fill(0)) gzipError(path, TRUNCATED);
-      const std::size_t w = static_cast<std::size_t>(total % RING);
-      zs.next_out = ring.data() + w;
-      zs.avail_out = static_cast<uInt>(RING - w);
+      const std::size_t w = static_cast<std::size_t>(total % ring_size);
+      if (live && total % step == 0) live->beginSlot(total / step);
+      zs.next_out = ring + w;
+      zs.avail_out = static_cast<uInt>(std::min(ring_size - w, step - static_cast<std::size_t>(total % step)));
       const uInt before = zs.avail_out;
       // Z_BLOCK: inflate stops at the end of a header and of every deflate
       // block, the places a point can be (zran.c).
@@ -394,24 +711,33 @@ namespace FASTag::Gzip
       const std::size_t produced = before - zs.avail_out;
       if (produced > 0)
       {
+        const std::string_view piece(reinterpret_cast<const char*>(ring + w), produced);
         if (consumer)
         {
-          const std::uint64_t cut =
-              consumer(std::string_view(reinterpret_cast<const char*>(ring.data() + w), produced), total);
+          const std::uint64_t cut = consumer(piece, total);
           if (cut != NO_CUT)
           {
-            ix->size_ = std::min(cut, total + produced);
-            ix->members_ = ix->members_ + 1;
-            return ix;
+            size_ = std::min(cut, total + produced);
+            members_ = members_ + 1;
+            return;
           }
         }
+        const std::uint64_t piece_at = total;
         total += produced;
+        // Readers first, then the sink: what a sink publishes (a spectrum) is then readable.
+        if (live) live->frontier.advance(total);
+        if (live && live->sink)
+        {
+          const auto a = std::chrono::steady_clock::now();
+          live->sink(piece, piece_at);
+          live->times.sink += std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
+        }
       }
       if (rc == Z_STREAM_END)
       {
         // A member ends. Another may follow (gzip -d reads them all); bytes
         // that start no member are ignored, as gzip -d and gzread ignore them.
-        ++ix->members_;
+        ++members_;
         fill(1);
         if (zs.avail_in >= 2 && zs.next_in[0] == 0x1F && zs.next_in[1] == 0x8B)
         {
@@ -425,11 +751,10 @@ namespace FASTag::Gzip
       if (rc == Z_BUF_ERROR) continue;  // no progress without more input: fill() brings it, or reports the end
       if (rc != Z_OK) gzipError(path, damaged(zs, rc));
       // At the end of a header or of a block that is not the member's last.
-      if ((zs.data_type & 0xc0) == 0x80 && (ix->points_.empty() || total - last_point >= ix->span_)) add_point();
+      if ((zs.data_type & 0xc0) == 0x80 && (!any_point || total - last_point >= span_.load())) add_point();
     }
-    ix->size_ = total;
-    ix->whole_ = true;
-    return ix;
+    size_ = total;
+    whole_ = true;
   }
 
   /****************************************************************************/
@@ -454,7 +779,8 @@ namespace FASTag::Gzip
     std::uint64_t have = 0;    ///< bytes before pos held in the ring
     bool active = false;       ///< zs is decompressing at pos
     std::string error;
-    std::uint64_t inflated = 0, jumps = 0;
+    std::uint64_t inflated = 0, jumps = 0, window_hits = 0;
+    Pace* pace = nullptr;  ///< counts this cursor's waits for a live pass
 
     ~Impl()
     {
@@ -499,6 +825,7 @@ namespace FASTag::Gzip
     /// Starts decompressing at access point @p p.
     bool jump(const Index::Point& p)
     {
+      // (a live index: the point is held by the caller's shared_ptr while this reads its window)
       if (!opened)
       {
         if (!file.open(ix->path())) return fail("the gzip file could not be opened");
@@ -568,7 +895,7 @@ namespace FASTag::Gzip
         // A member's deflate data end (the pass found more text after them,
         // or the reader would not ask): its trailer, then the next member's
         // header, which gzip mode reads and Z_BLOCK stops after.
-        if (pos >= ix->size()) return true;
+        if (pos >= ix->available()) return true;
         if (!skip(8)) return false;
         if (inflateReset2(&zs, 16 + MAX_WBITS) != Z_OK) return fail("zlib could not be reset");
         char discard[64];
@@ -600,12 +927,30 @@ namespace FASTag::Gzip
   std::uint64_t Cursor::size() const { return impl_->ix->size(); }
   std::uint64_t Cursor::inflated() const { return impl_->inflated; }
   std::uint64_t Cursor::jumps() const { return impl_->jumps; }
+  std::uint64_t Cursor::windowHits() const { return impl_->window_hits; }
   std::size_t Cursor::history() const { return impl_->hist; }
+  void Cursor::setPace(Pace* pace) { impl_->pace = pace; }
 
   bool Cursor::read(std::uint64_t offset, char* dst, std::size_t n)
   {
     Impl& s = *impl_;
-    if (offset > s.ix->size() || n > s.ix->size() - offset)
+    const Index& ix = *s.ix;
+    if (ix.live())
+    {
+      // A live pass: wait until it reached the bytes, then take them from its recent window if it still has them.
+      if (offset > std::numeric_limits<std::uint64_t>::max() - n || !ix.waitFor(offset + n, s.pace))
+      {
+        s.error = ix.failed() ? ix.error() : std::string("a short read (end of file)");
+        return false;
+      }
+      if (ix.copyRecent(offset, dst, n))
+      {
+        ++s.window_hits;
+        return true;
+      }
+    }
+    const std::uint64_t size = ix.available();
+    if (offset > size || n > size - offset)
     {
       s.error = "a short read (end of file)";
       return false;
@@ -628,13 +973,15 @@ namespace FASTag::Gzip
           n -= k;
           continue;
         }
-        if (!s.jump(s.ix->pointBefore(offset))) return false;
+        const auto p = ix.pointBefore(offset);
+        if (!s.jump(*p)) return false;
         decided = true;
         continue;
       }
       if (!s.active)
       {
-        if (!s.jump(s.ix->pointBefore(offset))) return false;
+        const auto p = ix.pointBefore(offset);
+        if (!s.jump(*p)) return false;
         decided = true;
         continue;
       }
@@ -642,10 +989,10 @@ namespace FASTag::Gzip
       {
         // On from here, unless an access point lies between here and there.
         decided = true;
-        const Index::Point& p = s.ix->pointBefore(offset);
-        if (p.out > s.pos)
+        const auto p = ix.pointBefore(offset);
+        if (p->out > s.pos)
         {
-          if (!s.jump(p)) return false;
+          if (!s.jump(*p)) return false;
           continue;
         }
       }

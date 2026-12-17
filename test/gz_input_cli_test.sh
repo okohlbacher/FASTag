@@ -19,6 +19,11 @@
 #   record adding "compression":"gzip"; a probe that needs fewer spectra
 #   than the file has stops early: "whole_file":false, the spectra read,
 #   ms1/ms2 null, the index "not_checked";
+# - 1.24.x: the .mzML.gz is read while its index pass runs, with the plain
+#   file's tags (also after the pass, FASTAG_GZ_OVERLAP=0); a spectrumList
+#   count that does not match is read again, also with -ini; a count the
+#   file cannot hold, or an output that is a pipe, is read after the pass
+#   (see the section below);
 # - -recon_fasta with decoys and no hand-off: one WARN with the decoy count
 #   and the derived floor with and without them (log text only).
 set -u
@@ -211,6 +216,93 @@ done
 printf 'x' | gzip -c > "$TMP/in/run.mzpeak.gz"
 fails ".mzpeak.gz" 6 "is gzip-compressed; FASTag reads compressed spectra only as gzip-compressed mzML or MGF (.mzML.gz, .mgf.gz). Decompress it first." "$TMP/in/run.mzpeak.gz"
 grep -q "Not a zip archive" "$TMP/f/.mzpeak.gz.err" && bad ".mzpeak.gz: read as a zip archive"
+
+# ---- 1.24.x: read while the index pass runs
+# The default run reads the .mzML.gz while its pass decompresses it (the log
+# says so); FASTAG_GZ_OVERLAP=0 reads it after the pass: the plain file's
+# tags either way, at 1 and 4 threads, also with no index or a stale one,
+# under -uniform_tolerance (the tolerance probe then comes after the loop)
+# and under the default -tolerance_by_analyzer on this ion-trap run (its
+# probe runs beside the loop; every MS2 waits for it). A spectrumList count
+# one too high or too low: the spectra found do not match it, and the run is
+# read again after the pass (a WARN), with -ini too. A count far too high
+# for the file, and -out to a pipe, are read after the pass. A file
+# truncated after its last spectrum fails as one truncated earlier: exit 3,
+# no output.
+has "live: the log says the file was read while decompressed" \
+  "read by FASTag's mzML reader while it was decompressed" "$TMP/o/Ecoli_MS2_small.mzML t1/gz.err"
+python3 -I - "$TMP/in" <<'EOF'
+import os, sys
+d = sys.argv[1]
+for src in ("Ecoli_MS2_small", "noindex"):
+    b = open(os.path.join(d, src + ".mzML")).read()
+    i = b.index('count="', b.index("<spectrumList")) + 7
+    e = b.index('"', i)
+    for tag, count in (("hi", int(b[i:e]) + 1), ("lo", int(b[i:e]) - 1), ("huge", 99999999)):
+        if tag == "huge" and src != "Ecoli_MS2_small":
+            continue
+        open(os.path.join(d, "count_%s_%s.mzML" % (tag, src)), "w").write(b[:i] + str(count) + b[e:])
+EOF
+for f in "$TMP"/in/count_*.mzML; do gzip -c "$f" > "$f.gz"; done
+live3() {  # live3 <label> <file> <args...>: plain, live, and after the pass: the same tags
+  local label="$1" f="$2"; shift 2
+  local d="$TMP/live/$label"; mkdir -p "$d"
+  "$BIN" -in "$TMP/in/$f" -out "$d/plain.tsv" "$@" < /dev/null > /dev/null 2> "$d/plain.err"
+  "$BIN" -in "$TMP/in/$f.gz" -out "$d/live.tsv" "$@" < /dev/null > "$d/live.out" 2> "$d/live.err"
+  ck "$label: live, exit 0" "$?" "0"
+  FASTAG_GZ_OVERLAP=0 "$BIN" -in "$TMP/in/$f.gz" -out "$d/after.tsv" "$@" < /dev/null > /dev/null 2> "$d/after.err"
+  ck "$label: after the pass, exit 0" "$?" "0"
+  ck "$label: live, the plain file's tags" "$(cmp -s "$d/plain.tsv" "$d/live.tsv" && echo same)" "same"
+  ck "$label: after the pass, the plain file's tags" "$(cmp -s "$d/plain.tsv" "$d/after.tsv" && echo same)" "same"
+  grep -q "while it was decompressed" "$d/after.err" && bad "$label: FASTAG_GZ_OVERLAP=0 read it live"
+}
+for t in 1 4; do
+  live3 "t$t" Ecoli_MS2_small.mzML -tag_length 4 -threads $t
+  has "t$t: live" "while it was decompressed" "$TMP/live/t$t/live.err"
+  live3 "uniform t$t" Ecoli_MS2_small.mzML -tag_length 4 -threads $t -uniform_tolerance
+  live3 "noindex t$t" noindex.mzML -tag_length 4 -threads $t
+  has "noindex t$t: found the spectra by scanning, live" "spectra by scanning it instead, as it was decompressed" \
+    "$TMP/live/noindex t$t/live.err"
+  live3 "stale t$t" stale.mzML -tag_length 4 -threads $t
+done
+for f in count_hi_Ecoli_MS2_small count_lo_Ecoli_MS2_small count_hi_noindex count_lo_noindex; do
+  live3 "$f" "$f.mzML" -tag_length 4 -threads 4
+  has "$f: read again" "it is read again, after decompressing it once more" "$TMP/live/$f/live.err"
+  ck "$f: one summary on stdout" "$(grep -c ' MS2 spectra, ' "$TMP/live/$f/live.out")" "1"
+done
+# Read again with -ini holding an item TOPPBase no longer knows (-gap_groups at its old default: TOPPBase
+# reads a copy without it, which the run removes once read): the second reading has the copy too.
+d="$TMP/live/count_hi_Ecoli_MS2_small"
+"$BIN" -write_ini "$d/base.ini" < /dev/null > /dev/null 2>&1
+awk '{ print } /<ITEM name="peaks_per_window" / && !done { print "      <ITEM name=\"gap_groups\" value=\"false\" type=\"string\" description=\"\" required=\"false\" advanced=\"true\" />"; done = 1 }' \
+  "$d/base.ini" > "$d/old.ini"
+"$BIN" -ini "$d/old.ini" -in "$TMP/in/count_hi_Ecoli_MS2_small.mzML.gz" -out "$d/ini.tsv" -tag_length 4 -threads 4 \
+  < /dev/null > /dev/null 2> "$d/ini.err"
+ck "count_hi with -ini: exit 0" "$?" "0"
+has "count_hi with -ini: read from the copy" "-gap_groups is removed" "$d/ini.err"
+has "count_hi with -ini: read again" "it is read again, after decompressing it once more" "$d/ini.err"
+ck "count_hi with -ini: the plain file's tags" "$(cmp -s "$d/plain.tsv" "$d/ini.tsv" && echo same)" "same"
+# An output written directly (a device or pipe; OutputGuard.h) could not be dropped: such a run is not read
+# live, and the table reaches it once.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) ;;
+  *) "$BIN" -in "$TMP/in/count_hi_Ecoli_MS2_small.mzML.gz" -out /dev/stdout -tag_length 4 -threads 4 < /dev/null \
+       2> "$d/pipe.err" | cat > "$d/pipe.out"
+     ck "count_hi to a pipe: exit 0" "${PIPESTATUS[0]}" "0"
+     ck "count_hi to a pipe: one table header" "$(grep -c "^spectrum$(printf '\t')tag" "$d/pipe.out")" "1"
+     ck "count_hi to a pipe: the plain file's tags" \
+        "$(cmp -s <(grep -F "$(printf '\t')" "$d/pipe.out") "$d/plain.tsv" && echo same)" "same"
+     grep -q "while it was decompressed" "$d/pipe.err" && bad "count_hi to a pipe: read live" ;;
+esac
+# A count far above what the file can hold (more than one spectrum per 8 compressed bytes): read after the
+# pass, not live and then again.
+live3 "count_huge" count_huge_Ecoli_MS2_small.mzML -tag_length 4 -threads 4
+grep -q "while it was decompressed" "$TMP/live/count_huge/live.err" && bad "count_huge: read live"
+grep -q "it is read again" "$TMP/live/count_huge/live.err" && bad "count_huge: read again"
+head -c $(( $(wc -c < "$Z") - 40 )) "$Z" > "$TMP/in/cut_tail.mzML.gz"
+fails "truncated after the spectra" 3 "the gzip stream ends early: the file is truncated" "$TMP/in/cut_tail.mzML.gz" -threads 4
+has "truncated after the spectra: no output written" "No output was written." "$TMP/f/truncated after the spectra.err"
+grep -q '^gzip input: ' "$TMP/f/truncated after the spectra.err" && bad "truncated after the spectra: the read was said"
 
 # ---- -probe_input and -dump_spectrum
 for f in Ecoli_MS2_small.mzML Ecoli_MS2_small.mgf; do

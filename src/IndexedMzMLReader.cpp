@@ -420,6 +420,12 @@ namespace FASTag
       /// Why the last read() failed.
       const std::string& error() const { return error_; }
 
+      /// A gzip file read while its pass runs: count this handle's waits in @p pace.
+      void setPace(Gzip::Pace* pace)
+      {
+        if (gz_) gz_->setPace(pace);
+      }
+
     private:
       void close_()
       {
@@ -543,6 +549,8 @@ namespace FASTag
     }
   }
 
+  struct LiveSpectra;
+
   /****************************************************************************/
   struct IndexedMzMLReader::Impl
   {
@@ -574,6 +582,10 @@ namespace FASTag
     std::size_t n_bad_mz_target = 0;  ///< ... of them given the isolation target instead
     bool ok = false;
     bool rebuilt = false; ///< offsets came from a scan, not the file's index
+    /// A .mzML.gz read while its index pass runs (openLive): the spectra
+    /// found so far instead of `offsets`, shared by every copy.
+    std::shared_ptr<LiveSpectra> live;
+    std::size_t pace_slot = std::numeric_limits<std::size_t>::max();  ///< the loop thread this copy reads for
     /// The file's referenceableParamGroups, read once at open and shared by
     /// every per-thread copy; never null once the reader is ok().
     std::shared_ptr<const ParamGroups> groups;
@@ -585,9 +597,11 @@ namespace FASTag
   {
     /// The offsets the file's own index gives, plus the end of the last
     /// spectrum; null when there is no index or it does not describe this
-    /// file's bytes. Stream @p f is open on a file of @p size bytes.
+    /// file's bytes. Stream @p f is open on a file of @p size bytes; @p expect,
+    /// when known, is the number of spectra (room made for them up front).
     std::shared_ptr<const std::vector<std::uint64_t>> offsets_from_index(std::istream& f,
-                                                                         std::int64_t size)
+                                                                         std::int64_t size,
+                                                                         std::size_t expect = 0)
     {
       // indexListOffset sits in the last few hundred bytes of an indexed mzML.
       const std::int64_t tail_len = std::min<std::int64_t>(size, 4096);
@@ -604,38 +618,83 @@ namespace FASTag
       if (!to_number(std::string_view(tail).substr(vb, te - vb), index_offset)) return nullptr;
       if (index_offset == 0 || index_offset >= static_cast<std::uint64_t>(size)) return nullptr;
 
-      // The index itself: small next to the run, so it is read whole.
-      std::string index(static_cast<std::size_t>(size - static_cast<std::int64_t>(index_offset)), '\0');
-      f.seekg(static_cast<std::streamoff>(index_offset));
-      f.read(index.data(), static_cast<std::streamsize>(index.size()));
-      if (!f) return nullptr;
-
-      const std::size_t sb = index.find("<index name=\"spectrum\"");
-      if (sb == std::string::npos) return nullptr;
-      // Bounded by whichever comes first: this index's end, or the next index.
-      // A file whose spectrum index is not closed would otherwise swallow the
-      // chromatogram offsets and report them as spectra.
-      const std::size_t se =
-          std::min(find_or(index, "</index>", sb, index.size()),
-                   find_or(index, "<index name=", sb + 1, index.size()));
-
+      // The index, read in pieces: 3 million spectra make ~180 MB of index
+      // text, and a reader opened as the run is decompressed checks it at the
+      // end, with every tagging thread's memory still held.
+      // Only offsets in the spectrum index count, which ends at whichever
+      // comes first: its </index>, or the next <index name=. A file whose
+      // spectrum index is not closed would otherwise swallow the chromatogram
+      // offsets and report them as spectra.
+      constexpr std::size_t PIECE = std::size_t{4} << 20;
+      constexpr std::size_t LONGEST = 32; // longer than any name searched for here
       auto offsets = std::make_shared<std::vector<std::uint64_t>>();
-      std::size_t k = sb;
-      while (true)
+      if (expect > 0) offsets->reserve(expect + 1);
+      f.seekg(static_cast<std::streamoff>(index_offset));
+      std::uint64_t left = static_cast<std::uint64_t>(size) - index_offset;
+      std::string buf;
+      std::size_t k = 0;   // buf is parsed up to here
+      bool in_list = false;
+      bool done = false;
+      while (!done)
       {
-        k = index.find("<offset", k);
-        if (k == std::string::npos || k >= se) break;
-        const std::size_t gt = index.find('>', k);
-        if (gt == std::string::npos) break;
-        const std::size_t lt = index.find('<', gt);
-        if (lt == std::string::npos) break;
-        std::uint64_t off = 0;
-        if (!to_number(std::string_view(index).substr(gt + 1, lt - gt - 1), off)) return nullptr;
-        // Ascending is what makes [offset[i], offset[i+1]) a spectrum; an index
-        // that is not ordered is not one this reader can use.
-        if (!offsets->empty() && off <= offsets->back()) return nullptr;
-        offsets->push_back(off);
-        k = lt;
+        const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(left, PIECE));
+        const std::size_t had = buf.size();
+        buf.resize(had + n);
+        f.read(buf.data() + had, static_cast<std::streamsize>(n));
+        if (!f) return nullptr;
+        left -= n;
+        const bool last = left == 0;
+        const std::string_view v(buf);
+        std::size_t keep = k;   // what the next piece must still see from here on
+        if (!in_list)
+        {
+          const std::size_t sb = v.find("<index name=\"spectrum\"", k);
+          if (sb == std::string_view::npos)
+          {
+            if (last) return nullptr;
+            keep = buf.size() > LONGEST ? buf.size() - LONGEST : 0;
+          }
+          else
+          {
+            in_list = true;
+            k = sb + 1;
+            keep = k;
+          }
+        }
+        while (in_list && !done)
+        {
+          const std::size_t o = v.find("<offset", k);
+          const std::size_t until = o == std::string_view::npos ? v.size() : o;
+          const std::string_view gap = v.substr(k, until - k);
+          if (gap.find("</index>") != std::string_view::npos || gap.find("<index name=") != std::string_view::npos)
+          {
+            done = true;
+            break;
+          }
+          if (o == std::string_view::npos)
+          {
+            keep = std::max(k, buf.size() > LONGEST ? buf.size() - LONGEST : std::size_t{0});
+            break;
+          }
+          const std::size_t gt = v.find('>', o);
+          const std::size_t lt = gt == std::string_view::npos ? gt : v.find('<', gt);
+          if (lt == std::string_view::npos)
+          {
+            keep = o;
+            break;
+          }
+          std::uint64_t off = 0;
+          if (!to_number(v.substr(gt + 1, lt - gt - 1), off)) return nullptr;
+          // Ascending is what makes [offset[i], offset[i+1]) a spectrum; an index
+          // that is not ordered is not one this reader can use.
+          if (!offsets->empty() && off <= offsets->back()) return nullptr;
+          offsets->push_back(off);
+          k = lt;
+          keep = k;
+        }
+        if (last) break;
+        buf.erase(0, keep);
+        k -= std::min(k, keep);
       }
       if (offsets->empty()) return nullptr;
 
@@ -737,6 +796,366 @@ namespace FASTag
       return nullptr;
     }
   }
+
+  /****************************************************************************/
+  namespace
+  {
+    /// A table that grows at its end while others read what is published of
+    /// it: blocks that never move, behind a directory made up front.
+    template <typename T>
+    class GrowingTable
+    {
+    public:
+      static constexpr std::size_t BLOCK = std::size_t{1} << 16;
+      static constexpr std::size_t BLOCKS = std::size_t{1} << 16;  // 2^32 entries
+      GrowingTable() : dir_(new std::atomic<T*>[BLOCKS])
+      {
+        for (std::size_t b = 0; b < BLOCKS; ++b) dir_[b].store(nullptr, std::memory_order_relaxed);
+      }
+      ~GrowingTable()
+      {
+        for (std::size_t b = 0; b < BLOCKS; ++b) delete[] dir_[b].load(std::memory_order_relaxed);
+      }
+      GrowingTable(const GrowingTable&) = delete;
+      GrowingTable& operator=(const GrowingTable&) = delete;
+      /// Appends (one thread); false when full. Readers see entry i once its count is published elsewhere.
+      bool push(T v)
+      {
+        const std::size_t b = n_ / BLOCK;
+        if (b >= BLOCKS) return false;
+        T* blk = dir_[b].load(std::memory_order_relaxed);
+        if (!blk)
+        {
+          blk = new T[BLOCK];
+          dir_[b].store(blk, std::memory_order_release);
+        }
+        blk[n_ % BLOCK] = v;
+        ++n_;
+        return true;
+      }
+      /// Entry @p i (published: its count was advanced after the push).
+      T operator[](std::size_t i) const { return dir_[i / BLOCK].load(std::memory_order_acquire)[i % BLOCK]; }
+      std::size_t sizeForWriter() const { return n_; }
+
+    private:
+      std::unique_ptr<std::atomic<T*>[]> dir_;
+      std::size_t n_ = 0;
+    };
+  }
+
+  /// A .mzML.gz read while its index pass runs (openLive): the spectra
+  /// found in the text as it comes, the pace of the pass, and the check at
+  /// its end against what the reader of the complete file reads.
+  ///
+  /// The scan is scanOffsets_'s, step for step, on the text as the pass
+  /// decompresses it: pieces of SCAN_PIECE bytes at the same offsets, each
+  /// keeping the first <spectrumList and </spectrumList starting in it; the
+  /// spectra those of the <spectrum tags that lie between the first
+  /// <spectrumList and the first piece's </spectrumList after it. A spectrum
+  /// is published as soon as its start is seen, and its range is known once
+  /// the next one starts. The run's count is the spectrumList's count
+  /// attribute, taken on trust while the pass runs.
+  ///
+  /// The check (finished(), on the pass's thread): the reader of the
+  /// complete file (the constructor) takes the file's own index when it
+  /// describes the file (offsets_from_index, the same function here), else
+  /// the scan. With the index, every one of its offsets must lie at the
+  /// start of the spectrum the scan found or in the whitespace just before
+  /// it (ThermoRawFileParser's and SCIEX's offsets; read_() skips it) and the
+  /// count must be the same; with the scan, its count must be the count
+  /// attribute. Then every spectrum the live reader read has the bytes the
+  /// other reader reads, up to whitespace before the next spectrum's tag,
+  /// and the last spectrum (read only after the check) exactly its range.
+  /// Otherwise agrees is false and the run is read again (FASTag.cpp).
+  struct LiveSpectra : public Gzip::Pace
+  {
+    static constexpr std::size_t SCAN_PIECE = std::size_t{4} << 20;  // scanOffsets_'s chunk_bytes
+    static constexpr std::size_t PACE_SLOTS = 4096;                  // loop threads with a pace position
+    static constexpr std::uint64_t NONE = std::numeric_limits<std::uint64_t>::max();
+
+    std::string path;
+    std::weak_ptr<const Gzip::Index> gz;
+
+    // ---- published to the readers
+    GrowingTable<std::uint64_t> starts;  ///< spectrum starts, ascending
+    GrowingTable<unsigned char> ws;      ///< whitespace bytes just before each start (at most 255)
+    Gzip::Progress found{1};             ///< spectra published; ended at the list's end or the pass's
+    Gzip::Progress head{1};              ///< 1 once the spectrumList's head was read (or never will be)
+    std::uint64_t count = 0;             ///< its count attribute (0: none usable); set before head
+    Gzip::Progress checked{1};           ///< 1 once the end check ran (ended in any case)
+    bool agrees = false;                 ///< the end check's verdict; set before checked
+    bool rebuilt = false;                ///< the complete-file reader would scan (no usable index)
+    std::uint64_t n_plain = 0;           ///< its spectrum count
+    std::uint64_t last_begin = 0, last_end = 0;  ///< its range of its last spectrum
+    std::atomic<bool> rerun{false};      ///< a read found the check against it
+    Gzip::Progress bound{1};             ///< 1 once gz is set (the check waits for it)
+
+    // ---- the pace: per loop thread, the spectrum it reads next (NONE: none)
+    std::unique_ptr<std::atomic<std::uint64_t>[]> at{new std::atomic<std::uint64_t>[PACE_SLOTS]};
+    std::atomic<std::size_t> slots_used{0};  ///< at[0 .. slots_used) are in use
+
+    // ---- the scan's state (the pass's thread only)
+    std::uint64_t list_open = NO_OFFSET, list_close = NO_OFFSET;
+    std::uint64_t piece = NONE;     ///< the scan piece of the last tag looked at
+    bool piece_open = false, piece_close = false;
+    bool list_ended = false;        ///< list_close found: no more spectra
+    std::string prev;               ///< the last (up to PREV) bytes before the text of the current call
+    static constexpr std::size_t PREV = 256;
+    std::uint64_t decided = 0;      ///< every '<' before this offset was looked at
+    bool collecting = false;        ///< collecting the first <spectrumList tag, from collect_from
+    std::uint64_t collect_from = 0;
+    std::string list_tag;
+
+    LiveSpectra()
+    {
+      for (std::size_t t = 0; t < PACE_SLOTS; ++t) at[t].store(NONE, std::memory_order_relaxed);
+    }
+
+    std::uint64_t lowWater() const override
+    {
+      std::uint64_t lo = NONE;
+      const std::size_t n = slots_used.load(std::memory_order_acquire);
+      for (std::size_t t = 0; t < n; ++t) lo = std::min(lo, at[t].load(std::memory_order_relaxed));
+      if (lo == NONE || lo >= found.value()) return NONE;
+      return starts[static_cast<std::size_t>(lo)];
+    }
+
+    /// The count attribute of the <spectrumList tag @p tag (0: none, or not a number).
+    static std::uint64_t countOf(std::string_view tag)
+    {
+      for (std::size_t k = tag.find("count"); k != std::string_view::npos; k = tag.find("count", k + 5))
+      {
+        if (k == 0 || !is_space(tag[k - 1])) continue;
+        std::size_t e = k + 5;
+        while (e < tag.size() && is_space(tag[e])) ++e;
+        if (e >= tag.size() || tag[e] != '=') continue;
+        ++e;
+        while (e < tag.size() && is_space(tag[e])) ++e;
+        if (e >= tag.size() || (tag[e] != '"' && tag[e] != '\'')) return 0;
+        const char q = tag[e];
+        const std::size_t vb = e + 1, ve = tag.find(q, vb);
+        if (ve == std::string_view::npos) return 0;
+        std::uint64_t v = 0;
+        return to_number(tag.substr(vb, ve - vb), v) ? v : 0;
+      }
+      return 0;
+    }
+
+    void endHead(std::uint64_t c)
+    {
+      if (head.ended()) return;
+      count = c;
+      head.advance(1);
+      head.end();
+    }
+
+    /// Byte @p x of the text: in the current call's @p text (at @p text_at) or in prev before it.
+    char byteAt(std::uint64_t x, std::string_view text, std::uint64_t text_at) const
+    {
+      return x >= text_at ? text[static_cast<std::size_t>(x - text_at)]
+                          : prev[prev.size() - static_cast<std::size_t>(text_at - x)];
+    }
+
+    /// Whitespace bytes just before offset @p a (at most 255, and as far back as prev reaches).
+    std::size_t wsBefore(std::uint64_t a, std::string_view text, std::uint64_t text_at) const
+    {
+      const std::uint64_t lo = text_at - prev.size();
+      std::size_t n = 0;
+      while (a > lo && n < 255 && is_space(byteAt(a - 1, text, text_at)))
+      {
+        --a;
+        ++n;
+      }
+      return n;
+    }
+
+    /// The '<' at @p a; @p v its bytes from there on (at least 15, or all the text has).
+    void tagAt(std::uint64_t a, std::string_view v, std::string_view text, std::uint64_t text_at)
+    {
+      // As scanOffsets_'s tag_at: the name, and a byte after it that ends a name.
+      const auto tag = [&v](std::string_view name) {
+        return v.compare(0, name.size(), name) == 0 && name.size() < v.size() && is_name_end(v[name.size()]);
+      };
+      const std::uint64_t p = a / SCAN_PIECE;
+      if (p != piece)
+      {
+        piece = p;
+        piece_open = piece_close = false;
+      }
+      if (tag("<spectrum"))
+      {
+        if (list_open != NO_OFFSET && !list_ended && a > list_open)
+        {
+          if (!starts.push(a) || !ws.push(static_cast<unsigned char>(wsBefore(a, text, text_at))))
+          {
+            list_ended = true;  // 2^32 spectra: the check fails (never in practice)
+            found.end();
+            return;
+          }
+          found.advance(starts.sizeForWriter());
+        }
+      }
+      else if (!piece_open && tag("<spectrumList"))
+      {
+        piece_open = true;
+        if (list_open == NO_OFFSET)
+        {
+          list_open = a;
+          collecting = true;
+          collect_from = a;
+        }
+      }
+      else if (!piece_close && tag("</spectrumList"))
+      {
+        piece_close = true;
+        if (list_open != NO_OFFSET && list_close == NO_OFFSET && a > list_open)
+        {
+          list_close = a;
+          list_ended = true;
+          found.end();
+        }
+      }
+    }
+
+    /// The '<' at @p a, when the next byte may start one of the names; @p end the text's end so far.
+    void look(std::uint64_t a, std::uint64_t end, std::string_view text, std::uint64_t text_at)
+    {
+      constexpr std::size_t NEED = 15;  // "</spectrumList" and the byte after it
+      const std::uint64_t have = std::min<std::uint64_t>(NEED + 1, end - a);
+      if (a >= text_at && a + have <= text_at + text.size())
+      {
+        tagAt(a, text.substr(static_cast<std::size_t>(a - text_at), static_cast<std::size_t>(have)), text, text_at);
+        return;
+      }
+      char buf[NEED + 1];
+      for (std::uint64_t j = 0; j < have; ++j) buf[j] = byteAt(a + j, text, text_at);
+      tagAt(a, std::string_view(buf, static_cast<std::size_t>(have)), text, text_at);
+    }
+
+    /// The first <spectrumList tag, collected up to its '>' (at most 4 KiB).
+    void collect(std::string_view text, std::uint64_t text_at)
+    {
+      const std::uint64_t end = text_at + text.size();
+      while (collecting && collect_from < end)
+      {
+        const char c = byteAt(collect_from, text, text_at);
+        ++collect_from;
+        if (c == '>' || list_tag.size() > 4096)
+        {
+          collecting = false;
+          endHead(c == '>' ? countOf(list_tag) : 0);
+          return;
+        }
+        list_tag.push_back(c);
+      }
+    }
+
+    /// The text @p text at offset @p text_at (right after the text before): every '<' with 15 bytes after it.
+    void scan(std::string_view text, std::uint64_t text_at)
+    {
+      constexpr std::uint64_t NEED = 15;
+      const std::uint64_t end = text_at + text.size();
+      const std::uint64_t limit = end >= NEED - 1 ? end - (NEED - 1) : 0;  // a < limit: a + 15 <= end
+      // The last bytes of the text before (prev), then this text.
+      for (std::uint64_t a = decided; a < std::min(limit, text_at); ++a)
+        if (byteAt(a, text, text_at) == '<') look(a, end, text, text_at);
+      std::uint64_t a = std::max(decided, text_at);
+      const char* base = text.data();
+      while (a < limit)
+      {
+        const std::size_t k = static_cast<std::size_t>(a - text_at);
+        const void* hit = std::memchr(base + k, '<', static_cast<std::size_t>(limit - a));
+        if (!hit) break;
+        a = text_at + static_cast<std::uint64_t>(static_cast<const char*>(hit) - base);
+        // Only "<sp..." and "</sp..." can start the names (a + 3 < limit + 14: within this text).
+        const char* t = base + (a - text_at);
+        if ((t[1] == 's' && t[2] == 'p') || (t[1] == '/' && t[2] == 's' && t[3] == 'p')) look(a, end, text, text_at);
+        ++a;
+      }
+      decided = std::max(decided, limit);
+      if (collecting) collect(text, text_at);
+      // prev: the last PREV bytes of the text so far.
+      if (text.size() >= PREV) prev.assign(text.substr(text.size() - PREV));
+      else
+      {
+        prev.append(text);
+        if (prev.size() > PREV) prev.erase(0, prev.size() - PREV);
+      }
+    }
+
+    /// The end of the text (@p end bytes): the last '<'s, with what bytes there are.
+    void scanEnd(std::uint64_t end)
+    {
+      const std::string_view none;
+      for (std::uint64_t a = decided; a < end; ++a)
+        if (byteAt(a, none, end) == '<') look(a, end, none, end);
+      decided = end;
+      if (collecting)
+      {
+        collecting = false;
+        endHead(0);
+      }
+    }
+
+    /// The pass ended (its thread): the check, then every waiter wakes.
+    void finish(bool ok)
+    {
+      std::shared_ptr<const Gzip::Index> ix = gz.lock();
+      if (ok && ix) scanEnd(ix->available());
+      found.end();
+      endHead(0);
+      try
+      {
+        if (ok && ix) check(ix);
+      }
+      catch (...)
+      {
+        agrees = false;
+      }
+      checked.advance(1);
+      checked.end();
+    }
+
+    void check(const std::shared_ptr<const Gzip::Index>& ix)
+    {
+      const std::uint64_t size = ix->size();
+      const std::size_t n_scan = static_cast<std::size_t>(found.value());
+      std::shared_ptr<const std::vector<std::uint64_t>> plain;
+      if (size > 0)
+      {
+        Gzip::Stream f(ix);
+        plain = offsets_from_index(f, static_cast<std::int64_t>(size), n_scan);  // spectra found, not the count's claim
+      }
+      if (plain)
+      {
+        n_plain = plain->size() - 1;
+        bool same = n_plain == count && n_plain == n_scan;
+        for (std::size_t i = 0; same && i < n_scan; ++i)
+        {
+          const std::uint64_t s = starts[i];
+          const std::uint64_t o = (*plain)[i];
+          same = o <= s && s - o <= ws[i];
+        }
+        rebuilt = false;
+        if (same)
+        {
+          last_begin = (*plain)[n_plain - 1];
+          last_end = (*plain)[n_plain];
+        }
+        agrees = same;
+        return;
+      }
+      // The scan: what scanOffsets_ gives (at least one spectrum, and the list closed).
+      rebuilt = true;
+      n_plain = n_scan;
+      agrees = list_close != NO_OFFSET && n_scan > 0 && n_scan == count;
+      if (agrees)
+      {
+        last_begin = starts[n_scan - 1];
+        last_end = list_close;
+      }
+    }
+  };
 
   /****************************************************************************/
   IndexedMzMLReader::IndexedMzMLReader(const std::string& path) : IndexedMzMLReader(path, nullptr) {}
@@ -912,6 +1331,7 @@ namespace FASTag
   {
     impl_->gz = other.impl_->gz;
     impl_->offsets = other.impl_->offsets;
+    impl_->live = other.impl_->live;
     impl_->groups = other.impl_->groups;
     impl_->rebuilt = other.impl_->rebuilt;
     impl_->direct_on = other.impl_->direct_on;
@@ -919,11 +1339,133 @@ namespace FASTag
     impl_->ok = impl_->in.open(impl_->path, impl_->gz);
   }
 
-  IndexedMzMLReader::~IndexedMzMLReader() = default;
+  IndexedMzMLReader::~IndexedMzMLReader()
+  {
+    // A paced copy that goes holds the pass back no more.
+    if (impl_ && impl_->live && impl_->pace_slot < LiveSpectra::PACE_SLOTS)
+    {
+      impl_->live->at[impl_->pace_slot].store(LiveSpectra::NONE);
+      impl_->live->poke();
+    }
+  }
 
   bool IndexedMzMLReader::ok() const { return impl_->ok; }
 
-  bool IndexedMzMLReader::indexRebuilt() const { return impl_->rebuilt; }
+  bool IndexedMzMLReader::indexRebuilt() const
+  {
+    if (impl_->live)
+    {
+      impl_->live->checked.wait(1);
+      return impl_->live->rebuilt;
+    }
+    return impl_->rebuilt;
+  }
+
+  bool IndexedMzMLReader::live() const { return impl_->live != nullptr; }
+
+  bool IndexedMzMLReader::liveAgrees() const
+  {
+    if (!impl_->live) return true;
+    impl_->live->checked.wait(1);
+    return impl_->live->agrees && !impl_->live->rerun.load() && !(impl_->gz && impl_->gz->failed());
+  }
+
+  void IndexedMzMLReader::paceFor(std::size_t slot)
+  {
+    if (!impl_->live || slot >= LiveSpectra::PACE_SLOTS) return;
+    impl_->pace_slot = slot;
+    std::size_t used = impl_->live->slots_used.load();
+    while (used < slot + 1 && !impl_->live->slots_used.compare_exchange_weak(used, slot + 1)) {}
+    impl_->in.setPace(impl_->live.get());
+  }
+
+  void IndexedMzMLReader::paceAt(Size i)
+  {
+    if (!impl_->live || impl_->pace_slot >= LiveSpectra::PACE_SLOTS) return;
+    LiveSpectra& L = *impl_->live;
+    const std::uint64_t v = i == std::numeric_limits<Size>::max() ? LiveSpectra::NONE : static_cast<std::uint64_t>(i);
+    const std::uint64_t old = L.at[impl_->pace_slot].exchange(v, std::memory_order_relaxed);
+    if (v > old && L.held.load(std::memory_order_relaxed)) L.poke();
+  }
+
+  bool IndexedMzMLReader::range_(Size i, std::uint64_t& begin, std::uint64_t& end)
+  {
+    if (!impl_->live)
+    {
+      if (i + 1 >= impl_->offsets->size()) return false;
+      begin = (*impl_->offsets)[i];
+      end = (*impl_->offsets)[i + 1];
+      return true;
+    }
+    LiveSpectra& L = *impl_->live;
+    // Waits of a copy the pace counts: the pass must not hold back for them.
+    const bool paced = impl_->pace_slot < LiveSpectra::PACE_SLOTS;
+    const auto wait = [&](const Gzip::Progress& p, std::uint64_t v) {
+      if (p.value() >= v || p.ended()) return p.value() >= v;
+      if (paced)
+      {
+        L.waiting.fetch_add(1);
+        L.poke();
+      }
+      const bool ok = p.wait(v);
+      if (paced) L.waiting.fetch_sub(1);
+      return ok;
+    };
+    // Spectrum i ends where spectrum i + 1 starts.
+    if (wait(L.found, static_cast<std::uint64_t>(i) + 2))
+    {
+      begin = L.starts[i];
+      end = L.starts[i + 1];
+      return true;
+    }
+    // The last spectrum the scan found: its end, and whether the run read what the complete file's reader reads,
+    // are known once the pass ended.
+    wait(L.checked, 1);
+    if (!L.agrees)
+    {
+      if (!(impl_->gz && impl_->gz->failed())) L.rerun.store(true);
+      return false;
+    }
+    if (static_cast<std::uint64_t>(i) + 1 != L.n_plain) return false;
+    begin = L.last_begin;
+    end = L.last_end;
+    return true;
+  }
+
+  std::unique_ptr<IndexedMzMLReader> IndexedMzMLReader::openLive(const std::string& path,
+                                                                std::shared_ptr<const Gzip::Index>& gz)
+  {
+    auto L = std::make_shared<LiveSpectra>();
+    L->path = path;
+    gz = Gzip::Index::start(
+        path, [L](std::string_view text, std::uint64_t at) { L->scan(text, at); },
+        [L](bool ok) {
+          L->bound.wait(1);
+          L->finish(ok);
+        },
+        L.get());
+    L->gz = gz;
+    L->bound.advance(1);
+    std::unique_ptr<IndexedMzMLReader> r(new IndexedMzMLReader(path, gz, std::vector<std::uint64_t>()));
+    // Not ok (the caller then waits for the pass and opens the reader of the complete file): no
+    // spectrumList count, a count the file cannot hold, or no spectrum found.
+    //
+    // ponytail: the count is trusted up to one spectrum per LIVE_MIN_GZ_BYTES (8) compressed bytes; past
+    // that ceiling the run is read after the pass. The run's tables take about 10 bytes per counted
+    // spectrum (a peak of 1.1 GB for a count of 10^8, 0.16 GB without), so a false count below the
+    // ceiling costs at most about 1.25 bytes per compressed byte until the check reads the file again.
+    // Measured (gzip -6 and -9): 2,500-4,800 bytes per spectrum on real runs (PXD000001, E. coli), about
+    // 290 on the sparse DIA test fixtures, 18-29 for MS2 without peaks. Only hand-made MS2 with no peaks
+    // and nothing but an id and a precursor come near it (6-12); below it such a file is read after the
+    // pass, as one without a count.
+    constexpr std::uint64_t LIVE_MIN_GZ_BYTES = 8;
+    L->head.wait(1);
+    if (L->count == 0 || L->count > gz->compressedSize() / LIVE_MIN_GZ_BYTES || !L->found.wait(1)) return r;
+    r->impl_->live = L;
+    r->impl_->groups = read_param_groups(path, L->starts[0], gz);
+    r->impl_->ok = r->impl_->in.open(path, gz);
+    return r;
+  }
 
   void IndexedMzMLReader::setDirectDecoding(bool on) { impl_->direct_on = on; }
 
@@ -969,8 +1511,11 @@ namespace FASTag
 
   Size IndexedMzMLReader::getNrSpectra() const
   {
+    if (!impl_->ok) return 0;
+    // Live: the spectrumList's count, taken on trust until the check at the end of the pass.
+    if (impl_->live) return static_cast<Size>(impl_->live->count);
     // One offset per spectrum plus the terminator.
-    return impl_->ok ? static_cast<Size>(impl_->offsets->size() - 1) : 0;
+    return static_cast<Size>(impl_->offsets->size() - 1);
   }
 
   /****************************************************************************/
@@ -979,10 +1524,9 @@ namespace FASTag
   void IndexedMzMLReader::getIntensities(Size i, std::vector<float>& out)
   {
     out.clear();
-    if (impl_->ok && impl_->direct_on && i + 1 < impl_->offsets->size())
+    std::uint64_t begin = 0, end = 0;
+    if (impl_->ok && impl_->direct_on && range_(i, begin, end))
     {
-      std::uint64_t begin = (*impl_->offsets)[i];
-      const std::uint64_t end = (*impl_->offsets)[i + 1];
       if (end > begin)
       {
         const std::uint64_t len = end - begin;
@@ -1015,8 +1559,9 @@ namespace FASTag
 
   std::pair<std::uint64_t, std::uint64_t> IndexedMzMLReader::spectrumByteRange(Size i) const
   {
-    if (!impl_->ok || i + 1 >= impl_->offsets->size()) return {0, 0};
-    return {(*impl_->offsets)[i], (*impl_->offsets)[i + 1]};
+    std::uint64_t begin = 0, end = 0;
+    if (!impl_->ok || !const_cast<IndexedMzMLReader*>(this)->range_(i, begin, end)) return {0, 0};
+    return {begin, end};
   }
 
   std::string IndexedMzMLReader::readBytes(std::uint64_t offset, std::size_t n)
@@ -1048,9 +1593,16 @@ namespace FASTag
   MSSpectrum IndexedMzMLReader::read_(Size i, bool want_peaks, unsigned fields, bool any_level)
   {
     MSSpectrum spec;
-    if (!impl_->ok || i + 1 >= impl_->offsets->size()) return spec;
-    std::uint64_t begin = (*impl_->offsets)[i];
-    const std::uint64_t end = (*impl_->offsets)[i + 1];
+    std::uint64_t begin = 0, end = 0;
+    if (!impl_->ok) return spec;
+    if (!range_(i, begin, end))
+    {
+      // Live: the pass failed before it reached the spectrum (a truncated or damaged file).
+      if (impl_->live && impl_->gz && impl_->gz->failed() && want_peaks)
+        throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, "spectrum index " + std::to_string(i),
+                                    impl_->gz->error());
+      return spec;
+    }
     // A spectrum the tagging loop wants but cannot read is an error, as it
     // is on OpenMS's reader: returned empty, it would be skipped as "not MS2"
     // and the run would exit 0 with its tags missing. The metadata

@@ -1457,11 +1457,15 @@ export const FILES: HelpPage = {
           <p>
             mzML and MGF files may be gzip-compressed (<strong>.mzML.gz</strong>, <strong>.mgf.gz</strong>), with the
             same results as the uncompressed file; the file dialog, drag and drop and Add folder take them. FASTag
-            reads such a file as a stream and never holds it whole: one pass through the file checks it first (a
-            cut-short or damaged file stops there, before anything is written) and keeps a few small access points, so
-            a compressed file needs little more memory than the uncompressed one (136 MiB more for a 24.7 GB mzML
-            tagged with 64 threads). That first pass runs in one thread, so a large compressed file takes longer to
-            tag. Other compressed files (.bz2, .zip, a compressed mzPeak) need decompressing first; the app says so
+            reads such a file as a stream and never holds it whole: one pass through the file checks it (a cut-short
+            or damaged file stops the run with nothing written) and keeps a few small access points. For an mzML
+            whose spectrum list states how many spectra it holds, tagging starts while that pass is still running.
+            It waits for the pass when <L to="param-ion_series">Ion series</L> is “auto”, when{' '}
+            <L to="param-complement_window">Complement window</L> is auto (as it is when left empty with a fragment
+            tolerance in Da), and when <L to="param-out_spectra">Spectra with tags</L> is checked. A compressed file
+            needs a little more memory than the
+            uncompressed one (156 MiB more for a 24.7 GB mzML tagged with 64 threads). The pass runs in one thread,
+            so with many threads a large compressed file takes longer to tag. Other compressed files (.bz2, .zip, a compressed mzPeak) need decompressing first; the app says so
             when one is chosen or dropped.
           </p>
           <p>
