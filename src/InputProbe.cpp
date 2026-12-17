@@ -35,9 +35,14 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <memory>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 using namespace OpenMS;
 
@@ -734,24 +739,98 @@ namespace FASTag::Probe
         {
         }
         const MzmlHeader header = readMzmlHeader(in);
+        // The scan configuration of a kept head. Of a gzip-compressed file
+        // through the reader that has just read the head: its cursor still
+        // holds those bytes, where a stream of its own would decompress the
+        // text again.
         std::unique_ptr<std::istream> raw;
-        if (mz.fast && mz.gz) raw = std::make_unique<Gzip::Stream>(mz.gz);
-        else if (mz.fast) raw = std::make_unique<std::ifstream>(in, std::ios::binary);
-        std::shared_ptr<PeakMap> od_meta = mz.ondisc_ok ? mz.ondisc_meta : nullptr;
-        for (std::size_t i = 0; i < mz.n; ++i)
-        {
-          MSSpectrum s;
-          if (mz.fast) s = mz.fast->getSpectrumMetadata(i);
-          else if (od_meta) s = i < od_meta->size() ? (*od_meta)[i] : MSSpectrum();
-          else s = mz.exp[i];
+        if (mz.fast && !mz.gz) raw = std::make_unique<std::ifstream>(in, std::ios::binary);
+        const auto config_of = [&raw, &mz](FASTag::IndexedMzMLReader& r, std::size_t i) -> std::string {
+          if (!mz.gz) return scanConfigRef(readHead(*raw, r.spectrumByteRange(i)));
+          const auto range = r.spectrumByteRange(i);
+          if (range.second <= range.first) return {};
+          return scanConfigRef(r.readBytes(range.first, static_cast<std::size_t>(
+                                                            std::min<std::uint64_t>(range.second - range.first, 16384))));
+        };
+        // One spectrum, in order: the counts, and the first MS2 heads.
+        const auto take = [&](std::size_t i, MSSpectrum& s, const std::function<std::string()>& config) {
           if (s.getMSLevel() == 1) ++ms1;
-          if (s.getMSLevel() != 2) continue;
+          if (s.getMSLevel() != 2) return;
           ++ms2;
-          if (i >= lim.max_spectra || heads.size() >= lim.max_ms2) continue;
+          if (i >= lim.max_spectra || heads.size() >= lim.max_ms2) return;
           s.clear(false);
           heads.push_back(std::move(s));
-          head_configs.push_back(mz.fast ? scanConfigRef(readHead(*raw, mz.fast->spectrumByteRange(i))) : std::string());
+          head_configs.push_back(config());
+        };
+        // A gzip-compressed file is read in parallel rounds, each thread
+        // through a reader copy (a cursor) of its own, and taken in order:
+        // one serial pass would decompress the whole text once more on one
+        // core. The counts and heads are the serial loop's.
+        std::vector<std::unique_ptr<FASTag::IndexedMzMLReader>> copies;
+        int team = 1;
+#ifdef _OPENMP
+        team = std::max(1, omp_get_max_threads());
+#endif
+        if (mz.fast && mz.gz && team > 1 && mz.n > 1)
+          for (int t = 1; t < team; ++t)
+          {
+            auto c = std::make_unique<FASTag::IndexedMzMLReader>(*mz.fast);
+            if (!c->ok())
+            {
+              copies.clear();
+              break;
+            }
+            copies.push_back(std::move(c));
+          }
+        std::shared_ptr<PeakMap> od_meta = mz.ondisc_ok ? mz.ondisc_meta : nullptr;
+        if (!copies.empty())
+        {
+          const int threads = static_cast<int>(copies.size()) + 1;
+          constexpr std::size_t PER = 64;  // spectra a thread reads in a row
+          const std::size_t round = PER * static_cast<std::size_t>(threads);
+          std::vector<MSSpectrum> got(round);
+          std::vector<std::string> cfg(round);
+          std::vector<std::exception_ptr> failed(round);
+          for (std::size_t i0 = 0; i0 < mz.n; i0 += round)
+          {
+            const std::size_t k_end = std::min(round, mz.n - i0);
+            const bool heads_open = i0 < lim.max_spectra && heads.size() < lim.max_ms2;
+#pragma omp parallel for num_threads(threads) schedule(static, PER)
+            for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(k_end); ++k)
+            {
+              int tid = 0;
+#ifdef _OPENMP
+              tid = omp_get_thread_num();
+#endif
+              FASTag::IndexedMzMLReader& r = tid == 0 ? *mz.fast : *copies[static_cast<std::size_t>(tid - 1)];
+              const std::size_t at = static_cast<std::size_t>(k);
+              try
+              {
+                got[at] = r.getSpectrumMetadata(i0 + at);
+                cfg[at].clear();
+                if (heads_open && got[at].getMSLevel() == 2 && i0 + at < lim.max_spectra) cfg[at] = config_of(r, i0 + at);
+              }
+              catch (...)
+              {
+                failed[at] = std::current_exception();
+              }
+            }
+            for (std::size_t k = 0; k < k_end; ++k)
+            {
+              if (failed[k]) std::rethrow_exception(failed[k]);
+              take(i0 + k, got[k], [&cfg, k] { return cfg[k]; });
+            }
+          }
         }
+        else
+          for (std::size_t i = 0; i < mz.n; ++i)
+          {
+            MSSpectrum s;
+            if (mz.fast) s = mz.fast->getSpectrumMetadata(i);
+            else if (od_meta) s = i < od_meta->size() ? (*od_meta)[i] : MSSpectrum();
+            else s = mz.exp[i];
+            take(i, s, [&] { return mz.fast ? config_of(*mz.fast, i) : std::string(); });
+          }
         // The analyser most probed MS2 are read out in; the run's default
         // configuration for MS2 that name none.
         std::map<std::string, std::size_t> votes;

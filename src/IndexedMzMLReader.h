@@ -313,6 +313,18 @@ namespace FASTag
     std::pair<std::uint64_t, std::uint64_t> spectrumByteRange(OpenMS::Size i) const;
 
     /**
+      @brief The file's bytes [@p offset, @p offset + @p n), read through this
+      copy's own handle: of a gzip-compressed file, its decompressed text,
+      through this copy's cursor, which still holds a spectrum head it has just
+      read (1.24, -probe_input).
+
+      @param[in] offset Where to start.
+      @param[in] n The most bytes to read.
+      @return The bytes; empty when they could not be read whole.
+    */
+    std::string readBytes(std::uint64_t offset, std::size_t n);
+
+    /**
       @brief Turns direct decoding of MS2 peaks on or off for this reader.
 
       MS2 peaks are decoded by MzMLDirectDecoder, and by OpenMS's

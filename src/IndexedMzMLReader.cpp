@@ -1019,6 +1019,13 @@ namespace FASTag
     return {(*impl_->offsets)[i], (*impl_->offsets)[i + 1]};
   }
 
+  std::string IndexedMzMLReader::readBytes(std::uint64_t offset, std::size_t n)
+  {
+    std::string s(n, '\0');
+    if (!impl_->ok || !impl_->in.read(offset, s.data(), n)) return {};
+    return s;
+  }
+
   bool IndexedMzMLReader::reportsSpectrumMetadata()
   {
     // Up to the FIRST MS2, not a fixed 64: a DDA run can open with minutes of
