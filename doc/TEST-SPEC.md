@@ -296,7 +296,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-20 | Removed options and values (data/cli/removed-options.tsv) stop a run with exit 6 and an error that names the replacement, on the command line and in an INI file (1.21) |
 | CLI-X-19 | Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap) |
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
-| CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.22.0) and, at the legacy defaults, against 1.11.0 (#178) |
+| CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.25.0) and, at the legacy defaults, against 1.11.0 (#178) |
 | CLI-X-25 | Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale |
 | CLI-X-27 | mzPeak input reads its archive as few times as stated (FASTAG_TIMING's `FASTAG_MZPEAK opens= peak_passes=`, a peak pass counted when a pass hands out a spectrum with peaks). Streamed (`FASTAG_MZPEAK_PATH=stream`, the default at up to 8 threads and under `-subsample`): an Orbitrap run 2 opens and 1 peak pass, an ion-trap run 3 and 2, `-uniform_tolerance` no screen, `-out_spectra` one more peak pass; a failed metadata pass (hook `FASTAG_TEST_FAIL_MZPEAK_SCREEN`) falls back to the acquisition check's own probe (the same call, and on raw DIA the same refusal) and a peak pass over every drawn candidate (3 and 2; on the ion-trap archive the same measured window and tags); the tags, QC and digest reports the same on every path, the tags equal to the mzML's, the `-out_spectra` export equal to the baseline release's (the mzML's time stamps, checksum, index offsets and FASTag version masked); the probe's limits reach the metadata pass (`-acquisition_probe_spectra 5`: undetermined, as `-uniform_tolerance`). By index (`FASTAG_MZPEAK_PATH=random`, and the default above 8 threads without `-subsample` in a build with `OnDiscMzPeakExperiment`): 1 open and 1 peak pass on every path, the same outputs and lines; without the variable, `-threads 8` streams and `-threads 9` and `-threads 16` read by index (exit 0; 9 threads counted where the build runs more than one), with the stream's tags; `-subsample 50%` at `-threads 16` streams, with the stream's tags; `FASTAG_MZPEAK_PATH=stream` at `-threads 16` (the read-ahead) gives the tags of `-threads 4`; on a copy of the Orbitrap fixture with one Parquet row group per spectrum and the last spectrum's m/z damaged (pyarrow), `-subsample 10` at `-threads 16` exits 3 streamed and without the variable (the stream's `error reading mzPeak spectra:`, nothing left behind) and 0 by index (the damaged spectrum is not read); a copy of the Orbitrap fixture with a chromatogram member that cannot be read (python3) exits 3 streamed, by index and without the variable at `-threads 16` (`error reading mzPeak chromatograms:`, nothing left behind); on a copy of the Orbitrap fixture with trailer parameters whose first spectra are MS1 (python3 with pyarrow), `-out_spectra` by index at `-threads 16` writes the parameters in file order (defaults, `-acquisition_check off`, and that with `-uniform_tolerance`; 2 runs each). The pyarrow cases are skipped without python3 or pyarrow; any other failure to make their archives fails the test |
 | CLI-X-28 | The mzPeak metadata-only pass (the acquisition check's probe and the ion-trap probe's candidate screen) classes every spectrum as a full read does (MS level, precursor, ion-trap class), keeps exactly the drawn spectra its predicate accepts (a sparse draw), and collects exactly the acquisition probe's MS2; after an abort the mzPeak reader ends the read at the next spectrum it is handed, also outside the subsampling mask (it stops within the decode batch it is in, at most 2,048 spectra), and a take() blocked when the abort comes returns |
@@ -304,10 +304,10 @@ one-at-a-time family (5.5) covers the options no other test sets.
 #### Comparisons with a baseline release (#178)
 
 `FASTAG_BASELINE_BIN` names a released FASTag. The node gate
-(`tools/gate_job.sh`, `tools/baseline_identity_gate.sh`) pins **1.22.0**: the
-linux-x64 release bundle in `/ceph/ibmi/abi/oliver/opt/fastag-1.22.0`
-(sha256 of the asset as on GitHub) and a `buildtaxdb` built from the v1.22.0
-tree in `fastag-1.22.0-tools` (the bundles ship none). Until 1.16.6 the pin
+(`tools/gate_job.sh`, `tools/baseline_identity_gate.sh`) pins **1.25.0**: the
+linux-x64 release bundle in `/ceph/ibmi/abi/oliver/opt/fastag-1.25.0`
+(sha256 of the asset as on GitHub) and a `buildtaxdb` built from the v1.25.0
+tree in `fastag-1.25.0-tools` (the bundles ship none). Until 1.16.6 the pin
 was 1.11.0. On main, six of the tests below failed against it
 (`baseline_identity_test`, `recon_ids_test`, `shortlist_cli_test`,
 `charge_cli_test_defaults`, `species_call_cli_test`,
@@ -390,32 +390,34 @@ have no option to undo them, and the rules for them apply only to a baseline
 older than 1.16.0 (one without `-subsume_tags`). `-delta_out` appended columns
 in 1.15.2, so only the baseline's columns are compared (PREFIX). `-glyco_out`
 counts the HexNAc fragment ions only with HexNAc 204.087 since 1.16.0, so it is
-not compared (INFO). Against 1.16.6, 1.18.1, 1.21.3 and 1.22.0 the helper adds and
+not compared (INFO). Against 1.16.6, 1.18.1, 1.21.3, 1.22.0 and 1.25.0 the helper adds and
 removes nothing, and every file is compared in full. On the gate's PXD inputs
 (`tools/baseline_identity_gate.sh`), 1.11.0 at the legacy values writes the
 same tags in every case. Its placement interpretations differ by design,
 though: for example, it writes `?` where the candidate reads `sub:A->Q`, which
 shows in `recon.tsv`, `delta.tsv`, `massgap.tsv` and the identification files.
-That is a further reason to pin a recent release (1.16.6, 1.18.1, 1.21.3, now 1.22.0). The
+That is a further reason to pin a recent release (1.16.6, 1.18.1, 1.21.3, 1.22.0, now 1.25.0). The
 fixture tests above pass against 1.11.0.
 
 | Test | Decision |
 |---|---|
-| `baseline_identity_test`, `tools/baseline_identity.sh` | Pinned 1.22.0. The harness's `auto` candidate arguments come from `baseline_compat.sh`, per case. Against a baseline older than 1.16.0, three items are limited. The interface case (`--help`, `--helphelp`, CTD, INI) is reported as INFO and not compared, because 1.15.x changed option descriptions by design (for example `-in` in 1.15.2 and the complement window in 1.15.5). `glyco.tsv` is INFO too. For `delta.tsv`, the baseline's columns are compared. The `label_call` PREFIX rule applies only to a baseline older than 1.12. A run in which nothing was compared fails. `-ini` cannot be compared against a baseline that lacks a table option |
-| `recon_ids_test` | Pinned 1.22.0, with legacy values for an older baseline. No masking added: the mzid ids that differed against 1.11.0 (`OpenMS_…`, `SIL_…`) are content hashes, and they are equal once both binaries make the same run |
+| `baseline_identity_test`, `tools/baseline_identity.sh` | Pinned 1.25.0. The harness's `auto` candidate arguments come from `baseline_compat.sh`, per case. Against a baseline older than 1.16.0, three items are limited. The interface case (`--help`, `--helphelp`, CTD, INI) is reported as INFO and not compared, because 1.15.x changed option descriptions by design (for example `-in` in 1.15.2 and the complement window in 1.15.5). `glyco.tsv` is INFO too. For `delta.tsv`, the baseline's columns are compared. The `label_call` PREFIX rule applies only to a baseline older than 1.12. A run in which nothing was compared fails. `-ini` cannot be compared against a baseline that lacks a table option |
+| `recon_ids_test` | Pinned 1.25.0, with legacy values for an older baseline. No masking added: the mzid ids that differed against 1.11.0 (`OpenMS_…`, `SIL_…`) are content hashes, and they are equal once both binaries make the same run |
 | `shortlist_cli_test` | Restricted to the options the baseline has. `-shortlist_defaults plain`, which pins the pre-recipe defaults, is dropped for a baseline without it, because that baseline behaves as plain. Against a baseline older than 1.16.0, `d.tsv` (`-delta_out`) is compared in the baseline's columns |
 | `charge_cli_test_defaults` | The baseline now makes the candidate's run: `COMMON` and `-subsume_tags off`, filtered. The stored 1.11.0 sha256 digests stay as the legacy anchor. The test fails if `COMMON` stops pinning a changed default. Against 1.16.0 or later, `delta.tsv` and `label.tsv` are compared in full; against an older baseline, only their 1.11 parts are |
 | `species_orientation_cli_test`, `species_call_cli_test` | Same arguments for both binaries, filtered. Against an older baseline, the candidate's forward (absent) run is repeated at the legacy values and compared. With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails the test, as in the others |
 | `ion_series_cli_test` | `runb`'s own options (without `-ion_series by`, which equals the option absent) go to both binaries. The old baseline call used the defaults, which differ from `runb`'s on 1.16.6 |
 | `complement_cli_test` | The baseline gets `run()`'s `-tolerance_by_analyzer off` (dropped for a baseline without it). The old call used the baseline's defaults |
 | `profile_cli_test` | Comparison unchanged (it passes against 1.11.0 and 1.16.6). With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails it |
-| `mzpeak_passes_test` | Both binaries export the same two fixture archives with `-out_spectra` (`.mzpeak` members compared byte for byte; the `.mzML` with the completion time, checksum, index offsets and FASTag's version masked) and must exit the same on the corrupt archives. Pinned 1.22.0 only: the mzPeak export records OpenMS's version, so a baseline on another OpenMS differs. The archives carry no spectrum parameter but the filter string, so the 1.23.0 parameter order (CHANGELOG) is not reached here; CLI-X-27 checks it by index on a patched copy. With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline or python3 fails it |
+| `mzpeak_passes_test` | Both binaries export the same two fixture archives with `-out_spectra` (`.mzpeak` members compared byte for byte; the `.mzML` with the completion time, checksum, index offsets and FASTag's version masked) and must exit the same on the corrupt archives. Pinned 1.25.0 only: the mzPeak export records OpenMS's version, so a baseline on another OpenMS differs. The archives carry no spectrum parameter but the filter string, so the 1.23.0 parameter order (CHANGELOG) is not reached here; CLI-X-27 checks it by index on a patched copy. With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline or python3 fails it |
 | `score_identity_test` (`FASTAG_SCORE_BASELINE_BIN`) | Both binaries run the same options. Until 1.20 the gapped-cutoff probe and its cases ran at `-gaps_da on` when the score baseline had the option; 1.21 removed `-gaps_da`, so the cutoff cases read the gapped rows of the ppm fixture |
 
-Step 1 (`gate.sh`) compares with `refs-1.22.0`, the digests of the same 1.22.0
-bundle, written on node dax with `gate.sh --refs` (as `refs-1.21.3` was, and
-`refs-1.16.6` on data, with pyarrow 25.0.1). A candidate is built against the
-OpenMS of the pinned release (`opt/openms-develop-efc03828-vendor` for 1.22.0):
+Step 1 (`gate.sh`) compares with `refs-1.25.0`, the digests of the same 1.25.0
+bundle, written on node dax with `gate.sh --refs` (as `refs-1.22.0` and
+`refs-1.21.3` were, and `refs-1.16.6` on data, with pyarrow 25.0.1). A
+candidate is built against the OpenMS of the pinned release
+(`opt/openms-pr11233-cabcbfec-vendor`, OpenMS cabcbfec42, for 1.25.0;
+`opt/openms-develop-efc03828-vendor` for 1.22.0):
 the mzPeak export records OpenMS's version and terms, so `out_spectra_mzpeak`
 differs on another OpenMS. `gate.sh` gives a binary whose `--helphelp` lists
 `-columns` (1.21 and later) the 1.21 spelling of its cases (`-columns proforma
@@ -423,8 +425,10 @@ res_conf`, `-species_out` without `-species`); older binaries keep the old one. 
 1.10.0 refs differed in 5 of 9 cases on 1.16.x, because defaults changed by
 design. From 1.23.2, `mzpeak_point` and `mzpeak_chunked` (`-threads 32`, no
 `-subsample`) read their archive by index in a build with
-`OnDiscMzPeakExperiment`, so step 1 compares the by-index outputs with the
-1.22.0 references; their `wall_s` and `maxrss_kb` (recorded, not judged) move
+`OnDiscMzPeakExperiment`. The 1.25.0 bundle is such a build (its candidate
+run's linux-x64 build found the class), so `refs-1.25.0` hold by-index outputs
+too; against the 1.22.0 references their `wall_s` and `maxrss_kb` (recorded,
+not judged) had moved
 from the stream's. The stream above 8 threads (its read-ahead) is no longer in
 the gate (`gate.sh` sets no `FASTAG_MZPEAK_PATH`); `mzpeak_passes_test` checks
 it on the fixture (`FASTAG_MZPEAK_PATH=stream`, `-threads 16`). With

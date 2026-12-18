@@ -20,9 +20,10 @@
 #                                                                since 1.21.3, changes only that report; until 1.21
 #                                                                -alkylation_alias_budget 0, its default; without
 #                                                                the report the flag would only add a warning)
-#   The CI score pin compares against 1.25.0 since 2026-12-18 and the node gate against 1.22.0 since 2026-12-09
-#   (both 1.21.3 from 2026-12-07): those baselines list every option above, so BC_LACK is empty and the candidate
-#   runs at its own defaults (the alias budget included). The rows act only for an explicitly older baseline
+#   The CI score pin and the node gate compare against 1.25.0 since 2026-12-18 (1.22.0 from 2026-12-09, 1.21.3
+#   from 2026-12-07): that baseline lists every option above, so BC_LACK is empty and the candidate runs at its own
+#   defaults (the alias budget included). No default changed from 1.22.0 to 1.25.0 (1.25.0 added
+#   -extension_ppm_stop, off by default), so no row was added. The rows act only for an explicitly older baseline
 #   (FASTAG_BASELINE_BIN / FASTAG_SCORE_BASELINE_BIN set to one). So do the appended-columns rules below
 #   (bc_appended_file, bc_digest_appended): 1.22.0 and later write 1.21.6's -delta_out columns and -delta_counts_out
 #   keys themselves.
