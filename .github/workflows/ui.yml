@@ -18,9 +18,23 @@ on:
       - 'doc/GUI-WORKFLOWS.md'
       - 'README.md'
   workflow_dispatch:
+    inputs:
+      # A flake proof (doc/CI.md "Flake proofs"): only the tests these
+      # Playwright filters select, each run e2e_repeat_count times
+      # (--repeat-each, no retries), in both browsers.
+      e2e_repeat:
+        description: 'Flake proof: Playwright file filters, e.g. "mass-shift-zoom.spec.ts:53 help-navigation.spec.ts:141" (empty = the whole suite once)'
+        type: string
+        default: ''
+      e2e_repeat_count:
+        description: 'With e2e_repeat: --repeat-each count (1-100)'
+        type: string
+        default: '50'
 
+# A flake proof has a group of its own: several on one branch run side by
+# side, and none cancels the branch's own run.
 concurrency:
-  group: ui-${{ github.ref }}
+  group: ui-${{ github.ref }}${{ inputs.e2e_repeat != '' && format('-repeat-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -87,13 +101,29 @@ jobs:
         # Backstop only: globalTimeout in playwright.config.ts ends a hung run
         # first, with a report naming the test.
         timeout-minutes: 14
+        shell: bash
         env:
           CI: '1'
-        run: npm run e2e -- --project ${{ matrix.project }}
+          PROJECT: ${{ matrix.project }}
+          FILTERS: ${{ inputs.e2e_repeat }}
+          N: ${{ inputs.e2e_repeat_count }}
+        run: |
+          if [ -z "$FILTERS" ]; then
+            npm run e2e -- --project "$PROJECT"
+            exit
+          fi
+          # At most 100: the suite's 10-minute globalTimeout still holds for
+          # two 3-second tests on two workers (about 5 minutes).
+          count='^([1-9][0-9]?|100)$'
+          files='^[A-Za-z0-9._/:-]+( [A-Za-z0-9._/:-]+)*$'
+          [[ "$N" =~ $count ]] || { echo "::error::e2e_repeat_count must be 1-100, got '$N'"; exit 1; }
+          [[ "$FILTERS" =~ $files ]] || { echo "::error::e2e_repeat takes file filters (letters, digits, . _ / : -), space-separated"; exit 1; }
+          read -r -a filters <<< "$FILTERS"
+          npm run e2e -- --project "$PROJECT" --repeat-each "$N" "${filters[@]}"
       # The review screenshots (screens.spec.ts, skipped without SCREENS_DIR),
       # once, Chromium only: the spec broke unseen in 1.16.1 (suite-1).
       - name: Review screenshots (screens.spec.ts, Chromium)
-        if: matrix.project == 'chromium'
+        if: matrix.project == 'chromium' && inputs.e2e_repeat == ''
         timeout-minutes: 10
         env:
           CI: '1'

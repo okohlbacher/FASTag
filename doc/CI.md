@@ -1120,6 +1120,11 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
   builds as the ctest job does and runs only those tests (step "Repeat one test (flake proof, ctest_repeat)";
   not "Test", so a tag never reuses it as its test run; the build job does not run, and no other dispatch input
   may be set). A selected test that skips (exit 77) fails the proof.
+  Playwright (WebKit flakes run only in CI): `gh workflow run ui.yml --ref <branch> -f
+  e2e_repeat='mass-shift-zoom.spec.ts:53 help-navigation.spec.ts:141' -f e2e_repeat_count=100` runs only those
+  tests, each 100 times (`--repeat-each`, no retries), in both browsers' jobs; the review screenshots are skipped.
+  Each such dispatch has a concurrency group of its own, so several run side by side and none cancels the branch's
+  own run. At most 100 repeats: the 10-minute globalTimeout still applies.
 - **A test killed by macOS ("Killed: 9").** When ctest fails on macOS, the Test step itself
   (`.github/scripts/macos_kill_reasons.py`) prints a warning per `<pid> Killed: 9` of ctest.log
   with the crash report macOS wrote of that pid (read from the job account's own
