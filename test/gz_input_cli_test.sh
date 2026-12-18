@@ -64,7 +64,8 @@ same_dir() {  # same_dir <label> <plain dir> <gz dir>
     n=$((n + 1))
     [ -f "$3/$o" ] || { bad "$1: $o missing for gzip"; continue; }
     case $o in
-      *.mzQC) cmp -s <(mask_mzqc "$2/$o") <(mask_mzqc "$3/$o") || bad "$1: $o differs";;
+      *.mzQC) mask_mzqc "$2/$o" > "$TMP/side.a"; mask_mzqc "$3/$o" > "$TMP/side.b"
+              cmp -s "$TMP/side.a" "$TMP/side.b" || bad "$1: $o differs";;
       *) cmp -s "$2/$o" "$3/$o" || bad "$1: $o differs";;
     esac
   done
@@ -150,11 +151,14 @@ os_pair() {  # os_pair <label> <file> <threads>
     ck "-out_spectra $1 $v: exit 0" "$?" "0"
   done
   ck "-out_spectra $1: the plain file's tags" "$(cmp -s "$TMP/os/$1/plain/r.tsv" "$TMP/os/$1/gz/r.tsv" && echo same)" "same"
+  mask_mzml "$TMP/os/$1/plain/r.mzML" > "$TMP/side.a"
+  mask_mzml "$TMP/os/$1/gz/r.mzML" > "$TMP/side.b"
   ck "-out_spectra $1: the plain file's spectra mzML (input name masked)" \
-     "$(cmp -s <(mask_mzml "$TMP/os/$1/plain/r.mzML") <(mask_mzml "$TMP/os/$1/gz/r.mzML") && echo same)" "same"
+     "$(cmp -s "$TMP/side.a" "$TMP/side.b" && echo same)" "same"
+  sed -n '/<spectrumList/,/<\/spectrumList>/p' "$TMP/os/$1/plain/r.mzML" > "$TMP/side.a"
+  sed -n '/<spectrumList/,/<\/spectrumList>/p' "$TMP/os/$1/gz/r.mzML" > "$TMP/side.b"
   ck "-out_spectra $1: the spectrumList byte for byte" \
-     "$(cmp -s <(sed -n '/<spectrumList/,/<\/spectrumList>/p' "$TMP/os/$1/plain/r.mzML") \
-               <(sed -n '/<spectrumList/,/<\/spectrumList>/p' "$TMP/os/$1/gz/r.mzML") && echo same)" "same"
+     "$(cmp -s "$TMP/side.a" "$TMP/side.b" && echo same)" "same"
 }
 for t in 1 4; do
   os_pair "mzML t$t" Ecoli_MS2_small.mzML $t
@@ -290,8 +294,9 @@ case "$(uname -s)" in
        2> "$d/pipe.err" | cat > "$d/pipe.out"
      ck "count_hi to a pipe: exit 0" "${PIPESTATUS[0]}" "0"
      ck "count_hi to a pipe: one table header" "$(grep -c "^spectrum$(printf '\t')tag" "$d/pipe.out")" "1"
+     grep -F "$(printf '\t')" "$d/pipe.out" > "$TMP/side.a"
      ck "count_hi to a pipe: the plain file's tags" \
-        "$(cmp -s <(grep -F "$(printf '\t')" "$d/pipe.out") "$d/plain.tsv" && echo same)" "same"
+        "$(cmp -s "$TMP/side.a" "$d/plain.tsv" && echo same)" "same"
      grep -q "while it was decompressed" "$d/pipe.err" && bad "count_hi to a pipe: read live" ;;
 esac
 # A count far above what the file can hold (more than one spectrum per 8 compressed bytes): read after the
@@ -310,9 +315,10 @@ for f in Ecoli_MS2_small.mzML Ecoli_MS2_small.mgf; do
   "$BIN" -probe_input "$TMP/in/$f.gz" < /dev/null > "$TMP/p_$f.gz" 2> "$TMP/p_$f.gz.err"
   ck "-probe_input $f.gz: exit 0" "$?" "0"
   has "-probe_input $f.gz: compression" '"compression":"gzip"' "$TMP/p_$f.gz"
+  sed -E 's/"input":"[^"]*"//; s/,"compression":"gzip"//' "$TMP/p_$f.plain" > "$TMP/side.a"
+  sed -E 's/"input":"[^"]*"//; s/,"compression":"gzip"//' "$TMP/p_$f.gz" > "$TMP/side.b"
   ck "-probe_input $f.gz: the plain file's records" \
-     "$(cmp -s <(sed -E 's/"input":"[^"]*"//; s/,"compression":"gzip"//' "$TMP/p_$f.plain") \
-               <(sed -E 's/"input":"[^"]*"//; s/,"compression":"gzip"//' "$TMP/p_$f.gz") && echo same)" "same"
+     "$(cmp -s "$TMP/side.a" "$TMP/side.b" && echo same)" "same"
 done
 grep -q '"compression"' "$TMP/p_Ecoli_MS2_small.mzML.plain" && bad "-probe_input: a plain file has a compression field"
 id=$(grep -o '<spectrum [^>]*' "$TMP/in/Ecoli_MS2_small.mzML" | grep -o ' id="[^"]*"' | sed -n '3s/ id="\(.*\)"/\1/p')

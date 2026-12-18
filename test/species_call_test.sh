@@ -174,7 +174,8 @@ S="$TMP/call_t1.species.tsv"
 grep -q "few_spectra" "$TMP/call_t1.log" && { grep "Species call" "$TMP/call_t1.log" >&2; fail "twelve copies are below the unit floor"; }
 cmp -s "$S" "$TMP/call_t3.species.tsv" && cmp -s "$S" "$TMP/call_t8.species.tsv" || fail "decoy report differs between 1, 3 and 8 threads"
 [ "$(fields "$S")" = 15 ] || fail "decoy report (twelve copies): not 15 fields on every line"
-tr -d '\r' < "$S" | cut -f1-8 | cmp -s <(tr -d '\r' < "$TMP/x12.species.tsv") - || fail "decoy report (twelve copies): first 8 columns differ"
+tr -d '\r' < "$TMP/x12.species.tsv" > "$TMP/side.a"
+tr -d '\r' < "$S" | cut -f1-8 | cmp -s "$TMP/side.a" - || fail "decoy report (twelve copies): first 8 columns differ"
 [ "$(col "$S" 561 call)" = present ] || { cat "$S" >&2; fail "Escherichia is not present"; }
 c590="$(col "$S" 590 call)/$(col "$S" 590 call_reason)"
 case "$c590" in

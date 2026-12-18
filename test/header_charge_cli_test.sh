@@ -116,7 +116,8 @@ full "$TMP/wrong_both" "$TMP/wrong.mgf" -threads 2 -check_header_charge both -ch
 O=$TMP/wrong_both
 [ "$(head -1 "$O/t.tsv" | cut -f13-)" = "$(printf 'prec_charge\tcharge_src\tiso_offset\tselected')" ] \
   || fail "both: the hypothesis columns are missing"
-cut -f1-$VC "$O/hc.tsv" | cmp -s - <(cut -f1-$VC "$H") || fail "both: the check rows differ from warn's"
+cut -f1-$VC "$H" > "$TMP/side.b"
+cut -f1-$VC "$O/hc.tsv" | cmp -s - "$TMP/side.b" || fail "both: the check rows differ from warn's"
 # tagged_charge: "lo,hi" of header and flagged charge on a disagreement, else the header.
 awk -F'\t' -v V=$VC -v T=$TC -v F=$FC 'NR > 1 { want = $4
               if ($V == "disagree") want = ($F < $4) ? $F "," $4 : $4 "," $F
@@ -144,9 +145,10 @@ awk -F'\t' -v V=$VC 'FILENAME == ARGV[1] { if (FNR > 1 && $V == "disagree") d["i
      END { exit bad > 0 || same == 0 }' "$O/hc.tsv" "$TMP/wrong_warn/t.tsv" "$O/t.tsv" \
   || fail "both changed the rows tagged under the header charge (beyond the doubled E-values of a flagged spectrum)"
 awk -F'\t' -v V=$VC 'FILENAME == ARGV[1] { if (FNR > 1 && $V == "disagree") d["index=" $1] = 1; next }
+     FNR > 1 && !($1 in d)' "$O/hc.tsv" "$TMP/wrong_warn/t.tsv" | cut -f1-12 > "$TMP/side.b"
+awk -F'\t' -v V=$VC 'FILENAME == ARGV[1] { if (FNR > 1 && $V == "disagree") d["index=" $1] = 1; next }
      FNR > 1 && !($1 in d)' "$O/hc.tsv" "$O/t.tsv" | cut -f1-12 \
-  | cmp -s - <(awk -F'\t' -v V=$VC 'FILENAME == ARGV[1] { if (FNR > 1 && $V == "disagree") d["index=" $1] = 1; next }
-     FNR > 1 && !($1 in d)' "$O/hc.tsv" "$TMP/wrong_warn/t.tsv" | cut -f1-12) \
+  | cmp -s - "$TMP/side.b" \
   || fail "both changed the rows of a spectrum it did not flag"
 # Without -fasta every tagged row is written.
 "$BIN" -in "$TMP/wrong.mgf" -out "$TMP/nf.tsv" -tag_length 4 -extension 1 -fragment_tolerance 0.3 \

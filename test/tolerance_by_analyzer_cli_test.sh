@@ -67,14 +67,19 @@ ftms_ids=$(awk 'match($0, /<spectrum [^>]*id="[^"]*"/) { t = substr($0, RSTART, 
 n_ft=$(printf '%s\n' "$ftms_ids" | grep -c .)
 [ "$n_ft" -ge 60 ] || fail "too few Orbitrap spectra in the mixed copy ($n_ft)"
 [ -n "$ftms_ids" ] || fail "no FTMS ids in the mixed copy"
-sel() { awk -F'\t' 'NR == FNR { k[$0] = 1; next } FNR == 1 || ($1 in k)' <(printf '%s\n' "$ftms_ids") "$1"; }
-cmp -s <(sel "$TMP/mx_on.tsv") <(sel "$TMP/mx_off.tsv") || fail "mixed run: FTMS spectra changed their tags"
+printf '%s\n' "$ftms_ids" > "$TMP/ftms.ids"
+sel() { awk -F'\t' 'NR == FNR { k[$0] = 1; next } FNR == 1 || ($1 in k)' "$TMP/ftms.ids" "$1"; }
+sel "$TMP/mx_on.tsv" > "$TMP/side.a"
+sel "$TMP/mx_off.tsv" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "mixed run: FTMS spectra changed their tags"
 # Gaps within the mixed run (1.16.6): the Orbitrap spectra keep their gapped rows; the ion-trap spectra
 # get those of -gaps 0. (1.21: -gaps_da was removed; its on case is gone.)
-selnot() { awk -F'\t' 'NR == FNR { k[$0] = 1; next } FNR == 1 || !($1 in k)' <(printf '%s\n' "$ftms_ids") "$1"; }
+selnot() { awk -F'\t' 'NR == FNR { k[$0] = 1; next } FNR == 1 || !($1 in k)' "$TMP/ftms.ids" "$1"; }
 run mx_g0 "$TMP/mixed.mzML" -gaps 0
 sel "$TMP/mx_on.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit !g }' || fail "mixed run: no gapped FTMS row (ppm keeps -gaps)"
-cmp -s <(selnot "$TMP/mx_on.tsv") <(selnot "$TMP/mx_g0.tsv") || fail "mixed run: ion-trap spectra differ from -gaps 0"
+selnot "$TMP/mx_on.tsv" > "$TMP/side.a"
+selnot "$TMP/mx_g0.tsv" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "mixed run: ion-trap spectra differ from -gaps 0"
 selnot "$TMP/mx_on.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit g }' || fail "mixed run: a gapped ion-trap row"
 
 # #182: -dump_spectrum (the Spectrum view) classes each MS2 as the run tags it (RunQC::isIonTrap on the map

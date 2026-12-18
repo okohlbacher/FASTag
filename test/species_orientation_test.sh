@@ -169,12 +169,13 @@ check_counts() {  # label forward-tags forward-report both-report -> $TMP/<label
   python3 "$RECOUNT" --tags "$2" --prot-dir "$TMP/prot" --k 7 --genus "$GENUS" > "$TMP/$1.recount" \
     || fail "recount script ($1)"
   echo "recount $1:"; cat "$TMP/$1.recount"
+  tr -d '\r' < "$TMP/$1.recount" > "$TMP/$1.recount.lf"
   while IFS=$'\t' read -r g f gain loss b; do
     [ "$g" = tags ] || [ "$g" = decoy ] && continue
     [ "$b" = $((f + gain - loss)) ] || fail "recount inconsistent for $g"
     same_count "$3" "$g" "$f" "$1 forward"
     same_count "$4" "$g" "$b" "$1 both"
-  done < <(tr -d '\r' < "$TMP/$1.recount")
+  done < "$TMP/$1.recount.lf"
 }
 # Every tag reported (-max_evalue 0, -max_tags 200): many rows, chance hits.
 check_counts all "$TMP/absent.tsv" "$TMP/absent.species.tsv" "$B"
@@ -183,7 +184,8 @@ gain_of() { awk -F'\t' -v g="$2" '$1 == g { print $3 }' "$1"; }
 [ "$(gain_of "$TMP/all.recount" 561)" -gt 0 ] || fail "Escherichia gains nothing (test is vacuous)"
 # Both readings informative: the run has intersection and ambiguous tags,
 # and the ambiguity costs Escherichia spectra (counts can fall).
-read -r _ _ _ n_int _ n_amb < <(grep '^tags' "$TMP/all.recount")
+grep '^tags' "$TMP/all.recount" > "$TMP/side.a"
+read -r _ _ _ n_int _ n_amb < "$TMP/side.a"
 [ "$n_int" -gt 0 ] && [ "$n_amb" -gt 0 ] || fail "no intersection ($n_int) or ambiguous ($n_amb) tags (test is vacuous)"
 loss_of() { awk -F'\t' -v g="$2" '$1 == g { print $4 }' "$1"; }
 [ "$(loss_of "$TMP/all.recount" 561)" -gt 0 ] || fail "Escherichia loses nothing to ambiguity (test is vacuous)"
@@ -211,13 +213,15 @@ run light_both "${LIGHT[@]}" -species_out auto "${TAX[@]}" -species_orientation 
   || { cat "$TMP/light_both.log" >&2; fail "default-cutoff both run"; }
 check_counts light "$TMP/light.tsv" "$TMP/light.species.tsv" "$TMP/light_both.species.tsv"
 for g in 1279 4930; do
-  read -r _ f gain loss b < <(awk -F'\t' -v g=$g '$1 == g' "$TMP/light.recount")
+  awk -F'\t' -v g=$g '$1 == g' "$TMP/light.recount" > "$TMP/side.a"
+  read -r _ f gain loss b < "$TMP/side.a"
   [ "$gain" -le 2 ] || fail "absent genus $g: predicted reverse-only gain $gain > 2"
   [ "$b" -le $((f + gain)) ] || fail "absent genus $g: both above forward + predicted gain"
 done
 [ "$(gain_of "$TMP/light.recount" 561)" -gt 0 ] || fail "Escherichia gains nothing at the default cutoffs"
 # The tag-level outcome counts of the log equal the recount's.
-read -r _ rf rr rb rp ra < <(grep '^tags' "$TMP/all.recount")
+grep '^tags' "$TMP/all.recount" > "$TMP/side.a"
+read -r _ rf rr rb rp ra < "$TMP/side.a"
 want="informative tags $rf forward only, $rr reverse only, $rb both (shared taxa), $rp palindromes; $ra orientation-ambiguous"
 grep -q "$want" "$TMP/both_t1.log" || { grep "Species orientation" "$TMP/both_t1.log" >&2; fail "log counts differ from the recount: $want"; }
 # Gapped rows are excluded: the run reports some, so the exclusion matters.
@@ -261,6 +265,7 @@ python3 "$RECOUNT" --tags "$TMP/absent.tsv" --prot-dir "$TMP/prot" --k 7 --genus
 grep '^decoy' "$TMP/decoy.recount"
 dcol() { awk -F'\t' -v t="$2" 'NR > 1 && $2 == t { v = $11 } END { print v + 0 }' "$1"; }
 n_dec=0; n_diff=0; n_nz=0
+grep '^decoy' "$TMP/decoy.recount" > "$TMP/decoy.rows"
 while IFS=$'\t' read -r _ g df db; do
   if seen "$TMP/decf.species.tsv" "$g"; then
     [ "$(dcol "$TMP/decf.species.tsv" "$g")" = "$df" ] || fail "genus $g: forward decoy_spectra $(dcol "$TMP/decf.species.tsv" "$g") != recount $df"
@@ -272,7 +277,7 @@ while IFS=$'\t' read -r _ g df db; do
   fi
   [ "$db" -gt 0 ] && n_nz=$((n_nz + 1))
   [ "$db" != "$df" ] && n_diff=$((n_diff + 1))
-done < <(grep '^decoy' "$TMP/decoy.recount")
+done < "$TMP/decoy.rows"
 [ "$n_dec" -ge 4 ] && [ "$n_nz" -gt 0 ] && [ "$n_diff" -gt 0 ] \
   || fail "decoy check vacuous ($n_dec rows compared, $n_nz genera with decoy hits, $n_diff differ between the rules)"
 

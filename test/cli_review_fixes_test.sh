@@ -150,7 +150,9 @@ grep 'name="shortlist_max_evalue"' "$TMP/g14r.ini" | grep -q 'value="100' || fai
 grep 'name="shortlist_gapped"' "$TMP/g14r.ini" | grep -q 'value="on"' || fail "G14: the preset run's INI lacks -shortlist_gapped on"
 grep -q 'name="shortlist_defaults"' "$TMP/g14r.ini" && fail "G14: the INI holds the removed -shortlist_defaults"
 # The shortlist rows too (its header lists the preset's values as given in the repeat).
-cmp -s <(grep -v '^#' "$TMP/g14r.sl.tsv") <(grep -v '^#' "$TMP/g14r2.sl.tsv") || fail "G14: the repeat's shortlist rows differ"
+grep -v '^#' "$TMP/g14r.sl.tsv" > "$TMP/side.a"
+grep -v '^#' "$TMP/g14r2.sl.tsv" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "G14: the repeat's shortlist rows differ"
 run -stream -params_out "$TMP/s.ini" </dev/null && fail "G14: -stream -params_out ran (exit 0)"
 for mode in "-probe_input $IN" "-data_paths"; do
   # shellcheck disable=SC2086

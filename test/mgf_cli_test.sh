@@ -47,7 +47,9 @@ run() {  # run <log> <args...>: must exit 0
 }
 same_body() {  # same_body <a.tsv> <b.tsv> <what>: equal once column 1 is cut
   [ "$(wc -l < "$1")" -gt 1 ] || fail "$3: no rows; the check would prove nothing"
-  cmp -s <(cut -f2- "$1") <(cut -f2- "$2") || { diff <(cut -f2- "$1") <(cut -f2- "$2") | head >&2; fail "$3 differs between mzML and MGF"; }
+  cut -f2- "$1" > "$TMP/side.a"
+  cut -f2- "$2" > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" || { diff "$TMP/side.a" "$TMP/side.b" | head >&2; fail "$3 differs between mzML and MGF"; }
 }
 
 # The k-th MS2 of the mzML is block k. Every fixture spectrum is MS2.
@@ -74,10 +76,13 @@ for variant in plain full lengths; do
     cmp -s "$m/delta.tsv" "$g/delta.tsv" || fail "delta.tsv differs between mzML and MGF"
   fi
   # Column 1: the MGF id is index=<k> of the mzML row's spectrum.
-  paste <(cut -f1 "$m/tags.tsv" | tail -n +2) <(cut -f1 "$g/tags.tsv" | tail -n +2) \
+  cut -f1 "$m/tags.tsv" | tail -n +2 > "$TMP/side.a"
+  cut -f1 "$g/tags.tsv" | tail -n +2 > "$TMP/side.b"
+  paste "$TMP/side.a" "$TMP/side.b" \
     | awk -F'\t' 'NR==FNR {k[$1]=$2; next} k[$1] != $2 {bad=1; print "row " FNR ": " $1 " -> " $2 > "/dev/stderr"} END {exit bad}' "$TMP/ids.map" - \
     || fail "MGF column 1 is not index=<MS2 ordinal> ($variant)"
-  head -1 "$g/tags.tsv" | cmp -s - <(head -1 "$m/tags.tsv") || fail "header differs ($variant)"
+  head -1 "$m/tags.tsv" > "$TMP/side.b"
+  head -1 "$g/tags.tsv" | cmp -s - "$TMP/side.b" || fail "header differs ($variant)"
 done
 grep -q "MS2 spectra" "$TMP/a_plain_mgf/log" || fail "no summary line on MGF"
 [ "$(grep -o '[0-9]* MS2 spectra, [0-9]* tags' "$TMP/a_plain_mgf/log")" = "$(grep -o '[0-9]* MS2 spectra, [0-9]* tags' "$TMP/a_plain_mzML/log")" ] \
@@ -126,7 +131,9 @@ d="$TMP/d"; mkdir -p "$d"
 run "$d/log" -in "$MGF" -out "$d/tags.tsv" -usi_collection USI000000 "${ARGS[@]}"
 tail -n +2 "$d/tags.tsv" | awk -F'\t' '$NF !~ /^mzspec:USI000000:Ecoli_MS2_small\.mgf:scan:[0-9]+$/ {bad=1} END {exit bad}' \
   || fail "USI on MGF with SCANS is not mzspec:USI000000:Ecoli_MS2_small.mgf:scan:<n>"
-paste <(cut -f1 "$d/tags.tsv") <(awk -F'\t' '{print $NF}' "$d/tags.tsv") | tail -n +2 | head -1 | grep -q $'^index=0\tmzspec:USI000000:Ecoli_MS2_small.mgf:scan:11461$' \
+cut -f1 "$d/tags.tsv" > "$TMP/side.a"
+awk -F'\t' '{print $NF}' "$d/tags.tsv" > "$TMP/side.b"
+paste "$TMP/side.a" "$TMP/side.b" | tail -n +2 | head -1 | grep -q $'^index=0\tmzspec:USI000000:Ecoli_MS2_small.mgf:scan:11461$' \
   || fail "the first tag's USI does not name scan 11461"
 grep -v '^SCANS=' "$MGF" > "$d/noscans.mgf"
 run "$d/log2" -in "$d/noscans.mgf" -out "$d/tags2.tsv" -usi_collection USI000000 "${ARGS[@]}"
@@ -145,7 +152,9 @@ grep -A6 '<SpectraData' "$e/mgf.mzid" | grep -q 'MS:1000774' || fail "mzid Spect
 grep -o 'spectrumID="[^"]*"' "$e/mgf.mzid" | grep -qv 'spectrumID="index=[0-9]*"' && fail "mzid references other than index=<k>"
 rts() { grep 'name="retention time"' "$1" | grep -o 'value="[^"]*"'; }
 [ -n "$(rts "$e/mgf.mzid")" ] || fail "no retention times in the MGF run's mzid"
-cmp -s <(rts "$e/mzML.mzid") <(rts "$e/mgf.mzid") || fail "mzid retention times differ between mzML and MGF"
+rts "$e/mzML.mzid" > "$TMP/side.a"
+rts "$e/mgf.mzid" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "mzid retention times differ between mzML and MGF"
 
 # ---- f. -digest_out
 f="$TMP/f"; mkdir -p "$f"
@@ -272,7 +281,9 @@ grep -q "1 MGF blocks have an RTINSECONDS that is not finite" "$j/meta.log" || f
 LC_ALL=C grep -q $'\x01' "$j/meta.mzML" && fail "a control byte reached the mzML"
 grep -q 'value="nan"' "$j/meta.mzML" && fail "RTINSECONDS=nan written as value=\"nan\""
 run "$j/meta2.log" -in "$j/meta.mzML" -out "$j/meta2.tsv" "${ARGS[@]}"
-cmp -s <(cut -f2- "$j/meta.tsv") <(cut -f2- "$j/meta2.tsv") || fail "the -out_spectra of SCANS/RT edge cases does not re-tag the same"
+cut -f2- "$j/meta.tsv" > "$TMP/side.a"
+cut -f2- "$j/meta2.tsv" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "the -out_spectra of SCANS/RT edge cases does not re-tag the same"
 # A malformed FIRST peak line, outside the probe: an error, not a dropped peak.
 for bad in "nan 5" "-100 5" ".5 5" "+200 5"; do
   awk -v b="$bad" '/^BEGIN IONS/ {k++; p=0} k==64 && /^[0-9]/ && !p++ {print b; next} {print}' "$MGF" > "$j/first.mgf"
@@ -298,7 +309,9 @@ for r in 1 2; do run "$s/log$r" -in "$MGF" -out "$s/sub$r.tsv" -subsample 50% -s
 cmp -s "$s/sub1.tsv" "$s/sub2.tsv" || fail "subsampling on MGF is not deterministic"
 [ "$(wc -l < "$s/sub1.tsv")" -gt 1 ] && [ "$(wc -l < "$s/sub1.tsv")" -lt "$(wc -l < "$TMP/a_plain_mgf/tags.tsv")" ] \
   || fail "subsampling kept no rows, or all of them"
-[ -z "$(comm -23 <(sort "$s/sub1.tsv") <(sort "$TMP/a_plain_mgf/tags.tsv"))" ] || fail "subsampled rows are not a subset of the full run"
+sort "$s/sub1.tsv" > "$TMP/side.a"
+sort "$TMP/a_plain_mgf/tags.tsv" > "$TMP/side.b"
+[ -z "$(comm -23 "$TMP/side.a" "$TMP/side.b")" ] || fail "subsampled rows are not a subset of the full run"
 
 # ---- k. -columns proforma prefix: residue fixed mods only
 k="$TMP/k"; mkdir -p "$k"

@@ -194,7 +194,9 @@ for f in base_src:base etd_all:etd_all ethcd_all:ethcd filter_etd:filter; do
   cmp -s "$TMP/$ref.stdout" "$TMP/by_$ref.stdout" || fail "$ref: stdout differs under -ion_series by"
   # Timings vary between runs: drop the wall-time lines, mask "(<s> s)".
   untimed() { grep -v 'took .* (wall)' "$1" | sed -E 's/\([0-9.]+ s\)/(T s)/g'; }
-  cmp -s <(untimed "$TMP/$ref.err") <(untimed "$TMP/by_$ref.err") \
+  untimed "$TMP/$ref.err" > "$TMP/side.a"
+  untimed "$TMP/by_$ref.err" > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" \
     || { diff "$TMP/$ref.err" "$TMP/by_$ref.err" >&2; fail "$ref: stderr differs under -ion_series by"; }
 done
 grep -q 'Ion series' "$TMP/by_etd_all.err" && fail "by prints the phase B INFO line"
@@ -221,7 +223,8 @@ runb auto_etd "$TMP/etd_all.mzML" 2 -ion_series auto -census_out "$TMP/auto_etd.
 [ "$(lastcol "$TMP/auto_etd.tsv")" = ion_series ] || fail "auto on etd_all: no ion_series column (last: $(lastcol "$TMP/auto_etd.tsv"))"
 [ "$(wc -l < "$TMP/auto_etd.tsv")" -gt 20 ] || fail "auto on etd_all: too few tags for a meaningful check"
 [ "$(valuesof "$TMP/auto_etd.tsv")" = cz ] || fail "auto on etd_all: rows not all cz ($(valuesof "$TMP/auto_etd.tsv"))"
-head -1 "$TMP/auto_etd.tsv" | tr -d '\r' | cmp -s - <(head -1 "$TMP/base.tsv" | tr -d '\r' | sed 's/$/\tion_series/') \
+head -1 "$TMP/base.tsv" | tr -d '\r' | sed 's/$/\tion_series/' > "$TMP/side.b"
+head -1 "$TMP/auto_etd.tsv" | tr -d '\r' | cmp -s - "$TMP/side.b" \
   || fail "auto on etd_all: the header is not the by header plus ion_series"
 [ "$(awk -F'\t' '{ print NF }' "$TMP/auto_etd.tsv" | sort -u | wc -l)" -eq 1 ] || fail "auto on etd_all: ragged rows"
 [ "$(grep -c '^Ion series (-ion_series auto): ' "$TMP/auto_etd.err")" -eq 1 ] || fail "auto on etd_all: expected one INFO line"
@@ -257,7 +260,9 @@ if [ -n "$DB" ]; then
     -census_out "$TMP/rauto.census.tsv" -digest_out "$TMP/rauto.digest.tsv" -label_out "$TMP/rauto.label.tsv" \
     -massgap_out "$TMP/rauto.massgap.tsv"
   for o in tsv recon.tsv census.tsv digest.tsv label.tsv massgap.tsv; do
-    cmp -s <(grep -v 'software_version\|^#' "$TMP/rby.$o") <(grep -v 'software_version\|^#' "$TMP/rauto.$o") \
+    grep -v 'software_version\|^#' "$TMP/rby.$o" > "$TMP/side.a"
+    grep -v 'software_version\|^#' "$TMP/rauto.$o" > "$TMP/side.b"
+    cmp -s "$TMP/side.a" "$TMP/side.b" \
       || fail "CID under auto: $o differs from by"
   done
   [ "$(wc -l < "$TMP/rby.recon.tsv")" -gt 1 ] || fail "no recon rows on the CID source; the check is weak"
@@ -413,7 +418,9 @@ grep -q 'ion_series' "$TMP/st.out" "$TMP/st.err" || fail "the -stream refusal do
 # ---- OnDisc (-out_spectra) and threads ----
 runb od_auto "$TMP/etd_all.mzML" 2 -ion_series auto -out_spectra "$TMP/od_auto.spectra.mzML"
 cmp -s "$TMP/auto_etd.tsv" "$TMP/od_auto.tsv" || fail "auto: OnDisc and the fast reader tag differently"
-cmp -s <(grep '^Ion series' "$TMP/auto_etd.err") <(grep '^Ion series' "$TMP/od_auto.err") || fail "auto: OnDisc INFO differs"
+grep '^Ion series' "$TMP/auto_etd.err" > "$TMP/side.a"
+grep '^Ion series' "$TMP/od_auto.err" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "auto: OnDisc INFO differs"
 for th in 1 3 8; do
   runb "auto_t$th" "$TMP/etd_all.mzML" "$th" -ion_series auto -census_out "$TMP/auto_t$th.census.tsv"
   cmp -s "$TMP/auto_etd.tsv" "$TMP/auto_t$th.tsv" || fail "auto: tags differ at $th threads"

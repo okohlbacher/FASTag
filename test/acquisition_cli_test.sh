@@ -181,7 +181,9 @@ cmp -s "$TMP/ecoli_os_def/t.tsv" "$TMP/ecoli_os_off/t.tsv" || fail "-out_spectra
 # keeps provenance truthful); apart from that line, and the index offsets and
 # checksum it moves, the two exports are equal.
 mask() { sed -E -e 's/(name="completion time" value=")[^"]*"/\1MASKED"/' -e '/<offset idRef=|<indexListOffset>|<fileChecksum>/d' "$1"; }
-cmp -s <(mask "$TMP/ecoli_os_def/s.mzML") <(mask "$TMP/ecoli_os_off/s.mzML" | sed '/name="parameter: acquisition_check" type="xsd:string" value="off"/d') \
+mask "$TMP/ecoli_os_def/s.mzML" > "$TMP/side.a"
+mask "$TMP/ecoli_os_off/s.mzML" | sed '/name="parameter: acquisition_check" type="xsd:string" value="off"/d' > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" \
   || fail "-out_spectra: export differs from off beyond its parameter line"
 [ "$(grep -c 'parameter: acquisition_check' "$TMP/ecoli_os_off/s.mzML")" = 1 ] || fail "-out_spectra off: -acquisition_check off not listed"
 grep -q 'parameter: acquisition' "$TMP/ecoli_os_def/s.mzML" && fail "-out_spectra lists the new options at defaults"

@@ -60,15 +60,16 @@ mask_mzqc() { sed -E 's/"creationDate": *"[^"]*"//; s/"location": *"[^"]*"//; s/
 mask_ini() { sed -E 's/(<ITEM name="in" value=")[^"]*"/\1X"/' "$1"; }
 mask_mzml() { sed -E -e 's/\.(mzML|mgf)\.gz"/.\1"/g' -e 's/name="SHA-1" value="[0-9a-f]*"/SHA-1/' \
   -e '/<offset |<indexListOffset>|<fileChecksum>/d' "$1"; }
+spectrum_list() { sed -n '/<spectrumList/,/<\/spectrumList>/p' "$1"; }
+# cmp_by <filter> <a> <b>: cmp of <filter> <a> and <filter> <b>, written to files in $WORK first
+cmp_by() { "$1" "$2" > "$WORK/side.a"; "$1" "$3" > "$WORK/side.b"; cmp -s "$WORK/side.a" "$WORK/side.b"; }
 same() {  # same <label> <plain file> <gz file>
   local a="$1" p="$2" g="$3" r
   if [ ! -f "$p" ] || [ ! -f "$g" ]; then echo "  FAIL $a: missing ($( [ -f "$p" ] || echo plain) $( [ -f "$g" ] || echo gz))"; fail=1; return; fi
   case "$p" in
-    *.mzQC) cmp -s <(mask_mzqc "$p") <(mask_mzqc "$g"); r=$?;;
-    *.ini) cmp -s <(mask_ini "$p") <(mask_ini "$g"); r=$?;;
-    *.mzML)
-      cmp -s <(mask_mzml "$p") <(mask_mzml "$g") \
-        && cmp -s <(sed -n '/<spectrumList/,/<\/spectrumList>/p' "$p") <(sed -n '/<spectrumList/,/<\/spectrumList>/p' "$g"); r=$?;;
+    *.mzQC) cmp_by mask_mzqc "$p" "$g"; r=$?;;
+    *.ini) cmp_by mask_ini "$p" "$g"; r=$?;;
+    *.mzML) cmp_by mask_mzml "$p" "$g" && cmp_by spectrum_list "$p" "$g"; r=$?;;
     *) cmp -s "$p" "$g"; r=$?;;
   esac
   if [ $r -eq 0 ]; then echo "  same $a ($(wc -c < "$p" | tr -d ' ') bytes)"; else echo "  DIFF $a"; fail=1; fi
