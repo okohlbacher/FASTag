@@ -108,20 +108,25 @@ same() {
   [ "$(cat "$a/rc")" = 0 ] || { cat "$a/stderr" >&2; fail "$l: $(basename "$a") exit $(cat "$a/rc")"; return; }
   [ "$(cat "$b/rc")" = 0 ] || { cat "$b/stderr" >&2; fail "$l: $(basename "$b") exit $(cat "$b/rc")"; return; }
   [ "$(outs "$a")" = "$(outs "$b")" ] || { fail "$l: other files ($(outs "$a" | tr '\n' ' ') vs $(outs "$b" | tr '\n' ' '))"; return; }
+  # Filtered copies go to files in $TMP, never to <(...): on the Studio's test runner diff once read the
+  # process substitution's /dev/fd/63 as "Bad file descriptor" (ci.yml 49845054687).
   for f in $(outs "$a"); do
     if [ "$f" = s.mzML ]; then
       # the -out_spectra provenance lists the preset's values as given (its 1.20 spelling), never -preset
       # (-params_out, which only the preset run gives, is listed apart and moves the index offsets)
-      cmp -s <(mzml_masked "$a/$f" | grep -v -e 'parameter: params_out' -e '<offset ' -e '<indexListOffset>') \
-             <(mzml_masked "$b/$f" | grep -v -e 'parameter: params_out' -e '<offset ' -e '<indexListOffset>') \
-        || fail "$l: $f differs (provenance)"
+      mzml_masked "$a/$f" | grep -v -e 'parameter: params_out' -e '<offset ' -e '<indexListOffset>' > "$TMP/same.a"
+      mzml_masked "$b/$f" | grep -v -e 'parameter: params_out' -e '<offset ' -e '<indexListOffset>' > "$TMP/same.b"
+      cmp -s "$TMP/same.a" "$TMP/same.b" || fail "$l: $f differs (provenance)"
     elif [ -n "$loose" ] && [ "$f" = sl.tsv ]; then
-      cmp -s <(grep -v '^# preset ' "$a/$f") "$b/$f" || fail "$l: $f differs (beyond its # preset line)"
+      grep -v '^# preset ' "$a/$f" > "$TMP/same.a"
+      cmp -s "$TMP/same.a" "$b/$f" || fail "$l: $f differs (beyond its # preset line)"
     else
       cmp -s "$a/$f" "$b/$f" || fail "$l: $f differs"
     fi
   done
-  diff <(canon_out "$a/stdout") <(canon_out "$b/stdout") > "$TMP/stdout.diff" \
+  canon_out "$a/stdout" > "$TMP/same.a"
+  canon_out "$b/stdout" > "$TMP/same.b"
+  diff "$TMP/same.a" "$TMP/same.b" > "$TMP/stdout.diff" \
     || { head -20 "$TMP/stdout.diff" >&2; fail "$l: stdout differs beyond the Preset line"; }
 }
 # explicit NAME [OPT VALUE]: the preset's options as arguments, OPT at VALUE instead of the table's
@@ -135,7 +140,8 @@ explicit() {
 into() { local __n=$1 __l; eval "$__n=()"; while IFS= read -r __l; do eval "$__n+=(\"\$__l\")"; done; }
 
 for name in $NAMES; do
-  into EXP < <(explicit "$name")
+  explicit "$name" > "$TMP/args"
+  into EXP < "$TMP/args"
   go "$TMP/$name/preset" "${BASE[@]}" -preset "$name" -params_out p.ini
   go "$TMP/$name/explicit" "${BASE[@]}" "${EXP[@]}"
   # c: the log line names every option of the preset, in the table's order
@@ -157,7 +163,8 @@ for name in $NAMES; do
   while IFS="$(printf '\t')" read -r p opt alt; do
     [ "$p" = "$name" ] || continue
     [ -n "$alt" ] || { fail "d: $name: no other value for -$opt"; continue; }
-    into EXP2 < <(explicit "$name" "$opt" "$alt")
+    explicit "$name" "$opt" "$alt" > "$TMP/args"
+    into EXP2 < "$TMP/args"
     go "$TMP/$name/win_$opt" "${BASE[@]}" -preset "$name" -"$opt" "$alt"
     go "$TMP/$name/exp_$opt" "${BASE[@]}" "${EXP2[@]}"
     grep '^Preset ' "$TMP/$name/win_$opt/stdout" | grep -q -- "-$opt " \

@@ -1329,6 +1329,15 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/.github/scripts/macos-local-rpaths.sh
                    ${CMAKE_CXX_COMPILER})
   set_tests_properties(macos_local_rpaths_test PROPERTIES SKIP_RETURN_CODE 77)
+  # And its shared data (.github/scripts/macos-local-share.sh, 2026-12-16): libOpenMS probes the
+  # build workspace's compiled-in share/OpenMS before OPENMS_DATA_PATH, so the test runner read
+  # the other Studio runner's; the script overwrites that workspace in the restored libraries
+  # with a same-length path under /nonexistent and re-signs them. SKIP off macOS.
+  add_test(NAME macos_local_share_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/macos_local_share_test.sh
+                   ${CMAKE_CURRENT_SOURCE_DIR}/.github/scripts/macos-local-share.sh
+                   ${CMAKE_CXX_COMPILER})
+  set_tests_properties(macos_local_share_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # mzPeak reader vs its own mzML twin. Needs a matched pair of real files, so
   # it SKIPs unless FASTAG_E2E_MZML and FASTAG_E2E_MZPEAK point at one.
