@@ -948,7 +948,7 @@ owner-only signing, a conda lock.
 # CI: the OpenMS pin
 
 FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.yml` (the two move in lockstep).
-It is `cabcbfec42b1d0c00a3f45edaea995f180acfbc9`: the head of OpenMS/OpenMS#11233 (not yet merged; `OPENMS_PR` is `11233`), develop
+It is `cabcbfec42b1d0c00a3f45edaea995f180acfbc9`: OpenMS/OpenMS#11233's head on 2026-12-14 (not yet merged; `OPENMS_PR` is `11233`), develop
 `867bb4a556` plus that pull request's mzPeak reading changes (decode-ahead, persistent per-thread readers, reads by
 index, MS levels without peaks, OpenMS/OpenMS#11084); FASTag 1.23.1 is the first release on it. Before it,
 `efc0382897d4f8c3af48f6cf02cc29228392c656` (FASTag 1.22.0 to 1.23.0): OpenMS develop at the merge of the mzPeak CV terms
@@ -961,9 +961,10 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
 
 - **Fetching it.** The commit is fetched from OpenMS/OpenMS itself, by SHA (`git fetch --depth 1 origin
   $OPENMS_REF`). If that fetch is refused, the checkout step fetches develop shallow and deepens it until the commit
-  is there. `OPENMS_PR` is "" for a develop commit; for a pin on an open pull request's head (as 8024a93964 was) it
-  holds the pull request's number and the fallback fetches `refs/pull/$OPENMS_PR/head` instead, so a moved head
-  fails loudly instead of building other code. A local or cluster build does the same (BUILDING.md, "OpenMS at the
+  is there. `OPENMS_PR` is "" for a develop commit; for a pin on an open pull request (as 8024a93964 was and
+  cabcbfec42 is) it holds the pull request's number and the fallback fetches `refs/pull/$OPENMS_PR/head` instead.
+  That ref still holds the pin after the head moves, unless a force-push drops it; then the checkout by SHA fails
+  loudly instead of building other code. A local or cluster build does the same (BUILDING.md, "OpenMS at the
   pinned commit").
 - **Cache and prebuilt installs.** The OpenMS cache key holds `OPENMS_REF`; a new pin builds OpenMS from source
   once per leg (about an hour). Until the new installs are pinned in `.github/env/openms-prebuilt.sha256`, every

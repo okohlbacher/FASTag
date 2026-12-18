@@ -241,7 +241,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setValidFormats_("entrapment_fasta", ListUtils::create<std::string>("fasta"));
 
   // Which -fasta proteins a matching tag occurs in, and where. Opt-in: the
-  // three columns change -out's format, and the locate index costs ~6.5
+  // three columns change -out's format, and the locate index costs ~6.25
   // bytes per database residue (shared with -recon_out's when that reads
   // the same -fasta).
   registerIntOption_("fasta_proteins", "<n>", 0,

@@ -119,7 +119,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The OpenMS this binary is built against: the head of OpenMS/OpenMS#11233
+  # The OpenMS this binary is built against: OpenMS/OpenMS#11233's head on 2026-12-14
   # (3.7.0-dev; see ci.yml). Pinned by SHA -- a moving ref would silently change what a
   # release contains -- and part of the cache key. Keep both values in
   # lockstep with ci.yml.
