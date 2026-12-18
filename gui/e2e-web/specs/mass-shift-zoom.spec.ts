@@ -2,7 +2,8 @@
 // 2026-12-16: "zoom in on small mass shifts"), on his run as the 1.23.2 CLI
 // wrote it with the Mass-shift survey settings (PXD045734 S4_93,
 // src/fixtures/cli-1.23/README.md), opened from disk as he saw it (no
-// mass-gap report: the window is assumed): a drag across the plot zooms, the
+// mass-gap report: the window is assumed): a drag across the plot zooms (to
+// where the button came up, though the last moves are not drawn yet), the
 // Bins table lists the gaps of the zoom and keeps it, the keyboard zooms and
 // pans without a mouse, Reset and 0 return to ±650 Da; the pointer picks the
 // tallest row within 3 px, a shift before the zero bin; the marks are drawn
@@ -82,6 +83,43 @@ test('drag across the plot zooms; Bins follows the zoom and keeps it; Reset retu
   await expect(chart.locator('.mg-stick')).toHaveCount(drawnIn(-650, 650))
   await chart.getByRole('button', { name: 'Bins' }).click()
   await expect(chart.getByRole('grid', { name: 'Gap peaks' })).toHaveAttribute('aria-rowcount', String(listedIn(-Infinity, Infinity) + 1))
+})
+
+test('a release that comes before the last moves are drawn still ends the zoom where the button came up', async ({ page }) => {
+  // React draws a pointermove's update in a task of its own, and WebKit on
+  // Linux delivered the release first (ui.yml 50156650309: a drag to +40 Da
+  // zoomed to +4.9 Da, where the brush stood four moves before). The last
+  // moves and the release, dispatched in one task, come before any drawing
+  // in every browser.
+  const chart = await openDave(page)
+  const svg = chart.locator('.mg-plot svg')
+  const p = await pageX(chart)
+  await svg.evaluate((el) =>
+    el.addEventListener('pointerdown', (e) => ((window as unknown as { e2ePointerId: number }).e2ePointerId = (e as PointerEvent).pointerId), { once: true })
+  )
+  await page.mouse.move(p.at(-30), p.y)
+  await page.mouse.down()
+  await page.mouse.move(p.at(5), p.y, { steps: 4 })
+  await expect(chart.locator('.mg-brush')).toBeVisible()
+  await svg.evaluate(
+    (el, { xs, y }) => {
+      const pointerId = (window as unknown as { e2ePointerId: number }).e2ePointerId
+      const ev = (type: string, x: number, buttons: number): PointerEvent =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId, pointerType: 'mouse', isPrimary: true, button: type === 'pointerup' ? 0 : -1, buttons, clientX: x, clientY: y })
+      el.dispatchEvent(ev('pointermove', xs[0], 1))
+      el.dispatchEvent(ev('pointermove', xs[1], 1))
+      el.dispatchEvent(ev('pointerup', xs[1], 0))
+    },
+    { xs: [p.at(20), p.at(40)], y: p.y }
+  )
+  await page.mouse.up()
+  await expect(chart.locator('.mg-brush')).toHaveCount(0)
+  await expect(chart.locator('.footnote')).toContainText('(zoomed)')
+  await chart.getByRole('button', { name: 'Bins' }).click()
+  const from = Number(await chart.getByRole('spinbutton', { name: 'Gap from (Da)' }).inputValue())
+  const to = Number(await chart.getByRole('spinbutton', { name: 'to (Da)' }).inputValue())
+  expect(Math.abs(from + 30)).toBeLessThan(3)
+  expect(Math.abs(to - 40)).toBeLessThan(3)
 })
 
 test('without a mouse: + and − on the plot zoom, the range bar pans with the arrow keys, 0 resets', async ({ page }) => {

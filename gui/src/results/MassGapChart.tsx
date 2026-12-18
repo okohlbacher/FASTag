@@ -402,8 +402,13 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
   // The keyboard's stop (columnsOf), and the rows under the pointer.
   const [active, setActive] = useState<number | null>(null)
   const [hover, setHover] = useState<{ top: number; rows: number[] } | null>(null)
-  // A drag across the plot (SVG x), until the button is released.
+  // A drag across the plot (SVG x), until the button is released: brush is
+  // what is drawn; dragFrom, where it started, is what the handlers read.
+  // React renders a pointermove's update in a task of its own, so a release
+  // can come before the last moves are drawn (WebKit on Linux, 2026-12-17):
+  // the zoom takes its end from the release, not from the brush.
   const [brush, setBrush] = useState<{ from: number; to: number } | null>(null)
+  const dragFrom = useRef<number | null>(null)
   // What the last range change was, for screen readers; n renews the node,
   // so the same words said again are announced again.
   const [said, setSaid] = useState<{ text: string; n: number }>({ text: '', n: 0 })
@@ -617,6 +622,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
     const px = svgX(e)
     if (px == null || px < M.l || px > W - M.r) return
     e.currentTarget.setPointerCapture?.(e.pointerId)
+    dragFrom.current = px
     setBrush({ from: px, to: px })
     setHover(null)
   }
@@ -624,8 +630,9 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
   function onPointerMove(e: PointerEvent<SVGSVGElement>): void {
     const px = svgX(e)
     if (px == null) return
-    if (brush) {
-      setBrush({ from: brush.from, to: clampPlot(px) })
+    const from = dragFrom.current
+    if (from != null) {
+      setBrush({ from, to: clampPlot(px) })
       return
     }
     const u = unitPx(e)
@@ -633,12 +640,22 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
   }
 
   function onPointerUp(e: PointerEvent<SVGSVGElement>): void {
-    if (!brush) return
+    const from = dragFrom.current
+    if (from == null) return
+    dragFrom.current = null
     e.currentTarget.releasePointerCapture?.(e.pointerId)
-    const [a, b] = [Math.min(brush.from, brush.to), Math.max(brush.from, brush.to)]
     setBrush(null)
+    const px = svgX(e)
+    if (px == null) return
+    const to = clampPlot(px)
+    const [a, b] = [Math.min(from, to), Math.max(from, to)]
     // A click is no drag: 4 pixels or more.
     if (b - a >= 4 * unitPx(e)) zoomTo([daAt(a), daAt(b)])
+  }
+
+  function onPointerCancel(): void {
+    dragFrom.current = null
+    setBrush(null)
   }
 
   const zero = drawn.filter((d) => Math.abs(d.bin.gap) < SHIFT_MIN_DA && d.cut).sort((a, b) => b.h - a.h)[0]
@@ -838,7 +855,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowFrom = 'r
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
-              onPointerCancel={() => setBrush(null)}
+              onPointerCancel={onPointerCancel}
               onPointerLeave={() => setHover(null)}
               onDoubleClick={() => zoomed && zoomTo(null)}
             >
