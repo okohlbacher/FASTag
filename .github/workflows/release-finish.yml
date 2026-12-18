@@ -19,6 +19,23 @@ name: release-finish
 #   (pull_request_target is restricted on public repositories by default and
 #   ended in startup_failure, run 47773751350).
 #
+# The label itself starts a gui-matrix pull_request run on the head (on:
+# labeled), and until it ends the required check "merge gate (gui)" is
+# pending and GitHub refuses the merge (1.25.0: run 50250458834 failed there
+# and was dispatched again by hand). So apply waits before the merge, up to
+# 40 min by the clock, until GitHub would take it (never on an unknown merge
+# state: main's rules do not bind the owner's admin token; never while a
+# required check cannot be read: that holds like a pending one, and at the
+# bound it stops naming the API error). It stops at once
+# on a moved head or base, a closed PR, or a failed required check (the base
+# branch's, read from branch protection and rulesets; the newest check run
+# that did not skip, as candidate and tag runs skip every merge gate) with
+# no pull_request run of its workflow going on the head. A sleep, or 30 s by
+# the clock, make the decision old: it decides again and looks once more
+# before the merge, and before the tag of a PR merged by hand meanwhile (a
+# withdrawn label stops it). A merge still refused by the base branch policy
+# is tried again within the same 40 min, each retry later than the one before.
+#
 # Security: workflow_run runs with this repository's permissions, so no job
 # here ever checks out, builds or runs pull request code: the scripts
 # come from the default branch, also on a dispatch from another ref (whose
@@ -28,7 +45,8 @@ name: release-finish
 # run. Job decide has read access plus pull-requests: write for its comments,
 # no secret. Job apply alone sees RELEASE_TOKEN (the owner's fine-grained PAT,
 # or none: then it comments the commands), and decides again right before
-# merging. A tag pushed with GITHUB_TOKEN would start no
+# merging. Its wait reads with GITHUB_TOKEN; RELEASE_TOKEN only merges and
+# tags. A tag pushed with GITHUB_TOKEN would start no
 # workflow; a bot actor is refused by the Studio runner's job-started hook.
 
 on:
@@ -123,16 +141,25 @@ jobs:
       group: release-finish-apply-${{ needs.decide.outputs.version }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The wait before the merge (40 min by the clock, decisions included), the tag.
+    timeout-minutes: 60
     # The secret lives here (or in the repository); the owner may limit this
     # Environment's deployments to main (doc/CI.md).
     environment: release
     # actions: read: the re-check (decide again) reads the runs and downloads
     # the candidates' manifests and the GUI gate's receipt (the tag run's
     # own lookups, release-candidate.sh and wait-release-gates.sh gui).
+    # checks: read: the wait before the merge reads the head's check runs of
+    # the required checks (to stop at once on a failed one). The required
+    # checks come from the branch API (contents: read) and the rulesets API
+    # (metadata); no statuses: read, since main's required checks are pinned
+    # to GitHub Actions (check runs only), and GitHub's merge state of the PR
+    # covers a required check with no check run yet. A check run list that
+    # cannot be read (no checks: read) holds the merge, never merges.
     permissions:
       contents: read
       actions: read
+      checks: read
       pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
