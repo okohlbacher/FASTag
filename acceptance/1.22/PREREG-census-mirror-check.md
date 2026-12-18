@@ -1,13 +1,15 @@
 # PREREG: `-census_mirror_check` on held-out labelled, chymotryptic and fresh data (1.21 opt-in)
 
-Status: **DRAFT r3e, not frozen. The owner answered Q1–Q6 on 2026-12-17 as recommended and ordered the freeze
-(§8); the freeze is held for one question (§8 Q7): the owner's PRIDE rule, extended on 2026-12-17, counts this
-protocol's own pre-freeze reads of the truth tables (2026-12-16) as spending PXD037803** (2026-12-18; r2 2026-12-08
-after review, §9; r3 to r3e changes §10). The draw is done (`census-mirror/runs.tsv`), the scripts ran end to end on
-development data (§2.2) and were shown to fail on damaged inputs (`selftest.py`, §5.4). No FASTag run with `-fasta`
-and the census exists for any drawn or reserve run, the 16 F RAWs have not been fetched, and no held-out RAW has been
-staged for this protocol. The truth tables of the held-out runs were read on 2026-12-16, for the draw, the truth check
-and format checks (§8, PRIDE rule); since r3e such reads happen only after the tag, in the runner (§4). Three
+Status: **FROZEN r3f (2026-12-18): the annotated tag `prereg/census-mirror-1` names the commit that adds
+`census-mirror/FROZEN.sha256`.** The owner answered Q1–Q6 on 2026-12-17 as recommended and ordered the freeze; on
+2026-12-18 the owner answered Q7 with (a), an exception for this protocol's pre-freeze reads of 2026-12-16 (§8) (r2
+2026-12-08 after review, §9; r3 to r3f changes §10). The draw is done (`census-mirror/runs.tsv`), the scripts ran end
+to end on development data (§2.2) and were shown to fail on damaged inputs (`selftest.py`, §5.4). At the freeze no
+FASTag run with `-fasta` and the census exists for any drawn or reserve run; the 16 F RAWs were fetched and all 44
+held-out RAWs staged on dax for the freeze (§8 step 3) and hashed in `FROZEN.sha256` with the binary, the truth tables,
+the FASTA and the scripts. The truth tables of the held-out runs were read on 2026-12-16, for the draw, the truth check
+and format checks (§8, PRIDE rule, and Q7's exception); since r3e such reads happen only after the tag, in the runner
+(§4). Three
 development runs are siblings of held-out runs (same project group): PXD037803 DT_M2105_423 and _434 and PXD000865
 2520_F1_R1_P55506A06_ITRAQ (§3 Exposure; accepted by the owner, §8 Q6). Frozen when the tag `prereg/census-mirror-1`
 names a commit that holds this file, `census-mirror/` with `runs.tsv`, `reserves.tsv`, `draw.log` and
@@ -16,7 +18,8 @@ names a commit that holds this file, `census-mirror/` with `runs.tsv`, `reserves
 Owner decisions: 2026-12-05 (Q23) a preregistered held-out test or removal; 2026-12-08 held-out PXD000865
 (TMT/iTRAQ/chymotrypsin) + PXD037803, removal if it fails; 2026-12-09 no deadline (options may be added or removed at
 any time); 2026-12-16 the PRIDE rule; 2026-12-17 its extension, and for this protocol Q1–Q6 as recommended, "freeze
-now (after #376's optins-common fixes are in), then run" (§8). An earlier draft
+now (after #376's optins-common fixes are in), then run"; 2026-12-18 Q7 "(a) Exception, freeze now" (§8). An earlier
+draft
 (`output/wave-2026-12-02/census-palindromes/PREREG-census-mirror.md`, a default-change
 test) was never frozen or run; this one tests the opt-in as shipped.
 
@@ -186,7 +189,12 @@ alkdbfree3 blanket rule PXD000865 would not be (§8 Q1).
 - **Binary.** The newest linux-x64 release at the freeze, unpacked on dax `/scratch`; every file of the release tree
   is in `FROZEN.sha256`. The dev dry runs used 1.23.2 (`FASTag-1.23.2-linux-x64.tar.gz`, sha256
   af75911bf9f4c7ccd4282989167fabe29ddc5f48dac4af7582ae36ebfa38a2fe); the newest on 2026-12-18 at 00:30 CET is 1.24.1
-  (1.25.0 is due the same day). Freeze step 3 writes the version and tarball sha256 here.
+  (1.25.0 is due the same day). Freeze step 3 writes the version and tarball sha256 here. **At the freeze
+  (2026-12-18, 02:09 CET): FASTag 1.24.1, the newest release** (1.25.0 not out), `FASTag-1.24.1-linux-x64.tar.gz`,
+  sha256 90490c10a5b3f7ac5a148d3e968e712ed2105bee1509d606103e4f58a507a282 (the release asset's digest), unpacked on
+  dax at `/scratch/kohlbach/prereg-census-mirror-1/opt/FASTag/` (binary `opt/FASTag/FASTag`, `--version` "FASTag 1.24.1
+  (OpenMS 3.7.0-pre-HEAD-2026-12-14)"); the scripts run from `/scratch/kohlbach/prereg-census-mirror-1/code/`, a copy
+  of the tagged commit's `acceptance/1.22/census-mirror/` and `optins-common/`.
 - **Command** (the tutorial's placement recipe in the current syntax): `-fasta <FASTA> -extension 3 -recon_out
   recon.tsv -shortlist_out shortlist.tsv -census_out census.tsv -census_summary_out census_summary.tsv -census_score
   -threads 16`, + `-fixed_modifications "Carbamidomethyl (C)" "TMT6plex (K)" "TMT6plex (N-term)"` (TMT) or
@@ -310,25 +318,28 @@ without a freeze, and a copied scorer run with the original's freeze list.
 
 ## 8. Freeze checklist, owner answers and the PRIDE rule
 
-Freeze checklist (r3e; not done; none of it runs FASTag on a held-out run, and none of it reads a truth table before
-the tag):
-1. Owner answers: Q1–Q6 answered 2026-12-17 (below); **Q7 open, the freeze waits for it.** Amend this file if an
-   answer differs from the recommendation.
+Freeze checklist (r3e; steps 1–5 done 2026-12-18 in r3f, the run of step 6 after the tag; none of steps 1–5 runs
+FASTag on a held-out run, and none of them reads a truth table before the tag):
+1. Owner answers: Q1–Q6 answered 2026-12-17, Q7 answered 2026-12-18 with (a) (below). Amend this file if an
+   answer differs from the recommendation. (Done: all seven as recommended.)
 2. Without reading a truth table: the Tabb candidate listing (table names of the ten pool groups whose RAW is in the
    mirror) equals the 323 Tabb candidates of `draw.log`, and the two PXD037803 CSVs are the files fetched on
    2026-12-16 (size, modification time). (Checked 2026-12-18, 00:2x CET: listing identical; CSVs unchanged since
-   10:09 on 2026-12-16; the Tabb directories unchanged since 2026-12-07.)
+   10:09 on 2026-12-16; the Tabb directories unchanged since 2026-12-07. Repeated at the freeze, 02:08 CET: the same;
+   chymotrypsin CSV 23,279,935 bytes, trypsin 67,028,901 bytes.)
 3. Fetch and stage the 44 RAWs (§4); unpack the newest linux-x64 release on dax `/scratch` and write its version and
-   tarball sha256 into §4.
+   tarball sha256 into §4. (Done 2026-12-18: §4 and §10 r3f.)
 4. `make_frozen.sh <binary> <abs path of census-mirror/runs.tsv> census-mirror/FROZEN.sha256` (binary and manifest
    exactly as passed to `run.sh`; `reserves.tsv` and `draw.log` beside the manifest; it hashes the truth tables'
    bytes and parses none); commit; annotated tag `prereg/census-mirror-1` on that commit.
    (Rehearsed on dev data 2026-12-16: 539 files hashed, `freeze verified`, the scorer's own freeze check passed and
    it refused the dev manifest's counts; a changed script stopped the run with "frozen inputs changed". r3e
-   rehearsals of the runner's post-freeze draw: §10.)
+   rehearsals of the runner's post-freeze draw: §10.) (Done 2026-12-18, 02:41 CET: 600 files hashed; the commit
+   that adds `FROZEN.sha256` carries the tag; §10 r3f.)
 5. Check that `optins-common/` and `census-mirror/` hold no `__pycache__` (move it aside if they do). Since #376
    (merged from main in r3e) `run_lib.sh` hashes only `optins-common/*.py` and `*.sh` and runs Python as
-   `python3 -I -B`, so a `__pycache__` no longer stops a run (r3d's hazard, Q5); the check stays.
+   `python3 -I -B`, so a `__pycache__` no longer stops a run (r3d's hazard, Q5); the check stays. (Done
+   2026-12-18: none, in the repository or in the dax copy.)
 6. Run: `run.sh <binary> <abs path of runs.tsv> /scratch/kohlbach/prereg-census-mirror-1/run1 8` on dax. Before any
    job the runner repeats the draw and the truth check (§4; r3d's pre-freeze step 2, moved after the tag in r3e);
    score once; RESULT-census-mirror-check.md.
@@ -340,6 +351,22 @@ commit: #376's version (main f1a34542, merged into this branch in r3e), which ca
 P1 and P4: `python3 -I -B`, only `*.py` and `*.sh` hashed, `--version` after the freeze check, a literal path
 comparison, a run without `FROZEN.sha256` refused unless `OPTINS_DRY_RUN=1`); later changes to `optins-common/` do
 not reach this protocol. Q6 accept the three sibling development runs.
+
+**Owner answer Q7 (2026-12-18, about 00:40 CET): "(a) Exception, freeze now".** An owner exception to the PRIDE
+rule's extension of 2026-12-17, for this protocol only. What it covers, and only that: this protocol's reads of
+2026-12-16 of PXD037803's authors' accepted CSVs (chymotrypsin and trypsin) by its scripts: `draw.py heldout`
+(truth-scan counts per candidate, for eligibility and the draw), `truthcheck.py runs.tsv` (parsing every truth PSM of
+the drawn F runs with its modifications) and the same day's format check of the Ursgal modification positions
+(`ursgal_pos.py`, an evidence script outside the repository, named in Q7 as asked). Counts and truth parsing; none of
+them read a FASTag result. PXD037803 (DT_M2105) therefore stays held-out for `-census_mirror_check`. Q7 (a) answers
+no for PXD000865 as well: its truth tables are D. Tabb's own searches, not the authors' result files, so the
+extension's wording does not reach them. The extension otherwise stands: every read still to come happens after the
+tag, in the runner (§4), and the exception covers no other read, protocol or PXD. **Not audited:** what the drafting
+sessions of 2026-12-08 (r1, r2) read of either project (the session-record audit of 2026-12-16 covered
+PREREG-extension and PREREG-recon-loc, not this draft); the exception rests on the reads listed above, not on an audit
+of those sessions. Since the exception covers only those past reads, `draw.py`'s docstring line "Reads truth tables
+only (allowed before the freeze)" no longer stated the rule; r3f changed that comment to "(after the freeze tag, by
+run.sh)" and nothing else in the file (§10 r3f).
 
 **The owner's PRIDE rule (2026-12-16) and its extension (2026-12-17).** 2026-12-16: reading the PRIDE metadata
 fields a frozen selection rule reads (description, organism part, instrument, file list) keeps a PXD eligible;
@@ -364,7 +391,8 @@ means here:
   spent by committed-script reads of 2026-12-16), these reads spend **PXD037803** for this protocol. **PXD000865**'s
   tables are D. Tabb's own searches (2026-12-08), not the authors' result files: the extension's wording does not
   reach them; the 2026-12-16 rule's "its result or search files" may. Q1 as asked named FASTag exposure only (§3
-  Exposure), so the answer of 2026-12-17 did not weigh these reads. Hence Q7.
+  Exposure), so the answer of 2026-12-17 did not weigh these reads. Hence Q7, answered 2026-12-18 with (a), an
+  exception for these reads (above).
 
 Owner questions (recommended answer after each; Q1–Q6 as asked in r3d, answered 2026-12-17 above):
 - **Q1.** "Accept PXD000865 (sub-projects 0223, 0243, 0270, 0277 R2, 0351, 2520, 00782, 00783, 00794, 00818) and
@@ -408,7 +436,7 @@ Owner questions (recommended answer after each; Q1–Q6 as asked in r3d, answere
   nothing was tuned on them and the alternatives cost the F path's only proven truth format or T's iTRAQ runs. If not accepted, (a) and (b) are amendments before the freeze, and the
   dev runs move to projects outside the pool's groups (`run.sh` now refuses such runs unless they are named in
   `CENSUS_MIRROR_DEV_SIBLINGS`, §4).
-- **Q7 (r3e, 2026-12-18; open, the freeze waits for it).** "Do this protocol's pre-freeze reads of 2026-12-16 (the
+- **Q7 (r3e, 2026-12-18; answered (a) the same day, above).** "Do this protocol's pre-freeze reads of 2026-12-16 (the
   draw, the truth check and the format checks, above) spend PXD037803, and PXD000865, for `-census_mirror_check`?"
   (a) **No, by an owner exception for this protocol**, recorded here: the owner named both projects on 2026-12-08,
   eight days before the draw read their truth tables; r2 (2026-12-08, on main) said "truth tables may be read before
@@ -565,3 +593,39 @@ and of the Pandey runs; no PXD037803 file and no held-out truth table read;
 - no `__pycache__` in any checked-out or copied `census-mirror/` or `optins-common/`;
 - freeze step 2 (no truth read): the Tabb candidate listing equals `draw.log`'s 323 Tabb candidates; the PXD037803
   CSVs are unchanged since their fetch (2026-12-16 10:09).
+
+**r3f (2026-12-18): Q7 answered, the freeze.** The owner answered Q7 on 2026-12-18 (about 00:40 CET): "(a) Exception,
+freeze now". Changed:
+- §8 records the answer, what the exception covers and what it does not; the status, the owner-decision line, §4's
+  binary and the checklist say what was done.
+- **`draw.py`: one docstring line**, "(allowed before the freeze)" → "(after the freeze tag, by run.sh)". Why: the
+  exception covers only this protocol's reads of 2026-12-16; outside it the extension of 2026-12-17 stands, under which
+  a committed script's pre-freeze read of authors' result files spends the PXD, so "allowed before the freeze" stated a
+  rule that no longer holds, and since r3e the draw runs after the tag (§4). No code changed; the draw's outputs do not
+  read the docstring. (`truthcheck.py`'s docstring still calls it a check "before the freeze", its use until r3d; left
+  byte-identical.)
+- Not changed: every threshold, gate, modification state and reader; `runs.tsv`, `reserves.tsv`, `draw.log`;
+  `score.py`, `truthcheck.py`, `selftest.py`, `run.sh`, `make_frozen.sh` and `optins-common/` (byte-identical to r3e,
+  cbbd3986).
+
+Freeze steps 2–5 (dax, 2026-12-18; evidence `output/w1216-prereg-census-mirror/freeze-r3f/`):
+- step 2 repeated at 02:08 CET (file names, sizes and times only): the listing equals `draw.log`'s 323 Tabb
+  candidates, the two CSVs are unchanged since 2026-12-16 10:09, the Tabb directories since 2026-12-07;
+- step 3: the 28 PXD000865 RAWs staged by `pxd stage` (02:11–02:14, 16 GB, 28 copied); the 16 DT_M2105 RAWs fetched
+  into the mirror by `pxd get` (02:09–02:36 CET: EMBL-EBI's Globus endpoint timed out on every connect for 10
+  minutes, so the Globus task was cancelled and the files came by FTP and HTTPS; `pxd` checked every file against
+  PRIDE's MD5 and size) and staged by `pxd stage` (02:36–02:40, 16 copied, MD5 checked at the target); all 44 RAWs of
+  the manifest, and only they, are in `/scratch/kohlbach/prereg-census-mirror-1/raw/` (40 GB); FASTag 1.24.1
+  unpacked (§4);
+- step 4: `make_frozen.sh /scratch/kohlbach/prereg-census-mirror-1/opt/FASTag/FASTag
+  /scratch/kohlbach/prereg-census-mirror-1/code/acceptance/1.22/census-mirror/runs.tsv …/census-mirror/FROZEN.sha256`
+  (02:40:34–02:41:04 CET): 600 files hashed (the release tree with the binary, 508 files; `runs.tsv`, `reserves.tsv`,
+  `draw.log`; the 14 scripts of `census-mirror/` and `optins-common/`; 44 RAWs, 28 Tabb tables, the two PXD037803
+  CSVs and the FASTA); `sha256sum -c` passes; `FROZEN.sha256` has sha256
+  9c1f593885b3fa34da44e77344ef078b8330980272ad32043fd1065df4e4e961; the dax copy of the scripts is byte-identical to
+  the committed ones;
+- step 5: no `__pycache__` in `census-mirror/` or `optins-common/`, in the repository or in the dax copy.
+
+A check of the frozen binary on development data (not a checklist step; no PXD037803 file, no held-out truth table):
+dry run 8 = dry run 4's manifest (`CENSUS_MIRROR_DEV=T=6,C=2,P=2`) with FASTag 1.24.1 and the r3f scripts, 02:11 CET:
+32 jobs, `PREREG_DONE`, `DEV_PASS`, `result.json` byte-identical to dry run 4's (FASTag 1.23.2).

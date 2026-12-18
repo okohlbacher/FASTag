@@ -4,7 +4,7 @@
 usage: draw.py heldout|dev RAW_DIR OUT_DIR
        draw.py groups        (the pool's project groups, one name prefix per line; run.sh's development guard)
 
-Reads truth tables only (allowed before the freeze); never a FASTag output. Per group: candidates = the group's
+Reads truth tables only (after the freeze tag, by run.sh); never a FASTag output. Per group: candidates = the group's
 truth tables (Tabb: <run>.psms.tsv.gz with the group's name prefix whose RAW is in the mirror; Ursgal: the title
 prefixes of the protease's accepted CSV), minus EXCLUDED, sorted by name (byte order); eligible = at least
 MIN_TRUTH truth scans as the scorer counts them (common.truth: Tabb target q <= 0.01, Ursgal accepted, a scan with two
