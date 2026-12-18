@@ -1349,7 +1349,10 @@ Two workflows take a release from green candidates to a verified release without
   merges only when GitHub's merge state is neither
   `blocked` nor `unknown` and no required check is pending: main's rules do not bind admins (`enforce_admins` is
   off), so the server may take the owner's merge while a gate is pending (1.25.0's was refused by gh's own check of
-  a blocked state, which an unknown state passes).
+  a blocked state, which an unknown state passes). Nor while a required check, or the list of them, cannot be read
+  (an API error; HTTP 403 when job apply lacks `checks: read`): that holds the merge like a pending check, and at the
+  bound it stops, naming the error. GitHub's merge state is no fallback there: it counts a newer skipped gate as
+  passed, so it can be clean over a failed PR run's gate.
   A moved head or base, a closed PR, or a failed required check stops it at once (the comment names the check and
   the dispatch to run once it passes); a failed check waits instead while GitHub holds the merge (`blocked` or
   `unknown`) and a pull_request run of that check's workflow is going on the head (a re-run's gate job appears only
@@ -1357,11 +1360,13 @@ Two workflows take a release from green candidates to a verified release without
   decision gets old with each sleep of a look or a retry, and after 30 s by the clock (`MERGE_FRESH_S`: slow or
   retried reads): it then decides again and looks once more, so the merge, or the tag of a PR merged by hand
   meanwhile, follows a decision less than 30 s old and a look made after it, and a label withdrawn meanwhile stops
-  it. When the look itself takes 30 s or more twice in a row (GitHub's API slow or failing), it stops, not merged.
-  A merge still refused by the base branch policy is tried again within the same 40 min, the
-  n-th retry after n looks' time (each retry decides again). gui-matrix keeps running on every `labeled` event: a
-  run skipped for other labels would report `merge gate (gui)` skipped or passed untested, which GitHub counts as
-  passed on the head, and could hide a failed gate.
+  it. When the look itself takes 30 s or more twice in a row (reads that answer only on a retry), it stops, not
+  merged. A merge still refused by the base branch policy is tried again within the same 40 min, the
+  n-th retry after n looks' time (each retry decides again). Each sleep that a ready look follows makes one more
+  decision (some dozens of GITHUB_TOKEN requests, of the repository's 1000 an hour); a normal release makes two, and
+  more than 10 after the first (`MERGE_DECISIONS_MAX`: a merge state going between held and ready) stop it.
+  gui-matrix keeps running on every `labeled` event: a run skipped for other labels would report `merge gate (gui)`
+  skipped or passed untested, which GitHub counts as passed on the head, and could hide a failed gate.
 - **Promotable, asked the tag run's way** (2026-12-08): a green candidate on the release branch is not enough; decide
   asks the lookups the tag run itself uses. ci.yml and windows.yml: `release-candidate.sh` with `RC_CHECK_ONLY=1
   RC_WORKFLOW=<file>` for the head commit (one pass, no wait: its runs and its parents' by head_sha plus the newest
@@ -1465,10 +1470,12 @@ all; with an App token the actor is the bot and every macOS job is refused (kill
 
 **Tests.** `.github/scripts/tests/release_finish_test.sh` (candidates by tree, red/pending/absent/unknown, the
 bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry run, apply with and without the
-token; the wait before the merge: pending then green or failed, merge state blocked (1.25.0) or unknown, the PR or
-the check runs unreadable, a failed gate with a run going, held at the bound by the clock, a refused merge tried
-again, the head or base moved, the PR closed, the label withdrawn or re-added by someone else meanwhile, merged by
-hand meanwhile with and without the label; gh's merge meets the merge state of its moment) and `post_release_test.sh`
+token; the wait before the merge: pending then green or failed, merge state blocked (1.25.0) or unknown, the PR,
+the check runs or the required checks unreadable (held, never merged on GitHub's merge state; also at the production
+ratio of retry to freshness time), a failed gate with a run going, held at the bound by the clock, a refused merge
+tried again, the decisions bounded, the head or base moved, the PR closed, the label withdrawn or re-added by someone
+else meanwhile, merged by hand meanwhile with and without the label; gh's merge meets the merge state of its moment)
+and `post_release_test.sh`
 (tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
 token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
 that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads; the

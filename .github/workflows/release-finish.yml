@@ -24,7 +24,9 @@ name: release-finish
 # pending and GitHub refuses the merge (1.25.0: run 50250458834 failed there
 # and was dispatched again by hand). So apply waits before the merge, up to
 # 40 min by the clock, until GitHub would take it (never on an unknown merge
-# state: main's rules do not bind the owner's admin token). It stops at once
+# state: main's rules do not bind the owner's admin token; never while a
+# required check cannot be read: that holds like a pending one, and at the
+# bound it stops naming the API error). It stops at once
 # on a moved head or base, a closed PR, or a failed required check (the base
 # branch's, read from branch protection and rulesets; the newest check run
 # that did not skip, as candidate and tag runs skip every merge gate) with
@@ -152,7 +154,8 @@ jobs:
     # checks come from the branch API (contents: read) and the rulesets API
     # (metadata); no statuses: read, since main's required checks are pinned
     # to GitHub Actions (check runs only), and GitHub's merge state of the PR
-    # covers any check not seen.
+    # covers a required check with no check run yet. A check run list that
+    # cannot be read (no checks: read) holds the merge, never merges.
     permissions:
       contents: read
       actions: read

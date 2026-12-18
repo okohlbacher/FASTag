@@ -520,11 +520,12 @@ fixtures; echo 01 > "$F/$(key repos/o/r/pulls/5).failseq"; pset '.labels = []' |
 apply 0 "the label withdrawn during a retried read of the look before the merge: decides again, stops" RELEASE_TOKEN=pat RETRY_S=1 MERGE_FRESH_S=1
 [ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ! grep -q "waiting to merge" "$F/log" && grep -q "stopped before merging" "$F/comments" \
   && ok "apply: ... (no merge, no tag)" || bad "apply: withdrawn during a retried read" "$F/log"
-# Looks that are slow every time (a read failing each time, RETRY_S 1: 3 s a look) leave every decision old: it
-# stops at the second, not deciding again for 40 min (dozens of requests each).
-fixtures; c=$(crfx "$G"); touch "${c%.json}.fail"; echo '[]' > "$(fx repos/o/r/rules/branches/main)"
+# Looks that are slow every time (a read that answers only on its second try, RETRY_S 1: 1 s a look) leave every
+# decision old: it stops at the second, not deciding again for 40 min (dozens of requests each). (A read with no
+# answer at all holds the merge instead: below.)
+fixtures; c=$(crfx "$G"); echo 1010101010 > "${c%.json}.failseq"; echo '[]' > "$(fx repos/o/r/rules/branches/main)"
 echo '{"name": "main", "protection": {"enabled": true, "required_status_checks": {"enforcement_level": "non_admins", "contexts": ["merge gate (gui)"]}}}' > "$(fx repos/o/r/branches/main)"
-apply 1 "every look slow (a read retried each time): stops at the second old decision, no merge" RELEASE_TOKEN=pat RETRY_S=1 MERGE_FRESH_S=1 MERGE_WAIT_S=60
+apply 1 "every look slow (a read answered only on a retry each time): stops at the second old decision, no merge" RELEASE_TOKEN=pat RETRY_S=1 MERGE_FRESH_S=1 MERGE_WAIT_S=60
 [ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && [ "$(grep -c 'decided again' "$F/log")" = 1 ] && grep -q "twice in a row the look before the merge took 1s or more" "$F/msg" \
   && ok "apply: ... (one decision again, then the stop)" || bad "apply: slow looks" "$F/log"
 fixtures; cr 3:in_progress > "$(crfx "$G")"; pset ".head.sha = \"$SHA2\"" | later 1 "$(pfx)"
@@ -559,14 +560,49 @@ apply 0 "merge refused once, then merged by hand without the label before the re
 fixtures; pset "$MERGED" > "$(nxt "$(pfx)")"
 apply 0 "merged by hand right after the decision (no wait): no second merge, tags" RELEASE_TOKEN=pat
 [ ! -e "$F/merges" ] && grep -q "push -q" "$F/git" && grep -q "PR #5 was merged meanwhile" "$F/log" && ! grep -q "decided again" "$F/log" && ok "apply: ... (merge verified, then the tag)" || bad "apply: merged meanwhile" "$F/log"
-fixtures; for c in "merge gate (linux-x64)" "merge gate (windows-x64)" "$G"; do c=$(crfx "$c"); touch "${c%.json}.fail"; done
-apply 0 "the check runs cannot be read (API error; checks: read not in effect): GitHub's merge state decides" RELEASE_TOKEN=pat
-grep -q "::warning::not known (API): merge gate (gui), merge gate (linux-x64), merge gate (windows-x64); GitHub's merge state of PR #5 is clean: merging" "$F/log" && [ "$(nmerges)" = 1 ] \
-  && ok "apply: ... merges with a warning" || bad "apply: check runs unknown" "$F/log"
+# A required check, or the list of them, that cannot be read holds the merge like a pending one; at the bound it
+# stops, naming the API error. GitHub's merge state is no fallback: it counts a newer skipped gate (a candidate's) as
+# passed, so it can be clean over a failed PR run's gate (#405 review: such a gate, its read failing, merge state
+# clean, was merged with a warning).
+U500="(gh: Server Error (HTTP 500))"; U502="(gh: Bad Gateway (HTTP 502))"
+fixtures; for c in "$L" "merge gate (windows-x64)" "$G"; do c=$(crfx "$c"); touch "${c%.json}.fail"; done
+apply 1 "the check runs cannot be read on any look (API error; checks: read not in effect): held, stops at the bound, no merge" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ! grep -q '::warning' "$F/log" && grep -q "waiting to merge" "$F/log" && grep -Eq "still held after [0-9]+s" "$F/msg" \
+  && grep -qF "GitHub's merge state of PR #5: clean; not known: $G $U500, $L $U500, merge gate (windows-x64) $U500" "$F/msg" \
+  && grep -qF "HTTP 403: job apply's token lacks a permission (checks: read for the check runs)" "$F/msg" \
+  && ok "apply: ... (the message names each check and its API error)" || bad "apply: check runs unknown" "$F/log"
+fixtures; cr 1:completed:failure:600 2:completed:skipped:610 > "$(crfx "$L")"; c=$(crfx "$L"); echo 3 > "${c%.json}.failn"
+apply 1 "a failed linux-x64 gate under a skip, unreadable on the first look (merge state clean): held, then read: stops, no merge" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && grep -qF "merge state of PR #5: clean; not known: $L $U502" "$F/log" \
+  && grep -qF "the required check \"$L\" of ${SHA:0:12} ended failure (https://g/job/1)" "$F/msg" && ok "apply: ... (never merged on clean)" || bad "apply: unknown, then failed" "$F/log"
 fixtures; touch "$F/$(key repos/o/r/branches/main).fail"
-apply 0 "the required checks cannot be read (API error): GitHub's merge state decides" RELEASE_TOKEN=pat
-grep -q "::warning::not known (API): the required checks of main; GitHub's merge state of PR #5 is clean: merging" "$F/log" && [ "$(nmerges)" = 1 ] \
-  && ok "apply: ... merges with a warning" || bad "apply: required unknown" "$F/log"
+apply 1 "the required checks cannot be read on any look (API error): held, stops at the bound naming it, no merge" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ! grep -q '::warning' "$F/log" && grep -qF "not known: the required checks of main $U500" "$F/msg" \
+  && ok "apply: ... (no merge on GitHub's merge state alone)" || bad "apply: required unknown" "$F/log"
+fixtures; echo 3 > "$F/$(key repos/o/r/branches/main).failn"
+apply 0 "the required checks unreadable on the first look, then read and passed: held one look, merges" RELEASE_TOKEN=pat
+[ "$(nmerges)" = 1 ] && grep -qF "not known: the required checks of main $U502" "$F/log" \
+  && grep -q "required checks of main: merge gate (gui), merge gate (linux-x64), merge gate (windows-x64)$" "$F/log" && ok "apply: ... (one merge)" || bad "apply: required unknown once" "$F/log"
+# The production ratio of RETRY_S to MERGE_FRESH_S (5 s : 30 s; here 1 s : 6 s). A read with no answer costs a look
+# three tries (3 s here, 15 s in production): such a look is held and sleeps, it is never "slow" (before, it merged
+# on GitHub's merge state with a decision already old, and two such looks in a row met the slow rule's stop).
+fixtures; c=$(crfx "$L"); echo 3 > "${c%.json}.failn"
+apply 0 "production timing: a check unreadable on one look: held, read on the next, decides again, merges once" RELEASE_TOKEN=pat RETRY_S=1 MERGE_FRESH_S=6 MERGE_WAIT_S=60
+[ "$(nmerges)" = 1 ] && grep -q ' state=clean$' "$F/merges" && [ "$(grep -c 'decided again' "$F/log")" = 1 ] && grep -qF "not known: $L $U502" "$F/log" \
+  && ! grep -q '::warning' "$F/log" && ! grep -q 'twice in a row' "$F/log" && grep -q "push -q" "$F/git" && ok "apply: ... (and tagged)" || bad "apply: production timing, unknown once" "$F/log"
+# #405 review, case B: the PR run's linux-x64 gate failed under a candidate's newer skipped one, its read fails on
+# every look, GitHub's merge state is clean.
+fixtures; cr 1:completed:failure:600 2:completed:skipped:610 > "$(crfx "$L")"; c=$(crfx "$L"); touch "${c%.json}.fail"
+apply 1 "production timing: a failed gate under a skip, its read failing on every look, merge state clean: held, stops at the bound" RELEASE_TOKEN=pat RETRY_S=1 MERGE_FRESH_S=6 MERGE_WAIT_S=5
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ! grep -q '::warning' "$F/log" && ! grep -q 'twice in a row' "$F/msg" && grep -Eq "still held after [0-9]+s" "$F/msg" \
+  && grep -qF "not known: $L $U500" "$F/msg" && grep -qF "checks: read" "$F/msg" && ok "apply: ... (names the API error, no merge, no tag)" || bad "apply: production timing, case B" "$F/log"
+# A merge state going between held and ready on every other look decides again each time (dozens of requests
+# each): more than MERGE_DECISIONS_MAX (2 here) after the first stop it.
+fixtures; pnow '.mergeable_state = "blocked"'
+for k in 1 2 3 4; do pset '.mergeable_state = "clean"' | later $k "$(pfx)"; pset '.mergeable_state = "blocked"' | later $k "$(nxt "$(pfx)")"; done
+apply 1 "GitHub's merge state going between held and ready: stops after MERGE_DECISIONS_MAX decisions again, no merge" RELEASE_TOKEN=pat MERGE_WAIT_S=60 MERGE_DECISIONS_MAX=2
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && [ "$(grep -c 'decided again' "$F/log")" = 2 ] && grep -q "after each of 2 decisions since the first" "$F/msg" \
+  && ok "apply: ... (two decisions again, then the stop)" || bad "apply: decision cap" "$F/log"
 fixtures; echo '{"name": "main", "protection": {"enabled": false, "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}' > "$(fx repos/o/r/branches/main)"
 echo '[]' > "$(fx repos/o/r/rules/branches/main)"; cr 3:in_progress > "$(crfx "$G")"
 apply 0 "no required check on main (protection off, no ruleset): nothing to wait for" RELEASE_TOKEN=pat

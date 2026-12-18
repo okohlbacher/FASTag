@@ -73,10 +73,13 @@
 # the head of each required check of the base branch (branch protection and
 # rulesets, from the API) that did not skip. A moved head or base, a closed
 # PR, a failed required check with no pull_request run of its workflow going
-# on the head stop it at once. A sleep, or MERGE_FRESH_S (30) seconds, make
+# on the head stop it at once. A required check (or the list of them) that
+# cannot be read holds the merge like a pending one; at the bound it stops,
+# naming the API error. A sleep, or MERGE_FRESH_S (30) seconds, make
 # the decision old: it decides again, then looks once more, before the merge
 # and before the tag of a PR merged by hand meanwhile (a withdrawn label
-# stops it). Then it merges with --match-head-commit SHA (a merge refused by
+# stops it); more than MERGE_DECISIONS_MAX (10) such decisions stop it. Then
+# it merges with --match-head-commit SHA (a merge refused by
 # the base branch policy is tried again within the same bound, the n-th
 # retry after n MERGE_POLL_S), checks that the PR is merged into main with
 # head SHA, and pushes the annotated tag TAG on SHA, both with RELEASE_TOKEN:
@@ -110,6 +113,8 @@ api() {
   echo "api $1: $(tail -1 "$T/err")" >&2
   return 1
 }
+# apierr: why the last api call gave no answer (its last error line; none: an empty or odd 200 body).
+apierr() { local e; e=$(tail -1 "$T/err" 2> /dev/null); echo "${e:-an empty or odd answer}"; }
 
 comment() {  # comment PR BODY: 1 when the comment could not be posted (warned)
   [ -n "${1:-}" ] || return 0
@@ -393,7 +398,12 @@ if [ "$MODE" = apply ]; then
   # whose required job does not exist yet) or a required check is pending. It
   # never merges on an unknown merge state: the owner's token is an admin's,
   # main's rules do not bind admins (enforce_admins off), and only gh's own
-  # check of a blocked state refused 1.25.0's merge. The decision gets old
+  # check of a blocked state refused 1.25.0's merge. Nor while a required
+  # check, or the list of them, cannot be read (an API error, e.g. HTTP 403
+  # without checks: read): that holds like a pending check, and at the bound
+  # it stops naming the error. GitHub's merge state is no fallback there: it
+  # counts a newer skipped gate (a candidate's) as passed and can be clean
+  # over a failed PR run's gate. The decision gets old
   # with each sleep of a look or a retry (undecided=1), and by the clock
   # after MERGE_FRESH_S (30) seconds (slow or retried reads): then it decides
   # again and looks once more (a ready look does not sleep), so the merge, or
@@ -401,9 +411,14 @@ if [ "$MODE" = apply ]; then
   # MERGE_FRESH_S old and a look made after it. A merge still refused by the
   # base branch policy (a check that restarted, a merge state that lagged) is
   # tried again within the same bound, the n-th retry after n * MERGE_POLL_S
-  # (each retry decides again, so the waits grow: about 8 decisions in 40 min
-  # at most).
+  # (8 retries at most in 40 min). Each sleep that a ready look follows (a
+  # held look, a refused merge) makes one more decision, some dozens of
+  # GITHUB_TOKEN requests (the repository's 1000 an hour): a merge state
+  # going between held and ready on every other look would make about
+  # MERGE_WAIT_S / (2 * MERGE_POLL_S), 20 in 40 min. A normal release makes
+  # two; more than MERGE_DECISIONS_MAX (10) after the first stop it.
   MERGE_WAIT_S=${MERGE_WAIT_S:-2400}; MERGE_POLL_S=${MERGE_POLL_S:-60}; MERGE_FRESH_S=${MERGE_FRESH_S:-30}
+  MERGE_DECISIONS_MAX=${MERGE_DECISIONS_MAX:-10}
   req_ok=0; undecided=0; merged_here=0
   # req_read: the base branch's required checks into $T/req, one per line; 1 when not known.
   req_read() {
@@ -416,10 +431,10 @@ if [ "$MODE" = apply ]; then
     # (None at all is an empty list, not unknown: grep's "no line" is no error here.)
     { printf '%s\n%s\n' "$b" "$r" | grep -v -e '^#read$' -e '^$' || true; } | sort -u > "$T/req"
   }
-  # chk NAME -> pass | pending STATUS | failed CONCLUSION URL SUITE | expected (none yet) | unknown: the
+  # chk NAME -> pass | pending STATUS | failed CONCLUSION URL SUITE | expected (none yet) | unknown WHY: the
   # newest check run of that name on the head that did not skip (the latest attempt of each run; SUITE: its
-  # check suite, "-" when not given). A merge gate skips only in a run that is no pull_request run (a
-  # candidate's, a tag's): newer, but never the one main requires.
+  # check suite, "-" when not given; WHY: the API error). A merge gate skips only in a run that is no
+  # pull_request run (a candidate's, a tag's): newer, but never the one main requires.
   chk() {
     local c
     c=$(api "repos/$R/commits/$SHA/check-runs?check_name=$(jq -rn --arg n "$1" '$n | @uri')&filter=latest&per_page=100" \
@@ -428,7 +443,7 @@ if [ "$MODE" = apply ]; then
           | if .status != "completed" then "pending \(.status)"
             elif .conclusion == "success" or .conclusion == "neutral" then "pass"
             else "failed \(.conclusion) \(.html_url // "-") \(.check_suite.id // "-")" end end), "#read"') \
-      && grep -qx '#read' <<< "$c" || { echo unknown; return; }
+      && grep -qx '#read' <<< "$c" || { echo "unknown $(apierr)"; return; }
     grep -vx '#read' <<< "$c" | head -1
   }
   # runs_read: the workflow runs on the head into $T/runs, one per line: "status event workflow_id
@@ -461,7 +476,7 @@ if [ "$MODE" = apply ]; then
   # run list per required check (4 requests on main), and the runs on the head
   # at most once (runs_now).
   wait_merge() {
-    local p pst pmat phead pbase pms n s concl url suite pend exp unk g gw rq what el look=0
+    local p pst pmat phead pbase pms n s concl url suite pend exp unk g gw rq what hint el look=0
     merged=0
     while :; do
       look=$((look + 1)); pend=""; exp=""; unk=""; pms=unknown; g=""; rq=0
@@ -472,7 +487,7 @@ if [ "$MODE" = apply ]; then
         [ "$pmat" = - ] || { merged=1; return 0; }
         [ "$pst" = open ] || fail "PR #$PR was closed while release-finish waited to merge it: no tag"
         [[ "$pms" =~ ^[a-z_]+$ ]] || pms=unknown
-      else pms=unknown; unk="PR #$PR"; fi
+      else pms=unknown; unk="PR #$PR ($(apierr))"; fi
       if [ $req_ok = 0 ] && req_read; then
         req_ok=1; say "required checks of $BASE: $(tr '\n' ',' < "$T/req" | sed 's/,$//; s/,/, /g')"
       fi
@@ -492,38 +507,47 @@ if [ "$MODE" = apply ]; then
               if { [ "$pms" = blocked ] || [ "$pms" = unknown ]; } && runs_now; then gw=$(going "$suite"); fi
               [ -n "$gw" ] || fail "the required check \"$n\" of ${SHA:0:12} ended $concl ($url): not merged, no tag. Rerun it; when it passes: $AGAIN"
               pend="$pend, $n (ended $concl, $url; may be replaced by: $gw)" ;;
-            *) unk="$unk, $n" ;;
+            # Not read (API error): held like a pending check, never left to GitHub's merge state, which counts
+            # a newer skipped gate as passed (a failed PR run's gate under it would merge).
+            *) unk="$unk, $n (${s#unknown })" ;;
           esac
         done < "$T/req"
-      else unk="$unk, the required checks of $BASE"; fi
+      else unk="$unk, the required checks of $BASE ($(apierr))"; fi
       unk=${unk#, }
-      if [ -z "$pend" ] && [ "$pms" != blocked ] && [ "$pms" != unknown ]; then
-        [ -z "$unk" ] || echo "::warning::not known (API): $unk; GitHub's merge state of PR #$PR is $pms: merging"
-        return 0
-      fi
+      [ -n "$pend" ] || [ -n "$unk" ] || [ "$pms" = blocked ] || [ "$pms" = unknown ] || return 0
       el=$((SECONDS - t0))
       if [ $look = 1 ] || [ "$el" -ge "$MERGE_WAIT_S" ]; then runs_now && g=$(going); fi
       what="GitHub's merge state of PR #$PR: $pms${pend:+; pending: ${pend#, }}${exp:+; not reported yet: ${exp#, }}${unk:+; not known: $unk}${g:+; runs going on the head: $g}"
-      [ "$el" -lt "$MERGE_WAIT_S" ] \
-        || fail "the merge of PR #$PR is still held after ${el}s ($what): not merged, no tag. When the checks pass: $AGAIN"
+      if [ "$el" -ge "$MERGE_WAIT_S" ]; then
+        hint=" When the checks pass: $AGAIN"
+        [ -z "$unk" ] || hint=" It never merges while a required check cannot be read (GitHub's merge state counts a newer skipped gate as passed, which can hide a failed one). HTTP 403: job apply's token lacks a permission (checks: read for the check runs); otherwise GitHub's API failed. When the checks can be read and pass: $AGAIN"
+        fail "the merge of PR #$PR is still held after ${el}s ($what): not merged, no tag.$hint"
+      fi
       if [ $look = 1 ]; then say "waiting to merge (up to ${MERGE_WAIT_S}s, a look every ${MERGE_POLL_S}s): $what"
       else echo "waiting to merge (${el}s of ${MERGE_WAIT_S}s): $what"; fi
       sleep "$MERGE_POLL_S"; undecided=1
     done
   }
   if [ "$MERGE" = true ]; then
-    t0=$SECONDS; tries=0; slow=0
+    t0=$SECONDS; tries=0; slow=0; again=0
     while :; do
       wait_merge
       [ "$merged" = 1 ] && say "PR #$PR was merged meanwhile (not by this run)"
       # The decision is old (a sleep since, or MERGE_FRESH_S by the clock): decide again, then look once more,
       # so that GitHub's state is read after the decision and right before the merge.
       if [ "$undecided" = 1 ] || [ $((SECONDS - decided_at)) -ge "$MERGE_FRESH_S" ]; then
-        # Old with no sleep since: the look itself took that long (reads retried). Once is a slow moment of the
-        # API; twice in a row it stops, rather than deciding again and again (dozens of requests each).
+        # Old with no sleep since: the look itself took that long (reads that answered only on a retry; a read
+        # with no answer holds the merge instead). Once is a slow moment of the API; twice in a row it stops,
+        # rather than deciding again and again (dozens of requests each).
         if [ "$undecided" = 1 ]; then slow=0; else slow=$((slow + 1)); fi
         [ "$slow" -lt 2 ] \
-          || fail "PR #$PR not merged: twice in a row the look before the merge took ${MERGE_FRESH_S}s or more (GitHub's API slow or failing), so the decision was old each time: not merged, no tag. Later: $AGAIN"
+          || fail "PR #$PR not merged: twice in a row the look before the merge took ${MERGE_FRESH_S}s or more (GitHub's API slow, its reads answered only on a retry), so the decision was old each time: not merged, no tag. Later: $AGAIN"
+        # A merge state going between held and ready would decide again on every other look (dozens of
+        # GITHUB_TOKEN requests each, of the repository's 1000 an hour): bounded. (Merged by hand meanwhile: the
+        # decision before the tag is the last one.)
+        again=$((again + 1))
+        [ "$merged" = 1 ] || [ "$again" -le "$MERGE_DECISIONS_MAX" ] \
+          || fail "PR #$PR not merged: GitHub held or refused the merge again after each of $MERGE_DECISIONS_MAX decisions since the first (each decision makes dozens of GITHUB_TOKEN requests, of the repository's 1000 an hour): not merged, no tag. When the required checks have settled: $AGAIN"
         recheck "$([ "$merged" = 1 ] && echo tagging || echo merging)"
         say "decided again after $((SECONDS - t0))s: merge $MERGE, tag $TAGIT"
         [ "$MERGE" = true ] || break
