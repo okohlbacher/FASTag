@@ -1337,6 +1337,16 @@ Two workflows take a release from green candidates to a verified release without
   the PR is read through the API only, every event value reaches the shell through `env` and is validated
   (`release/X.Y.Z`, 40-hex shas), and the label counts only from `RELEASE_OWNER`, after the head's push. Between
   decide and apply the head cannot change what is merged (`--match-head-commit`) or tagged (the decided sha).
+- **The merge waits until GitHub would take it** (1.25.0): the label's `labeled` event also starts a gui-matrix
+  pull_request run on the head, and until it ends the required `merge gate (gui)` is pending; GitHub refused the
+  merge (run 50250458834, dispatched again by hand). apply now waits before the merge, with GITHUB_TOKEN (`checks:
+  read`), up to 40 min, a look every 30 s, at the PR's head, base, state and merge state and at the newest check run
+  on the head of each required check of main (branch protection and rulesets, from the API). A failed required
+  check, a moved head or base, or a closed PR stops it at once (the comment names the check and the dispatch to run
+  once it passes); after a wait it decides again (a label withdrawn meanwhile stops it); a merge still refused by
+  the base branch policy is tried again, 5 tries in all. gui-matrix keeps running on every `labeled` event: a run
+  skipped for other labels would report `merge gate (gui)` skipped or passed untested, which GitHub counts as
+  passed on the head, and could hide a failed gate.
 - **Promotable, asked the tag run's way** (2026-12-08): a green candidate on the release branch is not enough; decide
   asks the lookups the tag run itself uses. ci.yml and windows.yml: `release-candidate.sh` with `RC_CHECK_ONLY=1
   RC_WORKFLOW=<file>` for the head commit (one pass, no wait: its runs and its parents' by head_sha plus the newest
@@ -1440,7 +1450,9 @@ all; with an App token the actor is the bot and every macOS job is refused (kill
 
 **Tests.** `.github/scripts/tests/release_finish_test.sh` (candidates by tree, red/pending/absent/unknown, the
 bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry run, apply with and without the
-token) and `post_release_test.sh` (tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
+token; the wait before the merge: pending then green or failed, held at the bound, a refused merge tried again, the
+head moved, the label withdrawn meanwhile) and `post_release_test.sh` (tap match, wait, mismatch, newer; page edit,
+PR, idempotence, live check, no
 token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
 that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads; the
 relay's step as written in release-label-relay.yml: which dispatch each branch name starts), `release_commit_test.sh`

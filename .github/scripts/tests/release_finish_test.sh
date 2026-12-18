@@ -8,20 +8,28 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 S="$HERE/.."
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 mkdir -p "$W/bin"; cp "$HERE/stub-gh" "$W/bin/stub-gh"; chmod +x "$W/bin/stub-gh"
-# gh: pr merge, comments and the token's user are recorded here; the rest is stub-gh.
+# gh: pr merge, comments and the token's user are recorded here; the rest is stub-gh. A merge is refused as gh
+# refuses it when the PR's merge state is blocked, and for the next N tries in $F/merge.refuse (a check that
+# restarted). Any other API call with the PAT: $F/patapi.
 cat > "$W/bin/gh" <<'SH'
 #!/usr/bin/env bash
 F=${GH_FIXTURES:?}
 case "$1 $2" in
   "pr merge") echo "$* token=$GH_TOKEN" >> "$F/merges"; [ -f "$F/merge.fail" ] && { echo "merge conflict" >&2; exit 1; }
+    p="$F/repos_o_r_pulls_5.json"; r=$(cat "$F/merge.refuse" 2>/dev/null || echo 0)
+    if [ "$r" -gt 0 ] || [ "$(jq -r .mergeable_state "$p")" = blocked ]; then
+      [ "$r" -gt 0 ] && echo $((r - 1)) > "$F/merge.refuse"
+      printf 'X Pull request o/r#5 is not mergeable: the base branch policy prohibits the merge.\nTo have the pull request merged after all the requirements have been met, add the `--auto` flag.\nTo use administrator privileges to immediately merge the pull request, add the `--admin` flag.\n' >&2; exit 1
+    fi
     # The PR is merged (with the head in $F/merged.head, if any: gh reports success for an already merged PR).
-    p="$F/repos_o_r_pulls_5.json"; h=$(cat "$F/merged.head" 2>/dev/null || jq -r .head.sha "$p")
+    h=$(cat "$F/merged.head" 2>/dev/null || jq -r .head.sha "$p")
     jq --arg h "$h" '.state = "closed" | .merged_at = "2026-12-07T01:00:00Z" | .head.sha = $h' "$p" > "$p.t" && mv "$p.t" "$p"; exit 0;;
 esac
 case " $* " in
   *" -X POST repos/"*"/comments "*) shift 3; echo "$* token=$GH_TOKEN" >> "$F/comments"; echo https://c; exit 0;;
   *" user "*) echo "{\"login\":\"owner\",\"id\":7,\"name\":\"Owner\"} token=$GH_TOKEN" >> "$F/users"; echo "owner 7 Owner"; exit 0;;
 esac
+[ "$1" = api ] && [ "${GH_TOKEN:-}" = pat ] && echo "$*" >> "$F/patapi"
 exec "$(dirname "$0")/stub-gh" "$@"
 SH
 # git: records; a push of refs/tags/T makes the tag exist (annotated, on the fetched commit).
@@ -78,7 +86,10 @@ key() { echo "$1" | tr '/?=&:' '_____'; }
 fx() { echo "$F/$(key "$1").json"; }
 # fixtures [pr-state merged-at labels-json]: a fresh, all-green world: PR #5
 # open, head SHA (tree TREE, version 1.2.3), the three candidates passed,
-# release-approved added by owner, no tag.
+# release-approved added by owner, no tag; main requires merge gate
+# (linux-x64) and (gui) by branch protection and (windows-x64) by a ruleset,
+# each passed on SHA (newest: a candidate's skipped one), GitHub's merge state
+# clean.
 fixtures() {
   F="$W/f$((++n))"; mkdir -p "$F"; export GH_FIXTURES="$F"
   pr open "" '[{"name": "release-approved"}]'
@@ -91,10 +102,24 @@ fixtures() {
   events owner
   pushes "$SHA@2026-12-06T10:00:00Z"
   echo "0 11" > "$F/rc.ci.yml"; echo "0 12" > "$F/rc.windows.yml"; echo "0 13" > "$F/gui.check"
+  echo '{"name": "main", "protection": {"enabled": true, "required_status_checks": {"enforcement_level": "non_admins",
+    "contexts": ["merge gate (linux-x64)", "merge gate (gui)"],
+    "checks": [{"context": "merge gate (linux-x64)", "app_id": 15368}, {"context": "merge gate (gui)", "app_id": 15368}]}}}' > "$(fx repos/o/r/branches/main)"
+  echo '[{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "merge gate (windows-x64)"}]}}]' > "$(fx repos/o/r/rules/branches/main)"
+  for c in "merge gate (linux-x64)" "merge gate (windows-x64)" "merge gate (gui)"; do cr 1:completed:success 2:completed:skipped > "$(crfx "$c")"; done
 }
+# The check runs of NAME on SHA (the finisher asks for each required check by name).
+crfx() { fx "repos/o/r/commits/$SHA/check-runs?check_name=$(jq -rn --arg n "$1" '$n | @uri')&filter=latest&per_page=100"; }
+cr() {  # id:status[:conclusion] ... -> a check-runs answer
+  local j='{"check_runs": [' sep="" c id st co
+  for c in "$@"; do IFS=: read -r id st co <<< "$c"
+    j="$j$sep{\"id\": $id, \"status\": \"$st\", \"conclusion\": $([ -n "$co" ] && echo "\"$co\"" || echo null), \"html_url\": \"https://g/job/$id\"}"; sep=,; done
+  echo "$j], \"total_count\": $#}"
+}
+nxt() { echo "${1%.json}.then.json"; }   # the next answer of a fixture (stub-gh: one answer per call)
 pr() {  # state merged_at labels [head-repo head-ref]
   local j
-  j="{\"number\": 5, \"state\": \"$1\", \"merged_at\": $([ -n "$2" ] && echo "\"$2\"" || echo null), \"labels\": $3,
+  j="{\"number\": 5, \"state\": \"$1\", \"merged_at\": $([ -n "$2" ] && echo "\"$2\"" || echo null), \"labels\": $3, \"mergeable_state\": \"clean\",
      \"head\": {\"repo\": {\"full_name\": \"${4:-o/r}\"}, \"ref\": \"${5:-$BR}\", \"sha\": \"$SHA\"}, \"base\": {\"ref\": \"main\"}}"
   echo "$j" > "$(fx repos/o/r/pulls/5)"
   echo "[$j]" > "$(fx "repos/o/r/pulls?head=o:$BR&base=main&state=all&per_page=10")"
@@ -308,7 +333,7 @@ w=0; for d in "$W"/f*; do [ -s "$d/merges" ] && w=1; [ -s "$d/git" ] && w=1; don
 apply() {  # expect-exit case-name [env...]
   local want_rc=$1 name=$2; shift 2
   env GITHUB_REPOSITORY=o/r GITHUB_STEP_SUMMARY="$F/sum" FINISH_MSG="$F/msg" GH_TOKEN=ro RELEASE_OWNER=owner GIT=fakegit RETRY_S=0 \
-    PR=5 SHA=$SHA TAG=v$V VERSION=$V "$@" bash "$S/release-finish.sh" apply > "$F/log" 2>&1
+    MERGE_POLL_S=1 MERGE_WAIT_S=4 PR=5 SHA=$SHA TAG=v$V VERSION=$V "$@" bash "$S/release-finish.sh" apply > "$F/log" 2>&1
   local rc=$?
   [ "$rc" = "$want_rc" ] && ok "apply: $name" || bad "apply: $name (rc $rc)" "$F/log"
 }
@@ -332,8 +357,11 @@ sed 's/ auth=.*$//' "$F/git" > "$F/argv"
 ! grep -q pat "$F/argv" && ! grep -q "$(printf 'x-access-token:pat' | base64)" "$F/argv" && grep -q "auth=AUTHORIZATION: basic $(printf 'x-access-token:pat' | base64)" "$F/git" \
   && ok "apply: the PAT goes through the environment, never argv or a URL" || bad "apply: token placement" "$F/git"
 grep -q "tag v$V on" "$F/comments" && grep -q "token=ro" "$F/comments" && ok "apply: success comment with the workflow's token" || bad "apply: success comment" "$F/comments"
+grep -q "required checks of main: merge gate (gui), merge gate (linux-x64), merge gate (windows-x64)$" "$F/log" && ! grep -q "waiting to merge" "$F/log" \
+  && [ "$(grep -c . "$F/merges")" = 1 ] && ok "apply: required checks from branch protection and rulesets, all passed: merges at once" || bad "apply: required checks" "$F/log"
+[ ! -e "$F/patapi" ] && ok "apply: every read with the workflow's token (RELEASE_TOKEN: merge, tag, its user)" || bad "apply: PAT used for reads" "$F/patapi"
 fixtures; touch "$F/merge.fail"; apply 1 "merge refused (head moved, conflict): fail, no tag" RELEASE_TOKEN=pat
-[ ! -e "$F/git" ] && ok "apply: no tag after a failed merge" || bad "apply: tagged after failed merge" "$F/git"
+[ ! -e "$F/git" ] && [ "$(grep -c . "$F/merges")" = 1 ] && ok "apply: no tag after a failed merge, no retry of a conflict" || bad "apply: tagged after failed merge" "$F/git"
 fixtures; echo "$SHA2" > "$F/merged.head"; apply 1 "gh merge 'succeeds' but the PR was merged with another head: fail, no tag" RELEASE_TOKEN=pat
 [ ! -e "$F/git" ] && grep -q "after the merge" "$F/msg" && ok "apply: verifies what was merged before tagging" || bad "apply: merged-head check" "$F/msg"
 fixtures; pr open "" '[]'; apply 0 "label withdrawn after decide: stops before merging" RELEASE_TOKEN=pat
@@ -348,6 +376,51 @@ fixtures; tagon v$V "$SHA2"; apply 1 "tag appeared meanwhile on another commit: 
 [ ! -e "$F/merges" ] && ok "apply: no merge when the tag is taken" || bad "apply: merged although tag conflict"
 fixtures; pr closed 2026-12-07T00:00:00Z '[{"name": "release-approved"}]'; touch "$F/push.fail"; apply 1 "push refused: fail" RELEASE_TOKEN=pat
 fixtures; apply 1 "apply refuses a tag that is not vVERSION" RELEASE_TOKEN=pat TAG=v9.9.9
+
+# The wait before the merge. 1.25.0 (run 50250458834): adding the label started a gui-matrix pull_request run on
+# the head, GitHub held the merge until its required "merge gate (gui)" passed, and apply failed at once.
+G="merge gate (gui)"
+fixtures; cr 1:completed:success 3:in_progress > "$(crfx "$G")"; cr 1:completed:success 3:completed:success > "$(nxt "$(crfx "$G")")"
+apply 0 "a required check pending, then green: waits, decides again, merges once" RELEASE_TOKEN=pat
+[ "$(grep -c . "$F/merges")" = 1 ] && grep -q "pending: merge gate (gui) (in_progress)" "$F/log" && grep -q "decided again after 1s of waiting" "$F/log" \
+  && [ "$(grep -c '^ci.yml ' "$F/lookups")" = 2 ] && grep -q "push -q" "$F/git" && ok "apply: ... (one merge, two decisions, tagged)" || bad "apply: pending then green" "$F/log"
+[ ! -e "$F/patapi" ] && ok "apply: the wait reads with the workflow's token, never RELEASE_TOKEN" || bad "apply: PAT in the wait" "$F/patapi"
+fixtures; P=$(fx repos/o/r/pulls/5); cp "$P" "$F/clean"; jq '.mergeable_state = "blocked"' "$F/clean" > "$P"; cp "$P" "$(nxt "$P")"; cp "$F/clean" "$(nxt "$(nxt "$P")")"
+echo '{"workflow_runs": [{"id": 77, "name": "gui-matrix", "event": "pull_request", "status": "in_progress"}, {"id": 76, "name": "build", "event": "pull_request", "status": "completed"}]}' \
+  > "$(fx "repos/o/r/actions/runs?head_sha=$SHA&per_page=100")"
+apply 0 "1.25.0: the label's gui-matrix run holds the merge before its gate job exists (merge state blocked): waits, merges" RELEASE_TOKEN=pat
+grep -q "GitHub's merge state of PR #5: blocked; runs going on the head: gui-matrix (pull_request, run 77)$" "$F/log" && [ "$(grep -c . "$F/merges")" = 1 ] && grep -q "push -q" "$F/git" \
+  && ok "apply: ... names the run it waits for" || bad "apply: blocked then clean" "$F/log"
+fixtures; cr 3:in_progress > "$(crfx "$G")"; cr 3:completed:failure > "$(nxt "$(crfx "$G")")"
+apply 1 "a required check pending, then failed: stops, no merge, no tag" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && grep -q "the required check \"merge gate (gui)\" of ${SHA:0:12} ended failure (https://g/job/3)" "$F/msg" \
+  && grep -q "when it passes: gh workflow run release-finish.yml --ref main -f version=$V -f dry_run=false -f pr=5" "$F/msg" && ok "apply: ... the message names the check and the dispatch" || bad "apply: pending then failed" "$F/msg"
+fixtures; cr 3:queued > "$(crfx "$G")"
+apply 1 "a required check still pending at the bound: stops, no merge" RELEASE_TOKEN=pat MERGE_WAIT_S=2
+[ ! -e "$F/merges" ] && grep -q "still held after 2s" "$F/msg" && grep -q "pending: merge gate (gui) (queued)" "$F/msg" && ok "apply: ... says what is pending" || bad "apply: bound" "$F/msg"
+fixtures; echo 1 > "$F/merge.refuse"; apply 0 "merge refused once by the base branch policy (a check restarted): merged on the next try" RELEASE_TOKEN=pat
+[ "$(grep -c . "$F/merges")" = 2 ] && grep -q "merge refused (try 1 of 5): X Pull request o/r#5 is not mergeable: the base branch policy prohibits the merge.; again in 1s" "$F/log" && grep -q "push -q" "$F/git" && ok "apply: ... and tagged" || bad "apply: refused once" "$F/log"
+fixtures; echo 9 > "$F/merge.refuse"; apply 1 "merge refused on every try: fails after MERGE_TRIES, no tag" RELEASE_TOKEN=pat MERGE_TRIES=3
+[ "$(grep -c . "$F/merges")" = 3 ] && [ ! -e "$F/git" ] && grep -q "(3 tries): X Pull request o/r#5 is not mergeable: the base branch policy prohibits the merge" "$F/msg" && ok "apply: ... three tries" || bad "apply: refused always" "$F/msg"
+fixtures; cr 3:in_progress > "$(crfx "$G")"; P=$(fx repos/o/r/pulls/5); cp "$P" "$(nxt "$P")"; jq --arg h "$SHA2" '.head.sha = $h' "$P" > "$(nxt "$(nxt "$P")")"
+apply 1 "the head moves during the wait: stops, no merge, no tag" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && grep -q "waiting to merge (up to 4s)" "$F/log" && grep -q "moved to ${SHA2:0:12} while release-finish waited" "$F/msg" \
+  && ok "apply: ... seen on a later look" || bad "apply: head moved" "$F/log"
+fixtures; cr 3:in_progress > "$(crfx "$G")"; cr 3:completed:success > "$(nxt "$(crfx "$G")")"
+E=$(fx "repos/o/r/issues/5/events?per_page=100"); cp "$E" "$F/e0"; events owner mallory@2026-12-06T12:30:00Z; mv "$E" "$(nxt "$E")"; mv "$F/e0" "$E"
+apply 0 "the label re-added by someone else during the wait: the decision after the wait stops it" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && grep -q "stopped before merging" "$F/comments" && ok "apply: ... no merge, says so" || bad "apply: label after wait" "$F/log"
+fixtures; P=$(fx repos/o/r/pulls/5); jq '.state = "closed" | .merged_at = "2026-12-07T01:00:00Z"' "$P" > "$(nxt "$P")"
+apply 0 "merged by hand meanwhile: no second merge, tags" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && grep -q "push -q" "$F/git" && grep -q "PR #5 was merged meanwhile" "$F/log" && ok "apply: ... (merge verified, then the tag)" || bad "apply: merged meanwhile" "$F/log"
+fixtures; touch "$F/$(key repos/o/r/branches/main).fail"
+apply 0 "the required checks cannot be read (API error): GitHub's merge state decides" RELEASE_TOKEN=pat
+grep -q "::warning::not known (API): the required checks of main; GitHub's merge state of PR #5 is clean: merging" "$F/log" && [ "$(grep -c . "$F/merges")" = 1 ] \
+  && ok "apply: ... merges with a warning" || bad "apply: required unknown" "$F/log"
+fixtures; echo '{"name": "main", "protection": {"enabled": false, "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}}}' > "$(fx repos/o/r/branches/main)"
+echo '[]' > "$(fx repos/o/r/rules/branches/main)"; cr 3:in_progress > "$(crfx "$G")"
+apply 0 "no required check on main (protection off, no ruleset): nothing to wait for" RELEASE_TOKEN=pat
+[ "$(grep -c . "$F/merges")" = 1 ] && ! grep -q "waiting to merge" "$F/log" && ok "apply: ... merges at once" || bad "apply: no required checks" "$F/log"
 
 echo "release_finish_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]
