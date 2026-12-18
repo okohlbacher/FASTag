@@ -146,17 +146,17 @@ env:
   # compares the shipped bytes with it. Moves with TAXDB_TAG, the zstd pin or
   # the level; ci.yml and windows.yml carry the same value.
   TAXDB_FTZ_SHA256: 32f6d926ab9ea751e17c8a1baf80b17be9f27a1ff624326234378c7bf3f52aac
-  # The OpenMS this binary is built against: the head of OpenMS/OpenMS#11233
+  # The OpenMS this binary is built against: OpenMS/OpenMS#11233's head on 2026-12-14
   # (3.7.0-dev; mzPeak reading: decode-ahead, persistent per-thread readers,
   # reads by index, MS levels without peaks (#11084)), develop 867bb4a556
-  # plus that pull request, not yet merged (2026-12-14; before it develop
+  # plus that pull request, not yet merged (before it develop
   # efc0382897, the merge of the mzPeak CV terms, #11069). Pinned by SHA -- a moving ref would silently change what a
   # release contains -- and part of the cache key. The commit is fetched
   # from OpenMS/OpenMS by SHA; if that is refused, the checkout deepens
   # develop until the commit is there.
   # windows.yml carries the same two values and must move in lockstep.
   OPENMS_REF: cabcbfec42b1d0c00a3f45edaea995f180acfbc9
-  # The OpenMS pull request OPENMS_REF is the head of ("" once the pin is a
+  # The OpenMS pull request that holds OPENMS_REF ("" once the pin is a
   # develop commit): the checkout's fallback fetches that ref.
   OPENMS_PR: "11233"
   # The macOS floor, CHOSEN rather than inherited from whatever SDK the runner

@@ -62,7 +62,7 @@ int main() { OpenMS::PeakFileOptions o; o.setSkipPeaksMSLevels({1}); return o.co
 # OnDiscMzPeakExperiment (an OpenMS with random access to mzPeak spectra): mzPeak input can then be read by index,
 # each tagging thread through its own reader (MzPeakRandomAccess: the default above 8 tagging threads, and
 # FASTAG_MZPEAK_PATH=random; FASTAG_MZPEAK_PATH=stream keeps the stream). Without it, the stream only. CI's OpenMS
-# (ci.yml OPENMS_REF, the head of OpenMS/OpenMS#11233 since 1.23.1) has it, so CI compiles MzPeakRandomAccess and
+# (ci.yml OPENMS_REF since 1.23.1, OpenMS/OpenMS#11233's head on 2026-12-14) has it, so CI compiles MzPeakRandomAccess and
 # runs mzpeak_random_test and mzpeak_passes_test (which runs every scenario by index too); the pin of 1.22.0-1.23.0,
 # efc0382897, had none.
 unset(FASTAG_HAVE_MZPEAK_RANDOM_ACCESS CACHE)

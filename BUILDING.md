@@ -17,7 +17,7 @@ at the end.
 | Ninja | any recent; CI uses Ninja on every platform |
 | C++ compiler | C++23 with OpenMP: GCC 13 or 14, conda-forge clang 19 with `llvm-openmp` on macOS (Apple's clang has no OpenMP), MSVC 2022 on Windows |
 | Libraries | exactly those in [`.github/env/openms.yml`](.github/env/openms.yml) (Arrow/Parquet 24, Boost 1.92, libxml2, Eigen, ...) |
-| OpenMS | [`cabcbfec42`](https://github.com/OpenMS/OpenMS/pull/11233/commits/cabcbfec42b1d0c00a3f45edaea995f180acfbc9) (2026-12-14), the head of OpenMS/OpenMS#11233 (not yet merged): develop `867bb4a556` plus its mzPeak reading changes |
+| OpenMS | [`cabcbfec42`](https://github.com/OpenMS/OpenMS/pull/11233/commits/cabcbfec42b1d0c00a3f45edaea995f180acfbc9), OpenMS/OpenMS#11233's head on 2026-12-14 (not yet merged): develop `867bb4a556` plus its mzPeak reading changes |
 | Disk / time | OpenMS: about 1 h on 4 cores, a few GB; FASTag: about 1 min on 32 cores |
 
 ## 1. Conda environment
@@ -53,7 +53,7 @@ git checkout FETCH_HEAD
 cd ..
 ```
 
-The commit is the head of OpenMS/OpenMS#11233, not yet on develop. Should the fetch by SHA be refused, fetch
+The commit is OpenMS/OpenMS#11233's head on 2026-12-14, not yet on develop. Should the fetch by SHA be refused, fetch
 the pull request (`git fetch origin pull/11233/head`) and check out `cabcbfec42`.
 
 ```bash
