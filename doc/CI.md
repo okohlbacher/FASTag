@@ -494,6 +494,27 @@ Set up like the first, in its own folder, as its own LaunchAgent, same user
   did, and in its candidate run 48121006840 (job "macos-arm64" on
   `mac-studio-test`) it changed 0 of the 4 Mach-O files, so the rewrite was
   removed and the audit kept (2026-12-09).
+- **The same for OpenMS's shared data (2026-12-18).** libOpenMS carries the
+  build workspace's paths compiled in and looks for `share/OpenMS` at
+  `<mac-studio's workspace>/openms-install/share/OpenMS`, then
+  `.../openms-src/share/OpenMS`, then next to the executable, and only then at
+  `OPENMS_DATA_PATH` (OpenMS's last resort since the pin's
+  `File::getOpenMSDataPath`). So while a `mac-studio` job had OpenMS
+  restored, ctest on `mac-studio-test` read THAT runner's `share/OpenMS`, and
+  failed when that job's hook emptied its workspace mid-test (ci.yml
+  49922126003, presets_cli_test: "'/MAPPING/ms-mapping.xml' could not be
+  found ... via OPENMS_INSTALL_DATA_PATH (compiled-in install)"); setting
+  `OPENMS_DATA_PATH` cannot change that. The test jobs' step "OpenMS reads
+  only this job's share/OpenMS (macOS)" (`.github/scripts/macos-local-share.sh`,
+  ctest `macos_local_share_test`) overwrites the build workspace in the
+  restored Mach-O files with a path of the same length under `/nonexistent`
+  and re-signs them ad hoc (after the identity and the cache save, like
+  #340's rewrite), and "FASTag reads share/OpenMS only through
+  OPENMS_DATA_PATH (macOS)" checks that the built FASTag cannot start without
+  it. The rewrite can go once a prebuild compiles in paths that exist nowhere
+  (at the next OpenMS pin); the check stays. The shipped CLI has the same
+  compiled-in paths: on the Studio itself (also in `promoted-smoke-macos`) it
+  can read `mac-studio`'s `share/OpenMS` while that exists.
 
 ### The promoted macOS smoke on mac-studio-test (owner 2026-12-07)
 
