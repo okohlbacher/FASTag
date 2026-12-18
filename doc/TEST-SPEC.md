@@ -426,12 +426,14 @@ res_conf`, `-species_out` without `-species`); older binaries keep the old one. 
 design. From 1.23.2, `mzpeak_point` and `mzpeak_chunked` (`-threads 32`, no
 `-subsample`) read their archive by index in a build with
 `OnDiscMzPeakExperiment`. The 1.25.0 bundle is such a build (its candidate
-run's linux-x64 build found the class), so `refs-1.25.0` hold by-index outputs
-too; against the 1.22.0 references their `wall_s` and `maxrss_kb` (recorded,
-not judged) had moved
-from the stream's. The stream above 8 threads (its read-ahead) is no longer in
-the gate (`gate.sh` sets no `FASTAG_MZPEAK_PATH`); `mzpeak_passes_test` checks
-it on the fixture (`FASTAG_MZPEAK_PATH=stream`, `-threads 16`). With
+run's linux-x64 build found the class, as the v1.25.0 build on dax against the
+same OpenMS does), so `refs-1.25.0` hold the by-index outputs, and their
+`wall_s` and `maxrss_kb` (recorded, not judged) are by-index values as a
+candidate's are. `refs-1.22.0` hold the stream's: on dax `mzpeak_chunked` took
+3.41 s and 1,252,204 KB there and 0.67 s and 900,932 KB in `refs-1.25.0`,
+`mzpeak_point` 1.36 s and 0.58 s, with the same digests. The stream above 8
+threads (its read-ahead) is no longer in the gate (`gate.sh` sets no
+`FASTAG_MZPEAK_PATH`); `mzpeak_passes_test` checks it on the fixture (`FASTAG_MZPEAK_PATH=stream`, `-threads 16`). With
 `GATE_JOB_BUILD` set, `tools/gate_job.sh` step 3 runs every test in this
 table that reads `FASTAG_BASELINE_BIN`: all but `score_identity_test`, with
 the charge test in its four parts. Before, it ran only `baseline_identity_test`

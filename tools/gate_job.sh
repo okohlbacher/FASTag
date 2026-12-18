@@ -17,10 +17,13 @@
 #      descriptions by design (1.16.6 until 1.17.0 changed the -qc_out
 #      description; 1.18.1 until 1.21.3 changed the alkylation default; 1.21.3
 #      until 1.22.0 removed -gap_groups, appended -delta_out columns (1.21.6) and
-#      moved the OpenMS pin to efc0382897; 1.22.0 until 1.25.0, the first
-#      release that carries #400's deliberate output change, index masses
-#      summed per range, which moves full-precision masses; it is on OpenMS
-#      cabcbfec42, as is every release from 1.23.1). Build a candidate against
+#      moved the OpenMS pin to efc0382897; 1.22.0 until 1.25.0: 1.23.0
+#      changed the parameter order of some -out_spectra mzML written from
+#      mzPeak, 1.23.1 moved the OpenMS pin to cabcbfec42, 1.24.0 changed four
+#      option descriptions, and 1.25.0 added a -qc_out row (qc_version 6) and
+#      moved to index masses summed per range (#400; on the gate's fasta_recon,
+#      delta_mass moves by 0.0001 Da in 20 of 46,158 recon.tsv rows, and one
+#      delta.tsv row by 0.0005 Da). Build a candidate against
 #      /ceph/ibmi/abi/oliver/opt/openms-pr11233-cabcbfec-vendor, the OpenMS of
 #      1.25.0: on another OpenMS the mzPeak case differs. An older baseline (1.11.0 is still on /ceph)
 #      runs through tools/baseline_compat.sh, which restores the defaults

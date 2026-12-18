@@ -37,9 +37,10 @@
 # is opened; on the Orbitrap archive the tagging stream, after the outputs were staged (the screen keeps no
 # candidate, so no peak pass runs before; 1.22.0 found it in the probe's pass). Either way the run exits 3
 # (INPUT_FILE_CORRUPT), names the archive, and leaves no output and no temporary file. With FASTAG_BASELINE_BIN
-# (a release before the screen, e.g. 1.22.0) the baseline must exit the same. So must a copy of the Orbitrap archive
-# with a chromatogram member that cannot be read (python3): the stream reads the chromatograms before any spectrum,
-# and by index the open reads them (1.23.2), so it exits 3 on every path, the default at -threads 16 included.
+# (the pinned release, 1.25.0, or one before the screen such as 1.22.0) the baseline must exit the same. So must a
+# copy of the Orbitrap archive with a chromatogram member that cannot be read (python3): the stream reads the
+# chromatograms before any spectrum, and by index the open reads them (1.23.2), so it exits 3 on every path, the
+# default at -threads 16 included.
 #
 # The counts above are the stream's (FASTAG_MZPEAK_PATH=stream, the default at up to 8 threads). Read by index
 # (FASTAG_MZPEAK_PATH=random, and the default above 8 threads, with an OpenMS that has OnDiscMzPeakExperiment), every
@@ -307,12 +308,12 @@ PYEOF
   fi
 fi
 
-# The export against the baseline (a release before the screen): the archive's members and the mzML. The mzML
-# carries the run's completion time (minute resolution: two runs straddling a minute differ), the checksum over
-# it, and FASTag's version (in the data processing's software), so those are masked, with the index offsets a
-# version of another length moves (tools/baseline_canon.py masks the same). The archive's index names the writer
-# (OpenMS) with a version that carries its build date, so that is masked too. The order of an exported spectrum's
-# parameters follows the order in which the process first met their names (see the header).
+# The export against the baseline (the pinned release, or one before the screen such as 1.22.0): the archive's
+# members and the mzML. The mzML carries the run's completion time (minute resolution: two runs straddling a minute
+# differ), the checksum over it, and FASTag's version (in the data processing's software), so those are masked,
+# with the index offsets a version of another length moves (tools/baseline_canon.py masks the same). The archive's
+# index names the writer (OpenMS) with a version that carries its build date, so that is masked too. The order of
+# an exported spectrum's parameters follows the order in which the process first met their names (see the header).
 PY=${FASTAG_PYTHON:-python3}
 mzml_masked() { tr -d '\r' < "$1" | sed -E 's/completionTime="[^"]*"//; s/(name="completion time" value=")[^"]*"/\1"/; s/<fileChecksum>[^<]*</<fileChecksum></; s/(<software id="so_dp_[^"]*" version=")[^"]*"/\1"/; s/(<offset [^>]*>)[0-9]+</\1</; s/(<indexListOffset>)[0-9]+</\1</'; }
 masked_same() {
