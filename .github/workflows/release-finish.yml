@@ -26,11 +26,13 @@ name: release-finish
 # 40 min by the clock, until GitHub would take it (never on an unknown merge
 # state: main's rules do not bind the owner's admin token). It stops at once
 # on a moved head or base, a closed PR, or a failed required check (the base
-# branch's, read from branch protection and rulesets) with no run going on
-# the head. Any wait makes the decision old: it decides again before the
-# merge, and before the tag of a PR merged by hand meanwhile (a withdrawn
-# label stops it). A merge still refused by the base branch policy is tried
-# again within the same 40 min, each retry later than the one before.
+# branch's, read from branch protection and rulesets; the newest check run
+# that did not skip, as candidate and tag runs skip every merge gate) with
+# no pull_request run of its workflow going on the head. A sleep, or 30 s by
+# the clock, make the decision old: it decides again and looks once more
+# before the merge, and before the tag of a PR merged by hand meanwhile (a
+# withdrawn label stops it). A merge still refused by the base branch policy
+# is tried again within the same 40 min, each retry later than the one before.
 #
 # Security: workflow_run runs with this repository's permissions, so no job
 # here ever checks out, builds or runs pull request code: the scripts

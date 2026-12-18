@@ -1342,15 +1342,23 @@ Two workflows take a release from green candidates to a verified release without
   merge (run 50250458834, dispatched again by hand). apply now waits before the merge, with GITHUB_TOKEN (`checks:
   read`), up to 40 min by the clock, a look every 60 s (4 requests: the PR and one check run list per required
   check), at the PR's head, base, state and merge state and at the newest check run on the head of each required
-  check of main (branch protection and rulesets, from the API). It merges only when GitHub's merge state is neither
+  check of main (branch protection and rulesets, from the API) that did not skip. Skipped ones are left out because
+  every merge gate job runs on `pull_request` only (`if: always() && github.event_name == 'pull_request'`) and never
+  skips there, while each candidate's and tag run's merge gate on the same commit skips, later than the PR run's: on
+  #401's head the newest gate of all three names was such a skip, and read as passed it hid the PR runs' gates. It
+  merges only when GitHub's merge state is neither
   `blocked` nor `unknown` and no required check is pending: main's rules do not bind admins (`enforce_admins` is
   off), so the server may take the owner's merge while a gate is pending (1.25.0's was refused by gh's own check of
   a blocked state, which an unknown state passes).
   A moved head or base, a closed PR, or a failed required check stops it at once (the comment names the check and
-  the dispatch to run once it passes); a failed check waits instead while GitHub holds the merge and a run is going
-  on the head (a re-run's gate job appears only after the jobs it needs). Any wait makes the decision old: it
-  decides again before the merge, and before the tag of a PR merged by hand meanwhile, so a label withdrawn
-  meanwhile stops it. A merge still refused by the base branch policy is tried again within the same 40 min, the
+  the dispatch to run once it passes); a failed check waits instead while GitHub holds the merge (`blocked` or
+  `unknown`) and a pull_request run of that check's workflow is going on the head (a re-run's gate job appears only
+  after the jobs it needs; a candidate's run or another workflow's makes no gate of that name that counts). The
+  decision gets old with each sleep of a look or a retry, and after 30 s by the clock (`MERGE_FRESH_S`: slow or
+  retried reads): it then decides again and looks once more, so the merge, or the tag of a PR merged by hand
+  meanwhile, follows a decision less than 30 s old and a look made after it, and a label withdrawn meanwhile stops
+  it. When the look itself takes 30 s or more twice in a row (GitHub's API slow or failing), it stops, not merged.
+  A merge still refused by the base branch policy is tried again within the same 40 min, the
   n-th retry after n looks' time (each retry decides again). gui-matrix keeps running on every `labeled` event: a
   run skipped for other labels would report `merge gate (gui)` skipped or passed untested, which GitHub counts as
   passed on the head, and could hide a failed gate.

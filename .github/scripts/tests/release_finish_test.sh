@@ -122,10 +122,10 @@ fixtures() {
 }
 # The check runs of NAME on SHA (the finisher asks for each required check by name).
 crfx() { fx "repos/o/r/commits/$SHA/check-runs?check_name=$(jq -rn --arg n "$1" '$n | @uri')&filter=latest&per_page=100"; }
-cr() {  # id:status[:conclusion] ... -> a check-runs answer
-  local j='{"check_runs": [' sep="" c id st co
-  for c in "$@"; do IFS=: read -r id st co <<< "$c"
-    j="$j$sep{\"id\": $id, \"status\": \"$st\", \"conclusion\": $([ -n "$co" ] && echo "\"$co\"" || echo null), \"html_url\": \"https://g/job/$id\"}"; sep=,; done
+cr() {  # id:status[:conclusion[:check suite]] ... -> a check-runs answer
+  local j='{"check_runs": [' sep="" c id st co su
+  for c in "$@"; do IFS=: read -r id st co su <<< "$c"
+    j="$j$sep{\"id\": $id, \"status\": \"$st\", \"conclusion\": $([ -n "$co" ] && echo "\"$co\"" || echo null), \"html_url\": \"https://g/job/$id\"$([ -n "$su" ] && echo ", \"check_suite\": {\"id\": $su}")}"; sep=,; done
   echo "$j], \"total_count\": $#}"
 }
 nxt() { echo "${1%.json}.then.json"; }   # the next answer of a fixture (stub-gh: one answer per call)
@@ -399,7 +399,16 @@ G="merge gate (gui)"; RUNS="repos/o/r/actions/runs?head_sha=$SHA&per_page=100"; 
 pfx() { fx repos/o/r/pulls/5; }
 pset() { jq "$1" "$(pfx)"; }                            # the PR's answer changed by a jq program (stdout)
 pnow() { pset "$1" > "$F/p" && mv "$F/p" "$(pfx)"; }    # ... from now on
-runs77() { echo "{\"workflow_runs\": [{\"id\": 77, \"name\": \"gui-matrix\", \"event\": \"pull_request\", \"status\": \"$1\"}, {\"id\": 76, \"name\": \"build\", \"event\": \"pull_request\", \"status\": \"completed\"}]}"; }
+# The runs on the head: id:status:event:workflow id:check suite:name ...
+hruns() {
+  local j='{"workflow_runs": [' sep="" r id st ev wf su nm
+  for r in "$@"; do IFS=: read -r id st ev wf su nm <<< "$r"
+    j="$j$sep{\"id\": $id, \"name\": \"$nm\", \"event\": \"$ev\", \"status\": \"$st\", \"workflow_id\": $wf, \"check_suite_id\": $su}"; sep=,; done
+  echo "$j]}"
+}
+# The label's gui-matrix run 77 (workflow 3, suite 770), the PR's first gui-matrix run 70 (suite 700) and
+# build run 76 (ci.yml, workflow 1, suite 760).
+runs77() { hruns "77:$1:pull_request:3:770:gui-matrix" "76:completed:pull_request:1:760:build" "70:completed:pull_request:3:700:gui-matrix"; }
 nmerges() { if [ -f "$F/merges" ]; then grep -c . < "$F/merges"; else echo 0; fi; }
 fixtures; cr 1:completed:success 3:in_progress > "$(crfx "$G")"; cr 1:completed:success 3:completed:success | later 1 "$(crfx "$G")"
 apply 0 "a required check pending, then green: waits, decides again, merges once" RELEASE_TOKEN=pat
@@ -425,15 +434,49 @@ apply 0 "the PR unreadable on a look (API error): waits, merges only once it rea
   && ok "apply: ... (never read as clean)" || bad "apply: PR unreadable" "$F/log"
 # The newest gate on the head failed, and the label was added again (a flaky job): the new gui-matrix run's gate
 # job appears only after the jobs it needs, so the old failure is the newest for minutes.
-fixtures; cr 1:completed:failure > "$(crfx "$G")"; pnow '.mergeable_state = "blocked"'; runs77 in_progress > "$(fx "$RUNS")"
-cr 1:completed:failure 5:completed:success | later 2 "$(crfx "$G")"; pset '.mergeable_state = "clean"' | later 2 "$(pfx)"; runs77 completed | later 2 "$(fx "$RUNS")"
+fixtures; cr 1:completed:failure:700 > "$(crfx "$G")"; pnow '.mergeable_state = "blocked"'; runs77 in_progress > "$(fx "$RUNS")"
+cr 1:completed:failure:700 5:completed:success:770 | later 2 "$(crfx "$G")"; pset '.mergeable_state = "clean"' | later 2 "$(pfx)"; runs77 completed | later 2 "$(fx "$RUNS")"
 apply 0 "the newest gate failed, but GitHub holds the merge and a run is going on the head: waits for its gate, merges" RELEASE_TOKEN=pat MERGE_WAIT_S=60
-[ "$(nmerges)" = 1 ] && grep -q ' state=clean$' "$F/merges" && grep -q "pending: merge gate (gui) (ended failure, https://g/job/1; a run is going on the head)" "$F/log" \
+[ "$(nmerges)" = 1 ] && grep -q ' state=clean$' "$F/merges" && grep -q "pending: merge gate (gui) (ended failure, https://g/job/1; may be replaced by: gui-matrix (pull_request, run 77))" "$F/log" \
   && grep -q "push -q" "$F/git" && ok "apply: ... (not final while a run that may replace it goes)" || bad "apply: failed, a run going" "$F/log"
-fixtures; cr 1:completed:failure > "$(crfx "$G")"; pnow '.mergeable_state = "blocked"'; runs77 completed > "$(fx "$RUNS")"
+fixtures; cr 1:completed:failure:700 > "$(crfx "$G")"; pnow '.mergeable_state = "blocked"'; runs77 completed > "$(fx "$RUNS")"
 apply 1 "the newest gate failed and no run is going on the head: stops at once, no merge, no tag" RELEASE_TOKEN=pat
 [ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ! grep -q "waiting to merge" "$F/log" && grep -q "the required check \"merge gate (gui)\" of ${SHA:0:12} ended failure (https://g/job/1)" "$F/msg" \
   && ok "apply: ... (no wait)" || bad "apply: failed, nothing going" "$F/log"
+# A merge gate skips in every run that is no pull_request run (if: always() && github.event_name ==
+# 'pull_request'), and the candidates' dispatch runs end after the PR runs: on #401's head the newest gate of each
+# of the three names was a skipped one. The PR run's gate under it decides (passed under it: merges at once, the
+# all-green case above).
+L="merge gate (linux-x64)"
+fixtures; cr 1:completed:failure:600 2:completed:skipped:610 > "$(crfx "$L")"; pnow '.mergeable_state = "blocked"'; runs77 completed > "$(fx "$RUNS")"
+apply 1 "the PR run's gate failed under a newer skipped one (a candidate's), no run going: stops at once, naming it" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ! grep -q "waiting to merge" "$F/log" && grep -q "the required check \"$L\" of ${SHA:0:12} ended failure (https://g/job/1)" "$F/msg" \
+  && ok "apply: ... (a skipped gate is never read as passed)" || bad "apply: failure under a skip" "$F/log"
+# A failed gate waits only for a pull_request run of its own workflow: a candidate's gate skips, and gui-matrix or
+# ui.yml makes no linux-x64 gate.
+fixtures; cr 1:completed:failure:600 2:completed:skipped:610 > "$(crfx "$L")"; pnow '.mergeable_state = "blocked"'
+hruns "60:completed:pull_request:1:600:build" "61:in_progress:workflow_dispatch:1:610:build" "77:in_progress:pull_request:3:770:gui-matrix" \
+  "80:in_progress:pull_request:5:800:ui" > "$(fx "$RUNS")"
+apply 1 "a failed linux-x64 gate, other runs going on the head (its candidate, gui-matrix, ui): stops at once" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && ! grep -q "waiting to merge" "$F/log" && grep -q "the required check \"$L\" of ${SHA:0:12} ended failure" "$F/msg" \
+  && ok "apply: ... (none of them can replace it)" || bad "apply: failed, other runs going" "$F/log"
+fixtures; cr 1:completed:failure:600 2:completed:skipped:610 > "$(crfx "$L")"; pnow '.mergeable_state = "blocked"'
+hruns "60:in_progress:pull_request:1:600:build" "61:completed:workflow_dispatch:1:610:build" > "$(fx "$RUNS")"
+cr 1:completed:failure:600 2:completed:skipped:610 5:completed:success:600 | later 2 "$(crfx "$L")"; pset '.mergeable_state = "clean"' | later 2 "$(pfx)"
+apply 0 "a failed linux-x64 gate whose pull_request run is re-run: waits for it, merges" RELEASE_TOKEN=pat MERGE_WAIT_S=60
+[ "$(nmerges)" = 1 ] && grep -q ' state=clean$' "$F/merges" && grep -q "pending: $L (ended failure, https://g/job/1; may be replaced by: build (pull_request, run 60))" "$F/log" \
+  && ok "apply: ... (its own workflow's pull_request run)" || bad "apply: failed, its run re-run" "$F/log"
+# GitHub's merge state decides whether a failed gate may wait: clean (GitHub would take the merge; main does not
+# bind the owner's token) stops at once, unknown (still computing) holds like blocked.
+fixtures; cr 1:completed:failure:700 > "$(crfx "$G")"; runs77 in_progress > "$(fx "$RUNS")"
+apply 1 "the newest gate failed, merge state clean, its workflow's run going: stops at once" RELEASE_TOKEN=pat
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ! grep -q "waiting to merge" "$F/log" && grep -q "the required check \"$G\" of ${SHA:0:12} ended failure (https://g/job/1)" "$F/msg" \
+  && ok "apply: ... (a clean merge state holds nothing)" || bad "apply: failed, clean, run going" "$F/log"
+fixtures; cr 1:completed:failure:700 > "$(crfx "$G")"; pnow '.mergeable_state = "unknown"'; runs77 in_progress > "$(fx "$RUNS")"
+cr 1:completed:failure:700 5:completed:success:770 | later 2 "$(crfx "$G")"; pset '.mergeable_state = "clean"' | later 2 "$(pfx)"; runs77 completed | later 2 "$(fx "$RUNS")"
+apply 0 "the newest gate failed, merge state unknown, its workflow's run going: waits as on blocked, merges on clean" RELEASE_TOKEN=pat MERGE_WAIT_S=60
+[ "$(nmerges)" = 1 ] && grep -q ' state=clean$' "$F/merges" && [ "$(grep -c "waiting to merge.*merge state of PR #5: unknown; pending: $G (ended failure" "$F/log")" = 2 ] \
+  && ok "apply: ... (held two looks)" || bad "apply: failed, unknown, run going" "$F/log"
 fixtures; cr 3:in_progress > "$(crfx "$G")"; cr 3:completed:failure | later 1 "$(crfx "$G")"
 apply 1 "a required check pending, then failed: stops, no merge, no tag" RELEASE_TOKEN=pat
 [ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && grep -q "the required check \"merge gate (gui)\" of ${SHA:0:12} ended failure (https://g/job/3)" "$F/msg" \
@@ -453,9 +496,37 @@ fixtures; echo 1 > "$F/merge.refuse"; apply 0 "merge refused once by the base br
 fixtures; echo 1 > "$F/merge.refuse"; pset '.labels = []' | later 1 "$(pfx)"
 apply 0 "merge refused once, the label withdrawn before the retry: the decision before the retry stops it" RELEASE_TOKEN=pat
 [ "$(nmerges)" = 1 ] && [ ! -e "$F/git" ] && grep -q "stopped before merging" "$F/comments" && ok "apply: ... (no retry, no tag)" || bad "apply: refused, then withdrawn" "$F/log"
-fixtures; echo 99 > "$F/merge.refuse"; apply 1 "merge refused until the bound: fails, no tag" RELEASE_TOKEN=pat MERGE_WAIT_S=4
+fixtures; echo 99 > "$F/merge.refuse"; apply 1 "merge refused until the bound: fails, no tag" RELEASE_TOKEN=pat MERGE_WAIT_S=8
 [ "$(nmerges)" -ge 2 ] && [ ! -e "$F/git" ] && grep -Eq "still refused by the base branch policy after [0-9]+s \([0-9]+ tries; X Pull request o/r#5 is not mergeable" "$F/msg" \
   && grep -q "When the checks pass: gh workflow run release-finish.yml" "$F/msg" && grep -q "again in 2s" "$F/log" && ok "apply: ... (each retry waits longer)" || bad "apply: refused always" "$F/log"
+# One bound for the whole merge, from the first look: the wait after a refused merge shares it (a fresh 40 min
+# per wait would run into the job's 60 min timeout, killed with no message).
+fixtures; cr 3:in_progress > "$(crfx "$G")"; cr 3:completed:success | later 3 "$(crfx "$G")"; echo 1 > "$F/merge.refuse"
+cr 3:completed:success 4:in_progress | later 4 "$(crfx "$G")"
+apply 1 "pending, green, the merge refused, pending again: the wait after the retry shares the first one's bound" RELEASE_TOKEN=pat MERGE_WAIT_S=8
+[ "$(nmerges)" = 1 ] && [ ! -e "$F/git" ] && grep -Eq "still held after [0-9]+s .*pending: merge gate \(gui\) \(in_progress\)" "$F/msg" && [ "$(cat "$F/sleeps")" -le 8 ] \
+  && ok "apply: ... ($(cat "$F/sleeps") sleeps of 1 s within the 8 s)" || bad "apply: one bound ($(cat "$F/sleeps" 2>/dev/null) sleeps)" "$F/log"
+# GitHub's state read before a decision is old after it: GitHub holding the merge again during the decision (a
+# check restarted) is seen by one more look, not left to gh at the merge.
+fixtures; pnow '.mergeable_state = "blocked"'
+pset '.mergeable_state = "clean"' | later 1 "$(pfx)"; pset '.mergeable_state = "blocked"' | later 1 "$(nxt "$(pfx)")"
+pset '.mergeable_state = "clean"' | later 2 "$(pfx)"
+apply 0 "GitHub holds the merge again while it decides after a wait: looks once more, merges on clean only" RELEASE_TOKEN=pat MERGE_WAIT_S=60
+[ "$(nmerges)" = 1 ] && grep -q ' state=clean$' "$F/merges" && [ "$(grep -c 'decided again' "$F/log")" = 2 ] && grep -q "push -q" "$F/git" \
+  && ok "apply: ... (a look after each decision; no merge sent while held)" || bad "apply: held again during the decision" "$F/log"
+# The decision ages by the clock too, not only by the looks' sleeps: a look whose read is retried (RETRY_S 1: a
+# 1 s sleep in api) makes it MERGE_FRESH_S (1 s here) old, so a label withdrawn during that retry stops it.
+fixtures; echo 01 > "$F/$(key repos/o/r/pulls/5).failseq"; pset '.labels = []' | later 1 "$(pfx)"
+apply 0 "the label withdrawn during a retried read of the look before the merge: decides again, stops" RELEASE_TOKEN=pat RETRY_S=1 MERGE_FRESH_S=1
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && ! grep -q "waiting to merge" "$F/log" && grep -q "stopped before merging" "$F/comments" \
+  && ok "apply: ... (no merge, no tag)" || bad "apply: withdrawn during a retried read" "$F/log"
+# Looks that are slow every time (a read failing each time, RETRY_S 1: 3 s a look) leave every decision old: it
+# stops at the second, not deciding again for 40 min (dozens of requests each).
+fixtures; c=$(crfx "$G"); touch "${c%.json}.fail"; echo '[]' > "$(fx repos/o/r/rules/branches/main)"
+echo '{"name": "main", "protection": {"enabled": true, "required_status_checks": {"enforcement_level": "non_admins", "contexts": ["merge gate (gui)"]}}}' > "$(fx repos/o/r/branches/main)"
+apply 1 "every look slow (a read retried each time): stops at the second old decision, no merge" RELEASE_TOKEN=pat RETRY_S=1 MERGE_FRESH_S=1 MERGE_WAIT_S=60
+[ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && [ "$(grep -c 'decided again' "$F/log")" = 1 ] && grep -q "twice in a row the look before the merge took 1s or more" "$F/msg" \
+  && ok "apply: ... (one decision again, then the stop)" || bad "apply: slow looks" "$F/log"
 fixtures; cr 3:in_progress > "$(crfx "$G")"; pset ".head.sha = \"$SHA2\"" | later 1 "$(pfx)"
 apply 1 "the head moves during the wait: stops, no merge, no tag" RELEASE_TOKEN=pat
 [ ! -e "$F/merges" ] && [ ! -e "$F/git" ] && grep -q "waiting to merge (up to 4s" "$F/log" && grep -q "moved to ${SHA2:0:12} while release-finish waited" "$F/msg" \
