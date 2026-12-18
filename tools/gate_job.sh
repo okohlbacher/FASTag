@@ -22,7 +22,7 @@
 #      mzPeak, 1.23.1 moved the OpenMS pin to cabcbfec42, 1.24.0 changed four
 #      option descriptions, and 1.25.0 added a -qc_out row (qc_version 6) and
 #      moved to index masses summed per range (#400; on the gate's fasta_recon,
-#      delta_mass moves by 0.0001 Da in 20 of 46,158 recon.tsv rows, and one
+#      delta_mass moves by 0.0001 Da in 20 of 46,157 recon.tsv rows, and one
 #      delta.tsv row by 0.0005 Da). Build a candidate against
 #      /ceph/ibmi/abi/oliver/opt/openms-pr11233-cabcbfec-vendor, the OpenMS of
 #      1.25.0: on another OpenMS the mzPeak case differs. An older baseline (1.11.0 is still on /ceph)
