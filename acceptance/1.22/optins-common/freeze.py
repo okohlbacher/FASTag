@@ -2,7 +2,8 @@
 """FROZEN.sha256 of a 1.21 opt-in preregistration (acceptance/1.22), shared. Standard library only. Writes; never
 tags, never commits (the freeze is the owner's step: commit FROZEN.sha256, then the tag names that commit).
 
-usage: freeze.py write <option dir> <runs.tsv> <FASTag bundle dir> --out <option dir>/FROZEN.sha256 [--extra PATH ...]
+usage: freeze.py write <option dir> <runs.tsv> <FASTag bundle dir> --out <option dir>/FROZEN.sha256 [--studies FILE]
+                       [--extra PATH ...]
        freeze.py raws <runs.tsv> --out <option dir>/FROZEN-RAW.sha256   (after the RAW fetch: a dated amendment)
        freeze.py check <FROZEN file>                                      (= sha256sum -c, from /)
 
@@ -14,7 +15,12 @@ be absolute already, as the run will see them. `write` hashes:
     is walked, each real directory once): the binary and the species index are one frozen object;
   - the option's *.sh and *.py and runs.tsv, and optins-common/*.py and *.sh;
   - every file named in runs.tsv's truth (an MGF after '|' too) and proteome columns;
+  - --studies (r1h of PREREG-extension-ppm-stop, 2026-12-18): studies.tsv and every file in its proteome column,
+    not its truth column;
   - --extra files (the exclusion, eligibility and draw records).
+An option whose manifest is written after the tag (postfreeze.py; OPTINS_POSTFREEZE_TAG in its run.sh) passes its
+controls.tsv in place of runs.tsv (the rows whose truth and proteome are known at the freeze) and --studies; its
+author files, eligibility.tsv, drawn.tsv, draw.log and runs.tsv are hashed after the tag in postfreeze.sha256.
 RAWs are not in FROZEN.sha256: they are fetched after the freeze; `raws` hashes them before the run, and run_lib.sh
 checks FROZEN-RAW.sha256 too. A path that is missing, not absolute or not a regular file is an error (exit 2), and
 so is an existing --out file (a freeze is never overwritten). Every hash is computed before anything is written; the
@@ -82,6 +88,7 @@ def main(argv):
     w = sub.add_parser("write")
     w.add_argument("opt"); w.add_argument("runs"); w.add_argument("bundle")
     w.add_argument("--out", required=True); w.add_argument("--extra", nargs="+", default=[])
+    w.add_argument("--studies")
     r = sub.add_parser("raws")
     r.add_argument("runs"); r.add_argument("--out", required=True)
     c = sub.add_parser("check")
@@ -113,6 +120,10 @@ def main(argv):
             for p in row.get("truth", "").split("|") + [row.get("proteome", "")]:
                 if p:
                     paths.append(p)
+        if a.studies:
+            studies = need(os.path.abspath(a.studies))
+            paths.append(studies)
+            paths += [row["proteome"] for row in manifest(studies) if row.get("proteome")]
         paths += [os.path.abspath(x) for x in a.extra]
         write_atomic(out, lines(paths))
     elif a.cmd == "raws":

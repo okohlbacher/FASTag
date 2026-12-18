@@ -23,6 +23,9 @@ Rules (each one a column; eligible = all hold):
   (c) the authors' PSM FDR <= 0.01: msms from parameters.txt/mqpar.xml; mzid: passThreshold present (the
       threshold the authors applied is the file's); recorded;
   (d) every passing PSM maps to a scan (the reader raises otherwise: the run is ineligible, reason recorded).
+A study whose msms.txt or parameter files cannot be read (none fetched, or none placed by postfreeze.py) is one row,
+run '*', eligible 0 (reason a,b,c,d), the error recorded (r1h of PREREG-extension-ppm-stop, 2026-12-18; before, the
+script stopped with a traceback): the draw then takes the next reserve.
 """
 import csv, os, sys
 from collections import Counter, defaultdict
@@ -58,10 +61,15 @@ def main(argv):
     for st in studies:
         kind, truth = st["truth_kind"], st["truth"]
         if kind == "msms":
-            shares, has = msms_shares(truth, analyzer, frag)
+            try:
+                shares, has = msms_shares(truth, analyzer, frag)
+                fdr = C.maxquant_psm_fdr(os.path.dirname(truth))
+            except (OSError, KeyError, ValueError, csv.Error, C.Invalid) as e:
+                rows.append({"study": st["study"], "run": "*", "kind": kind, "truth_scans": 0, "share_a": "",
+                             "psm_fdr": "", "a": 0, "c": 0, "error": f"study unreadable: {e!r}"})
+                continue
             if frag == "ANY":
                 has["Fragmentation"] = True
-            fdr = C.maxquant_psm_fdr(os.path.dirname(truth))
             runs = sorted(shares) if st["runs"] == "*" else st["runs"].split(",")
             for run in runs:
                 r = {"study": st["study"], "run": run, "kind": kind}

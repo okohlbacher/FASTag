@@ -1,16 +1,21 @@
 # PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
 
-Status: **DRAFT r1g, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
-exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7; r1d: the shared tool's r3d
-changes and a date error in §3; r1e: the shared tool's r3e changes and §3's RAW-count rule against the recorded
-search lists; r1f: the owner's PRIDE rule of 2026-12-16, §3, §11 Q3 and Q8; r1g, 2026-12-18: the option shipped in
-1.25.0, §1, §4, §8, §11 Q2). Not reviewed yet. No
-held-out file of any kind has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the
-tag `prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
-`runs.tsv`, `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
-`exclusions-report.tsv`, `studies.tsv`, `eligibility.tsv`, `drawn.tsv`, `FROZEN.sha256`; `*.tsv` is gitignored, so
-each is added with `git add -f`) and `optins-common/` (§8). RAWs are fetched only after the freeze. Scored once. Later changes are dated amendments; an
-amendment after any held-out output was opened says so.
+Status: **DRAFT r1h, freeze-ready on FASTag 1.25.0, not frozen** (2026-12-16; dev dry run and freeze-checklist test
+§10; r1c the same day: shared exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7;
+r1d: the shared tool's r3d changes and a date error in §3; r1e: the shared tool's r3e changes and §3's RAW-count rule
+against the recorded search lists; r1f: the owner's PRIDE rule of 2026-12-16, §3, §11 Q3 and Q8; r1g, 2026-12-18: the
+option shipped in 1.25.0, §1, §4, §8, §11 Q2; r1h, 2026-12-18: the owner's answers of 2026-12-17 (§11), author files,
+eligibility, draw and manifest after the tag (`optins-common/postfreeze.py`, §3, §8), the bundle's own .NET, §8
+rewritten as the freeze checklist; §9). Not reviewed yet (§8 step 1). The owner's order of 2026-12-18: "freeze the
+ppm-stop prereg on 1.25.0". No held-out file of any kind has been fetched or opened, and no FASTag run of a held-out
+project exists. Frozen when the tag `prereg/extension-ppm-stop-1` names a commit that holds this file,
+`optins-common/` and `extension-ppm-stop/`: run.sh, score.py, pride_search.py, pick.py, selftest_pick.py,
+`fixed-exclusions.txt`, `controls.tsv`, the selection (`exclusions.tsv`, `exclusions-mirror.tsv`,
+`exclusions-report.tsv`, `sel/`, `planned.tsv`, `studies.tsv`) and `FROZEN.sha256` (§8 step 8 lists what it hashes);
+`*.tsv` is gitignored, so each is added with `git add -f`. After the tag, as dated amendments in this order:
+`eligibility.tsv`, `drawn.tsv`, `draw.log`, `runs.tsv` and `postfreeze.sha256` (the post-tag step, §8 step 13; the
+runner reproduces them before any job), then `FROZEN-RAW.sha256`. Author files and RAWs are fetched only after the
+tag. Scored once. Later changes are dated amendments; an amendment after any held-out output was opened says so.
 
 Origin: #151 follow-up (BACKLOG Science). The #151 rule was chosen on Da and ppm dev data, but shipped (1.21,
 `-extension_da_stop`) for Da MS2 only; at ppm it raised Pandey dev best-tag agreement 65.5 → 81.6 %. Owner
@@ -20,7 +25,7 @@ is a row in `data/cli/removed-options.tsv` in the next minor release).
 
 ## 1. The option and the claim
 
-- **Option (new, opt-in, default off; branch `prereg/optins-freeze-ready-ext`, #376, shipped in 1.25.0).**
+- **Option (new, opt-in, default off; #376, merged 2026-12-17, shipped in 1.25.0).**
   `-extension_ppm_stop`. With `-extension > 0`, on MS2 tagged at a ppm fragment tolerance (Orbitrap and TOF under
   the default per-analyser tolerance, 20 ppm), extension stops at a step where more than one residue mass fits among
   the graph's retained edges, or whose peak has no complementary ion: the rule of `-extension_da_stop`, gated by the
@@ -64,26 +69,34 @@ is less than half the dev gain. P4 is non-inferiority (−1 pp pooled, −3 pp p
 dev effect is twice P1's pooled margin. What can fail P1 is a real difference between Orbitrap studies (instrument
 generation, acquisition, search), which is the question.
 
-## 3. Held-out data (public; selection fixed before the freeze)
+## 3. Held-out data (public; selection fixed before the freeze, eligibility and draw after the tag)
 
 **Pool rule.** PRIDE Archive v3 projects (metadata only: titles, instruments, organisms, protocols, file names and
-sizes; `extension-ppm-stop/pride_search.py <dir> 15`, 2026-12-16) with: every instrument an Orbitrap with HCD MS2
-(Q Exactive family, Exploris 240/480, Fusion Lumos, Eclipse); one organism among human, mouse, rat, yeast,
-*E. coli*, *Arabidopsis*, fly, zebrafish; MaxQuant named in the metadata; no labelling (TMT, iTRAQ, SILAC), PTM
-(phospho, glyco, ubiquitin, acetylome), cross-linking, DIA, single-cell or immunopeptidomics term in it; a MaxQuant
-`msms.txt` or txt archive in the file list; 6-60 RAW files, ≤ 60 GB. Sorted by publication date, newest first.
+sizes), as the committed `extension-ppm-stop/pride_search.py` (written 2026-12-16) selects them when run once,
+unchanged, as `pride_search.py <dir> 15 exclusions.tsv` at the freeze (§11 Q7, decided; §8 step 4): every instrument
+one of the script's Orbitrap models with HCD MS2 (Q Exactive, Q Exactive Plus, HF, HF-X; Orbitrap Exploris 240, 480;
+Orbitrap Fusion, Fusion Lumos; Orbitrap Eclipse: its `INSTR`; r1-r1g's text left out the Orbitrap Fusion, which the
+script admits); one organism among human, mouse, rat, yeast, *E. coli*, *Arabidopsis*, fly, zebrafish; MaxQuant
+named in the metadata; no labelling (TMT, iTRAQ, SILAC), PTM (phospho, glyco, ubiquitin, acetylome), cross-linking,
+DIA, single-cell or immunopeptidomics term in it; a MaxQuant `msms.txt` or txt archive in the file list; 6-60 RAW
+files, ≤ 60 GB; no PXD of `exclusions.tsv`. Sorted by publication date, newest first.
 
 **Exclusions** (never eligible; `optins-common/exclusions.py`, its output `exclusions.tsv` hashed), as
 PREREG-extension-da-stop §3: (1) `extension-ppm-stop/fixed-exclusions.txt`: the #151 sets (PXD000561, PXD001945,
 PXD000865), this draft's dev studies (PXD066863), PREREG-extension-da-stop's S1-S4 and reserves and its fixed list,
-and PXD085156 (phosphotyrosine enrichment by file name); (2) any PXD in a FASTag run record; (3) any PXD with a RAW in
-the group mirror. The two pools are disjoint by construction (ion trap here is a control only; each fixed list names
-the other's studies).
+PXD085156 (phosphotyrosine enrichment by file name) and, since r1h, PXD037803 (PREREG-census-mirror-check, frozen
+2026-12-18: under §11 Q6 the first preregistration frozen keeps a shared study); (2) any PXD in a FASTag run record;
+(3) any PXD with a RAW in the group mirror. The two extension pools are disjoint by construction (ion trap here is a
+control only; each fixed list names the other's studies). A 1.22 preregistration frozen before this one adds its
+studies and reserves to `fixed-exclusions.txt` (§8 step 3).
 
-**Studies** (newest first, the first four of the pool after exclusions with distinct instrument models; reserves:
-the next two after the fourth by date, in that order. A first search of the 400 newest projects per instrument term
-found 26 candidates, 25 of them already used; the search of 1,500 per term found 64 unused. Both searches allowed 4-60
-RAWs, not this rule's 6-60 (r1e, below); with 6-60 the counts are 24, 23 and 60):
+**Studies** (`extension-ppm-stop/pick.py` applies this rule to `pride_search.py`'s output, r1h: newest first, ties by
+accession, the first four of the pool after exclusions with distinct instrument models (a project sharing any model
+with a study already taken is skipped); reserves: the next two after the fourth by date, whatever their instruments,
+in that order; pick.py also writes `planned.tsv`, `studies.tsv` and the proteome list. A first search of the 400
+newest projects per instrument term found 26 candidates, 25 of them already used; the search of 1,500 per term found
+64 unused. Both searches allowed 4-60 RAWs, not this rule's 6-60 (r1e, below); with 6-60 the counts are 24, 23 and
+60):
 
 | study | PXD (published) | instrument, organism | truth (author) | RAWs | runs planned | genus taxid |
 |---|---|---|---|---|---|---|
@@ -92,6 +105,11 @@ RAWs, not this rule's 6-60 (r1e, below); with 6-60 the counts are 24, 23 and 60)
 | S3 | PXD076514 (2026-12-10) | Q Exactive; mouse | MaxQuant `msms.txt` | 18, 29.9 GB | 8 | 10088 |
 | S4 | PXD064734 (2026-10-21) | Orbitrap Fusion Lumos; mouse liver pull-down | MaxQuant `msms.txt` | 7, 8.7 GB | 8 (n = 7) | 10088 |
 | R1, R2 | PXD074273 (Orbitrap Eclipse; human; `msms.txt`), then PXD064460 (Exploris 480; human; `txt.7z`) | | | 8 / 6 | 8 each | 9605 |
+
+r1h: this table is r1b's selection, kept as the record. Under Q7 (decided) the freeze replaces it by `pick.py`'s
+output on the new search; the expected result, a check and not an input, is S1-S4 as above with the reserves
+PXD074919 (2026-10-15, Q Exactive HF, 24 RAWs), then PXD074273 (r1c, r1e below). `planned.tsv` on this branch is still
+r1b's and is rewritten by `pick.py` in §8 step 5.
 
 Skipped on the way (pool rule or instrument already taken): PXD081865 (Q Exactive, taken by S3), PXD062363 (4 RAWs).
 Check of 2026-12-16 (`output/w1216-prereg-extension/selection/`), repeated at 14:08 with the §8 step 3 command in the
@@ -136,28 +154,55 @@ script was being written as reading by hand (§11 Q8). PXD085156 was set aside b
 (`Robbins-pY-TXT.zip`), a field the rule reads; it stays in `fixed-exclusions.txt`. Q7's redo, the committed
 `pride_search.py` run unchanged, is the frozen metadata rule the owner's rule names. The eligibility step below reads
 author tables before the freeze, which under the rule spends the candidates: §11 Q3.
+**r1h: decided 2026-12-17 (§11).** Q8 (a): the metadata rows seen while `pride_search.py` was written keep the PXDs
+eligible. Q7: before the freeze the committed `pride_search.py` runs once, unchanged (6-60 RAWs, PRIDE metadata only),
+with the freeze's `exclusions.tsv`, and §3's study rule is applied to its output as written, by `pick.py` (committed
+before that run, metadata rows only; §8 steps 4-5). Q3 (a), with the PRIDE rule as the owner extended it on
+2026-12-17 (a committed script's read of an author's result file before the freeze spends the PXD too): the author
+files are fetched, and eligibility, draw and `runs.tsv` are computed, only after the tag, as part of the frozen
+protocol (`optins-common/postfreeze.py`, below and §8 steps 12-14). `studies.tsv` is still written before the tag,
+by `pick.py` from metadata alone: each truth path is a fixed place, `$P/author/<PXD>/msms.txt`, that the post-tag step
+fills by a frozen rule. Q6: the first preregistration frozen keeps a shared study. PREREG-census-mirror-check was
+frozen on 2026-12-18 (PXD037803 added to `fixed-exclusions.txt`; PXD000865 was there); PREREG-delta-shifts has run, so
+its projects are in run records; PREREG-extension-da-stop and the localization draft have no pool yet.
 
-**Eligibility, on the author files only, at the freeze** (`optins-common/eligibility.py --analyzer FTMS
---fragmentation any`, output `eligibility.tsv`, hashed; MaxQuant labels HCD on some Orbitraps as "CID", so the
-fragmentation column is not used): (a) ≥ 90 % of the run's PSMs have "Mass analyzer" = FTMS; (b) ≥ 300 truth scans
-after the frozen reader's filters; (c) PSM FDR ≤ 0.01 (`parameters.txt` "PSM FDR" or `mqpar.xml` `psmFdr`); (d) every
-passing PSM maps to a RAW scan through the frozen reader. A study whose files the reader cannot read, or with fewer
-than 3 eligible runs, is replaced by the next reserve.
+**Eligibility, on the author files only, after the tag** (`optins-common/postfreeze.py write`, run once in a checkout
+of the tag, runs `optins-common/eligibility.py --analyzer FTMS --fragmentation any` (run.sh's
+`OPTINS_POSTFREEZE_ELIGIBILITY`), output `eligibility.tsv`, hashed in `postfreeze.sha256`; MaxQuant labels HCD on some
+Orbitraps as "CID", so the fragmentation column is not used): (a) ≥ 90 % of the run's PSMs have "Mass analyzer" =
+FTMS; (b) ≥ 300 truth scans after the frozen reader's filters; (c) PSM FDR ≤ 0.01 (`parameters.txt` "PSM FDR" or
+`mqpar.xml` `psmFdr`); (d) every passing PSM maps to a RAW scan through the frozen reader. **Placement (r1h):** the
+files fetched for a study (its MaxQuant files and any `parameters.txt` or `mqpar.xml` of PRIDE's file list; archives
+unpacked) lie under `$P/author/<PXD>/files/`; the one file named `msms.txt` there is copied to the study's truth path
+`$P/author/<PXD>/msms.txt`, and `parameters.txt` from its folder, else the one `mqpar.xml` under `files/`, beside it.
+No `msms.txt` or more than one: the study is unreadable (one ineligible row in `eligibility.tsv`); no parameter file:
+rule (c) fails. A study whose files the reader cannot read, or with fewer than 3 eligible runs, is replaced by the next
+reserve.
 
-**Draw** (`optins-common/draw.py` with `planned.tsv`: S1-S4 8 each, R1, R2 reserves of 8 in that order; then
-`optins-common/runs_tsv.py` writes `runs.tsv` from `studies.tsv`, `drawn.tsv` and `controls.tsv`): as
-PREREG-extension-da-stop §3 (byte order, `n = min(8, N)`, integer rounding, ≥ 3 runs, wrap-around replacement of an
-unreadable RAW, recorded). Fewer than 3 usable studies: not decidable,
-reported to the owner before any RAW is fetched.
+**Draw** (by the same post-tag step: `optins-common/draw.py` with `planned.tsv`, S1-S4 8 each, R1, R2 reserves of 8 in
+that order; then `optins-common/runs_tsv.py` writes `runs.tsv` from `studies.tsv`, `drawn.tsv` and `controls.tsv`;
+`draw.log` holds the placement and the scripts' messages): as PREREG-extension-da-stop §3 (byte order,
+`n = min(8, N)`, integer rounding, ≥ 3 runs, wrap-around replacement of an unreadable RAW, recorded). Fewer than 3
+usable studies: not decidable (`postfreeze.py write` exits 3), reported to the owner before any RAW is fetched.
+`postfreeze.sha256` hashes every file under each study's author directory (fetched and placed) and the four outputs;
+`run.sh` (through `run_lib.sh`) is INVALID unless the file verifies, lists the manifest, the author files are exactly
+those it lists, and `postfreeze.py check` reproduces `eligibility.tsv`, `drawn.tsv`, `runs.tsv` and `draw.log` byte
+for byte from them, in a checkout that descends from the tag and holds the tag's `FROZEN.sha256`.
 
 **Controls C2 (development data, fixed in `extension-ppm-stop/controls.tsv`):** the first four PXD000865 0247
 ion-trap runs by name, as in the dev dry run (0247_F1_R1_P74830B01, B02, B03, B04; Tabb truth, read from the mirror;
-the RAWs are copied from the mirror in §8 step 8). Every MS2 must be ITMS (`-qc_out` of i6off), else INVALID.
+the RAWs are copied from the mirror in §8 step 15). Every MS2 must be ITMS (`-qc_out` of i6off), else INVALID.
 
 ## 4. Pipeline (`extension-ppm-stop/run.sh`, `optins-common/run_lib.sh`; frozen)
 
-- **Binary.** The first FASTag linux-x64 release that ships `-extension_ppm_stop` (1.25.0), installed
-  read-only under `/ceph/ibmi/abi/oliver/opt/fastag-<ver>`; every file of the bundle in `FROZEN.sha256`.
+- **Binary.** The first FASTag linux-x64 release that ships `-extension_ppm_stop` (1.25.0; §11 Q2, decided),
+  installed under `/ceph/ibmi/abi/oliver/opt/fastag-1.25.0` on 2026-12-18 from the v1.25.0 asset (sha256
+  `5ab8d25056247691dee1e7390b4254aa452034db3cd271cd622a978fb0d524c7`; `FASTag/FASTag.bin`
+  `ef8f05be1ee9a5bfef49b6644d3302b944e68f657aa76a6c3aac83512a9799b2`), made read-only in §8 step 2; every file of the
+  bundle in `FROZEN.sha256`, its .NET runtime (`FASTag/dotnet/`, 8.0.34, 187 files) included. r1h: run.sh sets
+  `OPTINS_DOTNET_BUNDLED=1`, so FASTag reads RAWs with that runtime and `run_lib.sh` is INVALID if a file under it is
+  not in `FROZEN.sha256` (before, `run_lib.sh` set `DOTNET_ROOT` to `/ceph/ibmi/abi/oliver/opt/dotnet-8`, outside
+  `FROZEN.sha256`: the #374 verifier's finding).
 - **Arms** (each run in its own directory; `-threads 16 -no_progress`; `*on` adds `-extension_ppm_stop`):
 
 | arm | options |
@@ -170,10 +215,13 @@ the RAWs are copied from the mirror in §8 step 8). Every MS2 must be ITMS (`-qc
 | choff / chon | `-preset characterize -digest_out -label_out -alkylation_out` |
 | C2: i6off / i6on | `-extension 6 -max_tags 25` on ion-trap runs (+ `-census_out`, `-qc_out`) |
 
-- **Proteomes:** UniProt reference proteomes of the studies' organisms, fetched before the freeze, hashed.
+- **Proteomes:** UniProt reference proteomes of the studies' and the controls' organisms (`sel/proteomes.tsv`,
+  written by `pick.py`), fetched before the freeze, hashed.
 - **Execution:** as PREREG-extension-da-stop §4 (freeze and RAW hashes checked before the binary first runs,
   literal path checks, INVALID without FROZEN.sha256 unless `OPTINS_DRY_RUN=1` marks a development dry run,
-  preflight, INVALID, `PREREG_DONE`).
+  preflight, INVALID, `PREREG_DONE`). r1h: with `OPTINS_POSTFREEZE_TAG=prereg/extension-ppm-stop-1` in run.sh, the
+  manifest must be listed in `postfreeze.sha256` (not in `FROZEN.sha256`), and the post-tag step must verify and
+  reproduce (§3, Draw) before the binary first runs; STATUS records it.
 
 ## 5. Measures and gates (`extension-ppm-stop/score.py`, `optins-common/common.py`)
 
@@ -225,103 +273,159 @@ per-spectrum longest tag on vs off; runs dropped by the analyzer rule.
 
 ## 7. Cost and staging
 
-Author tables and proteomes at the freeze; RAWs after it (`pxd get`, `--dry-run` first, `pxd stage` to dax
-`/scratch`). 8 RAWs per study: ~18 GB (S1), ~3 GB (S2), ~13 GB (S3), ~9 GB (S4), **~43 GB** in all. Node time: the dry run's 176 jobs (12 runs × 14 arms + 4 × 2 controls) took ~1 min of
+Proteomes at the freeze; author tables and RAWs after the tag (`pxd get`, `--dry-run` first, `pxd stage` to dax
+`/scratch`). The sizes below are r1b's studies' (PRIDE file sizes); the study rule's result is sized the same way. 8 RAWs per study: ~18 GB (S1), ~3 GB (S2), ~13 GB (S3), ~9 GB (S4), **~43 GB** in all. Node time: the dry run's 176 jobs (12 runs × 14 arms + 4 × 2 controls) took ~1 min of
 FASTag and ~3 min of scoring on dax.
 
-## 8. Freeze checklist (in this order; nothing after step 1 without the owner's OK of step 1)
+## 8. Freeze checklist (r1h; in this order; steps 1-11 are the freeze, 12-16 the frozen protocol after the tag)
 
-The command lines run as written (tested on a scratch copy with development stand-ins on 2026-12-16, §10). Two
-steps are manual and say so: fetching the author files and RAWs (file names differ per study) and writing
-`studies.tsv`. `*.tsv` is gitignored, so every TSV is added with `git add -f`. Set these first, on the laptop and in
-the dax session alike:
+The command lines run as written. The r1b freeze-checklist test (§10) ran the earlier order on a scratch copy; the
+steps r1h adds (`pick.py`, `postfreeze.py`, `run_lib.sh`'s opt-ins, `freeze.py --studies`) are covered by their
+selftests (§10), which step 7 runs again on dax. Manual steps say so. `*.tsv` is gitignored, so every TSV is added
+with `git add -f`. Set these first, on the laptop and in the dax session alike:
 
 ```
-L=/path/to/the/laptop/checkout          # absolute; the branch to be frozen is checked out there
-G=prereg/optins-freeze-ready-ext        # that branch, pushed
 R=/Users/kohlbach/AI/OpenMS/Tools/FASTag
-P=/scratch/kohlbach/prereg-extension-ppm-stop   # must be the directory controls.tsv names (below)
-V=1.25.0                                # the first release with -extension_ppm_stop (§4, §11 Q2)
+L=$R/work/FASTag/.worktrees/f1218-ppm-stop-freeze   # laptop checkout of G
+G=prereg/extension-ppm-stop-freeze                   # the branch to be frozen, pushed
+T=prereg/extension-ppm-stop-1                        # the freeze tag (run.sh's OPTINS_POSTFREEZE_TAG)
+P=/scratch/kohlbach/prereg-extension-ppm-stop        # must be the directory controls.tsv names (below)
+V=1.25.0                                             # the first release with -extension_ppm_stop (§4, §11 Q2)
 I=/ceph/ibmi/abi/oliver/opt/fastag-$V
 ```
 
 `P` is not free: `extension-ppm-stop/controls.tsv` holds absolute paths under
-`/scratch/kohlbach/prereg-extension-ppm-stop` (its `raw` and `proteome` columns), and the commands below put the
-control RAWs and the proteomes under `$P`. Keep `P` as set, or rewrite those two columns of `controls.tsv` to the new
-`P` before the freeze step (the freeze-checklist test did, §10). With any other `P`, `freeze.py write` stops at the
-missing control proteome (rc 2, nothing written). This line, run in `$L/acceptance/1.22`, prints every control row
-whose paths are not under `$P`, and nothing when they agree (added in r1c, after the test):
+`/scratch/kohlbach/prereg-extension-ppm-stop` (its `raw` and `proteome` columns), and `pick.py` writes `studies.tsv`
+and `sel/proteomes.tsv` under the `P` it is given. Keep `P` as set. This line, run in `acceptance/1.22`, prints every
+control row whose paths are not under `$P`, and nothing when they agree:
 ```
 awk -F'\t' -v p="$P/" 'NR > 1 && (index($3, p) != 1 || index($7, p) != 1)' extension-ppm-stop/controls.tsv
 ```
 
-1. Owner: OK of this draft after a review (codex, kimi), and the answer to §11 Q3 (when the author files may be
-   read, under the PRIDE rule of 2026-12-16); answers to the other questions of §11.
-2. A FASTag release with `-extension_ppm_stop` exists (`V`).
-3. Exclusions (laptop). A study with `excluded` = 1 in `exclusions-report.tsv` is left out of `studies.tsv` in step
-   5; the draw then takes the next reserve.
+**Before the tag (the freeze)**
+
+1. Review and OK. r1h is reviewed (codex, kimi) and its findings are settled; §11 was answered on 2026-12-17; the
+   owner's order of 2026-12-18 is "freeze the ppm-stop prereg on 1.25.0". Nothing below runs before the review.
+2. Binary (dax). The install of 2026-12-18 is checked and made read-only (if `$I` is missing, install it first:
+   `mkdir -p "$I/dl" && curl -fsSL -o "$I/dl/FASTag-$V-linux-x64.tar.gz" https://github.com/okohlbacher/FASTag/releases/download/v$V/FASTag-$V-linux-x64.tar.gz && tar -xzf "$I/dl/FASTag-$V-linux-x64.tar.gz" -C "$I"`):
    ```
-   cd "$L/acceptance/1.22"
+   sha256sum $I/dl/FASTag-$V-linux-x64.tar.gz $I/FASTag/FASTag.bin   # the two hashes of §4, else stop
+   chmod -R a-w "$I" && $I/FASTag/FASTag --version
+   ```
+3. Exclusions (laptop). First §11 Q6: a 1.22 preregistration frozen since PREREG-census-mirror-check (a new tag in
+   `git -C "$L" fetch -q --tags origin && git -C "$L" tag -l 'prereg/*'`) gets its studies and reserves into
+   `extension-ppm-stop/fixed-exclusions.txt`, one `PXD  # reason` line each. Then the scan (the report covers r1b's six
+   and the expected reserve PXD074919, for the record; it selects nothing):
+   ```
+   cd "$L/acceptance/1.22" && mkdir extension-ppm-stop/sel
    ssh dax python3 -I -B - --dump-mirror /ceph/ibmi/abi/data/PXD/catalog.sqlite < optins-common/exclusions.py > extension-ppm-stop/exclusions-mirror.tsv
-   python3 -I -B optins-common/exclusions.py --roots "$L" "$R/output" "$R/work" --fixed extension-ppm-stop/fixed-exclusions.txt --mirror extension-ppm-stop/exclusions-mirror.tsv --out extension-ppm-stop/exclusions.tsv --candidates PXD064112,PXD076516,PXD076514,PXD064734,PXD074273,PXD064460 --report extension-ppm-stop/exclusions-report.tsv
-   git add -f extension-ppm-stop/exclusions.tsv extension-ppm-stop/exclusions-mirror.tsv extension-ppm-stop/exclusions-report.tsv
-   git commit -m "PREREG-extension-ppm-stop: exclusion scan" && git push origin "$G"
+   python3 -I -B optins-common/exclusions.py --roots "$L" "$R/output" "$R/work" --fixed extension-ppm-stop/fixed-exclusions.txt --mirror extension-ppm-stop/exclusions-mirror.tsv --out extension-ppm-stop/exclusions.tsv --candidates PXD064112,PXD076516,PXD076514,PXD064734,PXD074919,PXD074273,PXD064460 --report extension-ppm-stop/exclusions-report.tsv > extension-ppm-stop/sel/exclusions.out
    ```
-4. Binary, proteomes and checkout (dax; skip the install when `$I` exists):
+4. PRIDE search, once (laptop; §11 Q7: the committed `pride_search.py`, unchanged, 6-60 RAWs, PRIDE metadata only).
+   A run that stops with an error before it writes `pride-candidates.tsv` has selected nothing and is repeated (noted
+   in §3); a finished run is the run. The raw listing (all project records, tens of MB) goes to `$R/output`, its hash
+   into the branch:
    ```
-   mkdir -p "$I" && curl -fsSL https://github.com/okohlbacher/FASTag/releases/download/v$V/FASTag-$V-linux-x64.tar.gz | tar -xz -C "$I" && chmod -R a-w "$I"
-   mkdir -p $P/proteomes && cd $P/proteomes
-   U=https://ftp.uniprot.org/pub/databases/uniprot/current_release/knowledgebase/reference_proteomes
-   for x in Eukaryota/UP000005640/UP000005640_9606 Eukaryota/UP000000589/UP000000589_10090; do curl -fsSL $U/$x.fasta.gz | gunzip > ${x##*/}.fasta; done
-   cd $P && git clone -q --branch "$G" https://github.com/okohlbacher/FASTag.git FASTag
+   python3 -I -B extension-ppm-stop/pride_search.py extension-ppm-stop/sel 15 extension-ppm-stop/exclusions.tsv > extension-ppm-stop/sel/pride_search.out
+   (cd extension-ppm-stop/sel && sha256sum pride-search-raw.json > pride-search-raw.json.sha256)
+   mkdir -p "$R/output/prereg-extension-ppm-stop" && mv extension-ppm-stop/sel/pride-search-raw.json "$R/output/prereg-extension-ppm-stop/"
    ```
-5. Author files and eligibility (dax). Manual: `pxd get <PXD> --files <author files> --dry-run`, then without
-   `--dry-run` (MaxQuant `msms.txt` or the txt archive, `parameters.txt`/`mqpar.xml`; never a RAW); an archive is
-   unpacked to `$P/author/<PXD>/`. Manual: write `extension-ppm-stop/studies.tsv`, one row per study of §3 not
-   excluded in step 3 (S1-S4, R1, R2), columns `study truth_kind truth runs raw taxids proteome`: `truth` the absolute
-   path of `msms.txt`, `runs` `*`, `raw` `$P/raw/<PXD>/{run}.<ext as in PRIDE's file list>`, `taxids` and `proteome`
-   (`$P/proteomes/...`) of §3.
+5. §3's study rule (laptop): `pick.py` writes `planned.tsv`, `studies.tsv` and `sel/proteomes.tsv`; exit 3 (fewer
+   than four studies or two reserves) stops the freeze: report to the owner (§11 Q5).
+   ```
+   python3 -I -B extension-ppm-stop/pick.py extension-ppm-stop "$P" > extension-ppm-stop/sel/pick.log; echo "pick.py exit $?"
+   ```
+   Check, not input: on the lists of 2026-12-16 the rule gives S1-S4 = PXD064112, PXD076516, PXD076514, PXD064734
+   and the reserves PXD074919, then PXD074273 (§3 r1c, §11 Q7). `pick.log` decides. Each difference from the check
+   (a project published after 2026-12-16, a changed PRIDE record, the day's exclusions) is explained in §3 from the
+   committed `sel/` files, and §3's table and §7's sizes are updated to `pick.log`, in the same commit (manual:
+   text only). Then:
+   ```
+   git add -f extension-ppm-stop/exclusions.tsv extension-ppm-stop/exclusions-mirror.tsv extension-ppm-stop/exclusions-report.tsv extension-ppm-stop/planned.tsv extension-ppm-stop/studies.tsv extension-ppm-stop/sel/pride-candidates.tsv extension-ppm-stop/sel/proteomes.tsv
+   git add extension-ppm-stop/fixed-exclusions.txt extension-ppm-stop/sel PREREG-extension-ppm-stop.md
+   git commit -m "PREREG-extension-ppm-stop: exclusion scan, PRIDE search (Q7), studies by the section 3 rule" && git push origin "$G"
+   ```
+6. Checkout and proteomes (dax):
+   ```
+   mkdir -p $P/proteomes && cd $P && git clone -q --branch "$G" https://github.com/okohlbacher/FASTag.git FASTag
+   tail -n +2 $P/FASTag/acceptance/1.22/extension-ppm-stop/sel/proteomes.tsv | while IFS=$'\t' read -r f u; do curl -fsSL "$u" | gunzip > "$f" || echo "FAILED $f"; done
+   ```
+7. Selftests and the development dry run with `$I` and the scripts to be frozen (dax; development data only, the
+   manifest of §10):
    ```
    cd $P/FASTag/acceptance/1.22
-   python3 -I -B optins-common/eligibility.py extension-ppm-stop/studies.tsv extension-ppm-stop/eligibility.tsv --analyzer FTMS --fragmentation any
-   python3 -I -B optins-common/draw.py extension-ppm-stop/eligibility.tsv extension-ppm-stop/planned.tsv extension-ppm-stop/drawn.tsv
-   python3 -I -B optins-common/runs_tsv.py extension-ppm-stop/studies.tsv extension-ppm-stop/drawn.tsv extension-ppm-stop/controls.tsv extension-ppm-stop/runs.tsv
-   ```
-   Fewer than 3 usable studies (draw.py's log): stop and report to the owner (§11 Q5).
-6. The development dry run again with the release binary and the scripts to be frozen (dax, same directory; the
-   development manifest of §10):
-   ```
+   python3 -I -B optins-common/selftest_postfreeze.py && python3 -I -B optins-common/selftest_sd_stem.py && python3 -I -B extension-ppm-stop/selftest_pick.py
    OPTINS_DRY_RUN=1 extension-ppm-stop/run.sh $I/FASTag/FASTag /scratch/kohlbach/w1216-prereg-extension/runs/b-runs.tsv $P/dry-run 6
    ```
-7. Freeze (dax), commit (laptop), tag (owner), check the tagged checkout (dax):
+   Each selftest prints `ok N checks`; STATUS names the bundle's `dotnet` and ends in `PREREG_DONE`, and I1 and I2
+   hold (they do not depend on the data). Otherwise stop and report. The dry run's numbers go into §10 (development
+   data: no evidential value; differences from §10's branch-build numbers are recorded, not acted on).
+8. `FROZEN.sha256` (dax, same directory; the control check above prints nothing first):
    ```
-   python3 -I -B optins-common/freeze.py write extension-ppm-stop extension-ppm-stop/runs.tsv $I/FASTag --out extension-ppm-stop/FROZEN.sha256 --extra extension-ppm-stop/fixed-exclusions.txt extension-ppm-stop/exclusions.tsv extension-ppm-stop/exclusions-mirror.tsv extension-ppm-stop/studies.tsv extension-ppm-stop/eligibility.tsv extension-ppm-stop/planned.tsv extension-ppm-stop/drawn.tsv extension-ppm-stop/controls.tsv
+   python3 -I -B optins-common/freeze.py write extension-ppm-stop extension-ppm-stop/controls.tsv $I/FASTag --studies extension-ppm-stop/studies.tsv --out extension-ppm-stop/FROZEN.sha256 --extra extension-ppm-stop/planned.tsv extension-ppm-stop/fixed-exclusions.txt extension-ppm-stop/exclusions.tsv extension-ppm-stop/exclusions-mirror.tsv extension-ppm-stop/exclusions-report.tsv extension-ppm-stop/sel/exclusions.out extension-ppm-stop/sel/pride_search.out extension-ppm-stop/sel/pride-candidates.tsv extension-ppm-stop/sel/pride-candidates.json extension-ppm-stop/sel/pride-search-raw.json.sha256 extension-ppm-stop/sel/pick.log extension-ppm-stop/sel/proteomes.tsv
+   git -C $P/FASTag status --porcelain   # only: ?? acceptance/1.22/extension-ppm-stop/FROZEN.sha256
    ```
+   `FROZEN.sha256` then holds, by absolute path on dax: every file of the bundle `$I/FASTag` (launcher, `FASTag.bin`,
+   `lib/` with its 48 links hashed by content, `dotnet/`, `share-*`, licences, examples: 460 files and 48 links, 508
+   entries, on 2026-12-18);
+   `controls.tsv` (in the manifest's place), the four C2 Tabb tables under
+   `/ceph/ibmi/abi/data/PXD/PXD000865/refs/tabb-pepxml/psms-itms/` and the human proteome; `studies.tsv` and every
+   proteome it names; `extension-ppm-stop/` run.sh, score.py, pride_search.py, pick.py, selftest_pick.py;
+   `optins-common/` common.py, draw.py, eligibility.py, exclusions.py, freeze.py, postfreeze.py, runs_tsv.py,
+   selftest_postfreeze.py, selftest_sd_stem.py, run_lib.sh; and the twelve `--extra` files. Not in it: `runs.tsv`
+   (its header only at the tag), the author files, `eligibility.tsv`, `drawn.tsv`, `draw.log`, `postfreeze.sha256`
+   (all after the tag, step 13), the RAWs (step 15), this file (the tag names its commit).
+9. Commit (laptop). The status line of this file becomes "frozen" and §10 gets step 7's results (text only):
    ```
-   cd "$L/acceptance/1.22"
-   for f in studies.tsv eligibility.tsv drawn.tsv runs.tsv FROZEN.sha256; do scp -q dax:$P/FASTag/acceptance/1.22/extension-ppm-stop/$f extension-ppm-stop/; done
-   git add -f extension-ppm-stop/studies.tsv extension-ppm-stop/eligibility.tsv extension-ppm-stop/drawn.tsv extension-ppm-stop/runs.tsv extension-ppm-stop/FROZEN.sha256
-   git commit -m "PREREG-extension-ppm-stop: freeze" && git push origin "$G"
+   cd "$L/acceptance/1.22" && scp -q dax:$P/FASTag/acceptance/1.22/extension-ppm-stop/FROZEN.sha256 extension-ppm-stop/
+   git add extension-ppm-stop/FROZEN.sha256 PREREG-extension-ppm-stop.md && git commit -m "PREREG-extension-ppm-stop: freeze on FASTag $V (FROZEN.sha256)" && git push origin "$G"
    ```
-   The owner tags `prereg/extension-ppm-stop-1` on that commit and pushes the tag. Then on dax (prints `OK`):
-   ```
-   cd $P/FASTag && git fetch -q --tags origin && git checkout -q -f prereg/extension-ppm-stop-1 && python3 -I -B acceptance/1.22/optins-common/freeze.py check acceptance/1.22/extension-ppm-stop/FROZEN.sha256
-   ```
-8. After the tag. Manual: `pxd get` the drawn RAWs of `runs.tsv` and copy them to the `raw` paths it names. Then
-   the controls, the RAW hashes (dax), their commit as a dated amendment (laptop) and the run (dax):
-   ```
-   mkdir -p $P/raw/PXD000865 && for r in $(tail -n +2 $P/FASTag/acceptance/1.22/extension-ppm-stop/controls.tsv | cut -f1); do cp /ceph/ibmi/abi/data/PXD/PXD000865/raw/$r.raw $P/raw/PXD000865/; done
-   cd $P/FASTag/acceptance/1.22
-   python3 -I -B optins-common/freeze.py raws extension-ppm-stop/runs.tsv --out extension-ppm-stop/FROZEN-RAW.sha256
-   ```
-   ```
-   cd "$L/acceptance/1.22" && scp -q dax:$P/FASTag/acceptance/1.22/extension-ppm-stop/FROZEN-RAW.sha256 extension-ppm-stop/
-   git add extension-ppm-stop/FROZEN-RAW.sha256 && git commit -m "PREREG-extension-ppm-stop: RAW hashes (amendment)" && git push origin "$G"
-   ```
-   ```
-   cd $P/FASTag/acceptance/1.22 && extension-ppm-stop/run.sh $I/FASTag/FASTag extension-ppm-stop/runs.tsv $P/run-1 8
-   ```
-   `STATUS` ends in `PREREG_DONE`; `result.json` and the RESULT go to the owner.
+10. Tag (laptop). Pushed by the agent on the owner's word of 2026-12-18 ("freeze the ppm-stop prereg on 1.25.0"), on
+    the commit of step 9 (the two hashes printed are equal):
+    ```
+    git -C "$L" tag -a "$T" -m "PREREG-extension-ppm-stop frozen on FASTag $V" && git -C "$L" rev-parse "$T^{commit}" HEAD && git -C "$L" push origin "$T"
+    ```
+11. The tagged checkout (dax; prints `OK`). The freeze ends here.
+    ```
+    cd $P/FASTag && git fetch -q --tags origin && git checkout -q -f "$T" && python3 -I -B acceptance/1.22/optins-common/freeze.py check acceptance/1.22/extension-ppm-stop/FROZEN.sha256
+    ```
+
+**After the tag (the frozen protocol; in the node session that also runs PREREG-extension-da-stop, §11).** Every
+input below is frozen or hashed when it is read, so nothing depends on how long after the tag it runs.
+
+12. Author files (dax; never a RAW). Manual (file names differ per study): for each study of `studies.tsv` (S1-S4,
+    R1, R2), the MaxQuant files its `sel/pride-candidates.tsv` row names (`mq_files`) and every `parameters.txt` or
+    `mqpar.xml` in PRIDE's file list (metadata): `pxd get <PXD> --files <names> --dry-run`, then without
+    `--dry-run`; copy them from the mirror (`pxd` prints where) into `$P/author/<PXD>/files/` and unpack archives
+    there (`unzip -q`, `7z x`), nothing else. No author file is opened by hand; only step 13 reads them.
+13. The post-tag step (dax, in the tagged checkout of step 11; once). Exit 0: done; 3: fewer than 3 studies drawn,
+    stop and report to the owner (§11 Q5) before any RAW is fetched; 2: refused, nothing written (the reason is
+    printed):
+    ```
+    cd $P/FASTag/acceptance/1.22 && python3 -I -B optins-common/postfreeze.py write extension-ppm-stop; echo "postfreeze.py exit $?"
+    ```
+14. Its amendment (laptop):
+    ```
+    cd "$L/acceptance/1.22" && for f in eligibility.tsv drawn.tsv runs.tsv draw.log postfreeze.sha256; do scp -q dax:$P/FASTag/acceptance/1.22/extension-ppm-stop/$f extension-ppm-stop/; done
+    git add -f extension-ppm-stop/eligibility.tsv extension-ppm-stop/drawn.tsv extension-ppm-stop/runs.tsv && git add extension-ppm-stop/draw.log extension-ppm-stop/postfreeze.sha256
+    git commit -m "PREREG-extension-ppm-stop: post-tag eligibility, draw and manifest (amendment)" && git push origin "$G"
+    ```
+15. RAWs (dax). Manual: `pxd get` the drawn RAWs of `runs.tsv` (`--dry-run` first) and copy each to the `raw` path
+    `runs.tsv` names. Then the controls and the RAW hashes (dax), and their amendment (laptop):
+    ```
+    mkdir -p $P/raw/PXD000865 && for r in $(tail -n +2 $P/FASTag/acceptance/1.22/extension-ppm-stop/controls.tsv | cut -f1); do cp /ceph/ibmi/abi/data/PXD/PXD000865/raw/$r.raw $P/raw/PXD000865/; done
+    cd $P/FASTag/acceptance/1.22 && python3 -I -B optins-common/freeze.py raws extension-ppm-stop/runs.tsv --out extension-ppm-stop/FROZEN-RAW.sha256
+    ```
+    ```
+    cd "$L/acceptance/1.22" && scp -q dax:$P/FASTag/acceptance/1.22/extension-ppm-stop/FROZEN-RAW.sha256 extension-ppm-stop/
+    git add extension-ppm-stop/FROZEN-RAW.sha256 && git commit -m "PREREG-extension-ppm-stop: RAW hashes (amendment)" && git push origin "$G"
+    ```
+16. The run (dax), from the amended branch (it descends from the tag):
+    ```
+    cd $P/FASTag && git fetch -q origin && git checkout -q -f "origin/$G" && cd acceptance/1.22 && extension-ppm-stop/run.sh $I/FASTag/FASTag extension-ppm-stop/runs.tsv $P/run-1 8
+    ```
+    STATUS: `dotnet: all 187 files in FROZEN.sha256`, `post-tag step reproduced`, `freeze verified`, ...,
+    `PREREG_DONE`; `result.json` and the RESULT go to the owner.
 
 ## 9. Reviews
 
@@ -342,6 +446,24 @@ rule (§3 r1f): the six studies and the rule's reserves stay eligible (seen as m
 the rule; new Q8 (rows seen while the selection script was written). No tool, threshold, gate or study changed.
 **r1g (2026-12-18):** the option shipped in 1.25.0 (#376), not in 1.24.0 as r1f expected: §1, §4, §8's `V` and §11 Q2
 name that release. No tool, threshold, gate or study changed.
+**r1h (2026-12-18), freeze-ready on 1.25.0:** the owner's answers of 2026-12-17 recorded (§11: every recommendation)
+and applied. §3: the pool by the committed `pride_search.py`, run once unchanged at the freeze (Q7), and the study
+rule by a new committed `extension-ppm-stop/pick.py` (with `selftest_pick.py`; metadata rows only; it also writes
+`planned.tsv`, `studies.tsv` and the proteome list); the text's instrument list made the script's (r1-r1g left out the
+Orbitrap Fusion); PXD037803 into `fixed-exclusions.txt` (Q6: PREREG-census-mirror-check was frozen first). Eligibility,
+draw and manifest after the tag (Q3 (a); the PRIDE rule as extended 2026-12-17) by a new shared
+`optins-common/postfreeze.py`: it refuses to run except once, in a clean checkout of the tag whose `FROZEN.sha256`
+verifies; places the fetched author files by a fixed rule; runs `eligibility.py`, `draw.py` and `runs_tsv.py`; and
+writes `postfreeze.sha256`, which `run_lib.sh` checks, with a byte-for-byte rerun, before any job (modelled on
+PREREG-census-mirror-check's post-tag re-draw, whose frozen path is unchanged). The two #374 verifier points:
+`DOTNET_ROOT` now names the bundle's own runtime, every file of which must be in `FROZEN.sha256`
+(`OPTINS_DOTNET_BUNDLED`); and the post-tag step reads no directory listing outside its hashes: its inputs are frozen
+(`studies.tsv`, `planned.tsv`, `controls.tsv`) or listed in `postfreeze.sha256` (every file in the study's author
+directory, checked as a set: none added, none gone). Shared changes, backward-compatible (an option whose run.sh sets
+neither opt-in runs as before; PREREG-extension-da-stop and the localization draft are unchanged): `run_lib.sh`'s two
+opt-ins, `freeze.py write --studies`, and `eligibility.py` records a study it cannot read as one ineligible row instead
+of stopping with a traceback (§3 always said such a study is replaced by the next reserve). §4 names the installed
+release by its hashes; §7; §8 rewritten as the ordered freeze checklist. No threshold, gate, arm or measure changed.
 
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
@@ -380,30 +502,54 @@ because the development bundle links its share directories and `freeze.py` skipp
 `OK`; step 8: 16 RAW hashes, and the frozen run ended `freeze verified`, `PREREG_DONE`, with a `result.json`
 byte-identical to the dry run's (14:27-14:31).
 
-## 11. Owner questions (each with a recommendation)
+**r1h (2026-12-18, laptop; no node run).** `optins-common/selftest_postfreeze.py`: ok 34 checks (synthetic data in a
+temporary git repository: the refusals of `write`, placement, eligibility, draw, manifest and `postfreeze.sha256`,
+`check` and its five failure cases, `run_lib.sh`'s guard and .NET listing, the unchanged default path, the dry-run
+branch, exit 3); `extension-ppm-stop/selftest_pick.py`: ok 11 checks; `selftest_sd_stem.py`: ok 762 checks
+(unchanged). Each new guard was switched off once in a scratch copy, and the selftest then failed (eleven guards, one
+at a time). The development dry run with the release binary and the r1h scripts is §8 step 7; its result is added here
+at the freeze. The r1b freeze-checklist test above ran r1g's order (eligibility before the tag); r1h's order is
+checked by the selftests and by steps 7-11.
+
+## 11. Owner questions (answered by the owner on 2026-12-17: every recommendation)
 
 - **Q1. Primary measure: best tag @1 at `-extension 6`, although no extension agrees slightly more often (dev 83.1 vs
   81.6 %)?** The option's purpose is longer correct tags for database search (4 vs 3 residues), not beating
   `-extension 0`. **Recommended: keep P1 as is; e0 vs e6on reported.**
+  **Decided 2026-12-17: keep P1; e0 vs e6on reported (§5.4).**
 - **Q2. Binary: the flag shipped, opt-in, in 1.25.0 (#376, 2026-12-18).** **Recommended: freeze this draft on 1.25.0;
   PREREG-extension-da-stop may use the same release.**
+  **Decided 2026-12-17: freeze on 1.25.0** (the newest release binary; the owner's order of 2026-12-18 repeats it).
+  PREREG-extension-da-stop and this draft are frozen separately and run in one node session (§8, after the tag).
 - **Q3. Read the candidates' author tables for eligibility before the freeze?** Same as PREREG-extension-da-stop Q1.
   **Recommended: yes, only through `eligibility.py`.** **Since 2026-12-16:** under the owner's PRIDE rule, reading
   author result or search files before the freeze spends the candidates. As in PREREG-extension-da-stop Q1: (a) move
   §8 step 5 after the tag, as part of the frozen protocol, or (b) an owner exception for the committed
   `eligibility.py`. **Recommended: (a).** No author file of this pool has been read.
+  **Decided 2026-12-17: (a).** The owner also extended the PRIDE rule: a committed script's read of an author's
+  result file before the freeze spends the PXD too, so every such read (eligibility, draw, sizing) moves after the
+  tag, its outputs hashed and checked by the runner. Applied: author files, eligibility, draw and `runs.tsv` after the
+  tag by `postfreeze.py`, hashed in `postfreeze.sha256`, INVALID unless reproduced (§3, §4, §8 steps 12-16). This
+  draft sizes from PRIDE file sizes only (§7).
 - **Q4. S1 and S3 will probably fail (dry run).** **Recommended: keep them; the option stays opt-in either way; a
   default change would need the shortlist recipe and Characterize carved out, which is the owner's call later.**
+  **Decided 2026-12-17: keep S1 and S3.**
 - **Q5. Pool thinness:** r1b's list counted 25 of the first 26 candidates as used by other selections (alkylation,
   SILAC, PSM v2); r1c's list, which no longer counts pools, draw orders, PRIDE records and exclusion lists as use,
   excludes 6 of them, one by this draft's fixed list (Q7). (These lists allowed 4-60 RAWs; with §3's 6-60, 23 of the
   first 24, of which r1c's list excludes 5; §3 r1e.) **Recommended: accept the four studies of §3 (or the rule's
   result after Q7); if eligibility removes two, widen the pool rule to mzIdentML studies by amendment before the
   freeze.**
+  **Decided 2026-12-17: accept; widen to mzIdentML by amendment only if eligibility removes two.** Applied: eligibility
+  now runs after the tag (Q3), so such a widening is a dated amendment after the tag and before any RAW is fetched;
+  `draw.log` names every study eligibility removed, and `postfreeze.py write` exits 3 below three studies.
 - **Q6. Overlap with other selections in flight:** the six studies occur in PRIDE listings of the PSM-v2 selection (a
   selection record, not a use). **Recommended: the first preregistration frozen keeps a shared study; the other
   replaces it by its next reserve before its own freeze, through a line in its `fixed-exclusions.txt` (run lists of
   the 1.22 preregistrations are selection records, so the scan alone does not catch them).**
+  **Decided 2026-12-17: as recommended.** Applied: PREREG-census-mirror-check, frozen 2026-12-18, keeps PXD037803
+  (now in `fixed-exclusions.txt`; its other project, PXD000865, was there already); §8 step 3 adds the studies of any
+  1.22 preregistration frozen before this one; a later one replaces this draft's studies through its own fixed list.
 - **Q7. Redo the pool with the r1c exclusion list?** (§3, r1c.) The studies were picked newest first from a pool
   that r1b's over-broad list had thinned (25 of the first 26 candidates "used"; 19 of those 25 pass now; with §3's
   6-60 RAWs, 23 of 24 and 18 of those 23). The rule is fixed, so the pool should be the one the frozen list gives.
@@ -411,6 +557,9 @@ byte-identical to the dry run's (14:27-14:31).
   recorded lists came from a 4-60 copy, §3 r1e; PRIDE metadata only) with the r1c `exclusions.tsv` and apply the §3
   rule as written; on the recorded lists that keeps S1-S4 and makes the reserves PXD074919, then PXD074273.** The
   alternative, keeping the six as selected, departs from the written rule and needs a dated note.
+  **Decided 2026-12-17: before the freeze, rerun the committed `pride_search.py` unchanged, once (6-60 RAWs, PRIDE
+  metadata only), with the `exclusions.tsv` of the r1c tool, and apply §3's rule as written.** Applied: §8 steps 3-5
+  (the scan, the one run, `pick.py`); the reserves above are the check, not an input.
 - **Q8 (r1f). Do metadata rows seen while the selection script was written spend a PXD?** The owner's rule of
   2026-12-16 keeps a PXD eligible when only the fields a frozen selection rule reads were read, and spends it when an
   agent reads its text to develop a rule. This pool's projects were seen as rows of `pride_search.py`'s output (title,
@@ -419,3 +568,4 @@ byte-identical to the dry run's (14:27-14:31).
   reruns the committed script unchanged before the freeze; (b) spent: every PXD in the recorded lists
   (`pride-candidates-4pages.tsv`, `-15pages.tsv`) is excluded, and the pool comes from a later run of the frozen script.
   **Recommended: (a).** The same answer decides PREREG-extension-da-stop Q8's 117 screening rows of 2026-12-08.
+  **Decided 2026-12-17: (a), the PXDs stay eligible.**

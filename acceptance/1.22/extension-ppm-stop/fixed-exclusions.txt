@@ -17,3 +17,4 @@ PXD078555  # lowres prereg selection
 PXD001819  # lowres development
 PXD003531  # lowres development
 PXD085156  # PRIDE screen 2026-12-16: phosphotyrosine enrichment (file Robbins-pY-TXT.zip), outside the claim
+PXD037803  # PREREG-census-mirror-check, frozen 2026-12-18 (tag prereg/census-mirror-1): its F stratum (section 11 Q6: the first frozen keeps a shared study)

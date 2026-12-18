@@ -5,6 +5,12 @@
 # runs.tsv: run study role(heldout|control) raw truth_kind(msms|mzid|tabb) truth taxids proteome
 # Shared rules (preflight, freeze check, INVALID, PREREG_DONE): ../optins-common/run_lib.sh
 HERE=$(cd "$(dirname "$0")" && pwd)
+# r1h (2026-12-18): runs.tsv is written after the freeze tag by ../optins-common/postfreeze.py (eligibility on the
+# author files, draw, manifest; the owner's PRIDE rule as extended 2026-12-17) and must reproduce before any job;
+# FASTag runs on the .NET runtime of the frozen bundle. Read by run_lib.sh and, literally, by postfreeze.py.
+OPTINS_POSTFREEZE_TAG=prereg/extension-ppm-stop-1
+OPTINS_POSTFREEZE_ELIGIBILITY="--analyzer FTMS --fragmentation any"
+OPTINS_DOTNET_BUNDLED=1
 . "$HERE/../optins-common/run_lib.sh"
 jobs() {
   tail -n +2 "$RUNS" | while IFS=$'\t' read -r run study role raw tk truth tax prot; do
