@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.25.0 (2026-12-18)
 
 ### Added
 
@@ -12,18 +12,60 @@
   tolerance (ion trap). The optional PSM estimate rows (`-qc_psm_calibration`) still come last, after it. No PSI-MS
   term exists for the row, so the mzQC file holds the same metrics as before; its description names qc_version 6
   and the new TSV-only row. The row is not an identification metric and was not tested against identification
-  rates. The earlier rows, the tags and every other output are unchanged; the GUI lists the row under Run QC, All
-  values, Tags. The identity gate (`tools/baseline_identity.sh`) accepts a qc_version 5 report against a 6 one with
-  or without the PSM estimate rows.
+  rates. The earlier rows, the tags and every other output are unchanged by it; the GUI lists the row under Run QC,
+  All values, Tags. The identity gate (`tools/baseline_identity.sh`) accepts a qc_version 5 report against a 6 one
+  with or without the PSM estimate rows.
 
 - `-extension_ppm_stop` (advanced, opt-in; app: Tagging, advanced, "Careful extension in ppm"): with `-extension`,
   MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF) stop extending at a step that more than one residue mass
   fits, or whose peak has no complementary ion: the rule `-extension_da_stop` applies at a Da tolerance. Off by
-  default, so every run without it writes what 1.24.1 wrote; MS2 tagged in Da are not affected. It changes the
-  shortlist recipe (`-preset db_reduction`, `-extension 6`) on Orbitrap data when given, so a default change awaits
-  a preregistered held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md, a draft).
+  default; runs without it, and MS2 tagged in Da, are not affected. It changes the shortlist recipe
+  (`-preset db_reduction`, `-extension 6`) on Orbitrap data when given, so a default change awaits a preregistered
+  held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md, a draft).
 
 ### Changed
+
+- **Databases above 4 GiB of text are indexed in parts.** The suffix-array index of `-recon_out`, the shortlist
+  outputs and `-fasta_proteins` refused a database whose text (each protein plus one separator, plus one) exceeded
+  4,294,967,295 characters, with "Unexpected internal error (the value '...' was used but is not valid; Database
+  exceeds the index's 4 GiB text limit.)" and exit 8. Real databases do: the target-decoy UniProt bacteria database of
+  2016 (6.79 billion characters) and KEGG's prokaryote genes of 2021 (7.68 billion). Such a database is now split into
+  parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit positions, so every
+  output is the one a single index over the whole database would give, however it is split, as long as that single
+  index would stay within its per-tag search budget (`LOCATE_BUDGET`, 10,000 refinement steps; only a pathological set
+  of collapse rules exhausts it, and then the parts can find more occurrences). A database below the limit is one
+  part, built and queried as before (its masses: see the next entry). Memory grows with the database, 8 to 9 bytes
+  per character at the peak in the runs measured, the database as read included: on Linux (32 threads, the run of
+  the next entry) the 6.79-billion-character database, in two parts, took 3 min 38 s and peaked at 59.2 GB
+  (55.1 GiB). Only a single protein of more than 4 GiB is refused, now naming the limit (exit 6). The membership
+  filter of `-fasta` keeps its own limit (4 GB projected) and refuses such databases first; give them as
+  `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>` (characters per part) splits a small database the same way, for tests.
+
+- **Masses taken from the database no longer depend on where its protein lies (output change).** The index of
+  `-recon_out` took every mass over the database (a placement's flanks, its peptide mass, the fragment ladders of
+  `-recon_localize`, the neighbouring residues of the mass-shift survey) as the difference of one double running sum
+  over the whole concatenated database. That sum's rounding grew with the position: in the UniProt bacteria database
+  of 2016 (3.39 billion characters) printed masses moved by up to 0.5 mDa, in its target-decoy version (6.79 billion)
+  by up to 0.7 mDa (about 1 mDa at worst), and the same decoy placement printed a different `delta_mass` in the
+  target-decoy run than in a run on the decoys alone (51 of 104 rows, up to 0.6 mDa). Each mass is now summed
+  from the residues of its own window, so it is good to about 1e-11 Da wherever its protein is, and a database split
+  into parts (above 4 GiB) still gives the masses of one index, bit for bit. The index no longer keeps prefix-mass
+  checkpoints (8 bytes per 32 characters). Measured on Linux against the code before this change (c4215c6b), the
+  139-spectrum E. coli fixture at 32 threads with `-extension 3 -recon_min_length 7 -recon_localize`:
+  - target-decoy bacteria (two parts): 3,500 of 11,509 `-recon_out` rows print a different `delta_mass`, 3,411 of them
+    0.0001 Da apart and 89 more (at most 0.0007 Da); no placement, `nterm_match`, `cterm_match` or other column
+    changes. 5 of 37 `-delta_out` rows move to the next 0.0005 Da bin. The decoy rows are now byte-identical to the
+    decoy-only run, the target rows (as before) to the target-only run. Peak memory 59.2 GB (55.1 GiB) instead of
+    60.9 GB (56.7 GiB).
+  - bacteria, targets only (one part): 3,449 of 11,405 rows (at most 0.0005 Da); 3 of 33 `-delta_out` rows;
+    29.5 GB instead of 30.3 GB.
+  - human reference proteome (PXD014764 f008, 16 threads, every output): 20 of 46,289 `-recon_out` rows, each by
+    0.0001 Da; one of 1,840 `-delta_out` rows (and its `-massgap_out` histogram line) moves to the next 0.0005 Da bin;
+    in `-recon_id_out` (mzIdentML) 32,464 of 39,069 full-precision `delta_mass` values move by at most 1.9e-6 Da,
+    nothing else; `-out`, `-shortlist_out` and `-fasta_out` are byte-identical.
+  - the test fixtures: every table is byte-identical at the precision it prints; only full-precision values move,
+    `delta_mass` in idXML, mzIdentML and mzTab (84 values, at most 4e-11 Da) and `delta_full` of `-delta_spectra_out`
+    (10 significant digits; 4 rows, at most 1.5e-10 Da).
 
 - **-out_spectra and a non-ASCII userParam name: a hint.** Since 1.22.0 (OpenMS/OpenMS#11046), a run with
   `-out_spectra` stops with exit code 3 on an mzML (or, read since 1.24.0, an `.mzML.gz`) in which a userParam name
@@ -41,50 +83,8 @@
 - **mzPeak input read by index: the reader is kept to the end of the process.** It is no longer destroyed when the
   run is done (its metadata map, the reader of every thread and the decoded row groups, freed block by block on one
   thread after every output was written); the process ends right after the run and the system takes its memory back.
-  Streamed archives (up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) are unchanged. The tags and every
-  other output are byte-identical; the `FASTAG_TIMING` teardown line no longer includes the reader.
-
-- **Databases above 4 GiB of text are indexed in parts (F2).** The suffix-array index of `-recon_out`, the shortlist
-  outputs and `-fasta_proteins` refused a database whose text (each protein plus one separator, plus one) exceeded
-  4,294,967,295 characters, with "Unexpected internal error (the value '...' was used but is not valid; Database
-  exceeds the index's 4 GiB text limit.)" and exit 8. Real databases do: the target-decoy UniProt bacteria database of
-  2016 (6.79 billion characters) and KEGG's prokaryote genes of 2021 (7.68 billion). Such a database is now split into
-  parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit positions, so every
-  output is the one a single index over the whole database would give, however it is split, as long as that single
-  index would stay within its per-tag search budget (`LOCATE_BUDGET`, 10,000 refinement steps; only a pathological set
-  of collapse rules exhausts it, and then the parts can find more occurrences). A database below the limit is one
-  part, built and queried as before (its masses: see the next entry). Memory grows with the database, 8.4 to 9.0
-  bytes per character at the peak in the runs measured, the database as read included: on Linux (32 threads) the
-  6.79-billion-character database took 3 min 41 s and peaked at 60.8 GB (56.6 GiB), in two parts (59.2 GB with the
-  next entry). Only a single protein of more than 4 GiB is refused, now naming the limit (exit 6). The membership
-  filter of `-fasta` keeps its own limit (4 GB projected) and refuses such databases first; give them as
-  `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>` (characters per part) splits a small database the same way, for tests.
-
-- **Masses taken from the database no longer depend on where its protein lies (output change).** The index of
-  `-recon_out` took every mass over the database (a placement's flanks, its peptide mass, the fragment ladders of
-  `-recon_localize`, the neighbouring residues of the mass-shift survey) as the difference of one double running sum
-  over the whole concatenated database. That sum's rounding grew with the position: in the UniProt bacteria database
-  of 2016 (3.39 billion characters) printed masses moved by up to 0.5 mDa, in its target-decoy version (6.79 billion)
-  by up to 0.7 mDa (about 1 mDa at worst), and the same decoy placement printed another `delta_mass` in the
-  target-decoy run than in a run on the decoys alone (51 of 104 rows, up to 0.6 mDa). Each mass is now summed
-  from the residues of its own window, so it is good to about 1e-11 Da wherever its protein is, and a database split
-  into parts (above 4 GiB) still gives the masses of one index, bit for bit. The index no longer keeps prefix-mass
-  checkpoints (8 bytes per 32 characters). Measured against main (c4215c6b) on Linux, the 139-spectrum E. coli
-  fixture at 32 threads with `-extension 3 -recon_min_length 7 -recon_localize`:
-  - target-decoy bacteria (two parts): 3,500 of 11,509 `-recon_out` rows print another `delta_mass`, 3,411 of them
-    0.0001 Da apart and 89 more (at most 0.0007 Da); no placement, `nterm_match`, `cterm_match` or other column
-    changes. 5 of 37 `-delta_out` rows move to the next 0.0005 Da bin. The decoy rows are now byte-identical to the
-    decoy-only run, the target rows (as before) to the target-only run. Peak memory 59.2 GB (55.1 GiB) instead of
-    60.9 GB (56.7 GiB).
-  - bacteria, targets only (one part): 3,449 of 11,405 rows (at most 0.0005 Da); 3 of 33 `-delta_out` rows;
-    29.5 GB instead of 30.3 GB.
-  - human reference proteome (PXD014764 f008, 16 threads, every output): 20 of 46,289 `-recon_out` rows, each by
-    0.0001 Da; one of 1,840 `-delta_out` rows (and its `-massgap_out` histogram line) moves to the next 0.0005 Da bin;
-    in `-recon_id_out` (mzIdentML) 32,464 of 39,069 full-precision `delta_mass` values move by at most 1.9e-6 Da,
-    nothing else; `-out`, `-shortlist_out` and `-fasta_out` are byte-identical.
-  - the test fixtures: every table is byte-identical at the precision it prints; only full-precision values move,
-    `delta_mass` in idXML, mzIdentML and mzTab (84 values, at most 4e-11 Da) and `delta_full` of `-delta_spectra_out`
-    (10 significant digits; 4 rows, at most 1.5e-10 Da).
+  Streamed archives (up to 8 threads, `-subsample`, `FASTAG_MZPEAK_PATH=stream`) are unchanged. It changes no
+  output; the `FASTAG_TIMING` teardown line no longer includes the reader.
 
 - **Windows: the installer names OpenMS as publisher.** Settings > Apps showed "openms": with no publisher set, Tauri
   takes the second part of the identifier `de.openms.fastag`. `bundle.publisher` is now "OpenMS". The installer also
@@ -106,7 +106,7 @@
   the first word of its FASTA header (the README said "accession line"). `pep_start` (with `-recon_loc_detail`)
   counts the protein's letters only, as `loc_site` does, so a `*` in a FASTA sequence is skipped; a peptide found in
   several proteins, or twice in one, gives one row per occurrence with that occurrence's `protein`, `peptide`
-  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); the output is unchanged.
+  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); it changes no output.
 
 - **Reference labels of PXD020401 and PXD003531.** PXD020401 was blocked with N-ethylmaleimide and then
   carbamidomethylated, so it is not a Carbamidomethyl case; PXD003531 is TiO2 phospho-enriched and C-poor, with
