@@ -18,3 +18,12 @@ record wording is `acceptance/alkylation-label-corrections.tsv`.
   immonium ion). PXD003531 (annotated CAM) is phospho-enriched and C-poor, with mixed C forms.
   The development numbers in RESULTS.md / doc/ALKYLATION-REPORT.md were scored against the old labels; with the
   corrected labels the 5 PXD000900 "errors" (NEM calls) and the PXD040230 "error" (none) are right.
+
+**Status revised (2026-12-16).** The label table now records what each relabel rests on (column `evidence_source`)
+and marks four as disputed between FASTag's readings and the record (column `status`): PXD000900 (FASTag only; its
+record names no alkylating step and its PRIDE PTM list names an iodoacetamide-derivatized residue), PXD024031 and
+PXD062749 (FASTag only), and PXD022290 (its record contradicts itself). PXD040230 stays corrected, partly on FASTag's
+evidence; PXD003531 and PXD020401 rest on open Sage searches. That PXD000900 "is Nethylmaleimide" and its 5 NEM calls
+"are right" (above) rests on FASTag's own readings only, and that the PXD040230 call is right rests partly on them: no
+independent search of these runs exists. doc/ALKYLATION-REPORT.md gives the development results with the independent
+corrections only, with the partly-FASTag ones added, and with all.

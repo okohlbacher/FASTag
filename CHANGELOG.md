@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Added
+
+- **Run QC qc_version 6: the tag-end K/R share in the TSV** (`-qc_out <name>.tsv`). The QC report gains a row:
+  after the run-level rows comes `tag_end_kr_share`, which needs no database: the share of the
+  tag ends matching a residue that are K or R (the `-digest_out` `share.kr` of the same run, with four decimals like
+  the other shares; n = those ends), a tag-based cleavage specificity: 0.89-0.97 on 22 tryptic PXD000561 runs, about
+  0.11 for ends at random residues; `n/a` on a Da fragment tolerance and when most tags come from MS2 tagged at a Da
+  tolerance (ion trap). The optional PSM estimate rows (`-qc_psm_calibration`) still come last, after it. No PSI-MS
+  term exists for the row, so the mzQC file holds the same metrics as before; its description names qc_version 6
+  and the new TSV-only row. The row is not an identification metric and was not tested against identification
+  rates. The earlier rows, the tags and every other output are unchanged; the GUI lists the row under Run QC, All
+  values, Tags. The identity gate (`tools/baseline_identity.sh`) accepts a qc_version 5 report against a 6 one with
+  or without the PSM estimate rows.
+
+- `-extension_ppm_stop` (advanced, opt-in; app: Tagging, advanced, "Careful extension in ppm"): with `-extension`,
+  MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF) stop extending at a step that more than one residue mass
+  fits, or whose peak has no complementary ion: the rule `-extension_da_stop` applies at a Da tolerance. Off by
+  default, so every run without it writes what 1.24.1 wrote; MS2 tagged in Da are not affected. It changes the
+  shortlist recipe (`-preset db_reduction`, `-extension 6`) on Orbitrap data when given, so a default change awaits
+  a preregistered held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md, a draft).
+
 ### Changed
 
 - **-out_spectra and a non-ASCII userParam name: a hint.** Since 1.22.0 (OpenMS/OpenMS#11046), a run with
@@ -54,17 +75,22 @@
     0.0001 Da apart and 89 more (at most 0.0007 Da); no placement, `nterm_match`, `cterm_match` or other column
     changes. 5 of 37 `-delta_out` rows move to the next 0.0005 Da bin. The decoy rows are now byte-identical to the
     decoy-only run, the target rows (as before) to the target-only run. Peak memory 59.2 GB (55.1 GiB) instead of
-    60.9 GB (56.7 GiB), 3 min 38 s instead of 3 min 45 s.
+    60.9 GB (56.7 GiB).
   - bacteria, targets only (one part): 3,449 of 11,405 rows (at most 0.0005 Da); 3 of 33 `-delta_out` rows;
     29.5 GB instead of 30.3 GB.
   - human reference proteome (PXD014764 f008, 16 threads, every output): 20 of 46,289 `-recon_out` rows, each by
     0.0001 Da; one of 1,840 `-delta_out` rows (and its `-massgap_out` histogram line) moves to the next 0.0005 Da bin;
     in `-recon_id_out` (mzIdentML) 32,464 of 39,069 full-precision `delta_mass` values move by at most 1.9e-6 Da,
-    nothing else; `-out`, `-shortlist_out` and `-fasta_out` are byte-identical. 2.06 to 2.08 s per run instead of
-    2.08 to 2.13 s.
+    nothing else; `-out`, `-shortlist_out` and `-fasta_out` are byte-identical.
   - the test fixtures: every table is byte-identical at the precision it prints; only full-precision values move,
     `delta_mass` in idXML, mzIdentML and mzTab (84 values, at most 4e-11 Da) and `delta_full` of `-delta_spectra_out`
     (10 significant digits; 4 rows, at most 1.5e-10 Da).
+
+- **Windows: the installer names OpenMS as publisher.** Settings > Apps showed "openms": with no publisher set, Tauri
+  takes the second part of the identifier `de.openms.fastag`. `bundle.publisher` is now "OpenMS". The installer also
+  keeps the install folder and the installer language under `Software\<publisher>\FASTag` (HKCU or HKLM); registry
+  names ignore case, so an upgrade from 1.24.x or earlier reads the same key and keeps the install folder. The Apps
+  entry (`...\Uninstall\FASTag`) and the app data folders do not depend on the publisher.
 
 ### Fixed
 
@@ -81,6 +107,17 @@
   counts the protein's letters only, as `loc_site` does, so a `*` in a FASTA sequence is skipped; a peptide found in
   several proteins, or twice in one, gives one row per occurrence with that occurrence's `protein`, `peptide`
   spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); the output is unchanged.
+
+- **Reference labels of PXD020401 and PXD003531.** PXD020401 was blocked with N-ethylmaleimide and then
+  carbamidomethylated, so it is not a Carbamidomethyl case; PXD003531 is TiO2 phospho-enriched and C-poor, with
+  mixed C forms. The README's held-out numbers on PXD020401 (terminal anchors, tag subsumption, glyco flags) came
+  from a search with Carbamidomethyl fixed and now also give the numbers with the C forms variable; none changes a
+  conclusion. `acceptance/alkylation-label-corrections.tsv`, which doc/ALKYLATION-REPORT.md has named since
+  2026-12-02, is now in the repository, with a column that says what each correction rests on: evidence independent
+  of FASTag (2 of the 7), partly FASTag's own readings (2) or FASTag's readings only (3); four relabels are marked
+  disputed between FASTag's readings and the record, PXD000900 among them. That report gives its two development
+  results (the 1.13 database-free tag call and the alias budget) rescored with the independent corrections only,
+  with the partly-FASTag ones added, and with all, and the 1.13 item 23 results carry an erratum. No output changes.
 
 ## 1.24.1 (2026-12-17)
 

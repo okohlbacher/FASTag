@@ -1121,6 +1121,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
   p.extension_da_stop = getFlag_("extension_da_stop");
+  p.extension_ppm_stop = getFlag_("extension_ppm_stop");
   p.max_gaps = getIntOption_("gaps");
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");
@@ -1874,7 +1875,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         // ---- 1.12 A: tag-end counting readers ----
         || handoff_on  // #5 protease check
         // ---- 1.12 D: tag-end counting readers ----
-        // -qc_out (qc_version 3): the label mass decides the isobaric kit.
+        // -qc_out (qc_version 3): the label mass decides the isobaric kit; (6) the tag-end K/R share.
         || !getStringOption_("qc_out").empty()
         ;
   };
@@ -7018,6 +7019,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       FD::TerminusCounter qc_tc(digest_settings.window);
       for (const PerThread& pt : per_thread) qc_tc.merge(pt.digest);
       qc->setLabelEvidence(FASTag::RunQC::labelEvidence(qc_tc, digest_settings));
+      // qc_version 6: the K/R share of the same tag ends (the -digest_out share.kr).
+      qc->setCleavageEvidence(FASTag::RunQC::cleavageEvidence(qc_tc, digest_settings));
     }
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
     t_step = step_("qc_label", t_step);

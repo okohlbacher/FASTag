@@ -892,6 +892,13 @@ if(FASTAG_BUILD_TESTS)
   add_test(NAME gate_appended_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gate_appended_test.sh
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_compat.sh)
+  # The identity gate's -qc_out upgrade rule (tools/baseline_identity.sh qc_up): a qc_version 5 report against
+  # a 6 one, with and without the optional PSM estimate rows, on reports the binary writes.
+  add_test(NAME qc_up_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/qc_up_test.sh
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_identity.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  set_tests_properties(qc_up_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.12 CLI tests against the real binary, one anchored block per cluster in
   # the order E, A, D, F. A cluster adds its add_test calls only inside its
@@ -961,6 +968,10 @@ if(FASTAG_BUILD_TESTS)
   # -extension_da_stop (#151): on = the default; changes only -extension at a Da tolerance.
   add_test(NAME extension_da_stop_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/extension_da_stop_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  # -extension_ppm_stop (#151 follow-up): opt-in; changes only -extension at a ppm tolerance.
+  add_test(NAME extension_ppm_stop_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/extension_ppm_stop_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   add_test(NAME tolerance_by_analyzer_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/tolerance_by_analyzer_cli_test.sh $<TARGET_FILE:FASTag>
@@ -1267,6 +1278,16 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_removed_names.py
                    ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(removed_names_docs_test PROPERTIES SKIP_RETURN_CODE 77)
+  # Every .tsv/.csv path README.md, doc/ and acceptance/ cite is tracked, or
+  # listed with a reason in test/doc_cited_tables_allow.txt (.gitignore ignores
+  # *.tsv, and a cited table once lived only in its author's checkout), after a
+  # self-test on planted citations. Skips (77) without python3 or outside a git
+  # work tree.
+  add_test(NAME doc_cited_tables_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; \"\$PY\" \"\$0\" --self-test && exec \"\$PY\" \"\$0\" \"\$1\""
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/doc_cited_tables_test.py
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(doc_cited_tables_test PROPERTIES SKIP_RETURN_CODE 77)
   # The baseline harness's version masks (tools/baseline_canon.py --self-test):
   # the running version is masked, a release named in fixed text ("the default
   # since 1.21.3") is not, so a later candidate compares equal to the baseline.
