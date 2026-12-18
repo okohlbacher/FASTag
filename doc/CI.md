@@ -1121,10 +1121,14 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
   not "Test", so a tag never reuses it as its test run; the build job does not run, and no other dispatch input
   may be set). A selected test that skips (exit 77) fails the proof.
   Playwright (WebKit flakes run only in CI): `gh workflow run ui.yml --ref <branch> -f
-  e2e_repeat='mass-shift-zoom.spec.ts:53 help-navigation.spec.ts:141' -f e2e_repeat_count=100` runs only those
+  e2e_repeat='mass-shift-zoom.spec.ts:54 help-navigation.spec.ts:141' -f e2e_repeat_count=100` runs only those
   tests, each 100 times (`--repeat-each`, no retries), in both browsers' jobs; the review screenshots are skipped.
-  Each such dispatch has a concurrency group of its own, so several run side by side and none cancels the branch's
-  own run. At most 100 repeats: the 10-minute globalTimeout still applies.
+  A `file:line` filter is the line the test starts on at the dispatched ref (check with `npx playwright test -c
+  e2e-web <filter> --list` in `gui/`). Playwright passes a run in which one of several filters selects nothing, so
+  the job lists each filter first and fails on one that selects no test (PR 408's first proofs named `:53` after
+  the test had moved to line 54 and ran 120 tests, not 180); the log's "Running N tests" must be the number of
+  tests times the repeats. Each such dispatch has a concurrency group of its own, so several run side by side and
+  none cancels the branch's own run. At most 100 repeats: the 10-minute globalTimeout still applies.
 - **A test killed by macOS ("Killed: 9").** When ctest fails on macOS, the Test step itself
   (`.github/scripts/macos_kill_reasons.py`) prints a warning per `<pid> Killed: 9` of ctest.log
   with the crash report macOS wrote of that pid (read from the job account's own

@@ -23,7 +23,7 @@ on:
       # Playwright filters select, each run e2e_repeat_count times
       # (--repeat-each, no retries), in both browsers.
       e2e_repeat:
-        description: 'Flake proof: Playwright file filters, e.g. "mass-shift-zoom.spec.ts:53 help-navigation.spec.ts:141" (empty = the whole suite once)'
+        description: 'Flake proof: Playwright file filters, e.g. "mass-shift-zoom.spec.ts:54 help-navigation.spec.ts:141" (file:line = the line a test starts on at the dispatched ref; a filter that selects no test fails the job; empty = the whole suite once)'
         type: string
         default: ''
       e2e_repeat_count:
@@ -119,6 +119,20 @@ jobs:
           [[ "$N" =~ $count ]] || { echo "::error::e2e_repeat_count must be 1-100, got '$N'"; exit 1; }
           [[ "$FILTERS" =~ $files ]] || { echo "::error::e2e_repeat takes file filters (letters, digits, . _ / : -), space-separated"; exit 1; }
           read -r -a filters <<< "$FILTERS"
+          # Each filter must select a test: Playwright runs what the others
+          # select and passes, and says nothing of a filter that selects
+          # none (PR 408: ':53' after the test had moved to line 54).
+          for f in "${filters[@]}"; do
+            list=$(npx playwright test -c e2e-web "$f" --list --project "$PROJECT" 2>&1) && status=0 || status=$?
+            if [ "$status" -ne 0 ] || ! grep -Eq '^Total: [1-9][0-9]* tests? in ' <<< "$list"; then
+              printf '%s\n' "$list"
+              echo "::error::e2e_repeat filter '$f' selects no $PROJECT test (file:line must be the line a test starts on)"
+              exit 1
+            fi
+            echo "::group::$f"
+            grep -E '^  \[|^Total: ' <<< "$list"
+            echo "::endgroup::"
+          done
           npm run e2e -- --project "$PROJECT" --repeat-each "$N" "${filters[@]}"
       # The review screenshots (screens.spec.ts, skipped without SCREENS_DIR),
       # once, Chromium only: the spec broke unseen in 1.16.1 (suite-1).
