@@ -5,11 +5,10 @@
 // needs positions, proteins and flank masses).
 //
 // One suffix array over the concatenated, I/L-folded proteome with '#'
-// sentinels between proteins, plus prefix-mass checkpoints and per-segment
-// tryptic cleavage boundaries: ~6.5 bytes per residue, 4 of them the suffix
-// array. Human reference proteome: ~75 MB, ~1.4 s to build on one thread --
-// cheap enough to rebuild per run, so nothing is persisted and there is no
-// cache-invalidation surface.
+// sentinels between proteins, plus per-segment tryptic cleavage boundaries:
+// ~6.25 bytes per residue, 4 of them the suffix array. Human reference
+// proteome: ~75 MB, ~1.4 s to build on one thread -- cheap enough to rebuild
+// per run, so nothing is persisted and there is no cache-invalidation surface.
 //
 // A suffix array holds 32-bit positions, so one holds at most 4 GiB of text
 // (UINT32_MAX characters, proteins and their '#' sentinels). A larger
@@ -19,10 +18,14 @@
 // before the split existed. Measured on Linux (F2, 2026-12-16), whole runs
 // with the database as read: 8.4-9.0 bytes per text character at the peak
 // (3.39 G characters: 30.3 GB, 28.2 GiB, in one part; 6.79 G: 60.8 GB,
-// 56.6 GiB, in two). The
-// prefix masses are one double running sum over the whole text, so their
-// resolution falls with the text before a position: at 6.8 G characters
-// (about 7.5e11 Da) a flank mass is good to about 1 mDa.
+// 56.6 GiB, in two; 59.2 GB once the prefix-mass checkpoints went).
+//
+// A mass over a range of the text is summed from that range's residues
+// alone, so it does not depend on where the range lies: a flank weighs the
+// same, bit for bit, at the start of the text and at its end. (To 1.24.1
+// masses were differences of one double running sum over the whole text,
+// whose rounding grew with the text before a position: about 1 mDa at
+// 6.8 G characters.)
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -48,10 +51,10 @@ namespace FASTag
     fits 32-bit positions.
 
     One suffix array over the concatenated, I/L-folded proteins with '#'
-    sentinels between them, plus prefix-mass checkpoints and per-segment
-    tryptic cleavage boundaries (see the file comment). Positions and protein
-    ordinals are the part's own; ProteomeIndex maps them to the database's.
-    Below the 4 GiB limit the database is one part, so this is the whole index.
+    sentinels between them, plus per-segment tryptic cleavage boundaries
+    (see the file comment). Positions and protein ordinals are the part's
+    own; ProteomeIndex maps them to the database's. Below the 4 GiB limit
+    the database is one part, so this is the whole index.
   */
   class ProteomeIndexPart
   {
@@ -73,33 +76,13 @@ namespace FASTag
     /// sequence length plus one, what build() checks (4 GiB less one).
     static constexpr uint64_t TEXT_LIMIT = 0xFFFFFFFFu;  // UINT32_MAX
 
-    /// Prefix-mass checkpoint spacing. A lookup re-adds at most this many
-    /// residue masses, in the order the build summed them, so every prefix is
-    /// bit-identical to a full per-position array at 1/32 of its memory.
-    static constexpr size_t PREFIX_STRIDE = 32;
-
-    /**
-      @brief The running residue-mass sum where one part ends and the next
-      begins, so that the parts' prefix masses are those of one index over
-      the whole text, bit for bit.
-    */
-    struct MassCarry
-    {
-      double grid = 0.0;         ///< the sum at the last whole-text multiple of PREFIX_STRIDE
-      std::vector<double> tail;  ///< the masses summed after it, in order (fewer than PREFIX_STRIDE)
-    };
-
     /**
       @brief Builds the part from entries [@p first, @p last); see ProteomeIndex::build.
 
-      @param[in,out] carry The running sum where the text before this part
-        ends (default: none, the part starts the text); left where this
-        part ends.
       @throw OpenMS::Exception::InvalidValue when the entries exceed TEXT_LIMIT.
     */
     void build(const OpenMS::FASTAFile::FASTAEntry* first, const OpenMS::FASTAFile::FASTAEntry* last,
-               const std::vector<std::pair<char, double>>& fixed_mods, double isobaric_tol,
-               MassCarry* carry = nullptr);
+               const std::vector<std::pair<char, double>>& fixed_mods, double isobaric_tol);
 
     /// @brief Occurrences of @p tag in this part; see ProteomeIndex::locateTag.
     void locateTag(const std::string& tag, bool both, std::vector<TagOcc>& out) const;
@@ -110,13 +93,19 @@ namespace FASTag
                        const std::vector<double>& want_c, double tol, std::vector<Window>& out) const;
     /// @brief See ProteomeIndex::proteinText (part ordinal).
     std::string proteinText(uint32_t i) const;
-    /// @brief See ProteomeIndex::massBetween (part positions).
-    double massBetween(uint32_t from, uint32_t to) const
+    /// @brief See ProteomeIndex::massBetween (part positions, @p from <= @p to).
+    double massBetween(uint32_t from, uint32_t to) const { return addMasses(from, to, 0.0); }
+    /**
+      @brief @p run plus the residue masses of part positions [@p from, @p to), added one by one in text order.
+
+      What massBetween() sums, continued from @p run, so a range that runs
+      on into the next part is summed as one index over the whole text would.
+    */
+    double addMasses(uint32_t from, uint32_t to, double run) const
     {
-      return prefixMass_(to) - prefixMass_(from);
+      for (uint32_t k = from; k < to; ++k) run += mass_[static_cast<unsigned char>(text_[k])];
+      return run;
     }
-    /// @brief Residue mass of the whole text before part position @p i.
-    double prefixMass(uint32_t i) const { return prefixMass_(i); }
     /// @brief Part ordinal of the protein covering @p pos; proteinCount() before the first.
     uint32_t proteinIndexAt(uint32_t pos) const;
     /// @brief Accession of part protein @p i.
@@ -165,21 +154,6 @@ namespace FASTag
   private:
     struct Range { uint32_t lo, hi; };  ///< half-open SA interval
 
-    /// Residue mass of the whole text before text_[i]. Checkpoints sit on the
-    /// whole text's multiples of PREFIX_STRIDE: a part that starts lead_
-    /// characters past one keeps those characters' masses (lead_mass_) and
-    /// counts in virtual positions v = lead_ + i. The first part has
-    /// lead_ = 0, so below 4 GiB this is the one-index sum.
-    double prefixMass_(size_t i) const
-    {
-      const size_t v = i + lead_;
-      double m = ckpt_[v / PREFIX_STRIDE];
-      size_t k = v - v % PREFIX_STRIDE;
-      for (; k < lead_ && k < v; ++k) m += lead_mass_[k];
-      for (; k < v; ++k) m += mass_[static_cast<unsigned char>(text_[k - lead_])];
-      return m;
-    }
-
     char charAt_(size_t p) const { return p < text_.size() ? text_[p] : '\0'; }
     Range refine_(Range r, uint32_t depth, char c) const;
     void descend_(const std::string& tag, size_t i, Range r, uint32_t depth,
@@ -189,11 +163,6 @@ namespace FASTag
     std::vector<bool> is_i_;        ///< per text position: database spelled I (text_ has L)
     std::vector<uint32_t> sa_;      ///< suffix array over text_
     double mass_[128] = {};         ///< residue mass by char; 0 for '#'
-    /// ckpt_[j] = residue mass of the whole text before virtual position
-    /// j*PREFIX_STRIDE (text_[0..j*PREFIX_STRIDE) in the first part).
-    std::vector<double> ckpt_;
-    size_t lead_ = 0;                          ///< characters before this part since the last checkpoint
-    double lead_mass_[PREFIX_STRIDE] = {};     ///< their masses
     std::vector<uint32_t> starts_;  ///< text start of each protein (sorted)
     std::vector<std::string> acc_;  ///< accession per protein
     /// Cleavage boundaries as (text position, segment id): segment start,
@@ -208,10 +177,10 @@ namespace FASTag
     @brief A per-run, in-memory locate index over a whole proteome.
 
     One suffix array over the concatenated, I/L-folded proteome with '#'
-    sentinels between proteins, plus prefix-mass checkpoints and per-segment
-    tryptic cleavage boundaries (see the file comment). Above 4 GiB of text
-    the proteome is split into parts (ProteomeIndexPart) of whole proteins;
-    positions here are the concatenation's, 64-bit.
+    sentinels between proteins, plus per-segment tryptic cleavage boundaries
+    (see the file comment). Above 4 GiB of text the proteome is split into
+    parts (ProteomeIndexPart) of whole proteins; positions here are the
+    concatenation's, 64-bit.
   */
   class ProteomeIndex
   {
@@ -245,10 +214,10 @@ namespace FASTag
       Replaces any previous content.
 
       @param[in] entries The database entries, in database order.
-      @param[in] fixed_mods (residue, delta mass in Da); shift residue masses in
-        the prefix-mass array (database peptides carry fixed mods, so database
-        flanks must too). Variable mods are deliberately absent -- they are
-        what reconciliation discovers as mass gaps.
+      @param[in] fixed_mods (residue, delta mass in Da); shift the residue
+        masses massBetween() sums (database peptides carry fixed mods, so
+        database flanks must too). Variable mods are deliberately absent --
+        they are what reconciliation discovers as mass gaps.
       @param[in] isobaric_tol > 0 derives collapse rules at that tolerance
         (Da; shared derivation with FastaFilter), letting a tag spelling N
         match a database spelling GG. 0 disables collapse branching.
@@ -377,9 +346,15 @@ namespace FASTag
     /**
       @brief Sum of (fixed-mod-adjusted) residue masses over text [from, to).
 
+      Added residue by residue in text order, from 0, so the result depends
+      only on the residues in the range, not on where it lies in the text
+      or how the text is split: a peptide-sized range is good to about
+      1e-11 Da wherever its protein is in the database. Linear in
+      @p to - @p from (callers ask for peptide windows and flanks).
+
       @param[in] from First text position.
       @param[in] to One past the last text position.
-      @return The mass (Da).
+      @return The mass (Da); the negated mass over [to, from) when @p to < @p from.
     */
     double massBetween(Pos from, Pos to) const;
 

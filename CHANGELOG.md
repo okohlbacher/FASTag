@@ -49,20 +49,42 @@
   4,294,967,295 characters, with "Unexpected internal error (the value '...' was used but is not valid; Database
   exceeds the index's 4 GiB text limit.)" and exit 8. Real databases do: the target-decoy UniProt bacteria database of
   2016 (6.79 billion characters) and KEGG's prokaryote genes of 2021 (7.68 billion). Such a database is now split into
-  parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit positions, and the
-  prefix masses continue one running sum across the parts, so every output is the one a single index over the whole
-  database would give, however it is split, as long as that single index would stay within its per-tag search budget
-  (`LOCATE_BUDGET`, 10,000 refinement steps; only a pathological set of collapse rules exhausts it, and then the parts
-  can find more occurrences). A database below the limit is one part, built and queried as before: its
-  outputs are byte-identical to 1.24.1. Memory grows with the database, 8.4 to 9.0 bytes per character at the peak in
-  the runs measured, the database as read included: on Linux (32 threads) the 6.79-billion-character database took 3
-  min 41 s and peaked at 60.8 GB (56.6 GiB), in two parts. Flank masses come from that running sum, which at 6.8
-  billion characters reaches about 7.5e11 Da: there double precision moves a flank mass by up to about 1 mDa (0.6 mDa
-  measured between the same decoy placements near the end and near the start of a database), as it already did, by
-  about half that, at the end of a 3.4-billion-character one. Only a single protein of more than 4 GiB is refused, now
-  naming the limit (exit 6). The membership filter of `-fasta` keeps its own limit (4 GB projected) and refuses such
-  databases first; give them as `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>` (characters per part) splits a small
-  database the same way, for tests.
+  parts of whole consecutive proteins, each with its own 32-bit suffix array, addressed with 64-bit positions, so every
+  output is the one a single index over the whole database would give, however it is split, as long as that single
+  index would stay within its per-tag search budget (`LOCATE_BUDGET`, 10,000 refinement steps; only a pathological set
+  of collapse rules exhausts it, and then the parts can find more occurrences). A database below the limit is one
+  part, built and queried as before (its masses: see the next entry). Memory grows with the database, 8.4 to 9.0
+  bytes per character at the peak in the runs measured, the database as read included: on Linux (32 threads) the
+  6.79-billion-character database took 3 min 41 s and peaked at 60.8 GB (56.6 GiB), in two parts (59.2 GB with the
+  next entry). Only a single protein of more than 4 GiB is refused, now naming the limit (exit 6). The membership
+  filter of `-fasta` keeps its own limit (4 GB projected) and refuses such databases first; give them as
+  `-recon_fasta`. `FASTAG_INDEX_PART_LIMIT=<n>` (characters per part) splits a small database the same way, for tests.
+
+- **Masses taken from the database no longer depend on where its protein lies (output change).** The index of
+  `-recon_out` took every mass over the database (a placement's flanks, its peptide mass, the fragment ladders of
+  `-recon_localize`, the neighbouring residues of the mass-shift survey) as the difference of one double running sum
+  over the whole concatenated database. That sum's rounding grew with the position: in the UniProt bacteria database
+  of 2016 (3.39 billion characters) printed masses moved by up to 0.5 mDa, in its target-decoy version (6.79 billion)
+  by up to 0.7 mDa (about 1 mDa at worst), and the same decoy placement printed another `delta_mass` in the
+  target-decoy run than in a run on the decoys alone (51 of 104 rows, up to 0.6 mDa). Each mass is now summed
+  from the residues of its own window, so it is good to about 1e-11 Da wherever its protein is, and a database split
+  into parts (above 4 GiB) still gives the masses of one index, bit for bit. The index no longer keeps prefix-mass
+  checkpoints (8 bytes per 32 characters). Measured against main (c4215c6b) on Linux, the 139-spectrum E. coli
+  fixture at 32 threads with `-extension 3 -recon_min_length 7 -recon_localize`:
+  - target-decoy bacteria (two parts): 3,500 of 11,509 `-recon_out` rows print another `delta_mass`, 3,411 of them
+    0.0001 Da apart and 89 more (at most 0.0007 Da); no placement, `nterm_match`, `cterm_match` or other column
+    changes. 5 of 37 `-delta_out` rows move to the next 0.0005 Da bin. The decoy rows are now byte-identical to the
+    decoy-only run, the target rows (as before) to the target-only run. Peak memory 59.2 GB (55.1 GiB) instead of
+    60.9 GB (56.7 GiB).
+  - bacteria, targets only (one part): 3,449 of 11,405 rows (at most 0.0005 Da); 3 of 33 `-delta_out` rows;
+    29.5 GB instead of 30.3 GB.
+  - human reference proteome (PXD014764 f008, 16 threads, every output): 20 of 46,289 `-recon_out` rows, each by
+    0.0001 Da; one of 1,840 `-delta_out` rows (and its `-massgap_out` histogram line) moves to the next 0.0005 Da bin;
+    in `-recon_id_out` (mzIdentML) 32,464 of 39,069 full-precision `delta_mass` values move by at most 1.9e-6 Da,
+    nothing else; `-out`, `-shortlist_out` and `-fasta_out` are byte-identical.
+  - the test fixtures: every table is byte-identical at the precision it prints; only full-precision values move,
+    `delta_mass` in idXML, mzIdentML and mzTab (84 values, at most 4e-11 Da) and `delta_full` of `-delta_spectra_out`
+    (10 significant digits; 4 rows, at most 1.5e-10 Da).
 
 - **Windows: the installer names OpenMS as publisher.** Settings > Apps showed "openms": with no publisher set, Tauri
   takes the second part of the identifier `de.openms.fastag`. `bundle.publisher` is now "OpenMS". The installer also

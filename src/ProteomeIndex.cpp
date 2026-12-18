@@ -34,14 +34,16 @@ namespace FASTag
 
   void ProteomeIndexPart::build(const FASTAFile::FASTAEntry* first, const FASTAFile::FASTAEntry* last,
                                 const std::vector<std::pair<char, double>>& fixed_mods,
-                                double isobaric_tol, MassCarry* carry)
+                                double isobaric_tol)
   {
     // Rebuildable: a second build() must fully replace the first.
-    text_.clear(); is_i_.clear(); sa_.clear(); ckpt_.clear();
+    text_.clear(); is_i_.clear(); sa_.clear();
     starts_.clear(); acc_.clear(); bounds_.clear(); rules_.clear();
     residues_ = 0;
 
-    // Residue masses with fixed mods folded in.
+    // Residue masses with fixed mods folded in. Double is mandatory: a
+    // titin-scale range weighs ~4e6 Da, where float's 24-bit mantissa is
+    // ~0.25 Da. massBetween() adds them over the range it is asked about.
     std::fill(std::begin(mass_), std::end(mass_), 0.0);
     for (const Residue* r : ResidueDB::getInstance()->getResidues("Natural19WithoutI"))
     {
@@ -84,35 +86,7 @@ namespace FASTag
       text_.push_back(RESIDUE_AMBIG);
     }
     is_i_.resize(text_.size());
-
-    // Prefix-mass checkpoints; sentinels and ambiguity residues contribute 0.
-    // Double is mandatory: float's 24-bit mantissa is ~0.25 Da at a titin-scale
-    // cumulative prefix, which would destroy ppm flank checks. One running sum
-    // over the whole text, exactly what prefixMass_() re-adds from. A later
-    // part (above 4 GiB) resumes the sum at the last checkpoint before it
-    // and re-adds the masses since, in the same order, so its checkpoints
-    // are those one index over the whole text would hold.
     const size_t n = text_.size();
-    lead_ = carry ? carry->tail.size() : 0;
-    for (size_t k = 0; k < lead_; ++k) lead_mass_[k] = carry->tail[k];
-    const size_t nv = lead_ + n;  // virtual positions: the lead, then text_
-    const auto massv = [this](size_t v) {
-      return v < lead_ ? lead_mass_[v] : mass_[static_cast<unsigned char>(text_[v - lead_])];
-    };
-    ckpt_.resize(nv / PREFIX_STRIDE + 1);
-    double run = carry ? carry->grid : 0.0;
-    for (size_t v = 0; v < nv; ++v)
-    {
-      if (v % PREFIX_STRIDE == 0) ckpt_[v / PREFIX_STRIDE] = run;
-      run += massv(v);
-    }
-    if (nv % PREFIX_STRIDE == 0) ckpt_[nv / PREFIX_STRIDE] = run;
-    if (carry)
-    {
-      carry->grid = ckpt_[nv / PREFIX_STRIDE];
-      carry->tail.clear();
-      for (size_t v = nv - nv % PREFIX_STRIDE; v < nv; ++v) carry->tail.push_back(massv(v));
-    }
 
     // Cleavage boundaries per '#'-free segment: segment start, every
     // after-K/R-not-before-P position, segment end. OpenMS 'Trypsin'
@@ -507,10 +481,9 @@ namespace FASTag
     parts_.resize(ends.size());
     Pos pos = 0;
     size_t from = 0;
-    ProteomeIndexPart::MassCarry carry;
     for (size_t k = 0; k < ends.size(); ++k)
     {
-      parts_[k].build(entries.data() + from, entries.data() + ends[k], fixed_mods, isobaric_tol, &carry);
+      parts_[k].build(entries.data() + from, entries.data() + ends[k], fixed_mods, isobaric_tol);
       first_pos_.push_back(pos);
       first_protein_.push_back(static_cast<uint32_t>(from));
       pos += parts_[k].textSize();
@@ -572,18 +545,23 @@ namespace FASTag
 
   double ProteomeIndex::massBetween(Pos from, Pos to) const
   {
-    // One part (every database below 4 GiB): the part's own difference of
-    // prefix masses. Parts continue one running sum (MassCarry), so with
-    // several the prefixes are still the whole text's, bit for bit; a
-    // position where two parts meet has the same prefix in both.
+    // The residues of [from, to) added one by one, from 0: the rounding is
+    // that of the range's own sum, whatever lies before it in the text (to
+    // 1.24.1 a difference of one running sum over the whole text, whose
+    // rounding grew with the position: ~1 mDa at 6.8 G characters). A range
+    // that runs on into the next part continues the sum there, so a split
+    // text gives the one-index sum bit for bit.
+    if (to < from) return -massBetween(to, from);
     if (parts_.size() == 1)
       return parts_[0].massBetween(static_cast<uint32_t>(from), static_cast<uint32_t>(to));
-    if (parts_.empty()) return 0.0;
-    const auto prefix = [this](Pos g) {
-      const size_t k = partOf_(g);
-      return parts_[k].prefixMass(static_cast<uint32_t>(g - first_pos_[k]));
-    };
-    return prefix(to) - prefix(from);
+    double m = 0.0;
+    for (size_t k = partOf_(from); k < parts_.size() && first_pos_[k] < to; ++k)
+    {
+      const Pos off = first_pos_[k], end = off + parts_[k].textSize();
+      const Pos a = std::max(from, off), b = std::min(to, end);
+      if (a < b) m = parts_[k].addMasses(static_cast<uint32_t>(a - off), static_cast<uint32_t>(b - off), m);
+    }
+    return m;
   }
 
   uint32_t ProteomeIndex::proteinIndexAt(Pos pos) const

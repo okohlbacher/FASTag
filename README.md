@@ -1264,7 +1264,7 @@ Each protein is listed once, at its first occurrence; target proteins come
 before decoys (`rev_`, `DECOY_` and the other `-shortlist_decoy_affix`
 defaults), each in database order. `efwd`/`erev` rows name proteins of the
 `-entrapment_fasta`. The positions come from a suffix-array index over the
-database (about 6.5 bytes per residue, shared with `-recon_out` when it reads the
+database (about 6.25 bytes per residue, shared with `-recon_out` when it reads the
 same `-fasta`). Without the option `-out` is unchanged; the FASTag GUI sets it to
 3 whenever a FASTA is given. A protein is named by its identifier only: when
 entries of the database repeat an identifier, the run warns once (the count and
@@ -1424,7 +1424,7 @@ order; the 18 columns are described in
 `-recon_out` places every reported tag onto tryptic windows of a protein
 database by its flanking masses and interprets the mass gap as a modification or
 substitution (after TagRecon, Dasari 2010), running on a
-per-run suffix-array index over the whole proteome (~6.5 bytes per database
+per-run suffix-array index over the whole proteome (~6.25 bytes per database
 residue: ~75 MB and ~1.4 s to build on one thread for the human reference
 proteome, ~0.15 s on 64; isobaric collapse and I/L folding applied identically
 to the membership filter). Each row carries the protein, the
@@ -1440,7 +1440,11 @@ find more occurrences); below that it is one index, as before. Memory grows with
 the database: on Linux a run on the UniProt bacteria database of 2016 (3.38
 billion residues, one part) peaked at 30.3 GB (28.2 GiB), the database read
 included. Give such a database as `-recon_fasta`: the membership filter of
-`-fasta` refuses it (about 4 GB projected).
+`-fasta` refuses it (about 4 GB projected). Every mass taken from the database
+(flanks, peptide masses, fragment ladders) is summed from the residues of its
+own window, so it does not depend on where the protein lies in the database:
+the same placement gives the same masses, to the last bit, in a small database
+and at the end of a large one.
 
 `-recon_id_out` writes the same placements through OpenMS's idXML, mzIdentML
 or mzTab writer (by extension), so identification tooling can read them. A
