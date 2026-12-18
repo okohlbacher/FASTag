@@ -11,13 +11,14 @@ sha256 `5ab8d250...` = the GitHub asset digest; FASTag.bin sha256 `ef8f05be...`;
 
 with the inputs staged by `gate_new_cases.sh --stage` in `dax:/scratch/kohlbach/gate-in-1.12`. Every
 `same_as` line is "yes" against `refs-1.25.0` (gate.sh's digests of the same bundle). A second run of the
-bundle against them, with the appended-columns rule off, gives NEW CASES PASS (7 cases).
+bundle against them (with the appended-columns rule off), and the branch that moved the pin (793716cc, built on dax
+against OpenMS cabcbfec42, with the rule on and off), give NEW CASES PASS (7 cases).
 
 Against the 1.22.0 set only census_recon and chem_reports changed, both by #400 (1.25.0: index masses summed per
-range). `recon.tsv`: `delta_mass` moves by 0.0001 Da in 20 of 46,158 rows. `delta.tsv`: one gap crosses an edge of
-the 0.0005 Da bins, so its row moves from 1526.8840 to 1526.8845. chem_reports' `massgap.tsv` moves that gap's
-histogram line the same way. Every other line of every digest, info lines included, is unchanged, and the digests
-of the other five cases are the same. All seven BINARY.<case>.txt files now name the 1.25.0 bundle.
+range). `recon.tsv`: `delta_mass` moves by 0.0001 Da in 20 of 46,157 rows. `delta.tsv`: one gap crosses an edge of
+the 0.0005 Da bins, so one of its 1,840 rows moves from 1526.8840 to 1526.8845. chem_reports' `massgap.tsv` moves
+that gap's histogram line the same way. Every other line of every digest, info lines included, is unchanged, and the
+digests of the other five cases are the same. All seven BINARY.<case>.txt files now name the 1.25.0 bundle.
 
 1.22.0 changed only `delta.tsv` of chem_reports and census_recon against the 1.21.3 set: 1.21.6 appended five
 `-delta_out` columns (#324), which the appended-columns rule accepted against the 1.21.3 references.

@@ -374,6 +374,37 @@ head, which changes only this text:
 gate.sh and `gate_new_cases.sh` pass with `GATE_APPENDED=0` too. No run got a
 compatibility argument.
 
+1.25.0 is the first release that carries #400's deliberate output change
+(index masses summed per range), so the pins moved to it on 2026-12-18: the CI
+score pin, suspended from #400's merge until then, and the node gate (bundle,
+`buildtaxdb` built from the v1.25.0 tree against
+`opt/openms-pr11233-cabcbfec-vendor`, `refs-1.25.0`,
+`tools/gate-1.12/refs-dev`); `tools/gate_job.sh` lists the other changes by
+design since 1.22.0. Against `refs-1.22.0`, 7 of the 9 gate.sh cases are the
+same. In `fasta_recon`, `delta_mass` moves by 0.0001 Da in 20 of the 46,157
+`recon.tsv` rows, and one of the 1,840 `delta.tsv` rows moves to the next
+0.0005 Da bin (1526.8840 to 1526.8845); the tags are unchanged. In
+`out_spectra_mzpeak` only the content of `mzpeak_index.json` differs, by the
+OpenMS version string (3.7.0-pre-HEAD-2026-12-08 to -2026-12-14, 1.23.1's pin
+move); the Parquet members are byte-identical. The branch that moved the pins
+was built on dax against OpenMS cabcbfec42 and compared with the 1.25.0
+bundle at 793716cc, in two runs with the same results (the commit that adds
+this text changes only docs):
+- `score_identity_test`: 274 comparisons SAME (full precision, 1 and 8
+  threads, scope `all`; its delegated `baseline_identity_test` 126 SAME, no
+  interface row reported).
+- `baseline_identity_test` on its own: 126 SAME (86 mzML, 40 MGF) with the
+  1.25.0 `buildtaxdb` (2 .taxdb equal).
+- `tools/gate_job.sh`: GATE JOB PASS (gate.sh 9 cases against `refs-1.25.0`,
+  `baseline_identity_gate.sh` 60 SAME, the 13 ctest tests with the baseline
+  required).
+- `tools/gate_new_cases.sh`: 7 cases PASS against the new `refs-dev`. The
+  branch's script, run with the 1.25.0 bundle, writes the 7 digests again with
+  the same non-info lines.
+
+gate.sh and `gate_new_cases.sh` accept no line under the appended-columns rule
+and pass with `GATE_APPENDED=0` too. No run got a compatibility argument.
+
 A newer pin tests today's default paths; 1.11.0 tested only the legacy ones.
 The pin moves to the newest release when a release changes outputs or option
 descriptions by design. An older baseline still works:
