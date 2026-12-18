@@ -181,5 +181,17 @@ bc_appended_file recon.tsv "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta
 bc_appended_file run.delta.tsv "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
   && ok "bc_appended_file takes *.delta.tsv" || bad "bc_appended_file refused run.delta.tsv"
 
+# bc_columns (tools/baseline_identity.sh, older baselines; it shares bc_delta122's compare, bc_cut_eq_): the
+# baseline's columns first, then more.
+good_delta
+r=$(bc_columns "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv")
+[ "$r" = "16 21" ] && ok "bc_columns takes the baseline's 16 columns, then 5" || bad "bc_columns on a good delta.tsv: '$r'"
+bc_columns "$TMP/cand/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
+  && bad "bc_columns accepted the same column count" || ok "bc_columns refuses the same column count"
+if edit "$TMP/cand/delta.tsv" sed "3s/^15.9949/15.9950/"; then
+  bc_columns "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
+    && bad "bc_columns accepted a changed old value" || ok "bc_columns refuses a changed old value"
+fi
+
 [ $nfail = 0 ] && { echo "gate_appended_test: all passed"; exit 0; }
 echo "gate_appended_test: $nfail failed" >&2; exit 1

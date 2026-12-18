@@ -360,12 +360,31 @@ EOF
 bc_extra_into() { local __bc_n=$1 __bc_o; shift; __bc_o=$(bc_extra "$@"); bc_into_ "$__bc_n" "$__bc_o"; }
 bc_base_into() { local __bc_n=$1 __bc_o; shift; __bc_o=$(bc_base "$@") || return 1; bc_into_ "$__bc_n" "$__bc_o"; }
 
+# bc_cut_eq_ NB BASE CAND [NF]: 0 when CAND's first NB tab-separated columns are BASE (a CR at a line end dropped
+# on both sides) and, with NF, every CAND line has NF fields. Every step reads and writes regular files and must
+# succeed, and neither side may be empty: no pipe feeds cmp or awk. Two pipes into cmp (`sed .. | cut .. | cmp -s -
+# <(sed ..)`) compare equal when neither delivers anything, and awk passes an empty read; both would accept
+# (fail-open). Under Git for Windows' bash the same kind of compare, `diff -q <(grep ..) <(grep ..)`, once
+# returned "same" for two digests that differ (gate_appended_test, #398's windows-x64 on 2026-12-18; #406).
+bc_cut_eq_() {
+  local t r=1
+  t=$(mktemp -d "${TMPDIR:-/tmp}/fastag-bc.XXXXXX") && [ -d "$t" ] || return 1
+  if sed 's/\r$//' "$2" > "$t/base" && sed 's/\r$//' "$3" > "$t/cand" && cut -f1-"$1" "$t/cand" > "$t/cut" \
+     && [ -s "$t/base" ] && [ -s "$t/cut" ] \
+     && { [ -z "${4-}" ] || awk -F'\t' -v n="$4" 'NF != n + 0 { bad = 1 } END { exit bad || NR == 0 }' "$t/cand"; } \
+     && cmp -s "$t/base" "$t/cut"; then
+    r=0
+  fi
+  rm -rf "$t"
+  return $r
+}
+
 bc_columns() {
   local nb nc
   nb=$(head -1 "$1" | sed 's/\r$//' | awk -F'\t' '{ print NF }') nc=$(head -1 "$2" | sed 's/\r$//' | awk -F'\t' '{ print NF }')
   [ -n "$nb" ] && [ -n "$nc" ] && [ "$nb" -lt "$nc" ] || return 1
   [ "$(wc -l < "$1")" = "$(wc -l < "$2")" ] || return 1
-  sed 's/\r$//' "$2" | cut -f1-"$nb" | cmp -s - <(sed 's/\r$//' "$1") || return 1
+  bc_cut_eq_ "$nb" "$1" "$2" || return 1
   echo "$nb $nc"
 }
 
@@ -375,8 +394,7 @@ bc_delta122() {
   [ "$h" = "$(printf 'delta\tspectra\ttop_interps\tlocalized\tresidues\tunlocalized\tunimod\tpsimod\tisotope_error\tfragment_localized\tsequence_constrained\tambiguous\tprecursor_flank\tcharge_assumed\tclass\tisobars')" ] || return 1
   [ "$(head -1 "$2" | sed 's/\r$//')" = "$h$(printf '\tcomposition\tcomposition_error\tfamily\tisotope_of\tisotope_spectra')" ] || return 1
   [ "$(wc -l < "$1")" = "$(wc -l < "$2")" ] || return 1
-  sed 's/\r$//' "$2" | awk -F'\t' 'NF != 21 { bad = 1 } END { exit bad }' || return 1
-  sed 's/\r$//' "$2" | cut -f1-16 | cmp -s - <(sed 's/\r$//' "$1")
+  bc_cut_eq_ 16 "$1" "$2" 21
 }
 
 bc_delta_counts122() {
