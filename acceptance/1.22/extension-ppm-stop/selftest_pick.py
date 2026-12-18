@@ -10,8 +10,11 @@ usage: python3 -I -B selftest_pick.py      (exit 0 and 'ok N checks', else each 
 2. planned.tsv, studies.tsv (paths under P, genus taxids) and sel/proteomes.tsv (the studies' and the controls'
    proteomes, E. coli under Bacteria).
 3. A pool with three usable projects: exit 3 and nothing written.
+4. (r1i) A line break in a title (the rest of the title as a row of its own) is skipped and printed; a candidate whose
+   file list failed in pride_search.py ('error' in pride-candidates.json) is printed, and stops the pick (exit 4,
+   nothing written) when it ranks before R2, by date or by accession on R2's date; one ranking after R2 does not.
 """
-import csv, os, subprocess, sys, tempfile
+import csv, json, os, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 P = "/scratch/x/p"
@@ -55,10 +58,14 @@ CONTROLS = [("C1", "C2", f"{P}/raw/PXDC/C1.raw", "tabb", "/m/C1.psms.tsv.gz", 96
              f"{P}/proteomes/UP000005640_9606.fasta")]
 
 
-def setup(root, pool):
+def setup(root, pool, errors=(), title_break=False):
     opt = os.path.join(root, "opt")
     os.makedirs(os.path.join(opt, "sel"))
-    tsv(os.path.join(opt, "sel", "pride-candidates.tsv"), COLS, [r + (f'"title" of {r[0]}',) for r in pool])
+    tsv(os.path.join(opt, "sel", "pride-candidates.tsv"), COLS,
+        [r + (f'"title" of {r[0]}' + ("\nsecond line" if title_break and r[0] == "T05" else ""),) for r in pool])
+    with open(os.path.join(opt, "sel", "pride-candidates.json"), "w") as f:
+        json.dump([{"accession": r[0], "published": r[1], "n_raw": r[4]} for r in pool] +
+                  [{"accession": a, "published": d, "error": "HTTPError(500)"} for a, d in errors], f)
     tsv(os.path.join(opt, "exclusions.tsv"), ["pxd", "reason"], [("T03", "fixed")])
     tsv(os.path.join(opt, "controls.tsv"), ["run", "study", "raw", "truth_kind", "truth", "taxids", "proteome"],
         CONTROLS)
@@ -107,7 +114,21 @@ with tempfile.TemporaryDirectory() as root:
     p = pick(opt)
     check("thin pool exit", p.returncode, 3)
     check("thin pool writes nothing", sorted(os.listdir(opt)) + sorted(os.listdir(os.path.join(opt, "sel"))),
-          ["controls.tsv", "exclusions.tsv", "sel", "pride-candidates.tsv"])
+          ["controls.tsv", "exclusions.tsv", "sel", "pride-candidates.json", "pride-candidates.tsv"])
+    # 4. A title with a line break; PRIDE errors before and after R2 (T11, 2026-12-03).
+    opt = setup(os.path.join(root, "c"), POOL, errors=[("T99", "2026-12-01")], title_break=True)
+    p = pick(opt)
+    check("line break, error after R2: exit", (p.returncode, p.stderr), (0, ""))
+    check("line break and error printed", [l.split(" (")[0] for l in p.stdout.splitlines()
+                                           if l.startswith(("malformed", "file list failed"))],
+          ["malformed row skipped", "file list failed in pride_search.py: T99 2026-12-01: HTTPError(500)"])
+    check("same selection", [l.split(" ")[:2] for l in p.stdout.splitlines() if l[:1] in "SR"],
+          [["S1", "T02"], ["S2", "T05"], ["S3", "T08"], ["S4", "T09"], ["R1", "T10"], ["R2", "T11"]])
+    for case, err in (("d", ("T98", "2026-12-07")), ("e", ("T12", "2026-12-03"))):
+        opt = setup(os.path.join(root, case), POOL, errors=[err])
+        p = pick(opt)
+        check(f"error before R2 ({err[0]} {err[1]}): exit 4, nothing written",
+              (p.returncode, os.path.exists(os.path.join(opt, "studies.tsv")), err[0] in p.stderr), (4, False, True))
 
 for f in fails:
     print("FAIL", f)

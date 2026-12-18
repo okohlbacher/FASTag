@@ -15,7 +15,9 @@ and this script are hashed into FROZEN.sha256):
      Conservative by design: a file that is neither is counted as a run record, so a PXD merely written in an
      unlisted note is excluded too;
   3. mirror: the group mirror holds at least one RAW file of it (pxd catalogue, category RAW, not deleted): someone
-     fetched its spectra. Author tables fetched for eligibility (no RAW) do not count.
+     fetched its spectra. Author tables fetched for eligibility (no RAW) do not count. A --mirror file without the
+     dump's header or without a row is refused (exit 2; r1i of PREREG-extension-ppm-stop: a failed dump excluded
+     nothing).
 Owner exceptions (--allow, r4 2026-12-16): a file of 'PXD  # reason' lines (the owner's grant: who, when, why; a line
 without a reason is an error). An allowed PXD is not excluded by rule 2 or 3; it is not written to --out, and the
 report and the summary line give its reason and what would have excluded it. A malformed line, or a PXD both fixed
@@ -183,7 +185,12 @@ def main():
             fail(f"{x} is both fixed and allowed")
         allow[x] = why
     mirror = {}
-    for l in list(open(a.mirror))[1:]:
+    lines = list(open(a.mirror))
+    # A failed --dump-mirror (ssh down, wrong path) leaves an empty or headerless file, which would exclude nothing by
+    # rule 3 (r1i of PREREG-extension-ppm-stop, 2026-12-18): refused.
+    if not lines or lines[0].rstrip("\n") != "accession\traw_files" or len(lines) < 2:
+        fail(f"{a.mirror}: not a --dump-mirror listing (header 'accession<TAB>raw_files' and at least one row)")
+    for l in lines[1:]:
         acc, n = l.rstrip("\n").split("\t")
         mirror[acc] = int(n)
     run_hits, sel_hits, skipped, again = scan([os.path.abspath(r) for r in a.roots])

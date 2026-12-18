@@ -47,7 +47,9 @@ def main():
             dropped[r["run"]] = round(sh, 4)
         else:
             held.append(r)
-    studies = defaultdict(list)
+    # Every held-out study of the manifest is a key, so a study whose runs all fail the analyzer rule counts as 0
+    # scored runs (study_floor: INVALID), not as absent (r1i, 2026-12-18; codex review of r1h).
+    studies = defaultdict(list, {r["study"]: [] for r in runs if r["role"] == "heldout"})
     for r in held:
         studies[r["study"]].append(r["run"])
     if len(studies) < MIN_STUDIES:

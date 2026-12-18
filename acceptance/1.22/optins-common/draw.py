@@ -3,6 +3,7 @@
 
 usage: draw.py eligibility.tsv planned.tsv drawn.tsv
        draw.py --replace eligibility.tsv drawn.tsv <study> <run>   (an unreadable RAW: prints its replacement)
+       draw.py --apply eligibility.tsv drawn.tsv raw-failures.tsv final.tsv   (every recorded failure, in order)
 
 eligibility.tsv: study, run, eligible (1|0), reason (free text). planned.tsv: study, planned (runs to draw), kind
 (main|reserve), order (reserves: the order in which they replace an unusable main study).
@@ -15,6 +16,13 @@ Rules (frozen with the preregistration):
 - Replacement of a drawn run whose RAW turns out unreadable: the next eligible run after it in name order that is
   not drawn, wrapping round; none left: the study keeps n - 1 runs (recorded). Every replacement is a line in the
   RESULT.
+- --apply (r1i of PREREG-extension-ppm-stop, 2026-12-18; postfreeze.py's post-tag step): raw-failures.tsv (study,
+  run, date, reason; one row per RAW that could not be fetched or read before any job, appended in the order they
+  happened) is applied row by row: the failed run must be drawn at that point; its replacement is the rule's, with
+  every run drawn so far and every run failed so far counted as drawn, so a replacement that fails in turn is
+  replaced again and no failed run comes back. final.tsv is drawn.tsv with each replaced row in its place (column
+  `replaces`: the run it replaced, transitively the drawn one; '' for an unchanged row; a run with none left is
+  dropped). Prints one line per failure.
 """
 import csv, sys
 
@@ -96,7 +104,40 @@ def replacement(runs, drawn, run):
     return None
 
 
+def apply_failures(elig, drawn, failures):
+    """drawn: draw()'s rows; failures: (study, run) in order. Returns (final rows, log lines)."""
+    rows = [dict(r, replaces="") for r in drawn]
+    gone, log = set(), []
+    for study, run in failures:
+        i = next((k for k, r in enumerate(rows) if r["study"] == study and r["run"] == run), None)
+        if i is None:
+            raise SystemExit(f"raw-failures.tsv: {study} {run} is not drawn at that point")
+        gone.add((study, run))
+        taken = {r["run"] for r in rows if r["study"] == study} | {x for s, x in gone if s == study}
+        new = replacement(elig.get(study, []), taken, run)
+        orig = rows[i]["replaces"] or run
+        if new is None:
+            log.append(f"{study} {run}: RAW failed; no eligible run left: the study keeps "
+                       f"{sum(r['study'] == study for r in rows) - 1} runs")
+            del rows[i]
+        else:
+            log.append(f"{study} {run}: RAW failed; replaced by {new}")
+            rows[i] = dict(rows[i], run=new, position=elig[study].index(new), replaces=orig)
+    return rows, log
+
+
 def main(argv):
+    if argv[:1] == ["--apply"]:
+        elig = eligible(read(argv[1]))
+        drawn = read(argv[2])
+        failures = [(r["study"], r["run"]) for r in read(argv[3])]
+        rows, log = apply_failures(elig, drawn, failures)
+        with open(argv[4], "w", newline="") as f:
+            w = csv.DictWriter(f, ["study", "run", "position", "N", "n", "k", "replaces"], delimiter="\t",
+                               lineterminator="\n")
+            w.writeheader(); w.writerows(rows)
+        print("\n".join(log))
+        return
     if argv[:1] == ["--replace"]:
         elig = eligible(read(argv[1]))
         drawn = {r["run"] for r in read(argv[2])}

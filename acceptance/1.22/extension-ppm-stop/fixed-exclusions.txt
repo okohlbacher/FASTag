@@ -18,3 +18,18 @@ PXD001819  # lowres development
 PXD003531  # lowres development
 PXD085156  # PRIDE screen 2026-12-16: phosphotyrosine enrichment (file Robbins-pY-TXT.zip), outside the claim
 PXD037803  # PREREG-census-mirror-check, frozen 2026-12-18 (tag prereg/census-mirror-1): its F stratum (section 11 Q6: the first frozen keeps a shared study)
+PXD010783  # PREREG-extension-da-stop fixed list: named in its draft r2 (r1i, 2026-12-18)
+PXD060724  # PREREG-extension-da-stop fixed list: named in its draft r2 (r1i, 2026-12-18)
+PXD056779  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD056329  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD044648  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD061858  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD067392  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD058617  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD030623  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD050875  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD053326  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD075406  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD073136  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD055838  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
+PXD049472  # PREREG-extension-da-stop fixed list: read by hand 2026-12-08 (protocol sentences printed); owner rule 2026-12-16
