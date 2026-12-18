@@ -68,17 +68,19 @@
 # comment fails). Otherwise, before the merge, it waits until GitHub would
 # take it (the label itself starts a gui-matrix run on the head, and the
 # required "merge gate (gui)" is pending until it ends; 1.25.0): up to
-# MERGE_WAIT_S (2400) seconds, a look every MERGE_POLL_S (30), at the PR's
-# head, base, state and merge state and at the newest check run on the head
-# of each required check of the base branch (branch protection and rulesets,
-# from the API). A failed required check, a moved head or base, a closed PR
-# stop it at once; after a wait it decides again. Then it merges with
-# --match-head-commit SHA (a merge refused by the base branch policy is
-# tried again, MERGE_TRIES (5) in all, within the same bound), checks that the
-# PR is merged into main with head SHA, and pushes the annotated tag TAG on
-# SHA, both with RELEASE_TOKEN: a tag pushed with the workflow's own token
-# starts no workflow, and the tag run is what promotes and publishes. Then it
-# comments.
+# MERGE_WAIT_S (2400) seconds by the clock, a look every MERGE_POLL_S (60), at
+# the PR's head, base, state and merge state and at the newest check run on
+# the head of each required check of the base branch (branch protection and
+# rulesets, from the API). A moved head or base, a closed PR, a failed
+# required check with no run going on the head stop it at once. Any wait
+# makes the decision old: it decides again before the merge, and before the
+# tag of a PR merged by hand meanwhile (a withdrawn label stops it). Then it
+# merges with --match-head-commit SHA (a merge refused by the base branch
+# policy is tried again within the same bound, the n-th retry after n
+# MERGE_POLL_S), checks that the PR is merged into main with head SHA, and
+# pushes the annotated tag TAG on SHA, both with RELEASE_TOKEN: a tag pushed
+# with the workflow's own token starts no workflow, and the tag run is what
+# promotes and publishes. Then it comments.
 #
 # Needs gh, jq, git, python3; GITHUB_REPOSITORY.
 set -uo pipefail
@@ -337,21 +339,23 @@ if [ "$MODE" = apply ]; then
   re() { sed -n "s/^$1=//p" "$T/re" | tail -1; }
   # Decide again, right before changing anything (one apply at a time per
   # version): the label may have been withdrawn, the head, base or tag may
-  # have moved, or another run may have finished it meanwhile. Sets MERGE and
-  # TAGIT; exits on noop and not-ready.
+  # have moved, or another run may have finished it meanwhile. recheck
+  # [merging|tagging]: sets MERGE and TAGIT, clears undecided (set by every
+  # sleep after it); exits on noop and not-ready.
   recheck() {
+    local before="before ${1:-merging}"
     : > "$T/re"
     GITHUB_OUTPUT="$T/re" FINISH_MSG="$T/remsg" TRIGGER=recheck DRY_RUN=false TAG_OVERRIDE="" VERSION="$V" PR="$PR" \
-      bash "$0" decide > "$T/relog" 2>&1 || fail "re-check before merging: $(cat "$T/remsg" 2>/dev/null || tail -1 "$T/relog")"
+      bash "$0" decide > "$T/relog" 2>&1 || fail "re-check $before: $(cat "$T/remsg" 2>/dev/null || tail -1 "$T/relog")"
     case "$(re result)" in
       apply) ;;
       noop) say "re-check: nothing left to do (another run finished it)"; exit 0 ;;
       *) say "re-check: $(re result): $(grep -v '^waiting' "$T/relog" | tail -1)"
-         comment "$PR" "${AT}release-finish stopped before merging: $(tail -1 "$T/relog") $RUNURL" || true
+         comment "$PR" "${AT}release-finish stopped $before: $(tail -1 "$T/relog") $RUNURL" || true
          exit 0 ;;
     esac
     [ "$(re sha)" = "$SHA" ] || fail "re-check: the head is now $(re sha), not the decided ${SHA:0:12}"
-    MERGE=$(re merge); TAGIT=$(re tagit)
+    MERGE=$(re merge); TAGIT=$(re tagit); undecided=0
   }
   recheck
   if [ -z "${RELEASE_TOKEN:-}" ]; then
@@ -370,19 +374,26 @@ if [ "$MODE" = apply ]; then
   # gui-matrix pull_request run on the head (on: labeled; a release head that
   # is no version-bump commit runs its whole PR plan), and while it runs the
   # required "merge gate (gui)" is pending: GitHub refused 1.25.0's merge
-  # (run 50250458834, "the base branch policy prohibits the merge"). Every
-  # MERGE_POLL_S (30) seconds, up to MERGE_WAIT_S (2400) in all, with the
-  # workflow's token: the PR (head, base, state, GitHub's merge state) and the
-  # newest check run on the head of each required check of the base branch
-  # (classic branch protection and rulesets, read from the API). It stops at
-  # once when the head or base moved, the PR was closed, or a required check
-  # failed; it waits while GitHub's merge state is blocked or unknown (a run
-  # going on the head whose required job does not exist yet) or a required
-  # check is pending; after a wait it decides again. A merge still refused by
-  # the base branch policy (a check that restarted) is tried again, up to
-  # MERGE_TRIES (5) tries within the same bound.
-  MERGE_WAIT_S=${MERGE_WAIT_S:-2400}; MERGE_POLL_S=${MERGE_POLL_S:-30}; MERGE_TRIES=${MERGE_TRIES:-5}
-  mwaited=0; req_ok=0
+  # (run 50250458834, "the base branch policy prohibits the merge"). With the
+  # workflow's token, a look every MERGE_POLL_S (60) seconds, up to
+  # MERGE_WAIT_S (2400) by the clock (slow API calls count too): the PR (head,
+  # base, state, GitHub's merge state) and the newest check run on the head of
+  # each required check of the base branch (classic branch protection and
+  # rulesets, read from the API). It stops at once when the head or base
+  # moved, the PR was closed, or a required check failed and no run is going
+  # on the head that could replace it. It waits while GitHub's merge state is
+  # blocked or unknown (a run going on the head whose required job does not
+  # exist yet) or a required check is pending. It never merges on an unknown
+  # merge state: the owner's token is an admin's, main's rules do not bind
+  # admins (enforce_admins off), and only gh's own check of a blocked state
+  # refused 1.25.0's merge. Each sleep makes the decision old (undecided=1):
+  # before the merge, and before the tag of a PR merged by hand meanwhile, it
+  # decides again. A merge still refused by the base branch policy (a check
+  # that restarted, a merge state that lagged) is tried again within the same
+  # bound, the n-th retry after n * MERGE_POLL_S (each retry decides again, so
+  # the waits grow: about 8 decisions in 40 min at most).
+  MERGE_WAIT_S=${MERGE_WAIT_S:-2400}; MERGE_POLL_S=${MERGE_POLL_S:-60}
+  req_ok=0; undecided=0; merged_here=0
   # req_read: the base branch's required checks into $T/req, one per line; 1 when not known.
   req_read() {
     local b r rc
@@ -407,27 +418,33 @@ if [ "$MODE" = apply ]; then
       && grep -qx '#read' <<< "$c" || { echo unknown; return; }
     grep -vx '#read' <<< "$c" | head -1
   }
-  # going: the workflow runs still going on the head (for the messages only; a
-  # run's name comes from the PR's workflow file: no control characters, so no
-  # line of it can start a workflow command).
+  # going: the workflow runs still going on the head, "name (event, run id)",
+  # comma-separated ("" none); 1 when not known. A run's name comes from the
+  # PR's workflow file: no control characters, so no line of it can start a
+  # workflow command. Asked for a failed check and for the first and last
+  # message only (GITHUB_TOKEN's 1000 requests an hour are the repository's).
   going() {
     local g
-    g=$(api "repos/$R/actions/runs?head_sha=$SHA&per_page=100" '[.workflow_runs[]? | select(.status != "completed") | "\(.name) (\(.event), run \(.id))" | gsub("[[:cntrl:]]"; " ")] | join(", ")') || return 0
-    [ -z "$g" ] || echo "; runs going on the head: $g"
+    g=$(api "repos/$R/actions/runs?head_sha=$SHA&per_page=100" \
+      '(.workflow_runs | arrays) as $w | ([$w[] | select(.status != "completed") | "\(.name) (\(.event), run \(.id))" | gsub("[[:cntrl:]]"; " ")] | join(", ")), "#read"') \
+      && grep -qx '#read' <<< "$g" || return 1
+    grep -vx '#read' <<< "$g" | head -1
   }
   # wait_merge: returns when GitHub would merge (merged=1: the PR was merged
-  # meanwhile); slept=1 when it waited.
+  # meanwhile); each sleep sets undecided=1. A look reads the PR and one check
+  # run list per required check (4 requests on main).
   wait_merge() {
-    local p pst pmat phead pbase pms n s concl url pend exp unk what
-    slept=0; merged=0
+    local p pst pmat phead pbase pms n s concl url pend exp unk g gq what el look=0
+    merged=0
     while :; do
-      pend=""; exp=""; unk=""; pms=unknown
+      look=$((look + 1)); pend=""; exp=""; unk=""; pms=unknown; g=""; gq=0
       if p=$(api "repos/$R/pulls/$PR" '"\(.state) \(.merged_at // "-") \(.head.sha) \(.base.ref) \(.mergeable_state // "unknown")"') \
          && read -r pst pmat phead pbase pms <<< "$p" && [[ "$phead" =~ ^[0-9a-f]{40}$ ]]; then
         [ "$phead" = "$SHA" ] || fail "the head of PR #$PR moved to ${phead:0:12} while release-finish waited to merge ${SHA:0:12}: not merged, no tag (a push after the OK needs the label re-applied)"
         [ "$pbase" = "$BASE" ] || fail "PR #$PR now goes into '$pbase', not $BASE: not merged, no tag"
         [ "$pmat" = - ] || { merged=1; return 0; }
         [ "$pst" = open ] || fail "PR #$PR was closed while release-finish waited to merge it: no tag"
+        [[ "$pms" =~ ^[a-z_]+$ ]] || pms=unknown
       else pms=unknown; unk="PR #$PR"; fi
       if [ $req_ok = 0 ] && req_read; then
         req_ok=1; say "required checks of $BASE: $(tr '\n' ',' < "$T/req" | sed 's/,$//; s/,/, /g')"
@@ -440,8 +457,14 @@ if [ "$MODE" = apply ]; then
             pending*) pend="$pend, $n (${s#pending })" ;;
             # None yet: GitHub's merge state tells (a context may be a commit status, not read here).
             expected) exp="$exp, $n" ;;
+            # Final, unless GitHub holds the merge and a run is going on the head: a re-run's job of that name
+            # (the label added again after a flaky job) appears only once the jobs it needs ended, and is newer.
             failed*) read -r _ concl url <<< "$s"
-              fail "the required check \"$n\" of ${SHA:0:12} ended $concl ($url): not merged, no tag. Rerun it; when it passes: $AGAIN" ;;
+              if [ "$pms" = blocked ] || [ "$pms" = unknown ]; then
+                [ $gq = 1 ] || { gq=1; g=$(going) || g=""; }
+              fi
+              [ -n "$g" ] || fail "the required check \"$n\" of ${SHA:0:12} ended $concl ($url): not merged, no tag. Rerun it; when it passes: $AGAIN"
+              pend="$pend, $n (ended $concl, $url; a run is going on the head)" ;;
             *) unk="$unk, $n" ;;
           esac
         done < "$T/req"
@@ -451,29 +474,36 @@ if [ "$MODE" = apply ]; then
         [ -z "$unk" ] || echo "::warning::not known (API): $unk; GitHub's merge state of PR #$PR is $pms: merging"
         return 0
       fi
-      what="GitHub's merge state of PR #$PR: $pms${pend:+; pending: ${pend#, }}${exp:+; not reported yet: ${exp#, }}${unk:+; not known: $unk}$(going)"
-      [ "$mwaited" -lt "$MERGE_WAIT_S" ] \
-        || fail "the merge of PR #$PR is still held after ${mwaited}s ($what): not merged, no tag. When the checks pass: $AGAIN"
-      if [ "$slept" = 1 ]; then echo "waiting to merge (${mwaited}s of ${MERGE_WAIT_S}s): $what"
-      else say "waiting to merge (up to ${MERGE_WAIT_S}s): $what"; fi
-      sleep "$MERGE_POLL_S"; mwaited=$((mwaited + MERGE_POLL_S)); slept=1
+      el=$((SECONDS - t0))
+      if [ $look = 1 ] || [ "$el" -ge "$MERGE_WAIT_S" ]; then [ $gq = 1 ] || { gq=1; g=$(going) || g=""; }; fi
+      what="GitHub's merge state of PR #$PR: $pms${pend:+; pending: ${pend#, }}${exp:+; not reported yet: ${exp#, }}${unk:+; not known: $unk}${g:+; runs going on the head: $g}"
+      [ "$el" -lt "$MERGE_WAIT_S" ] \
+        || fail "the merge of PR #$PR is still held after ${el}s ($what): not merged, no tag. When the checks pass: $AGAIN"
+      if [ $look = 1 ]; then say "waiting to merge (up to ${MERGE_WAIT_S}s, a look every ${MERGE_POLL_S}s): $what"
+      else echo "waiting to merge (${el}s of ${MERGE_WAIT_S}s): $what"; fi
+      sleep "$MERGE_POLL_S"; undecided=1
     done
   }
   if [ "$MERGE" = true ]; then
-    tries=0
+    t0=$SECONDS; tries=0
     while :; do
       wait_merge
-      [ "$merged" = 1 ] && { say "PR #$PR was merged meanwhile"; break; }
-      if [ "$slept" = 1 ]; then
-        recheck; say "decided again after ${mwaited}s of waiting: merge $MERGE, tag $TAGIT"
+      [ "$merged" = 1 ] && say "PR #$PR was merged meanwhile (not by this run)"
+      if [ "$undecided" = 1 ]; then
+        recheck "$([ "$merged" = 1 ] && echo tagging || echo merging)"
+        say "decided again after $((SECONDS - t0))s: merge $MERGE, tag $TAGIT"
         [ "$MERGE" = true ] || break
       fi
+      [ "$merged" = 1 ] && break
       tries=$((tries + 1))
-      GH_TOKEN=$RELEASE_TOKEN gh pr merge "$PR" -R "$R" --merge --match-head-commit "$SHA" > "$T/m" 2>&1 && break
+      GH_TOKEN=$RELEASE_TOKEN gh pr merge "$PR" -R "$R" --merge --match-head-commit "$SHA" > "$T/m" 2>&1 && { merged_here=1; break; }
       # Refused by the base branch policy (gh's own check, or the API's): a required check (re)started.
-      if [ "$tries" -lt "$MERGE_TRIES" ] && grep -Eiq 'base branch policy prohibits the merge|required status checks? .*(expected|in progress|pending)' "$T/m"; then
-        say "merge refused (try $tries of $MERGE_TRIES): $(head -1 "$T/m"); again in ${MERGE_POLL_S}s"
-        sleep "$MERGE_POLL_S"; mwaited=$((mwaited + MERGE_POLL_S)); continue
+      if grep -Eiq 'base branch policy prohibits the merge|required status checks? .*(expected|in progress|pending)' "$T/m"; then
+        d=$((MERGE_POLL_S * tries)); el=$((SECONDS - t0))
+        [ $((el + d)) -le "$MERGE_WAIT_S" ] \
+          || fail "the merge of PR #$PR at ${SHA:0:12} is still refused by the base branch policy after ${el}s ($tries tries; $(head -1 "$T/m")): not merged, no tag. When the checks pass: $AGAIN"
+        say "merge refused (try $tries): $(head -1 "$T/m"); again in ${d}s"
+        sleep "$d"; undecided=1; continue
       fi
       fail "merging PR #$PR at ${SHA:0:12} failed$([ "$tries" -gt 1 ] && echo " ($tries tries)"): $(tr '\n' ' ' < "$T/m" | cut -c1-400)"
     done
@@ -507,7 +537,7 @@ if [ "$MODE" = apply ]; then
     [ "$tc" = "$SHA" ] || fail "tag $TAG is on ${tc:0:12}, not ${SHA:0:12}"
     say "tag $TAG is on ${SHA:0:12}: its tag run promotes the candidates and publishes"
   fi
-  comment "$PR" "${AT}release-finish: $([ "$MERGE" = true ] && echo "merged #$PR, ")tag $TAG on ${SHA:0:12}. The tag run (build, windows) promotes and publishes; post-release.yml then checks the tap and updates the page. $RUNURL" || true
+  comment "$PR" "${AT}release-finish: $([ "$merged_here" = 1 ] && echo "merged #$PR, ")tag $TAG on ${SHA:0:12}. The tag run (build, windows) promotes and publishes; post-release.yml then checks the tap and updates the page. $RUNURL" || true
   exit 0
 fi
 echo "usage: release-finish.sh decide|apply" >&2; exit 2

@@ -1340,12 +1340,19 @@ Two workflows take a release from green candidates to a verified release without
 - **The merge waits until GitHub would take it** (1.25.0): the label's `labeled` event also starts a gui-matrix
   pull_request run on the head, and until it ends the required `merge gate (gui)` is pending; GitHub refused the
   merge (run 50250458834, dispatched again by hand). apply now waits before the merge, with GITHUB_TOKEN (`checks:
-  read`), up to 40 min, a look every 30 s, at the PR's head, base, state and merge state and at the newest check run
-  on the head of each required check of main (branch protection and rulesets, from the API). A failed required
-  check, a moved head or base, or a closed PR stops it at once (the comment names the check and the dispatch to run
-  once it passes); after a wait it decides again (a label withdrawn meanwhile stops it); a merge still refused by
-  the base branch policy is tried again, 5 tries in all. gui-matrix keeps running on every `labeled` event: a run
-  skipped for other labels would report `merge gate (gui)` skipped or passed untested, which GitHub counts as
+  read`), up to 40 min by the clock, a look every 60 s (4 requests: the PR and one check run list per required
+  check), at the PR's head, base, state and merge state and at the newest check run on the head of each required
+  check of main (branch protection and rulesets, from the API). It merges only when GitHub's merge state is neither
+  `blocked` nor `unknown` and no required check is pending: main's rules do not bind admins (`enforce_admins` is
+  off), so the server may take the owner's merge while a gate is pending (1.25.0's was refused by gh's own check of
+  a blocked state, which an unknown state passes).
+  A moved head or base, a closed PR, or a failed required check stops it at once (the comment names the check and
+  the dispatch to run once it passes); a failed check waits instead while GitHub holds the merge and a run is going
+  on the head (a re-run's gate job appears only after the jobs it needs). Any wait makes the decision old: it
+  decides again before the merge, and before the tag of a PR merged by hand meanwhile, so a label withdrawn
+  meanwhile stops it. A merge still refused by the base branch policy is tried again within the same 40 min, the
+  n-th retry after n looks' time (each retry decides again). gui-matrix keeps running on every `labeled` event: a
+  run skipped for other labels would report `merge gate (gui)` skipped or passed untested, which GitHub counts as
   passed on the head, and could hide a failed gate.
 - **Promotable, asked the tag run's way** (2026-12-08): a green candidate on the release branch is not enough; decide
   asks the lookups the tag run itself uses. ci.yml and windows.yml: `release-candidate.sh` with `RC_CHECK_ONLY=1
@@ -1450,9 +1457,11 @@ all; with an App token the actor is the bot and every macOS job is refused (kill
 
 **Tests.** `.github/scripts/tests/release_finish_test.sh` (candidates by tree, red/pending/absent/unknown, the
 bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry run, apply with and without the
-token; the wait before the merge: pending then green or failed, held at the bound, a refused merge tried again, the
-head moved, the label withdrawn meanwhile) and `post_release_test.sh` (tap match, wait, mismatch, newer; page edit,
-PR, idempotence, live check, no
+token; the wait before the merge: pending then green or failed, merge state blocked (1.25.0) or unknown, the PR or
+the check runs unreadable, a failed gate with a run going, held at the bound by the clock, a refused merge tried
+again, the head or base moved, the PR closed, the label withdrawn or re-added by someone else meanwhile, merged by
+hand meanwhile with and without the label; gh's merge meets the merge state of its moment) and `post_release_test.sh`
+(tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
 token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
 that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads; the
 relay's step as written in release-label-relay.yml: which dispatch each branch name starts), `release_commit_test.sh`

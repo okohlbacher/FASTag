@@ -23,10 +23,14 @@ name: release-finish
 # labeled), and until it ends the required check "merge gate (gui)" is
 # pending and GitHub refuses the merge (1.25.0: run 50250458834 failed there
 # and was dispatched again by hand). So apply waits before the merge, up to
-# 40 min, until GitHub would take it: it stops at once on a failed required
-# check (the base branch's, read from branch protection and rulesets), a
-# moved head or base, or a closed PR; after a wait it decides again; a merge
-# still refused by the base branch policy is tried again (5 tries in all).
+# 40 min by the clock, until GitHub would take it (never on an unknown merge
+# state: main's rules do not bind the owner's admin token). It stops at once
+# on a moved head or base, a closed PR, or a failed required check (the base
+# branch's, read from branch protection and rulesets) with no run going on
+# the head. Any wait makes the decision old: it decides again before the
+# merge, and before the tag of a PR merged by hand meanwhile (a withdrawn
+# label stops it). A merge still refused by the base branch policy is tried
+# again within the same 40 min, each retry later than the one before.
 #
 # Security: workflow_run runs with this repository's permissions, so no job
 # here ever checks out, builds or runs pull request code: the scripts
@@ -133,7 +137,7 @@ jobs:
       group: release-finish-apply-${{ needs.decide.outputs.version }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
-    # The wait before the merge (40 min at most), two decisions and the tag.
+    # The wait before the merge (40 min by the clock, decisions included), the tag.
     timeout-minutes: 60
     # The secret lives here (or in the repository); the owner may limit this
     # Environment's deployments to main (doc/CI.md).
