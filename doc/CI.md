@@ -961,9 +961,10 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
 
 - **Fetching it.** The commit is fetched from OpenMS/OpenMS itself, by SHA (`git fetch --depth 1 origin
   $OPENMS_REF`). If that fetch is refused, the checkout step fetches develop shallow and deepens it until the commit
-  is there. `OPENMS_PR` is "" for a develop commit; for a pin on an open pull request's head (as 8024a93964 was) it
-  holds the pull request's number and the fallback fetches `refs/pull/$OPENMS_PR/head` instead, so a moved head
-  fails loudly instead of building other code. A local or cluster build does the same (BUILDING.md, "OpenMS at the
+  is there. `OPENMS_PR` is "" for a develop commit; for a pin on an open pull request (as 8024a93964 was and
+  cabcbfec42 is) it holds the pull request's number and the fallback fetches `refs/pull/$OPENMS_PR/head` instead.
+  That ref still holds the pin after the head moves, unless a force-push drops it; then the checkout by SHA fails
+  loudly instead of building other code. A local or cluster build does the same (BUILDING.md, "OpenMS at the
   pinned commit").
 - **Cache and prebuilt installs.** The OpenMS cache key holds `OPENMS_REF`; a new pin builds OpenMS from source
   once per leg (about an hour). Until the new installs are pinned in `.github/env/openms-prebuilt.sha256`, every
