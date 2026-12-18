@@ -21,9 +21,9 @@ version=1.25.0
 asset=FASTag-1.25.0-linux-x64.tar.gz
 sha256=5ab8d25056247691dee1e7390b4254aa452034db3cd271cd622a978fb0d524c7
 # release candidate run 50208164128 (release/1.25.0, 25d89e02), artifact openms-identity-linux-x64-build (OpenMS
-# cabcbfec42, the head of OpenMS/OpenMS#11233); the sha256 is that run's manifest's and the GitHub asset digest.
-# 1.25.0 is the first release that carries #400 (index masses summed per range), for which the pin was suspended from
-# 2026-12-17. main's linux-x64 test job had the same identity on 2026-12-18 (run 50251371818, 517227ca), so the step
-# selects scope all again (1.22.0, on OpenMS efc0382897, had left main at scope scoring since the move to cabcbfec42
-# in 1.23.1).
+# cabcbfec42, from OpenMS/OpenMS#11233, its head on 2026-12-14); the sha256 is that run's manifest's and the GitHub
+# asset digest. 1.25.0 is the first release that carries #400 (index masses summed per range), for which the pin was
+# suspended from #400's merge on 2026-12-18. main's linux-x64 test job had the same identity on 2026-12-18 (run
+# 50251371818, 517227ca), so the step selects scope all again (1.22.0, on OpenMS efc0382897, had left main at scope
+# scoring since the move to cabcbfec42 in 1.23.1).
 openms_identity=b8a3525b24e62edf28900a77bd6282c1ee550b32756704f4f8e210d376293efb

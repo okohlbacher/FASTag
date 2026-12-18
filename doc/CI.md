@@ -1164,9 +1164,9 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
   the tarball's `sha256` (the release candidate manifest's) and `openms_identity`: the OpenMS identity of the job
   that built it (`.github/scripts/openms-identity.sh`; artifact `openms-identity-linux-x64-build` of the candidate
   run). Now: 1.25.0, candidate run 50208164128 (2026-12-18, OpenMS cabcbfec42), the first release that carries
-  #400's output change; before it 1.22.0, run 48121006840, from 2026-12-09 (suspended from 2026-12-17 for #400),
-  1.21.3, run 47773697810, from 2026-12-07, and 1.20.1, run 47499510630, which needed the alkylation off-switch of
-  `tools/baseline_compat.sh` for the 1.21.3 default.
+  #400's output change; before it 1.22.0, run 48121006840, from 2026-12-09 (suspended for #400 from its merge on
+  2026-12-18), 1.21.3, run 47773697810, from 2026-12-07, and 1.20.1, run 47499510630, which needed the alkylation
+  off-switch of `tools/baseline_compat.sh` for the 1.21.3 default.
 - **The step.** "Score baseline (pinned release)", linux-x64 only (`.github/scripts/score-baseline.sh`), downloads
   the tarball, refuses a wrong digest or a `--version` that is not the pinned release, unpacks it and sets
   `FASTAG_SCORE_BASELINE_BIN`. The Test step then requires `score_identity_test` to pass, like the mzPeak and vendor
