@@ -18,7 +18,8 @@
 // before the split existed. Measured on Linux (F2, 2026-12-16), whole runs
 // with the database as read: 8.4-9.0 bytes per text character at the peak
 // (3.39 G characters: 30.3 GB, 28.2 GiB, in one part; 6.79 G: 60.8 GB,
-// 56.6 GiB, in two; 59.2 GB once the prefix-mass checkpoints went).
+// 56.6 GiB, in two; 29.5 GB, 27.5 GiB, and 59.2 GB, 55.1 GiB, once the
+// prefix-mass checkpoints went: 0.25 bytes per character less).
 //
 // A mass over a range of the text is summed from that range's residues
 // alone, so it does not depend on where the range lies: a flank weighs the

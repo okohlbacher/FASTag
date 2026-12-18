@@ -1438,7 +1438,7 @@ results as one index while that index stays within its per-tag search budget
 (only a pathological set of collapse rules exhausts it; then the parts can
 find more occurrences); below that it is one index, as before. Memory grows with
 the database: on Linux a run on the UniProt bacteria database of 2016 (3.38
-billion residues, one part) peaked at 30.3 GB (28.2 GiB), the database read
+billion residues, one part) peaked at 29.5 GB (27.5 GiB), the database read
 included. Give such a database as `-recon_fasta`: the membership filter of
 `-fasta` refuses it (about 4 GB projected). Every mass taken from the database
 (flanks, peptide masses, fragment ladders) is summed from the residues of its

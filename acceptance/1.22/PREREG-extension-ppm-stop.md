@@ -1,9 +1,10 @@
 # PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
 
-Status: **DRAFT r1f, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
+Status: **DRAFT r1g, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
 exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7; r1d: the shared tool's r3d
 changes and a date error in §3; r1e: the shared tool's r3e changes and §3's RAW-count rule against the recorded
-search lists; r1f: the owner's PRIDE rule of 2026-12-16, §3, §11 Q3 and Q8). Not reviewed yet. No
+search lists; r1f: the owner's PRIDE rule of 2026-12-16, §3, §11 Q3 and Q8; r1g, 2026-12-18: the option shipped in
+1.25.0, §1, §4, §8, §11 Q2). Not reviewed yet. No
 held-out file of any kind has been fetched or opened, and no FASTag run of a held-out project exists. Frozen when the
 tag `prereg/extension-ppm-stop-1` names a commit that holds this file, `extension-ppm-stop/` (run.sh, score.py,
 `runs.tsv`, `fixed-exclusions.txt`, `planned.tsv`, `controls.tsv`, `exclusions.tsv`, `exclusions-mirror.tsv`,
@@ -19,7 +20,7 @@ is a row in `data/cli/removed-options.tsv` in the next minor release).
 
 ## 1. The option and the claim
 
-- **Option (new, opt-in, default off; branch `prereg/optins-freeze-ready-ext`, for the next minor release).**
+- **Option (new, opt-in, default off; branch `prereg/optins-freeze-ready-ext`, #376, shipped in 1.25.0).**
   `-extension_ppm_stop`. With `-extension > 0`, on MS2 tagged at a ppm fragment tolerance (Orbitrap and TOF under
   the default per-analyser tolerance, 20 ppm), extension stops at a step where more than one residue mass fits among
   the graph's retained edges, or whose peak has no complementary ion: the rule of `-extension_da_stop`, gated by the
@@ -155,7 +156,7 @@ the RAWs are copied from the mirror in §8 step 8). Every MS2 must be ITMS (`-qc
 
 ## 4. Pipeline (`extension-ppm-stop/run.sh`, `optins-common/run_lib.sh`; frozen)
 
-- **Binary.** The first FASTag linux-x64 release that ships `-extension_ppm_stop` (the next minor release), installed
+- **Binary.** The first FASTag linux-x64 release that ships `-extension_ppm_stop` (1.25.0), installed
   read-only under `/ceph/ibmi/abi/oliver/opt/fastag-<ver>`; every file of the bundle in `FROZEN.sha256`.
 - **Arms** (each run in its own directory; `-threads 16 -no_progress`; `*on` adds `-extension_ppm_stop`):
 
@@ -240,7 +241,7 @@ L=/path/to/the/laptop/checkout          # absolute; the branch to be frozen is c
 G=prereg/optins-freeze-ready-ext        # that branch, pushed
 R=/Users/kohlbach/AI/OpenMS/Tools/FASTag
 P=/scratch/kohlbach/prereg-extension-ppm-stop   # must be the directory controls.tsv names (below)
-V=1.24.0                                # the first release with -extension_ppm_stop (§4, §11 Q2)
+V=1.25.0                                # the first release with -extension_ppm_stop (§4, §11 Q2)
 I=/ceph/ibmi/abi/oliver/opt/fastag-$V
 ```
 
@@ -339,6 +340,8 @@ PXD080235 has 4 RAWs and fails the 6-60 rule, the recorded search lists were bui
 starts from a 6-60 search (S1-S4 and the reserves all have 6-60 RAWs). **r1f (2026-12-16, night):** the owner's PRIDE
 rule (§3 r1f): the six studies and the rule's reserves stay eligible (seen as metadata rows only); Q3 now reads against
 the rule; new Q8 (rows seen while the selection script was written). No tool, threshold, gate or study changed.
+**r1g (2026-12-18):** the option shipped in 1.25.0 (#376), not in 1.24.0 as r1f expected: §1, §4, §8's `V` and §11 Q2
+name that release. No tool, threshold, gate or study changed.
 
 ## 10. Development dry run (2026-12-16, dax, development data only)
 
@@ -382,8 +385,8 @@ byte-identical to the dry run's (14:27-14:31).
 - **Q1. Primary measure: best tag @1 at `-extension 6`, although no extension agrees slightly more often (dev 83.1 vs
   81.6 %)?** The option's purpose is longer correct tags for database search (4 vs 3 residues), not beating
   `-extension 0`. **Recommended: keep P1 as is; e0 vs e6on reported.**
-- **Q2. Binary: the flag is not in a release yet.** **Recommended: ship it opt-in in the next minor release (1.24.0),
-  freeze this draft on that release; PREREG-extension-da-stop may use the same release.**
+- **Q2. Binary: the flag shipped, opt-in, in 1.25.0 (#376, 2026-12-18).** **Recommended: freeze this draft on 1.25.0;
+  PREREG-extension-da-stop may use the same release.**
 - **Q3. Read the candidates' author tables for eligibility before the freeze?** Same as PREREG-extension-da-stop Q1.
   **Recommended: yes, only through `eligibility.py`.** **Since 2026-12-16:** under the owner's PRIDE rule, reading
   author result or search files before the freeze spends the candidates. As in PREREG-extension-da-stop Q1: (a) move
