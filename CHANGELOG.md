@@ -46,13 +46,13 @@
   `-recon_localize`, the neighbouring residues of the mass-shift survey) as the difference of one double running sum
   over the whole concatenated database. That sum's rounding grew with the position: in the UniProt bacteria database
   of 2016 (3.39 billion characters) printed masses moved by up to 0.5 mDa, in its target-decoy version (6.79 billion)
-  by up to 0.7 mDa (about 1 mDa at worst), and the same decoy placement printed another `delta_mass` in the
+  by up to 0.7 mDa (about 1 mDa at worst), and the same decoy placement printed a different `delta_mass` in the
   target-decoy run than in a run on the decoys alone (51 of 104 rows, up to 0.6 mDa). Each mass is now summed
   from the residues of its own window, so it is good to about 1e-11 Da wherever its protein is, and a database split
   into parts (above 4 GiB) still gives the masses of one index, bit for bit. The index no longer keeps prefix-mass
   checkpoints (8 bytes per 32 characters). Measured on Linux against the code before this change (c4215c6b), the
   139-spectrum E. coli fixture at 32 threads with `-extension 3 -recon_min_length 7 -recon_localize`:
-  - target-decoy bacteria (two parts): 3,500 of 11,509 `-recon_out` rows print another `delta_mass`, 3,411 of them
+  - target-decoy bacteria (two parts): 3,500 of 11,509 `-recon_out` rows print a different `delta_mass`, 3,411 of them
     0.0001 Da apart and 89 more (at most 0.0007 Da); no placement, `nterm_match`, `cterm_match` or other column
     changes. 5 of 37 `-delta_out` rows move to the next 0.0005 Da bin. The decoy rows are now byte-identical to the
     decoy-only run, the target rows (as before) to the target-only run. Peak memory 59.2 GB (55.1 GiB) instead of
@@ -106,7 +106,7 @@
   the first word of its FASTA header (the README said "accession line"). `pep_start` (with `-recon_loc_detail`)
   counts the protein's letters only, as `loc_site` does, so a `*` in a FASTA sequence is skipped; a peptide found in
   several proteins, or twice in one, gives one row per occurrence with that occurrence's `protein`, `peptide`
-  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); the output is unchanged.
+  spelling and `pep_start`. Pinned by a new test (`recon_pep_start_cli_test`); it changes no output.
 
 - **Reference labels of PXD020401 and PXD003531.** PXD020401 was blocked with N-ethylmaleimide and then
   carbamidomethylated, so it is not a Carbamidomethyl case; PXD003531 is TiO2 phospho-enriched and C-poor, with
