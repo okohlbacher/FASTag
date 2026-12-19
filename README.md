@@ -85,7 +85,15 @@ with gaps off and is strongly conservative at 0.02 Da, so read it as a score.
 
 **Extension** (`-extension`). A seed is a *minimum* length: each scored seed can
 be walked further along the graph at either end and rescored at its realised
-length, recovering longer tags a fixed seed length alone would miss.
+length, recovering longer tags a fixed seed length alone would miss. On MS2
+tagged at a ppm tolerance the walk stops (since 1.26.0) at a step that more
+than one residue mass fits, or whose peak has no complementary ion. On
+development data the best tag then agreed with the database search more often,
+but most tags stay short: on the PXD003531 gate run (`-extension 2`) 3,357 tags
+reach 7 residues, against 277,601 with `-extension_ppm_greedy` (the extension
+of 1.25.0 and earlier: the closest fit at every step). Lookups that need long
+tags (`-fasta`, `-recon_out`, the shortlist, `-species_out`) find far fewer on
+Orbitrap and TOF data without it.
 
 **Gaps** (`-gaps 1`). A tag can cross one missing peak — two peaks separated by
 a two-residue combined mass, with no peak between them that an ordinary
@@ -379,7 +387,8 @@ FASTag -in run.mzML -out tags.tsv -no_deisotope -gaps 0
 
 # only tags occurring in a protein of interest, plus the spectra carrying them;
 # tag_length + 2 x extension must reach the length the database needs
-# (about 4 for one protein, 7 or 8 for a proteome: use -extension 3 there)
+# (about 4 for one protein, 7 or 8 for a proteome: use -extension 3 there,
+# and on Orbitrap or TOF MS2 -extension_ppm_greedy, see Extension)
 FASTag -in run.mzML -out tags.tsv -fasta in-house.fasta -extension 1 -out_spectra hits.mzML
 
 # mzPeak in, mzPeak out -- any combination of mzML and mzpeak works
@@ -996,7 +1005,8 @@ vendored.
 | `-tag_length <n> ...` | 3 | Seed tag length in residues, or several in one pass over the input, e.g. `-tag_length 3 4 5` (`-tag_lengths` until 1.20). Each length is tagged, scored and capped by `-max_tags` exactly as on its own, and a spectrum's rows are those runs' rows in ascending length. A tag several lengths report (same tag, charge, flanking masses and gapped flag, typically after extension) is kept only from the length that scores it best (lowest E-value; ties go to the shorter length), in every output. Masses are compared at full precision, so two different readings that merely print alike are both kept. The caps apply per length before this, so a spectrum can end up with fewer rows than they allow. `-delta_out` samples the lowest-E-value placed tag across lengths, and the species report pools a spectrum's tags across lengths. Several lengths are not combined with `-entrapment_fasta`. 4 under `-preset db_reduction` |
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 under `-preset db_reduction` |
 | `-extension_da_stop` | off | Advanced, opt-in (a flag since 1.21; `on|off` until 1.20). With `-extension`, for MS2 tagged at a Da fragment tolerance (ion trap, by analyzer): stop extending at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. Without it the extension is that of 1.19.0 and earlier (the closest fit at every step). ppm MS2 are not affected. A default change awaits a preregistered held-out test (#151) |
-| `-extension_ppm_stop` | off | Advanced, opt-in. With `-extension`, for MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF, by analyzer): the stop of `-extension_da_stop` (more than one residue mass fits the step, or its peak has no complementary ion). Without it the extension is that of 1.24 and earlier (the closest fit at every step). MS2 tagged in Da are not affected. A default change awaits a preregistered held-out test (#151 follow-up) |
+| `-extension_ppm_stop` | off | Advanced. No effect since 1.26.0: the stop it switched on in 1.25.0 is the default (see `-extension_ppm_greedy`). Kept so that command lines and INI files of 1.25.0 keep working; given, it prints a warning that it has no effect; with `-extension_ppm_greedy` the run stops with exit code 6 |
+| `-extension_ppm_greedy` | off | Advanced (since 1.26.0). With `-extension`, for MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF, by analyzer): append the closest fit at every step, the extension of 1.25.0 and earlier. Without it (the default since 1.26.0; opt-in `-extension_ppm_stop` in 1.25.0) extension stops at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion: the stop `-extension_da_stop` applies at a Da tolerance. On 8 Orbitrap development runs of PXD000561 (`-extension 6`) the best extended tag agreed with the database search's peptide in 81.6 % of identified spectra with the stop, 65.5 % without it (#151 follow-up), but far fewer tags reach the 7 residues that `-fasta`, `-recon_out`, the shortlist and `-species_out` look up (see Extension). MS2 tagged in Da, and runs without `-extension`, are not affected |
 | `-gaps <n>` | 1 | Allow a tag to cross one missing peak (0 or 1) |
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |
 | `-fragment_tolerance <value>` | 20 | Fragment mass tolerance |

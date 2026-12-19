@@ -279,18 +279,18 @@ FASTag -in PXD000001.mzML -out pxd1.hits.tsv \
 Preset db_reduction: -tag_length 4, -shortlist_min_spectra 1, -shortlist_gapped on, -recon_min_length 6, -recon_missed_cleavages 2; an option given on the command line wins, and one in an INI when its value is not the option's default (an INI value equal to the default counts as not given).
 Recon index: 4499 proteins, 1455924 residues, 11 isobaric rules; min tag length 6 (preset db_reduction)
 Filter: 4499 sequences, 1455924 residues; minimum tag length 7 (derived); 11 isobaric rules
-Census: 6103 MS2 spectra read, 3103 with a reported tag (2397 placed), 973 no_tags -> ...
+Census: 6103 MS2 spectra read, 1555 with a reported tag (1265 placed), 973 no_tags -> ...
 Shortlist protease check: Trypsin fits the tag ends best.
-Shortlist: 476 of 476 proteins with evidence kept, not FDR-controlled -> pxd1.shortlist.tsv
-6103 MS2 spectra, 211060 tags -> 12739 after filtering
-Subsumed tags dropped: 7170
+Shortlist: 325 of 325 proteins with evidence kept, not FDR-controlled -> pxd1.shortlist.tsv
+6103 MS2 spectra, 215550 tags -> 5347 after filtering
+Subsumed tags dropped: 1062
 Tolerance by analyzer: 0 ion-trap MS2 tagged at 0.5 Da, 6103 other MS2 at 20 ppm
   len         tags      matched    by chance enrichment
     ...
-    7        66762         9389         1298       7.2x
-    8        25830         4673           34     135.6x
-    9        14259         2903            1    2241.1x
-   10        13714         2944            0   34736.0x
+    7        29311         4977          570       8.7x
+    8         4683          957            6     153.1x
+    9         1867          366            0    2158.0x
+   10          744          109            0   23706.1x
 ```
 
 `-preset db_reduction` switches on the shortlist recipe (doc/SHORTLIST.md): seed tags of 4
@@ -298,10 +298,13 @@ residues, placed tags from 6, gapped placements counted, and a protein kept from
 spectrum; the `-extension 3` given here replaces the recipe's extension 6, and
 `-shortlist_max_evalue 10` its E-value of 100 (10 was the recipe's value until 1.20, when
 `-shortlist_out` alone switched the recipe on; the numbers here were made with it). Expected: against
-4,499 proteins only tags of 7 residues or more are matched; 12,739 tag rows from 3,103
-spectra pass, 2,397 spectra are placed on a peptide (`pxd1.recon.tsv`, 43,321 placements),
-and the shortlist keeps all 476 proteins with tag evidence. The run took 1.5 s and 394 MB on
-the same machine. The shortlist is a search-space reduction, not protein identification
+4,499 proteins only tags of 7 residues or more are matched; 5,347 tag rows from 1,555
+spectra pass, 1,265 spectra are placed on a peptide (`pxd1.recon.tsv`, 13,032 placements),
+and the shortlist keeps all 325 proteins with tag evidence. At 20 ppm the extension stops
+where more than one residue mass fits or the peak has no complementary ion (the default since
+1.26.0), so few tags reach 7 residues. With `-extension_ppm_greedy`, the extension of 1.25.0
+and earlier, the same run gives 12,739 tag rows from 3,103 spectra, 2,397 placed spectra
+(43,321 placements) and 476 proteins; it took 1.5 s and 394 MB on the same machine with 1.25.0. The shortlist is a search-space reduction, not protein identification
 (README, Protein shortlist and search hand-off).
 
 ## Desktop app
