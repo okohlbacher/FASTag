@@ -11,6 +11,7 @@
     windows_desktop_smoke.ps1 -Phase launch    -Out <dir>
     windows_desktop_smoke.ps1 -Phase close     -Out <dir>
     windows_desktop_smoke.ps1 -Phase cli       -Out <dir>
+    windows_desktop_smoke.ps1 -Phase raw       -Out <dir> -Raw <file.raw> [-HideMachineDotnet]
     windows_desktop_smoke.ps1 -Phase uninstall -Out <dir>
 
   screen     sets the primary display to -Screen (a mode its adapter lists;
@@ -32,6 +33,20 @@
              app and its WebView2 processes to end.
   cli        one tagging run of the bundled CLI on the bundled example, as
              typed in a terminal (no environment set).
+  raw        a Thermo .raw on a machine without .NET, as typed in a
+             terminal (no DOTNET_ROOT, DOTNET_ROOT_X64 or DOTNET_ROOT_ARM64):
+             first the CLI as installed, which must read it through the
+             install's own runtime (resources\fastag\bin\dotnet: exit 0,
+             "Thermo .raw input: N scans indexed"); then with that runtime
+             moved aside for the run (and back), which must refuse it: exit 6
+             (ILLEGAL_PARAMETERS), "this build cannot read Thermo .raw files:
+             no .NET 8 (or newer) runtime was found (looked in ...)", no
+             output written. The machine's .NET runtimes (the default and the
+             registered install locations, dotnet on PATH, the per-user
+             folders) are listed first; with one there, the second run is
+             skipped (it would read the .raw). -HideMachineDotnet (CI only,
+             needs an elevated shell) moves them aside for the phase and back,
+             and then fails if one is still visible.
   uninstall  <install>\uninstall.exe /S (windows_install_lib.ps1: no file,
              folder, Apps entry or shortcut may stay), then lists what stays
              by design (app data, the install-location key) and anything else
@@ -40,23 +55,25 @@
   Each phase writes <Out>\<phase>.json and adds lines to the job summary
   ($env:GITHUB_STEP_SUMMARY) when there is one. Exits 1 on the first failure.
 
-  Shells: the phases install, inspect, launch, close, cli and uninstall run
-  in Windows PowerShell 5.1, which every Windows 10 and 11 PC has
+  Shells: the phases install, inspect, launch, close, cli, raw and uninstall
+  run in Windows PowerShell 5.1, which every Windows 10 and 11 PC has
   (windows-installer-smoke.yml runs them all in it on its two 1024x768
-  legs). PowerShell 7 runs screen, install, inspect, cli and uninstall (the
-  1920x1080 leg); launch and close are tested in 5.1 only (they use UI
+  legs). PowerShell 7 runs screen, install, inspect, cli, raw and uninstall
+  (the 1920x1080 leg); launch and close are tested in 5.1 only (they use UI
   Automation from the .NET Framework). By hand on a stock PC, which allows no
   scripts by default, from the repository folder:
     Unblock-File tools\*.ps1     (if the files came as a download)
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\windows_desktop_smoke.ps1 -Phase install -Out $env:TEMP\smoke -Installer <setup.exe>
-  and the same for inspect, launch, close, cli and uninstall.
+  and the same for inspect, launch, close, cli, raw (with -Raw) and uninstall.
 #>
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('screen', 'install', 'inspect', 'launch', 'close', 'cli', 'uninstall')][string]$Phase,
+  [Parameter(Mandatory = $true)][ValidateSet('screen', 'install', 'inspect', 'launch', 'close', 'cli', 'raw', 'uninstall')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Out,
   [string]$Installer = '',
   [string]$Version = '',
   [string]$Screen = '',
+  [string]$Raw = '',
+  [switch]$HideMachineDotnet,
   [int]$WindowSeconds = 120,
   [int]$ReadySeconds = 120
 )
@@ -112,8 +129,8 @@ function Show-Procs([string]$Dir) {
 }
 # The CLI as typed in a terminal: no OPENMS_DATA_PATH, no app environment;
 # on ARM64 the x64 CLI needs MIMALLOC_DISABLE_REDIRECT=1 (README), as a user
-# there sets once with setx.
-function Invoke-UserCli([string]$exe, [string[]]$argv, [string]$cwd, [int]$seconds = 600) {
+# there sets once with setx. @p unset: more variables the run must not see.
+function Invoke-UserCli([string]$exe, [string[]]$argv, [string]$cwd, [int]$seconds = 600, [string[]]$unset = @()) {
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = $exe
   $psi.Arguments = ($argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
@@ -121,7 +138,7 @@ function Invoke-UserCli([string]$exe, [string[]]$argv, [string]$cwd, [int]$secon
   $psi.RedirectStandardOutput = $true
   $psi.RedirectStandardError = $true
   $psi.WorkingDirectory = $cwd
-  foreach ($v in @('OPENMS_DATA_PATH', 'FASTAG_TAXONOMY_DIR', 'FASTAG_TAXDB_CACHE', 'DOTNET_ROOT')) { $psi.EnvironmentVariables.Remove($v) }
+  foreach ($v in @('OPENMS_DATA_PATH', 'FASTAG_TAXONOMY_DIR', 'FASTAG_TAXDB_CACHE', 'DOTNET_ROOT') + $unset) { $psi.EnvironmentVariables.Remove($v) }
   if (Test-Arm64) { $psi.EnvironmentVariables['MIMALLOC_DISABLE_REDIRECT'] = '1' }
   $t = [Diagnostics.Stopwatch]::StartNew()
   $proc = [System.Diagnostics.Process]::Start($psi)
@@ -131,6 +148,49 @@ function Invoke-UserCli([string]$exe, [string[]]$argv, [string]$cwd, [int]$secon
   return [pscustomobject]@{ code = $proc.ExitCode; out = $so.Result; err = $se.Result; seconds = [math]::Round($t.Elapsed.TotalSeconds, 1) }
 }
 function Test-Arm64 { return (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -eq 12 }
+
+# The machine's .NET runtimes, where the .NET host looks for one when no
+# DOTNET_ROOT is set (the default and the registered install locations) and
+# where installs put one (dotnet on PATH, the per-user folders): each folder
+# with a hostfxr or a Microsoft.NETCore.App, shortest first.
+function Get-MachineDotnet {
+  $dirs = @("$env:ProgramFiles\dotnet", "${env:ProgramFiles(x86)}\dotnet", "$env:LOCALAPPDATA\Microsoft\dotnet", "$env:USERPROFILE\.dotnet")
+  foreach ($view in @('HKLM:\SOFTWARE\dotnet\Setup\InstalledVersions', 'HKLM:\SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions')) {
+    foreach ($k in @(Get-ChildItem $view -ErrorAction SilentlyContinue)) {
+      $loc = (Get-ItemProperty $k.PSPath -ErrorAction SilentlyContinue).InstallLocation
+      if ($loc) { $dirs += $loc }
+    }
+  }
+  foreach ($c in @(Get-Command dotnet.exe -All -CommandType Application -ErrorAction SilentlyContinue)) { $dirs += (Split-Path -Parent $c.Source) }
+  $found = @()
+  foreach ($d in $dirs) {
+    if (-not $d) { continue }
+    $d = $d.TrimEnd('\')
+    if ($found -contains $d) { continue }
+    if ((Test-Path -LiteralPath (Join-Path $d 'host\fxr')) -or (Test-Path -LiteralPath (Join-Path $d 'shared\Microsoft.NETCore.App'))) { $found += $d }
+  }
+  return , @($found | Sort-Object Length)
+}
+# Renames @p Dir to <Dir>.hidden-by-smoke (retried: a scanner may hold a
+# file for a moment); Restore-Aside renames it back.
+function Move-Aside([string]$Dir) {
+  $name = (Split-Path -Leaf $Dir) + '.hidden-by-smoke'
+  for ($i = 1; ; $i++) {
+    try { Rename-Item -LiteralPath $Dir -NewName $name; break }
+    catch {
+      if ($i -ge 5) { Show-Procs $Dir; throw "cannot move $Dir aside: $($_.Exception.Message)" }
+      Start-Sleep -Seconds 2
+    }
+  }
+  Write-Host "moved aside: $Dir -> $name"
+  return [pscustomobject]@{ from = $Dir; to = (Join-Path (Split-Path -Parent $Dir) $name) }
+}
+function Restore-Aside($m) {
+  if ((Test-Path -LiteralPath $m.to) -and -not (Test-Path -LiteralPath $m.from)) {
+    Rename-Item -LiteralPath $m.to -NewName (Split-Path -Leaf $m.from)
+    Write-Host "moved back: $($m.from)"
+  }
+}
 
 # Screenshots: the whole desktop (what a user sees) and the window alone
 # (PrintWindow, also when covered). Only the user32 calls are compiled (no
@@ -536,6 +596,66 @@ public static class FastagDisplay {
     Save-Record 'cli' ([ordered]@{ exit = $r.code; seconds = $r.seconds; rows = $rows; log = (($r.out + $r.err) -split "`n" | Select-Object -Last 15) })
     Summary ("- bundled CLI, one tagging run on the bundled example (no environment set): exit {0} in {1} s, {2} tag rows" -f $r.code, $r.seconds, $rows)
     if ($r.code -ne 0 -or $rows -le 0) { Write-Host ($r.out + $r.err); Fail ("the tagging run failed: exit 0x{0:X8}, {1} rows" -f $r.code, $rows) }
+  }
+
+  'raw' {
+    $s = Get-State
+    if (-not $Raw -or -not (Test-Path -LiteralPath $Raw)) { Fail "-Raw $Raw is not a file" }
+    $cli = Join-Path $s.dir 'resources\fastag\bin\FASTag.exe'
+    $bundled = Join-Path $s.dir 'resources\fastag\bin\dotnet'
+    if (-not (Test-Path -LiteralPath (Join-Path $bundled 'host\fxr'))) { Fail "the install carries no .NET runtime ($bundled\host\fxr)" }
+    $work = Join-Path $Out 'raw'
+    New-Item -ItemType Directory -Force $work | Out-Null
+    $in = Join-Path $work (Split-Path -Leaf $Raw)
+    Copy-Item -LiteralPath $Raw $in -Force
+    # As typed in a terminal on a machine without .NET: no DOTNET_ROOT of any
+    # architecture (Invoke-UserCli drops DOTNET_ROOT itself).
+    $noRoots = @('DOTNET_ROOT_X64', 'DOTNET_ROOT_ARM64', 'DOTNET_ROOT(x86)')
+    $rec = [ordered]@{ raw = (Split-Path -Leaf $Raw); bytes = (Get-Item -LiteralPath $Raw).Length }
+    $bad = @()
+    $moved = @()
+    try {
+      if ($HideMachineDotnet) {
+        foreach ($d in (Get-MachineDotnet)) { if (Test-Path -LiteralPath $d) { $moved += Move-Aside $d } }
+      }
+      $rec.movedAside = @($moved | ForEach-Object { $_.from })
+      $left = Get-MachineDotnet
+      $rec.machineDotnet = $left
+      Summary ("- Thermo .raw ``{0}``; the machine's .NET: {1}{2}" -f $rec.raw, $(if ($left.Count) { $left -join ', ' } else { 'none' }), $(if ($moved.Count) { " (moved aside for this phase: $($rec.movedAside -join ', '))" } else { '' }))
+      if ($left.Count -and $HideMachineDotnet) { $bad += "a .NET runtime is still there: $($left -join ', ')" }
+      if (-not $bad.Count) {
+        # As installed: the install's own runtime must serve.
+        $tsv = Join-Path $work 'as-installed.tsv'
+        $a = Invoke-UserCli $cli @('-in', $in, '-out', $tsv, '-threads', '2') $work 600 $noRoots
+        $log = $a.out + $a.err
+        $log | Set-Content -Encoding utf8 (Join-Path $work 'as-installed.log')
+        $m = [regex]::Match($log, 'Thermo \.raw input: ([1-9][0-9]*) scans indexed')
+        $rec.asInstalled = [ordered]@{ exit = $a.code; seconds = $a.seconds; scans = $(if ($m.Success) { [int]$m.Groups[1].Value } else { 0 }); log = @($log -split "`r?`n" | Select-Object -Last 15) }
+        Summary ("- the .raw as installed (the install's runtime, bin\dotnet): exit {0} in {1} s, {2} scans indexed" -f $a.code, $a.seconds, $rec.asInstalled.scans)
+        if ($a.code -ne 0 -or -not $m.Success) { Write-Host $log; $bad += ("the installed CLI did not read the .raw: exit 0x{0:X8}, {1} scans indexed" -f $a.code, $rec.asInstalled.scans) }
+        if ($left.Count) {
+          Write-Host "::warning::this machine has .NET ($($left -join ', ')): the run without the install's runtime is skipped (it would read the .raw)"
+          $rec.withoutRuntime = 'skipped: the machine has .NET'
+        } else {
+          # Without the install's runtime too: no .NET anywhere, a refusal.
+          $tsv = Join-Path $work 'without-runtime.tsv'
+          $mb = Move-Aside $bundled
+          try { $b = Invoke-UserCli $cli @('-in', $in, '-out', $tsv, '-threads', '2') $work 120 $noRoots }
+          finally { Restore-Aside $mb }
+          $log = $b.out + $b.err
+          $log | Set-Content -Encoding utf8 (Join-Path $work 'without-runtime.log')
+          $why = @($log -split "`r?`n" | Where-Object { $_ -match 'this build cannot read Thermo \.raw files: no \.NET 8 \(or newer\) runtime was found \(looked in ' }) | Select-Object -First 1
+          $rec.withoutRuntime = [ordered]@{ exit = $b.code; seconds = $b.seconds; output = (Test-Path -LiteralPath $tsv); message = "$why"; log = @($log -split "`r?`n" | Select-Object -Last 15) }
+          Summary ("- the .raw without the install's runtime (bin\dotnet moved aside): exit {0}, output written: {1}; ``{2}``" -f $b.code, $rec.withoutRuntime.output, $(if ($why) { $why.Trim() } else { '(no refusal)' }))
+          if ($b.code -ne 6 -or -not $why -or $rec.withoutRuntime.output) { Write-Host $log; $bad += ("without a .NET runtime the CLI must refuse the .raw (exit 6, 'no .NET 8 (or newer) runtime was found', no output): exit 0x{0:X8}, output {1}" -f $b.code, $rec.withoutRuntime.output) }
+        }
+      }
+    } finally {
+      [array]::Reverse($moved)
+      foreach ($x in $moved) { Restore-Aside $x }
+    }
+    Save-Record 'raw' $rec
+    if ($bad.Count) { foreach ($x in $bad) { Write-Host "::error::$x" }; exit 1 }
   }
 
   'uninstall' {
