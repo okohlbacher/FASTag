@@ -414,7 +414,10 @@ finished with nothing to fall back for, and the loop ends there.
     a pristine copy in `pristine/` that the job-completed hook restores.
 
   The jobs fetch the rest themselves:
-  - micromamba and the conda environment (`.github/env/openms.yml`);
+  - micromamba, the release pinned as `MICROMAMBA_VERSION` in ci.yml and
+    windows.yml (owner 2026-12-19; every setup-micromamba step installs it,
+    checked by `.github/scripts/tests/micromamba_pin_test.sh` in job
+    `OpenMS pins`), and the conda environment (`.github/env/openms.yml`);
   - .NET (Microsoft's SDK/runtime archive into `RUNNER_TEMP`, the version in
     ci.yml and windows.yml, the archive's SHA-512 in `.github/env/dotnet.sha512`:
     `.github/scripts/dotnet-fetch.sh`; job `OpenMS pins` checks that every
@@ -683,7 +686,7 @@ the steps redirected into the run's `tmp/`. Steps and their results
    listener PATH, the shims, its hooks equal to the tree's, its `.env`
    (HOME, hooks, its own STUDIO_PYTHON 3.12) and its LaunchAgent;
 2. **conda env**: setup-micromamba's create from `.github/env/openms.yml`
-   with the leg's compilers;
+   with the leg's compilers and ci.yml's pinned micromamba;
 3. **OpenMS**: the cache key, a restore from the preflight's cache, the pin
    check, the pinned prebuilt (by its public download URL; `gh api` needs a
    token), else the source build with `build-openms.sh` and the

@@ -187,6 +187,14 @@ env:
   # carries the same versions.
   DOTNET_SDK_VERSION: "8.0.428"
   DOTNET_RUNTIME_VERSION: "8.0.34"
+  # micromamba itself (owner 2026-12-19): the release of
+  # mamba-org/micromamba-releases that every setup-micromamba step installs
+  # (its micromamba-version), not whatever is latest on the day. 2.10.0-0 is
+  # what every job got before the pin (`micromamba info` in the step's log).
+  # The Studio preflight takes it from the step. windows.yml carries the same
+  # value (lockstep; .github/scripts/tests/micromamba_pin_test.sh in job
+  # OpenMS pins checks both files and every step).
+  MICROMAMBA_VERSION: "2.10.0-0"
   # A Thermo .raw from OpenMS's own test data at OPENMS_REF (2 MB, small
   # molecules: it has MS2 but no peptide tags). It proves a bundle's
   # Thermo reader starts its .NET runtime and reads scans.
@@ -605,6 +613,7 @@ jobs:
       - name: Install the toolchain and dependencies
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
         with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
           environment-file: .github/env/openms.yml
           create-args: ${{ matrix.compilers }} ${{ matrix.extra }}
           init-shell: bash
@@ -2641,6 +2650,7 @@ jobs:
       - name: Install the toolchain and dependencies (the build job's list, no solve)
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
         with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
           environment-file: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
           environment-name: fastag
           init-shell: bash
@@ -3020,6 +3030,8 @@ jobs:
           bash .github/scripts/tests/openms_pins_test.sh
           # And every .NET archive the workflows install has its SHA-512.
           bash .github/scripts/dotnet-fetch.sh --check
+          # And every setup-micromamba step installs the pinned micromamba.
+          bash .github/scripts/tests/micromamba_pin_test.sh
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             python3 .github/scripts/openms-pins.py --warn
             exit 0
