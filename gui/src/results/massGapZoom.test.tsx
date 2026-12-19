@@ -393,6 +393,23 @@ describe('zoom', () => {
     expect(footnote()).not.toMatch(/zoomed/)
   })
 
+  it('the zoom ends where the button comes up, though React has not drawn the last moves yet', async () => {
+    // React renders a pointermove's update later, in a task of its own; a
+    // fast release can come first (WebKit on Linux, ui.yml 50156650309: a
+    // drag to +40 Da zoomed to +4.9 Da, the brush of four moves before).
+    // One act() holds the renders back until the button is up.
+    const { container } = render(<MassGapChart bins={dave()} window={0.02} source="S4_93.delta.tsv" />)
+    const svg = sizeSvg(container)
+    await act(async () => void fireEvent.pointerDown(svg, { button: 0, clientX: xAt(-30), clientY: 100, pointerId: 1 }))
+    await act(async () => {
+      fireEvent.pointerMove(svg, { clientX: xAt(5), clientY: 100, pointerId: 1 })
+      fireEvent.pointerMove(svg, { clientX: xAt(20), clientY: 100, pointerId: 1 })
+      fireEvent.pointerUp(svg, { clientX: xAt(40), clientY: 100, pointerId: 1 })
+    })
+    expect(container.querySelector('.mg-brush')).toBeNull()
+    expect(footnote()).toMatch(/shown −30 to \+40 Da \(zoomed\);/)
+  })
+
   it('works without a mouse: + and − on the plot, Shift with the arrows pans, 0 resets; the buttons do the same', async () => {
     render(<MassGapChart bins={dave()} window={0.02} source="S4_93.delta.tsv" />)
     const plot = screen.getByRole('group', { name: /^Mass-gap chart:/ })

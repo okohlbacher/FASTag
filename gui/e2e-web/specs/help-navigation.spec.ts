@@ -151,15 +151,25 @@ test('keyboard users can reach every search result and open the last one', async
   await expect(buttons).toHaveCount(20)
   // macOS WebKit follows Safari's default: Option+Tab includes buttons.
   const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  // The browser scrolls a focused result into view, but WebKit on Linux can
+  // do it after the key press has returned: read once right after the focus
+  // moved, the list had not scrolled yet (ui.yml 50208123669 attempt 1,
+  // result 4: the trace keeps the list's scrollTop at 88 after the Tab; the
+  // failure screenshot, taken later, shows result 4 in view). Poll.
   for (let i = 0; i < await buttons.count(); i++) {
     await page.keyboard.press(nextControl)
     await expect(buttons.nth(i)).toBeFocused()
-    const visible = await buttons.nth(i).evaluate((button) => {
-      const row = button.getBoundingClientRect()
-      const list = button.closest('ul')!.getBoundingClientRect()
-      return row.top >= list.top - 1 && row.bottom <= list.bottom + 1 && row.top >= 0 && row.bottom <= innerHeight
-    })
-    expect(visible, `search result ${i + 1} scrolls into view`).toBe(true)
+    await expect
+      .poll(
+        () =>
+          buttons.nth(i).evaluate((button) => {
+            const row = button.getBoundingClientRect()
+            const list = button.closest('ul')!.getBoundingClientRect()
+            return row.top >= list.top - 1 && row.bottom <= list.bottom + 1 && row.top >= 0 && row.bottom <= innerHeight
+          }),
+        { message: `search result ${i + 1} scrolls into view` }
+      )
+      .toBe(true)
   }
   await page.keyboard.press('Enter')
   await expect(search).toHaveValue('')
