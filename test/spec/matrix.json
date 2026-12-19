@@ -4725,7 +4725,7 @@
   },
   {
    "id": "CLI-E-19",
-   "title": "A reader copy opens the file its original opened, or fails: an IndexedMzMLReader or MgfReader copy made after the input was appended to (every platform) or another file was renamed onto it (POSIX) throws InputChanged (exit 2) naming the change; the original still reads its spectra, a copy of the unchanged file the same ones; the identity (device, inode, size, modification time) of a regular file only",
+   "title": "A reader copy opens the file its original opened, or fails: an IndexedMzMLReader or MgfReader copy made after the input was appended to (every platform) or another file was renamed onto it (POSIX) throws InputChanged (exit 2) naming the change; a copy made before any change reads one spectrum with the original's peaks (every platform), and after the rename (POSIX) the original still reads it (after the append only the copy's refusal is checked); the identity (device, inode, size, modification time) of a regular file only",
    "tests": [
     "ctest:input_identity_test"
    ]

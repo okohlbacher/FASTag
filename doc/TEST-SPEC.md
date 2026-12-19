@@ -157,8 +157,13 @@ hand).
 | CLI-IN-20 | Digest models input (-digest_models; -digest_calibration until 1.20) |
 | CLI-IN-21 | Species call parameters (-species_call_params) |
 
-An input that changes while a run reads it fails the run: CLI-E-16 to
-CLI-E-20 (4.5).
+A spectra input (`-in`) that is a regular file (mzML, MGF, their `.gz`,
+mzPeak, Thermo .raw, Bruker .d.zip) and changes while a run reads it, by
+another file renamed onto it or a write to it, fails the run: CLI-E-16 to
+CLI-E-20 (4.5, which says which of these formats are tested). A Bruker .d
+folder is not checked: a change to it during the run does not fail the run.
+Neither does a change to any other input (FASTA, identifications, taxonomy,
+models, parameter files), which nothing checks.
 
 ### 4.3 Outputs and their contracts
 
@@ -278,7 +283,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-16 | An input replaced during the run (POSIX: another file renamed onto it after the run opened it, before each thread's reader opens it again; hook `FASTAG_TEST_RENAME_ONTO_INPUT`), for mzML, MGF, .mzML.gz while its index pass runs and after it (`FASTAG_GZ_OVERLAP=0`), .mgf.gz, and mzML with -out_spectra: exit 2, "Input '…' changed while FASTag was reading it: another file has taken its name." once, ending "No output was written."; the earlier -out keeps its bytes, nothing is left behind, and the same run without the hook exits 0. In each case the run's last check (`TOPPFASTag::main_`) reports the change: a reader copy or a gzip cursor may refuse the other file first (CLI-E-19, CLI-E-20), OpenMS's copies (-out_spectra) open the path unchecked, and the live .mzML.gz read does not refuse it |
 | CLI-E-17 | The rename inside a reader's first open, between the open and its reads by the path (POSIX, hook `FASTAG_TEST_RENAME_ONTO_INPUT_IN_OPEN`), mzML and MGF: the reader refuses the open (InputChanged) instead of pairing the other file's index or blocks with the first file's handle, and the open without the hook succeeds; a run with the hook fails as in CLI-E-16 |
 | CLI-E-18 | An mzML input replaced during a run with -out /dev/stdout and -out_spectra (POSIX, hook `FASTAG_TEST_RENAME_ONTO_INPUT`; the other file a byte-identical copy, so OpenMS's copies read on): exit 2 after more than 100 rows reached stdout; the message ends "No output file was written; do not use what was written to '/dev/stdout'." and does not say "No output was written."; no file is left, the -out_spectra included |
-| CLI-E-19 | A reader copy opens the file its original opened, or fails: an IndexedMzMLReader or MgfReader copy made after the input was appended to (every platform) or another file was renamed onto it (POSIX) throws InputChanged (a FileNotReadable: exit 2) naming the change ("its size changed from …", "another file has taken its name"); the original still reads its spectra, and a copy of the unchanged file reads the same ones. The identity compared is the device and inode, the size and the modification time of a regular file; a folder, a missing file and an empty path have none |
+| CLI-E-19 | A reader copy opens the file its original opened, or fails: an IndexedMzMLReader or MgfReader copy made after the input was appended to (every platform) or another file was renamed onto it (POSIX) throws InputChanged (a FileNotReadable: exit 2) naming the change ("its size changed from …", "another file has taken its name"). A copy made before any change reads one spectrum (from the middle of the file) with the original's peaks (every platform); after the rename (POSIX) the original still reads that spectrum with the same peaks. After the append only the copy's refusal is checked. The identity compared is the device and inode, the size and the modification time of a regular file; a folder, a missing file and an empty path have none |
 | CLI-E-20 | A gzip cursor whose index's file was replaced by a file of the same size, or only got a new modification time, fails ("changed after it was indexed") instead of decompressing it (every platform) |
 
 CLI-E-16 to CLI-E-20 (1.26, #414, `src/FileIdentity.h`): the readers pin the
@@ -295,7 +300,11 @@ FASTag's readers hold the input without `FILE_SHARE_DELETE`
 (`src/ReplaceFile.h`); no test checks that refusal. So the CLI test skips (77)
 on Windows, and `input_identity_test` runs there without its POSIX cases,
 which leaves the rest of CLI-E-19 and CLI-E-20; windows.yml requires it to
-pass. mzPeak, Bruker .d and Thermo .raw input are not tested.
+pass. An mzPeak archive, a Thermo .raw and a Bruker .d.zip are checked only
+by the run's last check (their readers do not compare their opens), and no
+test changes one during a run. A Bruker .d folder is not checked at all: only
+a regular file has an identity, so a .d changed during the run does not fail
+it. No input other than `-in` is checked.
 
 ### 4.6 Cross-cutting properties
 
@@ -1057,8 +1066,10 @@ and "not counted for this run" for a run without one.
   'visibility-*.json'] --md coverage.md --json coverage.json`. For every ID
   it gives covered, manual or uncovered and, with results, pass, fail, xfail
   or not run. It also lists the CLI options no test sets. `--check` (ctest
-  `spec_coverage_test`) fails on a broken reference, an ID in only one of the
-  document and the matrix, or a stale `matrix.json`.
+  `spec_coverage_test`) fails on a broken reference, an item of the matrix
+  without a table row in this document (an ID named only in prose does not
+  count), an ID this document names that the matrix lacks, or a stale
+  `matrix.json`.
 
 ## 9. Known defects, open gaps, follow-ups
 
