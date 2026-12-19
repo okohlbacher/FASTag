@@ -1014,7 +1014,46 @@ namespace FASTag
     }
   }
 
-  MzPeakRandomAccess::MzPeakRandomAccess(const std::string& path, int threads)
+  namespace
+  {
+    /// Reads the metadata of the first @p n spectra of @p reader in file order, on this thread: the process meets
+    /// their parameter names in that order. A read that fails ends it; the call that needs that spectrum reports it.
+    void metadataInFileOrder(OnDiscMzPeakExperiment& reader, std::size_t n)
+    {
+      for (std::size_t i = 0; i < n; ++i)
+      {
+        try
+        {
+          static_cast<void>(reader.getSpectrumMetadata(i));
+        }
+        catch (...)
+        {
+          return;
+        }
+      }
+    }
+  }
+
+  std::shared_ptr<void> meetMzPeakNamesInFileOrder(const std::string& path)
+  {
+    // As MzPeakRandomAccess opens an archive: the chromatograms first (every read meets their names before the
+    // spectra's), then the spectra.
+    auto held = std::make_shared<OnDiscMzPeakExperiment>();
+    try
+    {
+      countOpen();
+      held->openFile(path, PeakFileOptions());
+      static_cast<void>(held->getNrChromatograms());
+    }
+    catch (...)
+    {
+      return nullptr;
+    }
+    metadataInFileOrder(*held, held->getNrSpectra());
+    return held;
+  }
+
+  MzPeakRandomAccess::MzPeakRandomAccess(const std::string& path, int threads, bool all_names)
     : path_(path), threads_(std::max(1, threads)), id_(++g_random_access_ids),
       base_(std::make_unique<OnDiscMzPeakExperiment>())
   {
@@ -1046,19 +1085,9 @@ namespace FASTag
     // MS1 lack ahead of one they share (mzpeak-convert, Thermo trailer extras) then wrote its spectra's parameters in
     // another order by index than streamed. So the metadata of the first spectra is read here first, on this thread,
     // in file order: 64, the first decode chunk of a stream with up to 8 decoding threads. A read that fails is left
-    // to the call that needs the spectrum, which reports it as before.
-    const std::size_t lead = std::min<std::size_t>(size(), 64);
-    for (std::size_t i = 0; i < lead; ++i)
-    {
-      try
-      {
-        static_cast<void>(reader_().getSpectrumMetadata(i));
-      }
-      catch (...)
-      {
-        break;
-      }
-    }
+    // to the call that needs the spectrum, which reports it as before. A name first met after them is met by whichever
+    // parallel read meets it first, so with @p all_names (-out_spectra .mzML) every spectrum's metadata is read here.
+    metadataInFileOrder(reader_(), all_names ? size() : std::min<std::size_t>(size(), 64));
   }
 
   MzPeakRandomAccess::~MzPeakRandomAccess() = default;
@@ -1253,6 +1282,11 @@ namespace FASTag
         got[k] = MSSpectrum();
       }
     }
+  }
+#else
+  std::shared_ptr<void> meetMzPeakNamesInFileOrder(const std::string& /*path*/)
+  {
+    return nullptr;  // (no OnDiscMzPeakExperiment: the names are met as the reads meet them)
   }
 #endif
 }

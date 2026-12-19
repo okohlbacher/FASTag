@@ -2877,6 +2877,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // not read ahead, and by index changed the peak by -192 to +42 MiB and took
   // up to 9.3 % longer. FASTAG_MZPEAK_PATH=stream|random forces a path.
   constexpr int MZPEAK_READ_AHEAD_ABOVE = 8;  // tagging threads; above: the stream reads ahead, the default by index
+  // -out_spectra .mzML writes a spectrum's parameters in the order in which the process first met their names
+  // (OpenMS's MetaInfoRegistry numbers a name when it first meets it). Both paths meet them on several threads at
+  // once (the stream's decoding threads and its metadata pass, the reads by index), so a name that comes later in
+  // the archive could be met first and the order changed from run to run: an archive whose MS2 carry a parameter
+  // only some of them have, first met after the first 64 spectra, came out in either order by index at 16 threads
+  // and streamed at 4 and 16. By index, the reads that skip spectra (the probe's MS2, the screen's draw) could also
+  // meet the names of an MS2 past the first 64 spectra before those of an MS1 ahead of it, in every run and at
+  // -threads 1 too. With -out_spectra .mzML every spectrum's metadata is therefore read once, in file order, on this
+  // thread before any other read (meetMzPeakNamesInFileOrder()), so the order is the file's at every thread count.
+  // Only there: no other output depends on it, and the read costs time on one thread, 0.46 s at 64 threads (by index,
+  // 5.94 -> 6.40 s) and 0.36 s at 8 (streamed, 8.94 -> 9.30 s) on a 166,697-spectrum point archive with -out_spectra
+  // .mzML (dax, 2026-12-19, medians of 5; the same tags and export, the same peak RSS within 2 %).
+  const bool mzpeak_names_in_order = mzpeak_in && !out_spectra.empty() && !mzpeak_out;
   std::unique_ptr<FASTag::MzPeakInput> mzs;
   // The reader by index is not destroyed when run_() returns: it is kept to the end of the process, which follows at
   // once (main_() returns, main() commits the outputs and returns; main() runs the tool again only after a gzip mzML
@@ -2888,9 +2901,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // Only the reader by index, and only when its archive has a spectrum. The stream is destroyed as before: its
   // destructor joins its reader thread. OnDiscMzPeakExperiment::openFile() starts a read of the spectrum extras on a
   // thread of its own (std::async) that can outlast the open, and the archive's shared state waits for it when it is
-  // destroyed. MzPeakRandomAccess's constructor then reads the metadata of the first spectra (up to 64): the first
-  // of them waits for that read and takes its result, even a failed one. So when the archive has a spectrum, that
-  // thread is done before run_() returns, and keeping the reader skips no wait.
+  // destroyed. MzPeakRandomAccess's constructor then reads the metadata of the first spectra (up to 64, every one
+  // under -out_spectra .mzML): the first of them waits for that read and takes its result, even a failed one. So
+  // when the archive has a spectrum, that thread is done before run_() returns, and keeping the reader skips no wait.
   struct KeepToExit
   {
     std::unique_ptr<FASTag::MzPeakInput>& in;
@@ -2926,7 +2939,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     try
     {
       const auto a = std::chrono::steady_clock::now();
-      mzs = std::make_unique<FASTag::MzPeakRandomAccess>(in, read_threads);
+      mzs = std::make_unique<FASTag::MzPeakRandomAccess>(in, read_threads, mzpeak_names_in_order);
       draw_run_samples(mzs->size());
       mzs->start(sample_mask, probe_idx, pick_mzpeak);
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
@@ -2968,9 +2981,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       // without it.
       const std::size_t read_ahead =
           read_threads > MZPEAK_READ_AHEAD_ABOVE ? FASTag::MzPeakStream::readAheadBudget() : 0;
+      // -out_spectra .mzML: the names in file order first (mzpeak_names_in_order, above). What that read opened is
+      // held until the stream has opened the archive (size() waits for it): the stream then shares the archive's
+      // index, metadata map and spectrum extras, which are not read again.
+      std::shared_ptr<void> names_read = mzpeak_names_in_order ? FASTag::meetMzPeakNamesInFileOrder(in) : nullptr;
       mzs = std::make_unique<FASTag::MzPeakStream>(
           in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096, read_ahead);
       draw_run_samples(mzs->size());
+      names_read.reset();
       mzs->start(sample_mask, probe_idx, pick_mzpeak);
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
     }

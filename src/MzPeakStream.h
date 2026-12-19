@@ -476,10 +476,12 @@ namespace FASTag
       at any count).
       @param[in] path the mzPeak archive
       @param[in] threads the OpenMP threads of screen(), read() and probe() (the tagging loop's team)
+      @param[in] all_names read the metadata of every spectrum, not only of the first 64, in file order on the calling
+      thread before anything else reads: then every parameter name is met in file order (meetMzPeakNamesInFileOrder())
       @throw OpenMS::Exception::BaseException when the archive cannot be opened or its chromatograms read (other
       errors as ParseError)
     */
-    MzPeakRandomAccess(const std::string& path, int threads);
+    MzPeakRandomAccess(const std::string& path, int threads, bool all_names = false);
     ~MzPeakRandomAccess() override;
     MzPeakRandomAccess(const MzPeakRandomAccess&) = delete;
     MzPeakRandomAccess& operator=(const MzPeakRandomAccess&) = delete;
@@ -538,6 +540,25 @@ namespace FASTag
   /// @brief Whether this build can read mzPeak by index (MzPeakRandomAccess: an OpenMS with OnDiscMzPeakExperiment).
   /// @return true if so
   bool mzPeakRandomAccessSupported();
+
+  /**
+    @brief Meets the parameter names of an mzPeak archive in file order: reads its chromatograms, then the metadata
+    of every spectrum from the first to the last, on the calling thread.
+
+    OpenMS numbers a meta value's name when the process first meets it, and the mzML writer lists an element's
+    parameters in that order (-out_spectra .mzML). FASTag's reads of an archive meet names on several threads at once
+    (MzPeakFile's decoding threads, the reads by index), so a name that comes later in the file can be met first, and
+    the order then changes from run to run. Called before any other read of the archive, this fixes it to the file's
+    order, the order of a read on one thread.
+
+    @param[in] path the mzPeak archive
+    @return what keeps the archive open: a read started while it is held (MzPeakStream's) shares the archive's index,
+    metadata map and spectrum extras with it (MzPeakFile shares an archive between reads that run at the same time),
+    so they are read once. Null where the archive could not be opened or its chromatograms read (the read that needs
+    them reports the error, as before), and in a build without OnDiscMzPeakExperiment (MzPeakRandomAccess), which
+    meets no names here.
+  */
+  std::shared_ptr<void> meetMzPeakNamesInFileOrder(const std::string& path);
 
   /**
     @brief Reads the spectra at @p indices of an mzPeak archive in one pass.
