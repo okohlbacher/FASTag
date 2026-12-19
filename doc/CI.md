@@ -1238,18 +1238,31 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
     including the mzPeak case and the delegated default cases of `baseline_identity_test` (mzIdentML, idXML, mzTab,
     the spectra export, the interface, species);
   - different (a moved `OPENMS_REF`, a changed `.github/env/openms.yml`, recipe or compiler):
-    `FASTAG_SCORE_SCOPE=scoring`, a notice in the job, and only FASTag's own scoring outputs are compared: the tag,
-    census and alkylation tables of the test's cases. Left out: the files OpenMS writes (mzPeak, mzML, mzIdentML,
-    idXML, mzTab), the interface, the `-qc_out` reports (their instrument and acquisition fields are metadata OpenMS
-    reads) and the optional real inputs (`FASTAG_SCORE_HYBRID_IN`, `FASTAG_SCORE_ORBITRAP_IN`). A FASTag scoring
-    change still fails; an OpenMS writer change does not.
+    `FASTAG_SCORE_SCOPE=scoring` (the scope guard below decides whether the job goes on), and only FASTag's own
+    scoring outputs are compared: the tag, census and alkylation tables of the test's cases. Left out: the files
+    OpenMS writes (mzPeak, mzML, mzIdentML, idXML, mzTab), the interface, the `-qc_out` reports (their instrument
+    and acquisition fields are metadata OpenMS reads) and the optional real inputs (`FASTAG_SCORE_HYBRID_IN`,
+    `FASTAG_SCORE_ORBITRAP_IN`). A FASTag scoring change still fails; an OpenMS writer change does not.
   - **What remains:** both binaries still read the fixtures' peaks and analyzer through their own OpenMS (mzML,
     MGF). A pin move that changes how OpenMS reads a peak list or an analyzer term can still fail it. That is a real
     output change of the build, not a false alarm, but it is not FASTag's. The pull request that moves the pin then
     suspends the score pin with that reason (below) until a release on the new pin exists, and says so.
-- **Moving the pin** changes `version`, `asset`, `sha256` and `openms_identity` together; `openms_identity` comes
-  from the artifact `openms-identity-linux-x64-build` of that release's candidate run (kept 30 days: record it at
-  release time). A stale identity would select scope `all` against a baseline of another OpenMS.
+- **The scope guard.** On 2026-12-19 a conda-forge rebuild (gcc 14.4.0 build 7 to 8) moved main's identity, and
+  main ran at scope `scoring` for most of a day behind a notice nobody saw. Now a drop to scope `scoring` is a
+  warning on a pull request (its author sees it there) and fails the step on any other run (`GITHUB_EVENT_NAME`
+  push, `workflow_dispatch` or unset: main, a release candidate, a tag that builds). The error names the remedies:
+  restore the identity (pin the moved conda package back in ci.yml's `compilers` entry or `.github/env/openms.yml`,
+  or move the pin to a release built with this identity), or acknowledge a deliberate drop (an OpenMS re-pin) with
+  `scope_drop=<reason, the pull request>` in the pin, which turns the failure into a warning naming the reason. A
+  `scope_drop` the job does not need (scope `all`) warns on a pull request and fails elsewhere, since it would let
+  the next drop through; one without a reason is a malformed pin. A tag normally promotes its candidate and runs
+  no test job, and a tag that builds reuses only a run whose Test step passed, which a failed guard prevents: for a
+  release the guard acts on main and at the candidate dispatch. `tools/semver-check.sh` warns before a patch
+  release when the pin has `scope_drop`: the files OpenMS writes were not compared with the baseline.
+- **Moving the pin** changes `version`, `asset`, `sha256` and `openms_identity` together and removes `scope_drop`;
+  `openms_identity` comes from the artifact `openms-identity-linux-x64-build` of that release's candidate run (kept
+  30 days: record it at release time). A stale identity would select scope `all` against a baseline of another
+  OpenMS.
 - **The interface is reported, not failed on.** The delegated case `interface` (`--help`, `--helphelp`, the CTD,
   the INI) is option metadata, which the GUI oracle (`gui/src/params.generated.json`) and the
   `gui-cli-consistency` job already pin to the built CLI. A pull request that changes an existing option's text on
@@ -1265,8 +1278,8 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
 - **Cost.** One 361 MB download per linux-x64 test job and about four minutes of the parallel ctest (measured on
   a cluster node: 192 comparisons plus the 126 of the delegated default cases, all SAME against 1.19.0).
 - **Tests.** `.github/scripts/tests/score_baseline_test.sh` (job `gui`, with the other script suites): the scope
-  from the identity, the digest and version checks, a suspended pin, malformed pins, a failed download, and the
-  test's scope argument.
+  from the identity, the scope guard per event (with and without `scope_drop`, a stale and an empty one), the digest
+  and version checks, a suspended pin, malformed pins, a failed download, and the test's scope argument.
 
 # CI: GUI checks on pull requests
 

@@ -13,7 +13,7 @@
 #   - an identity baseline or reference: .github/env/score-baseline, tools/gate-1.12/ (node-gate refs), the
 #     BC_TABLE rows of tools/baseline_compat.sh (one row per changed default). Moving the score pin or the gate
 #     refs to the last release itself is no output change and only noted, when that is all the change says:
-#     the pin has one version=, the last release, its linux-x64 asset and no `suspended=`; every changed refs
+#     the pin has one version=, the last release, its linux-x64 asset and no `suspended=` or `scope_drop=`; every changed refs
 #     file is a BINARY*.txt made by the last release ("Version: X.Y.Z") or a digest whose BINARY file changed
 #     with it and says so (a README*.md there is documentation);
 # or when CHANGELOG.md's "## VERSION" section has entries under "### Changed default(s)", "### Removed",
@@ -127,6 +127,8 @@ if changed "$SB"; then
   # score-baseline.sh reads the last value of a key
   sv=$(sed -n 's/^version=//p' "$T/sb" | tail -1) sa=$(sed -n 's/^asset=//p' "$T/sb" | tail -1)
   if grep -q '^suspended=' "$T/sb"; then chg "$SB (the score baseline is suspended: a deliberate output change no release carries)"
+  elif grep -q '^scope_drop=' "$T/sb"; then
+    chg "$SB (scope_drop: CI compares only FASTag's scoring outputs with the score baseline, not the files OpenMS writes)"
   elif [ "$sv" = "$LAST" ] && [ "$(grep -c '^version=' "$T/sb")" = 1 ] && [ "$sa" = "FASTag-$LAST-linux-x64.tar.gz" ]; then
     note "$SB moved to v$LAST (the last release: no output change; its sha256 and openms_identity are the release's, check them)"
   else chg "$SB (the score baseline now names ${sv:-no version} / ${sa:-no asset}, not v$LAST alone)"; fi

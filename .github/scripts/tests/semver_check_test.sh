@@ -90,8 +90,8 @@ check "$W/4c" 1.0.1
 grep -q '"Added options" entry' "$W/4c" && grep -q '"New opt-in options" entry' "$W/4c" && grep -q '"Changed output when an option is given" entry' "$W/4c" \
   && ok "CHANGELOG heading variants about options and output warn" || bad "CHANGELOG heading variants" "$W/4c"
 
-# 5. the score baseline: moved to the last release = a note; suspended, another version, another asset or a
-#    second version= line (score-baseline.sh reads the last one) = a warning
+# 5. the score baseline: moved to the last release = a note; suspended, a scope_drop, another version, another
+#    asset or a second version= line (score-baseline.sh reads the last one) = a warning
 case_ 5; printf 'version=1.0.0\nasset=FASTag-1.0.0-linux-x64.tar.gz\n' > .github/env/score-baseline; commit p5
 check "$W/5" 1.0.1
 grep -q 'note  semver: .github/env/score-baseline moved to v1.0.0' "$W/5" && ! grep -q '^warn' "$W/5" \
@@ -99,6 +99,10 @@ grep -q 'note  semver: .github/env/score-baseline moved to v1.0.0' "$W/5" && ! g
 case_ 5b; printf 'version=1.0.0\nasset=a.tar.gz\nsuspended=PR 9: deliberate output change\n' > .github/env/score-baseline; commit p5b
 check "$W/5b" 1.0.1
 grep -q '^warn    - .github/env/score-baseline (the score baseline is suspended' "$W/5b" && ok "a suspended score pin warns" || bad "a suspended score pin" "$W/5b"
+case_ 5e; printf 'version=1.0.0\nasset=FASTag-1.0.0-linux-x64.tar.gz\nscope_drop=PR 9: OpenMS re-pin\n' > .github/env/score-baseline; commit p5e
+check "$W/5e" 1.0.1
+grep -q '^warn    - .github/env/score-baseline (scope_drop: CI compares only' "$W/5e" && grep -q '^rc=0' "$W/5e" \
+  && ok "a score pin with scope_drop warns" || bad "a score pin with scope_drop" "$W/5e"
 case_ 5c; printf 'version=1.0.0\nversion=1.0.1\nasset=FASTag-1.0.0-linux-x64.tar.gz\n' > .github/env/score-baseline; commit p5c
 check "$W/5c" 1.0.1
 grep -q '^warn    - .github/env/score-baseline (the score baseline now names 1.0.1' "$W/5c" && ok "a second version= line in the score pin warns" || bad "a second version= line" "$W/5c"
