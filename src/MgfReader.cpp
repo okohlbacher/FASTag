@@ -679,7 +679,11 @@ namespace FASTag
     : impl_(std::make_unique<Impl>())
   {
     impl_->src = Source{path, std::move(gz), {}};
-    if (!impl_->src.gz) impl_->src.first = FileIdentity::ofPath(path);
+    if (!impl_->src.gz)
+    {
+      impl_->src.first = FileIdentity::ofPath(path);
+      testRenameOntoInputInOpen(path);
+    }
     impl_->blocks = std::make_shared<const Blocks>(scan_(impl_->src, chunk_bytes, max_block));
     // The text before the first block, at most HEADER_SCAN bytes of it: a
     // file-level CHARGE= there is a Mascot default this reader does not apply.

@@ -580,8 +580,16 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const FASTag::FileIdentity now = FASTag::FileIdentity::ofPath(input_path_);
     if (!now.sameAs(input_identity_))
     {
-      OPENMS_LOG_ERROR << FASTag::InputChanged::message(input_path_, input_identity_, now)
-                       << " No output was written." << std::endl;
+      // The staged outputs are discarded; a device or pipe has what it got.
+      std::string written = " No output was written.";
+      if (!direct_outputs_.empty())
+      {
+        written = " No output file was written; do not use what was written to ";
+        for (std::size_t i = 0; i < direct_outputs_.size(); ++i)
+          written += (i == 0 ? "'" : i + 1 == direct_outputs_.size() ? " and '" : ", '") + direct_outputs_[i] + "'";
+        written += ".";
+      }
+      OPENMS_LOG_ERROR << FASTag::InputChanged::message(input_path_, input_identity_, now) << written << std::endl;
       g_gz_live_rerun.store(false);
       return INPUT_FILE_NOT_READABLE;
     }
@@ -3123,6 +3131,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       g_t_open = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
       if (gz_index) say_gz(gz_streamed("FASTag's MGF reader"));
     }
+    catch (const FASTag::InputChanged&)
+    {
+      throw;  // main_() says what changed, once
+    }
     catch (const Exception::FileEmpty&)
     {
       OPENMS_LOG_ERROR << "'" << in << "' contains no BEGIN IONS block; is it an MGF file?" << std::endl;
@@ -3382,8 +3394,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   catch (const Exception::ParseError& e)
   {
     if (out_spectra.empty() || !isNonAsciiMetaName_(e.what())) throw;
-    // The test a run without -out_spectra makes above (it never throws; a
-    // .mzML.gz is read through its gzip index, as there).
+    // The test a run without -out_spectra makes above (it throws only InputChanged,
+    // the input replaced meanwhile, which main_() reports; a .mzML.gz is read
+    // through its gzip index, as there).
     if (FASTag::IndexedMzMLReader own(in, gz_index); !own.ok() || !own.reportsSpectrumMetadata()) throw;
     writeLogError_(std::string("Error: Unable to read file (") + e.what() + ")");
     writeLogError_("-out_spectra reads the input through OpenMS, which refuses an mzML with a non-ASCII "
@@ -3527,6 +3540,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         probe.call = Acq::classifyAcquisition(probe.ms2);
       }
       else probe = Acq::probeRun(in, src, probe_spectra);
+      if (probe.input_changed) std::rethrow_exception(probe.input_changed);  // main_() says what changed, once
       if (!probe.ok && gz_live && gz_index->failed()) return gz_failure(gz_index->error());
       if (!probe.ok)
       {
@@ -4331,13 +4345,20 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     // ---- 1.12 F: guarded inputs ----
     if (censusOn_()) guard.input("census_ids", getStringOption_("census_ids"));
     // Outputs are checked in this order (run_outputs, phase 4).
-    for (const auto& o : run_outputs()) guard.output(o.first, o.second);
+    std::vector<std::string> direct;
+    for (const auto& o : run_outputs())
+    {
+      guard.output(o.first, o.second);
+      if (FASTag::Outputs::writtenDirectly(o.second)) direct.push_back(o.second);
+    }
     const std::string collision = guard.check();
     if (!collision.empty())
     {
       OPENMS_LOG_ERROR << collision << std::endl;
       return ILLEGAL_PARAMETERS;
     }
+    // A device or pipe (OutputGuard.h) keeps what it got, however the run ends: main_() names it.
+    direct_outputs_ = std::move(direct);
   }
 
   // -census_ids (#11 phase B): read and checked before any output is

@@ -6,6 +6,12 @@
 // $Authors: Oliver Kohlbacher $
 #include "FileIdentity.h"
 
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <iostream>
+#include <system_error>
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -122,5 +128,17 @@ namespace FASTag
   {
     if (first.known && !now.sameAs(first))
       throw InputChanged(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path, first, now);
+  }
+
+  void testRenameOntoInputInOpen(const std::string& path)
+  {
+    const char* hooks = std::getenv("FASTAG_TEST_HOOKS");
+    if (!hooks || std::strcmp(hooks, "1") != 0) return;
+    const char* other = std::getenv("FASTAG_TEST_RENAME_ONTO_INPUT_IN_OPEN");
+    std::error_code ec;
+    if (!other || !*other || !std::filesystem::exists(other, ec)) return;  // no hook, or its rename was made
+    std::filesystem::rename(other, path, ec);
+    std::cerr << "FASTAG_TEST renamed onto the input in the reader's open"
+              << (ec ? ": failed, " + ec.message() : std::string()) << std::endl;
   }
 }

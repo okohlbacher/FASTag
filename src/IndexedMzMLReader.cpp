@@ -1190,6 +1190,7 @@ namespace FASTag
       path_before = FileIdentity::ofPath(path);
       if (!impl_->in.open(path)) return;
       impl_->identity = impl_->in.identity();
+      testRenameOntoInputInOpen(path);
     }
     std::shared_ptr<const std::vector<std::uint64_t>> offsets;
     if (impl_->gz)

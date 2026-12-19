@@ -20,6 +20,7 @@
 #include <OpenMS/KERNEL/MSExperiment.h>
 
 #include <cstddef>
+#include <exception>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,8 @@ namespace FASTag::Acquisition
   {
     bool ok = true;            ///< false when the input could not be read
     std::string error;         ///< the read error when ok is false
+    /// The read error when it was an InputChanged (src/FileIdentity.h): a FASTag run rethrows it.
+    std::exception_ptr input_changed;
     std::vector<Ms2Meta> ms2;  ///< metadata of the probed MS2 spectra
     AcqCall call;              ///< the acquisition classification
   };

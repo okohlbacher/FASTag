@@ -490,4 +490,6 @@ protected:
   void pinInput_(const std::string& in);
   std::string input_path_;
   FASTag::FileIdentity input_identity_;
+  /// The run's outputs written directly (a device or pipe, OutputGuard.h): main_()'s message names them.
+  std::vector<std::string> direct_outputs_;
 };

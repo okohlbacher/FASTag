@@ -27,8 +27,9 @@
 // is compared with a handle and a path with a path: some file systems
 // (overlayfs before Linux 4.19) give an open file the device and inode of the
 // layer below, where the path has the overlay's. A change fails the run with
-// INPUT_FILE_NOT_READABLE (exit code 2) and says what changed; no output is
-// written. Not caught: a file swapped away and back between two checks.
+// INPUT_FILE_NOT_READABLE (exit code 2) and says what changed; no output file
+// is written (a device or pipe keeps what it got, and the message names it).
+// Not caught: a file swapped away and back between two checks.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -102,4 +103,12 @@ namespace FASTag
     @throw InputChanged as said.
   */
   void requireSameFile(const std::string& path, const FileIdentity& first, const FileIdentity& now);
+
+  /**
+    @brief Test hook (test/input_identity_test.cpp, test/input_identity_cli_test.sh), live only with
+      FASTAG_TEST_HOOKS=1: renames the file FASTAG_TEST_RENAME_ONTO_INPUT_IN_OPEN names onto @p path, if it
+      is still there. The readers call it inside their first open of a file on disk, after they pinned it
+      and before their reads by the path.
+  */
+  void testRenameOntoInputInOpen(const std::string& path);
 }

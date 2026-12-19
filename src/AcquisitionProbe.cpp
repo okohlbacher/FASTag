@@ -6,6 +6,7 @@
 // $Authors: Oliver Kohlbacher $
 #include "AcquisitionProbe.h"
 
+#include "FileIdentity.h"
 #include "IndexedMzMLReader.h"
 #include "MgfReader.h"
 #include "MzPeakStream.h"
@@ -216,6 +217,7 @@ namespace FASTag::Acquisition
     {
       r.ok = false;
       r.error = e.what();
+      if (dynamic_cast<const InputChanged*>(&e)) r.input_changed = std::current_exception();
       r.ms2.clear();
       return r;
     }

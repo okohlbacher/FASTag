@@ -13,6 +13,9 @@
 //  3. Gzip cursors: a cursor of an index whose file was replaced by one of the same size, or only got a new
 //     modification time, fails to read ("changed after it was indexed"), where a size check alone let it
 //     decompress the file.
+//  4. A rename during the first open (POSIX; the test hook FASTAG_TEST_RENAME_ONTO_INPUT_IN_OPEN, between the
+//     reader's first open and its reads by the path): IndexedMzMLReader and MgfReader throw InputChanged
+//     instead of pairing the other file's index or blocks with the first file's handle.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -29,6 +32,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -251,6 +255,40 @@ namespace
             "a new modification time: " + (c.error().empty() ? "read" : c.error()));
     }
   }
+
+  // ---- 4. a rename during the first open --------------------------------------
+#ifndef _WIN32
+  /// The InputChanged message of @p make, run with the test hook renaming a copy of @p other onto @p in.
+  std::string renamed_in_open(const std::string& in, const std::string& other, const std::function<void()>& make)
+  {
+    copy(other, at("hook-other"));
+    ::setenv("FASTAG_TEST_HOOKS", "1", 1);
+    ::setenv("FASTAG_TEST_RENAME_ONTO_INPUT_IN_OPEN", at("hook-other").c_str(), 1);
+    const std::string e = changed_error(make);
+    ::unsetenv("FASTAG_TEST_RENAME_ONTO_INPUT_IN_OPEN");
+    ::unsetenv("FASTAG_TEST_HOOKS");
+    check(!fs::exists(at("hook-other")), "the hook renamed the other file onto " + in);
+    return e;
+  }
+
+  void renamed_while_opened()
+  {
+    const std::string mz = at("open.mzML");
+    copy(fixture("Ecoli_MS2_small.mzML"), mz);
+    const std::string e = renamed_in_open(mz, fixture("dia_like.mzML"), [&] { FASTag::IndexedMzMLReader r(mz); });
+    check(has(e, "Input '" + mz + "' changed while FASTag was reading it: another file has taken its name"),
+          "mzML: a rename during the first open: " + (e.empty() ? "no error" : e));
+    const std::string mg = at("open.mgf");
+    copy(fixture("Ecoli_MS2_small.mgf"), mg);
+    const std::string g = renamed_in_open(mg, fixture("chymo_insilico.mgf"), [&] { FASTag::MgfReader r(mg); });
+    check(has(g, "Input '" + mg + "' changed while FASTag was reading it: another file has taken its name"),
+          "MGF: a rename during the first open: " + (g.empty() ? "no error" : g));
+    // Without the hook the same opens succeed.
+    check(changed_error([&] { FASTag::IndexedMzMLReader r(mz); }).empty() &&
+              changed_error([&] { FASTag::MgfReader r(mg); }).empty(),
+          "the opens without the hook");
+  }
+#endif
 }
 
 int main()
@@ -263,6 +301,9 @@ int main()
     indexed_mzml();
     mgf();
     gzip();
+#ifndef _WIN32
+    renamed_while_opened();
+#endif
   }
   catch (const std::exception& e)
   {
