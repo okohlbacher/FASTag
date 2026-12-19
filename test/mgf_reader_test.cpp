@@ -178,6 +178,21 @@ namespace
       std::remove(p.c_str());
     }
 
+    // meetNamesInFileOrder() reads up to the first block that carries TITLE or SCANS (here a SCANS line indented by
+    // a blank); "TITLE=" in a comment, "SCANS=" inside another key and "TITLE=" inside a value are passed over, and
+    // text between blocks is skipped. With neither name it reads every block.
+    {
+      const std::string none = "BEGIN IONS\nPEPMASS=1\n1 1\nEND IONS\n";
+      const std::string near = "BEGIN IONS\n#TITLE=c\nRAWSCANS=1\nCOM=a TITLE=b\nPEPMASS=1\n1 1\nEND IONS\n";
+      const std::string p = tmp_path("names.mgf");
+      const std::string named = "BEGIN IONS\n SCANS=7\nPEPMASS=1\n1 1\nEND IONS\n";
+      write_file(p, none + near + std::string(100, '#') + "\n" + named + none);
+      check(MgfReader(p).meetNamesInFileOrder() == 3, "the walk ends at the first block with SCANS or TITLE");
+      write_file(p, none + near + none);
+      check(MgfReader(p).meetNamesInFileOrder() == 3, "without either name the walk reads every block");
+      std::remove(p.c_str());
+    }
+
     // A lost BEGIN IONS line, or both markers: the spectrum between the
     // blocks is ignored (as in OpenMS) but counted, with where it starts.
     {
