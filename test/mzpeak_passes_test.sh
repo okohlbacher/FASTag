@@ -16,7 +16,8 @@
 # so an Orbitrap run opens the archive twice and decodes its peaks once (1.22.0: 3 opens, 2 peak passes), an
 # ion-trap run three times and twice. -acquisition_check off leaves the screen a pass of its own (same counts);
 # -uniform_tolerance has no probe, so no screen: the stream and the acquisition check's own probe (2 and 1);
-# both together read the archive once. -out_spectra adds one peak pass (the export). A peak pass is counted when a
+# both together read the archive once. -out_spectra adds one peak pass (the export), and as .mzML one open before
+# the stream, metadata only (the parameter names in file order, below). A peak pass is counted when a
 # pass hands out a spectrum with peaks, not by what its caller asked for. When the metadata pass fails (test hook
 # FASTAG_TEST_FAIL_MZPEAK_SCREEN, with FASTAG_TEST_HOOKS=1) the acquisition check reads its own probe and the
 # probe's peak pass reads every drawn candidate: 3 opens, 2 peak passes. The tags, the QC report and the digest
@@ -56,13 +57,17 @@
 # the stream's wording without FASTAG_MZPEAK_PATH, 0 by index. FASTAG_MZPEAK_PATH=stream at -threads 16 (the
 # stream's read-ahead, no longer the default there) gives the tags of -threads 4.
 #
-# The parameter order by index: with python3 and pyarrow, a copy of the Orbitrap archive whose first 40 spectra are
-# MS1 carrying "[Thermo Trailer Extra]Ion Injection Time (ms):" and whose MS2 carry "...Charge State:" and
-# "...Monoisotopic M/Z:" ahead of it (the CHANGELOG 1.23.0 example). Read by index, -out_spectra .mzML must write an
-# MS2's parameters in file order, Ion Injection Time first, as the stream does when its first spectrum comes first:
-# the reader reads the first 64 spectra's metadata in file order before anything else (MzPeakRandomAccess). Not
-# compared with the stream itself, which can meet an MS2's names first on so small an archive (1.23.1 as well).
-# Skipped without python3 or pyarrow; any other failure to make the copy fails the test.
+# The parameter order: -out_spectra .mzML writes a spectrum's parameters in the order in which the process first met
+# their names, so with -out_spectra .mzML every spectrum's metadata is read once in file order, on one thread, before
+# any other read (by index in the reader's open, streamed in a read of its own before the stream: one more open).
+# With python3 and pyarrow, two copies of the Orbitrap archive: one whose first 40 spectra are MS1 carrying
+# "[Thermo Trailer Extra]Ion Injection Time (ms):" and whose MS2 carry "...Charge State:" and "...Monoisotopic M/Z:"
+# ahead of it (the CHANGELOG 1.23.0 example), and one whose names are first met after the first 64 spectra (100 MS1
+# without parameters; the MS2 at 100 carries "...Early:" behind 3,000 other parameters, which make it slow to
+# convert, and every later MS2 "...Later:" ahead of "...Early:"). Without the read in file order (1.25.0) the stream
+# met an MS2's names first on the first copy, and on the second both paths wrote "Later:" first in most runs at 4 and
+# 16 threads. Both paths, at 4 and 16 threads, must write them in file order: Ion Injection Time first, and "Early:"
+# before "Later:". Skipped without python3 or pyarrow; any other failure to make the copies fails the test.
 #
 # Both pyarrow helpers end with os._exit(0) once the archive is closed and "written" is out: the interpreter's
 # teardown after pyarrow once aborted ("terminate called without an active exception", linux-arm64, 2026-12-16), and
@@ -242,68 +247,106 @@ PYEOF
     echo "  note: this build runs one thread (no OpenMP); the -threads 9 count is not checked"
   fi
 
-  # The parameter order of -out_spectra .mzML by index (see the header).
+  # The parameter order of -out_spectra .mzML on both paths (see the header).
   PYO=${FASTAG_PYTHON:-python3}
-  made=$("$PYO" -I - "$OUT/orbi.mzpeak" "$OUT/params.mzpeak" <<'PYEOF' 2>&1
+  made=$("$PYO" -I - "$OUT/orbi.mzpeak" "$OUT/params.mzpeak" "$OUT/late.mzpeak" <<'PYEOF' 2>&1
 import hashlib, io, json, os, sys, zipfile
 try:
     import pyarrow as pa, pyarrow.parquet as pq
 except ImportError:
     print("no pyarrow"); sys.exit(0)
-src, dst = sys.argv[1:3]
+src, dst_params, dst_late = sys.argv[1:4]
 zi = zipfile.ZipFile(src)
 index = json.loads(zi.read("mzpeak_index.json"))
-t = pq.read_table(io.BytesIO(zi.read("spectra_metadata.parquet")))
+t0 = pq.read_table(io.BytesIO(zi.read("spectra_metadata.parquet")))
 v = pa.struct([("integer", pa.int64()), ("float", pa.float64()), ("string", pa.large_string()), ("boolean", pa.bool_())])
 ptype = pa.large_list(pa.struct([("value", v), ("accession", pa.string()), ("name", pa.large_string()), ("unit", pa.string())]))
 def up(name, s):
     return {"value": {"string": s}, "name": "[Thermo Trailer Extra]" + name}
-lvl = [1 if i < 40 else l for i, l in zip(t.column("index").to_pylist(), t.column("ms_level").to_pylist())]
-par = [[up("Ion Injection Time (ms):", "12.5")] if l == 1
-       else [up("Charge State:", "2"), up("Monoisotopic M/Z:", "500.25"), up("Ion Injection Time (ms):", "50")]
-       for l in lvl]
-t = t.set_column(t.schema.get_field_index("ms_level"), t.schema.field("ms_level"),
-                 pa.array(lvl, type=t.schema.field("ms_level").type))
-if "parameters" in t.schema.names:
-    t = t.remove_column(t.schema.get_field_index("parameters"))
-t = t.append_column(pa.field("parameters", ptype), pa.array(par, type=ptype))
-buf = io.BytesIO()
-pq.write_table(t, buf)
-data = buf.getvalue()
-for f in index["files"]:  # (the checksum of the member in the index: SHA-512)
-    if f["name"] == "spectra_metadata.parquet" and f.get("checksum"):
-        f["checksum"] = hashlib.sha512(data).hexdigest()
-with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
-    for i in zi.infolist():
-        body = data if i.filename == "spectra_metadata.parquet" else (
-            json.dumps(index).encode() if i.filename == "mzpeak_index.json" else zi.read(i.filename))
-        zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), body)
+def write(dst, ms1_below, params):
+    t = t0
+    lvl = [1 if i < ms1_below else l for i, l in zip(t.column("index").to_pylist(), t.column("ms_level").to_pylist())]
+    par = [params(i, l) for i, l in zip(t.column("index").to_pylist(), lvl)]
+    t = t.set_column(t.schema.get_field_index("ms_level"), t.schema.field("ms_level"),
+                     pa.array(lvl, type=t.schema.field("ms_level").type))
+    if "parameters" in t.schema.names:
+        t = t.remove_column(t.schema.get_field_index("parameters"))
+    t = t.append_column(pa.field("parameters", ptype), pa.array(par, type=ptype))
+    buf = io.BytesIO()
+    pq.write_table(t, buf)
+    data = buf.getvalue()
+    ix = json.loads(json.dumps(index))
+    for f in ix["files"]:  # (the checksum of the member in the index: SHA-512)
+        if f["name"] == "spectra_metadata.parquet" and f.get("checksum"):
+            f["checksum"] = hashlib.sha512(data).hexdigest()
+    with zipfile.ZipFile(dst, "w", zipfile.ZIP_STORED) as zo:
+        for i in zi.infolist():
+            body = data if i.filename == "spectra_metadata.parquet" else (
+                json.dumps(ix).encode() if i.filename == "mzpeak_index.json" else zi.read(i.filename))
+            zo.writestr(zipfile.ZipInfo(i.filename, i.date_time), body)
+# The CHANGELOG 1.23.0 example: 40 MS1 with Ion Injection Time, then MS2 with Charge State and Monoisotopic M/Z ahead of it.
+write(dst_params, 40, lambda i, l: [up("Ion Injection Time (ms):", "12.5")] if l == 1
+      else [up("Charge State:", "2"), up("Monoisotopic M/Z:", "500.25"), up("Ion Injection Time (ms):", "50")])
+# Names first met after the first 64 spectra: 100 MS1 without parameters; the MS2 at 100 carries Early: (behind 3,000
+# others, which make it slow to convert), every later MS2 Later: and then Early:. In file order Early: comes first.
+write(dst_late, 100, lambda i, l: [] if l == 1
+      else ([up("Filler %04d:" % k, "1") for k in range(3000)] + [up("Early:", "1")] if i == 100
+            else [up("Later:", "2"), up("Early:", "3")]))
 print("written", flush=True)
 os._exit(0)  # no interpreter teardown (see the header)
 PYEOF
 )
-  # Skipped only without python3 or pyarrow; any other failure to make the archive fails the test, so a renamed
+  # Skipped only without python3 or pyarrow; any other failure to make the archives fails the test, so a renamed
   # column or a pyarrow change cannot drop these checks unnoticed.
   if ! command -v "$PYO" >/dev/null 2>&1; then
     echo "  note: no $PYO; the parameter-order checks are skipped"
   elif [ "$made" = "no pyarrow" ]; then
     echo "  note: $PYO has no pyarrow; the parameter-order checks are skipped"
   elif [ "$made" != written ]; then
-    echo "  FAIL parameter-order archive not made ($PYO):"; printf '%s\n' "$made" | tail -5 | sed 's/^/    /'; fail=1
+    echo "  FAIL parameter-order archives not made ($PYO):"; printf '%s\n' "$made" | tail -5 | sed 's/^/    /'; fail=1
   else
     # The first exported spectrum's trailer parameters, in the order written.
     trailer() { tr -d '\r' < "$1" | awk '/<spectrum /{n++} n==1' | grep -o 'userParam name="\[Thermo Trailer Extra\][^"]*"' \
                   | sed 's/.*\]//; s/"$//' | tr '\n' '|'; }
+    # The same of the first exported spectrum with Later:, Early: and Later: only.
+    later() { tr -d '\r' < "$1" | awk '/<spectrum /{ if (b ~ /Later:/) exit; b = "" }
+      /userParam name="\[Thermo Trailer Extra\](Early|Later):"/ { match($0, /\](Early|Later):/); b = b substr($0, RSTART + 1, RLENGTH - 1) "|" }
+      END { if (b ~ /Later:/) print b }'; }
+    order() {  # order <archive> <path> <threads> <run name> [FASTag args...]: runs it and prints its exit code
+      local arc="$1" p="$2" t="$3" d="$OUT/$4"; shift 4
+      mkdir -p "$d"
+      ( cd "$d" && FASTAG_TIMING=1 FASTAG_MZPEAK_PATH=$p "$BIN" -in "$arc" -out t.tsv -out_spectra s.mzML -threads "$t" \
+          "$@" > log 2>&1 ); echo $?
+    }
     for a in "" "-acquisition_check off" "-acquisition_check off -uniform_tolerance"; do
-      for rep in 1 2; do
-        mkdir -p "$OUT/po$rep"
-        # shellcheck disable=SC2086
-        ( cd "$OUT/po$rep" && FASTAG_MZPEAK_PATH=random "$BIN" -in "$OUT/params.mzpeak" -out t.tsv -out_spectra s.mzML \
-            -threads 16 $a > log 2>&1 )
-        ck "parameter order by index [${a:-defaults}] run $rep: exits 0" "$?" "0"
-        ck "parameter order by index [${a:-defaults}] run $rep: file order" "$(trailer "$OUT/po$rep/s.mzML")" \
-           "Ion Injection Time (ms):|Charge State:|Monoisotopic M/Z:|"
+      for pt in "random 16" "stream 4" "stream 16"; do
+        set -- $pt
+        for rep in 1 2; do
+          # shellcheck disable=SC2086
+          ck "parameter order, $1 -threads $2 [${a:-defaults}] run $rep: exits 0" "$(order "$OUT/params.mzpeak" $1 $2 po $a)" "0"
+          ck "parameter order, $1 -threads $2 [${a:-defaults}] run $rep: file order" "$(trailer "$OUT/po/s.mzML")" \
+             "Ion Injection Time (ms):|Charge State:|Monoisotopic M/Z:|"
+        done
       done
+    done
+    for a in "" "-acquisition_check off -uniform_tolerance"; do
+      for pt in "random 16" "stream 4" "stream 16"; do
+        set -- $pt
+        for rep in 1 2; do
+          # shellcheck disable=SC2086
+          ck "names met after 64 spectra, $1 -threads $2 [${a:-defaults}] run $rep: exits 0" \
+             "$(order "$OUT/late.mzpeak" $1 $2 pl $a)" "0"
+          ck "names met after 64 spectra, $1 -threads $2 [${a:-defaults}] run $rep: file order" "$(later "$OUT/pl/s.mzML")" \
+             "Early:|Later:|"
+        done
+      done
+    done
+    # The read that meets the names: by index the open's (one open, as without -out_spectra .mzML); streamed, one more
+    # open before the stream (the stream, its metadata pass and the export are the other three).
+    for pt in "random 16 opens=1 peak_passes=1" "stream 4 opens=4 peak_passes=2"; do
+      set -- $pt
+      ck "parameter order, $1: exits 0" "$(order "$OUT/late.mzpeak" $1 $2 pc)" "0"
+      ck "parameter order, $1: the archive's reads" "$(grep '^FASTAG_MZPEAK ' "$OUT/pc/log" | sed 's/^FASTAG_MZPEAK //')" "$3 $4"
     done
   fi
 fi
