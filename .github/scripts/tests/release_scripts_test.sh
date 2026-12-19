@@ -911,6 +911,33 @@ pbx upload prebuilt; [ "$(grep -c '^release upload' "$F/calls")" = 1 ] && ok "R4
 mkdir -p "$OM/evil/openms-install"; ln -s /etc "$OM/evil/openms-install/etc"; "$PY" "$S/det-tar.py" create "$OM/evil/openms-install" "$OM/evil.tar.gz" > /dev/null
 mkdir -p "$OM/x"; "$PY" "$S/det-tar.py" extract "$OM/evil.tar.gz" "$OM/x" openms-install > /dev/null 2>&1 \
   && bad "R2: det-tar: a link out of the tree is refused" || { [ ! -e "$OM/x/openms-install" ] && ok "R2: det-tar: a link out of the tree is refused, nothing unpacked" || bad "R2: det-tar left files"; }
+# Review finding 24: links that pass the lexical check (x/s1 -> .. and x/s2 -> s1/../.. both name openms-install)
+# but make x/s2 resolve to the extraction folder, then a folder member or a file member below x/s2. Every folder is
+# resolved before it is created: nothing appears outside the staging folder, not even an empty folder.
+"$PY" - "$OM" <<'PY'
+import io, os, sys, tarfile
+def make(path, members):
+    with tarfile.open(path, "w:gz") as t:
+        for name, kind, link in members:
+            ti = tarfile.TarInfo(name); ti.type, ti.linkname, ti.mode = kind, link, 0o755
+            data = None
+            if kind == tarfile.REGTYPE:
+                ti.size, data = 1, io.BytesIO(b"x")
+            t.addfile(ti, data)
+D, L = tarfile.DIRTYPE, tarfile.SYMTYPE
+head = [("openms-install", D, ""), ("openms-install/x", D, ""),
+        ("openms-install/x/s1", L, ".."), ("openms-install/x/s2", L, "s1/../..")]
+make(os.path.join(sys.argv[1], "esc-folder.tar.gz"), head + [("openms-install/x/s2/escaped", D, "")])
+make(os.path.join(sys.argv[1], "esc-file.tar.gz"), head + [("openms-install/x/s2/escaped/f", tarfile.REGTYPE, "")])
+PY
+for k in folder file; do
+  mkdir -p "$OM/y-$k"
+  "$PY" "$S/det-tar.py" extract "$OM/esc-$k.tar.gz" "$OM/y-$k" openms-install > "$W/dtlog" 2>&1 \
+    && bad "R2: det-tar: a $k member through a link out of the staging folder is refused" "$W/dtlog" \
+    || { grep -q 'resolves outside the staging folder' "$W/dtlog" && [ -z "$(find "$OM/y-$k" -mindepth 1)" ] \
+         && ok "R2: det-tar: a $k member through a link out of the staging folder is refused before its folder is created" \
+         || bad "R2: det-tar: $k member: created outside the staging folder: $(find "$OM/y-$k" -mindepth 1 | tr '\n' ' ')" "$W/dtlog"; }
+done
 
 # ------------------------------------------------------------------ API errors are "unknown" (2026-12-07)
 # A GitHub API error (or an empty or odd 200 body) is retried, then reported as unknown: never "absent", "no run",
