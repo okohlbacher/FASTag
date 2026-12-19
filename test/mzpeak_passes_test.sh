@@ -38,7 +38,7 @@
 # is opened; on the Orbitrap archive the tagging stream, after the outputs were staged (the screen keeps no
 # candidate, so no peak pass runs before; 1.22.0 found it in the probe's pass). Either way the run exits 3
 # (INPUT_FILE_CORRUPT), names the archive, and leaves no output and no temporary file. With FASTAG_BASELINE_BIN
-# (the pinned release, 1.25.0, or one before the screen such as 1.22.0) the baseline must exit the same. So must a
+# (the pinned release, 1.26.0, or one before the screen such as 1.22.0) the baseline must exit the same. So must a
 # copy of the Orbitrap archive with a chromatogram member that cannot be read (python3): the stream reads the
 # chromatograms before any spectrum, and by index the open reads them (1.23.2), so it exits 3 on every path, the
 # default at -threads 16 included.
