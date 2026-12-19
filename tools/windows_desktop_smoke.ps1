@@ -43,10 +43,14 @@
              no .NET 8 (or newer) runtime was found (looked in ...)", no
              output written. The machine's .NET runtimes (the default and the
              registered install locations, dotnet on PATH, the per-user
-             folders) are listed first; with one there, the second run is
-             skipped (it would read the .raw). -HideMachineDotnet (CI only,
-             needs an elevated shell) moves them aside for the phase and back,
-             and then fails if one is still visible.
+             folders) are listed first. With no DOTNET_ROOT the CLI looks
+             only in %ProgramFiles%\dotnet: with a .NET 8 (or newer) there,
+             the second run is skipped (the CLI would read the .raw); .NET
+             elsewhere does not stop the refusal. -HideMachineDotnet (CI
+             only, needs an elevated shell) moves them all aside for the
+             phase and back, and then fails if one is still visible. Every
+             folder moved aside is moved back, also when one cannot be; one
+             left renamed (<folder>.hidden-by-smoke) fails the phase.
   uninstall  <install>\uninstall.exe /S (windows_install_lib.ps1: no file,
              folder, Apps entry or shortcut may stay), then lists what stays
              by design (app data, the install-location key) and anything else
@@ -171,25 +175,39 @@ function Get-MachineDotnet {
   }
   return , @($found | Sort-Object Length)
 }
-# Renames @p Dir to <Dir>.hidden-by-smoke (retried: a scanner may hold a
-# file for a moment); Restore-Aside renames it back.
-function Move-Aside([string]$Dir) {
-  $name = (Split-Path -Leaf $Dir) + '.hidden-by-smoke'
+# Whether the CLI's own check finds a .NET runtime when no DOTNET_ROOT is
+# set: on Windows it looks only in %ProgramFiles%\dotnet, for a hostfxr and
+# a Microsoft.NETCore.App 8 or newer (src/ThermoInput.cpp, nethostRoots()
+# and runtimeLookedIn()). With none there it refuses a .raw, whatever other
+# .NET the machine has.
+function Test-CliFindsDotnet {
+  $d = Join-Path $env:ProgramFiles 'dotnet'
+  if (-not @(Get-ChildItem -Force -LiteralPath (Join-Path $d 'host\fxr') -ErrorAction SilentlyContinue).Count) { return $false }
+  return [bool]@(Get-ChildItem -Force -LiteralPath (Join-Path $d 'shared\Microsoft.NETCore.App') -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d+' -and [int]$Matches[0] -ge 8 }).Count
+}
+# Renames @p Path to @p NewName, retried (a scanner may hold a file for a
+# moment).
+function Rename-Retried([string]$Path, [string]$NewName) {
   for ($i = 1; ; $i++) {
-    try { Rename-Item -LiteralPath $Dir -NewName $name; break }
+    try { Rename-Item -LiteralPath $Path -NewName $NewName; return }
     catch {
-      if ($i -ge 5) { Show-Procs $Dir; throw "cannot move $Dir aside: $($_.Exception.Message)" }
+      if ($i -ge 5) { Show-Procs $Path; throw "cannot rename $Path to ${NewName}: $($_.Exception.Message)" }
       Start-Sleep -Seconds 2
     }
   }
+}
+# Renames @p Dir to <Dir>.hidden-by-smoke; Restore-Aside renames it back
+# (nothing to do when it is back already).
+function Move-Aside([string]$Dir) {
+  $name = (Split-Path -Leaf $Dir) + '.hidden-by-smoke'
+  Rename-Retried $Dir $name
   Write-Host "moved aside: $Dir -> $name"
   return [pscustomobject]@{ from = $Dir; to = (Join-Path (Split-Path -Parent $Dir) $name) }
 }
 function Restore-Aside($m) {
-  if ((Test-Path -LiteralPath $m.to) -and -not (Test-Path -LiteralPath $m.from)) {
-    Rename-Item -LiteralPath $m.to -NewName (Split-Path -Leaf $m.from)
-    Write-Host "moved back: $($m.from)"
-  }
+  if ((Test-Path -LiteralPath $m.from) -and -not (Test-Path -LiteralPath $m.to)) { return }
+  Rename-Retried $m.to (Split-Path -Leaf $m.from)
+  Write-Host "moved back: $($m.from)"
 }
 
 # Screenshots: the whole desktop (what a user sees) and the window alone
@@ -614,6 +632,7 @@ public static class FastagDisplay {
     $rec = [ordered]@{ raw = (Split-Path -Leaf $Raw); bytes = (Get-Item -LiteralPath $Raw).Length }
     $bad = @()
     $moved = @()
+    $stuck = @()
     try {
       if ($HideMachineDotnet) {
         foreach ($d in (Get-MachineDotnet)) { if (Test-Path -LiteralPath $d) { $moved += Move-Aside $d } }
@@ -633,15 +652,15 @@ public static class FastagDisplay {
         $rec.asInstalled = [ordered]@{ exit = $a.code; seconds = $a.seconds; scans = $(if ($m.Success) { [int]$m.Groups[1].Value } else { 0 }); log = @($log -split "`r?`n" | Select-Object -Last 15) }
         Summary ("- the .raw as installed (the install's runtime, bin\dotnet): exit {0} in {1} s, {2} scans indexed" -f $a.code, $a.seconds, $rec.asInstalled.scans)
         if ($a.code -ne 0 -or -not $m.Success) { Write-Host $log; $bad += ("the installed CLI did not read the .raw: exit 0x{0:X8}, {1} scans indexed" -f $a.code, $rec.asInstalled.scans) }
-        if ($left.Count) {
-          Write-Host "::warning::this machine has .NET ($($left -join ', ')): the run without the install's runtime is skipped (it would read the .raw)"
-          $rec.withoutRuntime = 'skipped: the machine has .NET'
+        if (Test-CliFindsDotnet) {
+          Write-Host "::warning::$env:ProgramFiles\dotnet has a .NET 8 (or newer) runtime, where the CLI looks for one: the run without the install's runtime is skipped (the CLI would read the .raw)"
+          $rec.withoutRuntime = 'skipped: %ProgramFiles%\dotnet has a .NET 8 (or newer) runtime'
         } else {
-          # Without the install's runtime too: no .NET anywhere, a refusal.
+          # Without the install's runtime too: no .NET where the CLI looks
+          # (another .NET of the machine does not count), a refusal.
           $tsv = Join-Path $work 'without-runtime.tsv'
-          $mb = Move-Aside $bundled
-          try { $b = Invoke-UserCli $cli @('-in', $in, '-out', $tsv, '-threads', '2') $work 120 $noRoots }
-          finally { Restore-Aside $mb }
+          $moved += Move-Aside $bundled   # back in the finally below, first
+          $b = Invoke-UserCli $cli @('-in', $in, '-out', $tsv, '-threads', '2') $work 120 $noRoots
           $log = $b.out + $b.err
           $log | Set-Content -Encoding utf8 (Join-Path $work 'without-runtime.log')
           $why = @($log -split "`r?`n" | Where-Object { $_ -match 'this build cannot read Thermo \.raw files: no \.NET 8 \(or newer\) runtime was found \(looked in ' }) | Select-Object -First 1
@@ -651,11 +670,17 @@ public static class FastagDisplay {
         }
       }
     } finally {
+      # Every folder back, each tried also when one fails; one left renamed
+      # fails the phase.
       [array]::Reverse($moved)
-      foreach ($x in $moved) { Restore-Aside $x }
+      foreach ($x in $moved) {
+        try { Restore-Aside $x } catch { Write-Host "::error::$($_.Exception.Message)" }
+      }
+      $stuck = @($moved | Where-Object { (Test-Path -LiteralPath $_.to) -or -not (Test-Path -LiteralPath $_.from) } | ForEach-Object { $_.from })
+      if ($stuck.Count) { $rec.notMovedBack = $stuck; Write-Host "::error::not moved back (still <folder>.hidden-by-smoke): $($stuck -join ', ')" }
     }
     Save-Record 'raw' $rec
-    if ($bad.Count) { foreach ($x in $bad) { Write-Host "::error::$x" }; exit 1 }
+    if ($bad.Count -or $stuck.Count) { foreach ($x in $bad) { Write-Host "::error::$x" }; exit 1 }
   }
 
   'uninstall' {

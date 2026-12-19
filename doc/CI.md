@@ -1688,14 +1688,16 @@ the share-lock script needs 7).
 - **A Thermo .raw on a machine without .NET** (`-Phase raw -HideMachineDotnet`): the runners have .NET, so the step
   renames the machine's .NET folders (`%ProgramFiles%\dotnet` and any other folder with a hostfxr or
   Microsoft.NETCore.App at a registered install location, on PATH or in the per-user folders) to
-  `<folder>.hidden-by-smoke` and back afterwards, and fails if one is still there. The CLI runs as typed in a
+  `<folder>.hidden-by-smoke` and back afterwards (each folder, also when another cannot be moved back), and fails if
+  one is still there before the runs or still renamed after them. The CLI runs as typed in a
   terminal, with no `DOTNET_ROOT`, `DOTNET_ROOT_X64` or `DOTNET_ROOT_ARM64`, on the .raw of windows.yml's
   installed-app checks (OpenMS test data, pinned by sha256 in the workflow). As installed, it must read the .raw
   through the install's own runtime (`resources\fastag\bin\dotnet`): exit 0 and "Thermo .raw input: N scans
   indexed". With that folder renamed too (no .NET anywhere), it must refuse before opening any output: exit 6
   (ILLEGAL_PARAMETERS) and "this build cannot read Thermo .raw files: no .NET 8 (or newer) runtime was found
   (looked in C:\Program Files\dotnet). ..." (`FASTag::Thermo::readerMissing()`). The logs are in the artifact
-  (`raw/*.log`). By hand without `-HideMachineDotnet` on a PC that has .NET, the phase names that .NET, reads the
-  .raw as installed and skips the refusal case.
+  (`raw/*.log`). By hand without `-HideMachineDotnet`, the phase names the PC's .NET and reads the .raw as
+  installed; it skips the refusal case only when `%ProgramFiles%\dotnet` has a .NET 8 (or newer), the one place the
+  CLI looks with no `DOTNET_ROOT` set (a per-user or other .NET does not stop the refusal).
 - What a runner cannot show (SmartScreen and Smart App Control, Defender as shipped, OneDrive, scaling, a second
   monitor, a standard user) is in `doc/WINDOWS-DESKTOP-CHECK.md`, a ten-minute check by hand.

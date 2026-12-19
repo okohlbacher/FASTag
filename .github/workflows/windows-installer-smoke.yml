@@ -72,9 +72,9 @@ jobs:
         # The runners' screen is 1024x768 (smaller than the window FASTag
         # opens); one leg at 1920x1080, the usual desktop at 100 %.
         # ps: the shell of the smoke phases without one of their own
-        # (screen, install, inspect, cli, uninstall). Windows PowerShell 5.1
-        # (powershell), the only one a stock Windows PC has, on the 1024x768
-        # legs; PowerShell 7 (pwsh) on the 1920x1080 leg.
+        # (screen, install, inspect, cli, raw, uninstall). Windows
+        # PowerShell 5.1 (powershell), the only one a stock Windows PC has,
+        # on the 1024x768 legs; PowerShell 7 (pwsh) on the 1920x1080 leg.
         include:
           - os: windows-2025
             screen: ''
