@@ -75,7 +75,9 @@ grep -q '^CHARGE=' "$TMP/noz.mgf" && fail "CHARGE lines survived the strip"
 # All outputs at once: every report that reads the tags.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
 # Without -extension_da_stop: and with the greedy extension at a Da tolerance (#151).
-COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance -fasta "$DB")
+# -extension_ppm_greedy (1.26.0) changes nothing at 0.3 Da; it pins the legacy extension for the baseline check below.
+COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance -fasta "$DB"
+        -extension_ppm_greedy)
 OUTS=(tsv recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv)
 # -keep_subsumed_tags: the pinned 1.11.0 -out keeps the rows -extension 1 makes
 # subsumed (the other reports count every row either way, checked below); --subsume as the first of args
