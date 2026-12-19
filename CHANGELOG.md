@@ -1,5 +1,57 @@
 # Changelog
 
+## 1.26.0 (2026-12-19)
+
+### Changed
+
+- **`-out_spectra .mzML` from mzPeak: the parameters come in the archive's order at every thread count (output
+  change).** OpenMS writes the parameters of a spectrum (and of a precursor or a scan) in the order in which the
+  process first met their names. Both mzPeak paths meet names on several threads at once, so on an archive whose
+  spectra carry different parameters the order could differ from the file's and change from run to run (the values
+  were the same). Streamed, an MS2's names could be met before those of the leading MS1. By index, a name first met
+  after the first 64 spectra went to whichever parallel read met it first, and the reads that skip spectra (the
+  acquisition probe's MS2, the screen's sample) could meet an MS2's names before those of an MS1 ahead of it, then in
+  the same wrong order in every run. A run with `-out_spectra .mzML` now first reads the metadata of every spectrum
+  once, in file order, on one thread, before any other read: by index, as the reader opens the archive; streamed, in
+  an extra open (counted by `FASTAG_MZPEAK opens=` under `FASTAG_TIMING`), which the stream then shares, so the
+  archive's index and metadata are not read again. The bytes change only where the order was not the file's; the
+  OpenMS-written archives measured carry no spectrum parameter but the filter string and export the same bytes as
+  before. The tags and every other output are unchanged, and so are runs without `-out_spectra` or with an `.mzpeak`
+  one. On a streamed run, OpenMS's warning that the product of a chromatogram could not be read can print once more
+  (it prints at every open of the archive). `mzpeak_passes_test` checks the order by index at 16 threads and streamed
+  at 4 and 16.
+
+- **An input replaced or written to during the run fails the run (exit code 2).** FASTag opens an input more than
+  once: each thread's reader copy (mzML, MGF, and the cursors of a `.mzML.gz` or `.mgf.gz`) opens it again and reads
+  at the byte offsets its original took from the first open, and some reads go by the path again (the run header,
+  `-qc_out`'s run metadata, the SHA-1 of an MGF for `-out_spectra`, OpenMS's readers). On macOS and Linux nothing
+  stops another program from renaming a different file onto the input meanwhile (a copy or download finishing, a sync
+  client). Before, a reader copy then read the other file at the first file's offsets: wrong spectra or a parse error.
+  The readers now note which file they first opened (device and inode, size and modification time; on Windows the
+  volume serial number and file index) and refuse a later open that finds another file or the same file written to,
+  and the run checks its input once more at the end. A run whose input file was replaced, written to (a new
+  modification time is enough), moved away or deleted while FASTag read it now exits with code 2
+  (INPUT_FILE_NOT_READABLE), writes no output file and says once: "Input '...' changed while FASTag was reading it:
+  another file has taken its name. Run FASTag again on a file that stays unchanged until the run ends. No output was
+  written." (or what else changed). An output written directly to a device or pipe such as `/dev/stdout` keeps what it
+  already got, and the message names it ("do not use what was written to '/dev/stdout'"). On Windows the readers' open
+  handles already refused such a rename; a write to the input is now caught there too. A folder input (a Bruker `.d`)
+  and a pipe are not checked, and a file swapped away and back between two checks goes unnoticed. It changes no output
+  of a run whose input stays unchanged.
+
+### Fixed
+
+- **GUI: a fast drag across the mass-shift chart zooms to where the button comes up** (GUI only, as the entry after
+  it: the CLI and every file it writes are unchanged). The drag zoom (1.24.0) took the end of its range from the brush
+  as last drawn. React, the app's interface library, draws a pointer move in a task of its own, so when the button
+  came up before the last moves were drawn, the zoom ended short of the drag: a drag from -30 to +40 Da could zoom to
+  -30 to +4.9 Da. The zoom now ends where the button comes up.
+
+- **GUI: a fast stroke in the Feedback mark-up editor keeps its end.** The same race lost the pointer moves, and the
+  release, that came before the editor had drawn them: a pen stroke dropped its last points, and a rectangle, arrow
+  or redaction ended where it was last drawn, not where the button came up. A pen stroke now keeps every point, and
+  every shape ends where the button comes up.
+
 ## 1.25.0 (2026-12-18)
 
 ### Added
