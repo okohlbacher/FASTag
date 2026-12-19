@@ -196,7 +196,7 @@ describe('stick plot zoom', () => {
     expect(shown(r.svg)).toEqual([211.5, 635.5])
   })
 
-  // Each other way the range is set (the wheel, + and −, ← and → are above).
+  // Each other way the range is set (the wheel and + and − are above).
   const setters: [string, (r: Mounted) => void][] = [
     ['Zoom in', (r) => fireEvent.click(r.getByRole('button', { name: 'Zoom in' }))],
     ['Zoom out', (r) => fireEvent.click(r.getByRole('button', { name: 'Zoom out' }))],
@@ -204,6 +204,8 @@ describe('stick plot zoom', () => {
     ['Whole spectrum', (r) => fireEvent.click(r.getByRole('button', { name: 'Whole spectrum' }))],
     ['the 0 key', (r) => fireEvent.keyDown(r.svg, { key: '0' })],
     ['the Home key', (r) => fireEvent.keyDown(r.svg, { key: 'Home' })],
+    ['the → key', (r) => fireEvent.keyDown(r.svg, { key: 'ArrowRight' })],
+    ['the ← key', (r) => fireEvent.keyDown(r.svg, { key: 'ArrowLeft' })],
     [
       'a drag',
       (r) => {
