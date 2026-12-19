@@ -190,7 +190,8 @@ env:
   # micromamba itself (owner 2026-12-19): the release of
   # mamba-org/micromamba-releases that every setup-micromamba step installs
   # (its micromamba-version), not whatever is latest on the day. 2.10.0-0 is
-  # what every job got before the pin (`micromamba info` in the step's log).
+  # the latest release at the pin, the one CI has installed since it came out
+  # on 2026-10-26 (`micromamba info` in the step's log).
   # The Studio preflight takes it from the step. windows.yml carries the same
   # value (lockstep; .github/scripts/tests/micromamba_pin_test.sh in job
   # OpenMS pins checks both files and every step).
