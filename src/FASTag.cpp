@@ -4748,7 +4748,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     size_t ms1_lo = 1, ms1_hi = 0;
     bool ms1_has = false;
   };
-  std::vector<PerThread> per_thread(static_cast<size_t>(std::max(1, omp_get_max_threads())));
+  // One per thread of the tagging loop's team (num_threads(read_threads)), not omp_get_max_threads(): with MSVC's
+  // OpenMP (2.0) omp_set_num_threads() sets the count for the whole process, and the mzPeak stream's reader thread
+  // sets its decoding threads (MzPeakStream::run_()), so here it could be 4 at -threads 16. The loop's threads above
+  // it then counted into entries past the end, and the run's counts missed theirs: "0 MS2 spectra", exit 13, on a
+  // valid archive (windows-x64, 2026-12-19).
+  std::vector<PerThread> per_thread(static_cast<size_t>(read_threads));
   for (PerThread& q : per_thread) q.digest = FASTag::Digest::TerminusCounter(digest_settings.window);
   // 1.12 D #3g: -alkylation_out's Cys forms and settings; placements are
   // read for every tag only when another reader needs them all.
