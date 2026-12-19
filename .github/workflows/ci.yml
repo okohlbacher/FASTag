@@ -2778,6 +2778,7 @@ jobs:
       # scope: equal, every output; different, FASTag's own scoring outputs,
       # a warning on a pull request and a failure on any other event (main,
       # tags, release candidates) unless the pin says scope_drop=<reason>.
+      # That failure skips the Test step (all of linux-x64's ctest).
       - name: Score baseline (pinned release)
         id: score-baseline
         if: matrix.name == 'linux-x64' && steps.test-reuse.outputs.reuse != 'true'

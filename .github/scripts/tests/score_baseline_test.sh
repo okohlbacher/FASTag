@@ -63,6 +63,7 @@ for EV in push workflow_dispatch -; do
   sb "$ID_B"; rc=$?
   [ $rc = 1 ] && failed && grep -q '^::error title=score_identity_test scope scoring::' "$L" \
     && grep -q 'pin the moved conda package back' "$L" && grep -q 'scope_drop=<reason>' "$L" && grep -q "doc/CI.md \"Score baseline\"" "$L" \
+    && grep -q 'scope_drop comes first: no release candidate passes without it' "$L" && grep -q "linux-x64's ctest does not run" "$L" \
     && ok "event $EV, other OpenMS identity, no scope_drop: fails with both remedies" \
     || bad "event $EV, other OpenMS identity, no scope_drop: fails with both remedies" "$L"
 done
@@ -95,11 +96,19 @@ for drop_line in "scope_drop=" "scope_drop=   " "$(printf 'scope_drop=a reason\n
       || bad "$EV, scope_drop without a reason ('${drop_line//$'\n'/|}'): malformed pin" "$L"
   done
 done
-# A percent sign in the reason reaches the annotation literally (a workflow command decodes %XX).
-pin 9.8.7 FASTag-9.8.7-linux-x64.tar.gz "$SHA" "$ID_A" "scope_drop=gcc 14.4.0 build 7 to 8 (%0A)"
+# A percent sign in the reason reaches the annotation literally (a workflow command decodes %XX: escaped there
+# only); the summary and the plain log line keep it as it is.
+pin 9.8.7 FASTag-9.8.7-linux-x64.tar.gz "$SHA" "$ID_A" "scope_drop=gcc 14.4.0 build 7 to 8 (%0A, 50% of runs)"
 EV=push; sb "$ID_B"; rc=$?
-[ $rc = 0 ] && grep -q 'scope_drop=gcc 14.4.0 build 7 to 8 (%250A)' "$L" && ok "a % in scope_drop is escaped in the annotation" \
-  || bad "a % in scope_drop is escaped in the annotation" "$L"
+[ $rc = 0 ] && grep -q '^::warning.*scope_drop=gcc 14.4.0 build 7 to 8 (%250A, 50%25 of runs)' "$L" \
+  && grep -q '(scope_drop: gcc 14.4.0 build 7 to 8 (%0A, 50% of runs))' "$M" && ! grep -q '%25' "$M" \
+  && grep -q '^score baseline: .*(scope_drop: gcc 14.4.0 build 7 to 8 (%0A, 50% of runs))' "$L" \
+  && ok "a % in scope_drop is escaped in the annotation only" || bad "a % in scope_drop is escaped in the annotation only" "$L"
+# The same for a stale scope_drop: escaped in the error, literal in the summary.
+EV=push; sb "$ID_A"; rc=$?
+[ $rc = 1 ] && grep -q '^::error.*scope_drop=gcc 14.4.0 build 7 to 8 (%250A, 50%25 of runs)' "$L" \
+  && grep -q 'scope_drop=gcc 14.4.0 build 7 to 8 (%0A, 50% of runs)' "$M" && ! grep -q '%25' "$M" \
+  && ok "a % in a stale scope_drop is escaped in the annotation only" || bad "a % in a stale scope_drop is escaped in the annotation only" "$L"
 EV=push
 # A FASTag/ left in the directory by an earlier run does not stand in for an archive without one.
 mkdir -p "$W/emptypkg/x" "$W/rel2"; tar -czf "$W/rel2/FASTag-9.8.7-linux-x64.tar.gz" -C "$W/emptypkg" x

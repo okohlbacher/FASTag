@@ -14,9 +14,11 @@
 #                    (main, tags, release candidates) unless scope_drop is set.
 #   scope_drop       optional, a reason (e.g. "OpenMS re-pin in #NNN"): a
 #                    deliberate drop to scope scoring, a warning instead of
-#                    the failure. Remove it when the pin moves to a release
-#                    with this job's identity: a scope_drop that is not
-#                    needed fails too (it would hide the next drop).
+#                    the failure. No release candidate on the new identity
+#                    passes without it; once that release is out, one pull
+#                    request moves the pin to it and removes scope_drop (a
+#                    scope_drop that is not needed fails: it would hide the
+#                    next drop).
 #   suspended        optional, a reason: the test is not run (a deliberate output
 #                    change that no release carries yet). Remove it, and move
 #                    version to the release that carries the change, once there is one.

@@ -15,7 +15,8 @@
 #     refs to the last release itself is no output change and only noted, when that is all the change says:
 #     the pin has one version=, the last release, its linux-x64 asset and no `suspended=` or `scope_drop=`; every changed refs
 #     file is a BINARY*.txt made by the last release ("Version: X.Y.Z") or a digest whose BINARY file changed
-#     with it and says so (a README*.md there is documentation);
+#     with it and says so (a README*.md there is documentation). A pin with `scope_drop=` warns even when it did
+#     not change since the last release;
 # or when CHANGELOG.md's "## VERSION" section has entries under "### Changed default(s)", "### Removed",
 # "### Added", "### New ..." or a heading about options or changed output. The warning names what changed and
 # suggests the next minor version; --allow-patch-with-changes "REASON" turns it into one printed override
@@ -122,8 +123,8 @@ fi
 # Identity baselines and references. Moving one to the last release itself is no output change, but only when
 # that is all the change says: anything else counts.
 SB=.github/env/score-baseline
+git show "$SHA:$SB" > "$T/sb" 2>/dev/null || : > "$T/sb"
 if changed "$SB"; then
-  git show "$SHA:$SB" > "$T/sb" 2>/dev/null || : > "$T/sb"
   # score-baseline.sh reads the last value of a key
   sv=$(sed -n 's/^version=//p' "$T/sb" | tail -1) sa=$(sed -n 's/^asset=//p' "$T/sb" | tail -1)
   if grep -q '^suspended=' "$T/sb"; then chg "$SB (the score baseline is suspended: a deliberate output change no release carries)"
@@ -132,6 +133,9 @@ if changed "$SB"; then
   elif [ "$sv" = "$LAST" ] && [ "$(grep -c '^version=' "$T/sb")" = 1 ] && [ "$sa" = "FASTag-$LAST-linux-x64.tar.gz" ]; then
     note "$SB moved to v$LAST (the last release: no output change; its sha256 and openms_identity are the release's, check them)"
   else chg "$SB (the score baseline now names ${sv:-no version} / ${sa:-no asset}, not v$LAST alone)"; fi
+elif grep -q '^scope_drop=' "$T/sb"; then
+  # unchanged since v$LAST, but still acknowledging a drop: this release is not compared in full either
+  chg "$SB (scope_drop, unchanged since v$LAST: CI compares only FASTag's scoring outputs with the score baseline, not the files OpenMS writes)"
 fi
 gate=$(printf '%s\n' "$files" | grep '^tools/gate-1.12/' || true)
 if [ -n "$gate" ]; then

@@ -19,6 +19,8 @@
 # candidates), unless the pin says scope_drop=<reason>: then a ::warning names
 # the reason. A scope_drop the job does not need (scope all) would let a later
 # drop pass unnoticed: a ::warning on a pull request, an ::error elsewhere.
+# A failed guard fails the step before the download, so the Test step (all of
+# linux-x64's ctest) does not run until the drop is fixed or acknowledged.
 #
 # Exit 1 on a malformed pin (scope_drop without a reason too), an unacknowledged
 # or stale scope drop outside a pull request, a failed download or a wrong digest.
@@ -30,6 +32,8 @@ REPO=${GITHUB_REPOSITORY:-okohlbacher/FASTag}
 EVENT=${GITHUB_EVENT_NAME:-}
 val() { sed -n "s/^$1=//p" "$PIN" | tail -1; }
 out() { echo "$1" >> "${GITHUB_OUTPUT:-/dev/null}"; }
+# A workflow command decodes %XX in its message: escape it there only (the summary and the log keep a literal %).
+cmd() { printf '::%s::%s\n' "$1" "${2//%/%25}"; }
 summary() { echo "- score_identity_test baseline: $1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
 [ -s "$PIN" ] || { echo "::error::score baseline: no pin file $PIN"; exit 1; }
 susp=$(val suspended)
@@ -47,19 +51,18 @@ drop=$(val scope_drop | tr -d '\r')
 if grep -q '^scope_drop=' "$PIN" && ! [[ "$drop" =~ [^[:space:]] ]]; then
   echo "::error::score baseline: scope_drop without a reason in $PIN (scope_drop=<why the scope may drop, and the pull request>)"; exit 1
 fi
-drop=${drop//%/%25}  # a workflow command decodes %XX in its message
 case "$EVENT" in pull_request|pull_request_target) pr=true ;; *) pr=false ;; esac
 where="this ${EVENT:-unknown} run"
-fix="Either restore the identity (pin the moved conda package back: the compilers entry in ci.yml or .github/env/openms.yml; or, once a release is built with this identity, move version, asset, sha256 and openms_identity in $PIN to it) or acknowledge the drop with scope_drop=<reason> in $PIN. doc/CI.md \"Score baseline\""
+fix="Either restore the identity (pin the moved conda package back: the compilers entry in ci.yml or .github/env/openms.yml), or acknowledge the drop with scope_drop=<reason> in $PIN. To move to this identity, scope_drop comes first: no release candidate passes without it; once a release is built with this identity, one pull request moves version, asset, sha256 and openms_identity in $PIN to it and removes scope_drop. doc/CI.md \"Score baseline\""
 if [ -n "$IDENT" ] && [ "$IDENT" = "$pid" ]; then
   scope=all
   note="this job's OpenMS identity is the baseline's: every output is compared"
   if [ -n "$drop" ]; then
     stale="$PIN says scope_drop=$drop, but $note. Remove scope_drop: left in, it lets a later drop to scope scoring pass unnoticed"
     if $pr; then
-      echo "::warning title=score_identity_test scope_drop not needed::$stale"
+      cmd "warning title=score_identity_test scope_drop not needed" "$stale"
     else
-      echo "::error title=score_identity_test scope_drop not needed::$stale"
+      cmd "error title=score_identity_test scope_drop not needed" "$stale"
       summary "scope **all**, but the pin still says scope_drop (failed): $stale"
       exit 1
     fi
@@ -68,12 +71,12 @@ else
   scope=scoring
   note="this job's OpenMS identity (${IDENT:-unknown}) is not the baseline's ($pid): only FASTag's own scoring outputs are compared"
   if [ -n "$drop" ]; then
-    echo "::warning title=score_identity_test scope scoring (acknowledged)::$note. $PIN acknowledges it: scope_drop=$drop"
+    cmd "warning title=score_identity_test scope scoring (acknowledged)" "$note. $PIN acknowledges it: scope_drop=$drop"
     note="$note (scope_drop: $drop)"
   elif $pr; then
-    echo "::warning title=score_identity_test scope scoring::$note. On main, a tag or a release candidate this fails. $fix"
+    cmd "warning title=score_identity_test scope scoring" "$note. On main, a tag or a release candidate this fails. $fix"
   else
-    echo "::error title=score_identity_test scope scoring::$note, and $PIN does not acknowledge it (scope_drop) on $where. $fix"
+    cmd "error title=score_identity_test scope scoring" "$note, and $PIN does not acknowledge it (scope_drop) on $where. linux-x64's ctest does not run until this is fixed or acknowledged. $fix"
     summary "scope **scoring**, not acknowledged (failed): $note. $fix"
     exit 1
   fi

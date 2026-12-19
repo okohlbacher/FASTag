@@ -103,6 +103,12 @@ case_ 5e; printf 'version=1.0.0\nasset=FASTag-1.0.0-linux-x64.tar.gz\nscope_drop
 check "$W/5e" 1.0.1
 grep -q '^warn    - .github/env/score-baseline (scope_drop: CI compares only' "$W/5e" && grep -q '^rc=0' "$W/5e" \
   && ok "a score pin with scope_drop warns" || bad "a score pin with scope_drop" "$W/5e"
+# ... also when the pin already had scope_drop at the last release and only something else changed since
+git tag v1.0.1 && echo doc > README.md && commit p5f
+check "$W/5f" 1.0.2
+grep -q '^warn    - .github/env/score-baseline (scope_drop, unchanged since v1.0.1: CI compares only' "$W/5f" && grep -q '^rc=0' "$W/5f" \
+  && ok "a score pin with scope_drop warns when unchanged since the last release" || bad "an unchanged score pin with scope_drop" "$W/5f"
+git tag -d v1.0.1 > /dev/null
 case_ 5c; printf 'version=1.0.0\nversion=1.0.1\nasset=FASTag-1.0.0-linux-x64.tar.gz\n' > .github/env/score-baseline; commit p5c
 check "$W/5c" 1.0.1
 grep -q '^warn    - .github/env/score-baseline (the score baseline now names 1.0.1' "$W/5c" && ok "a second version= line in the score pin warns" || bad "a second version= line" "$W/5c"

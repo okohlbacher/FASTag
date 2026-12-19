@@ -1250,15 +1250,19 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
 - **The scope guard.** On 2026-12-19 a conda-forge rebuild (gcc 14.4.0 build 7 to 8) moved main's identity, and
   main ran at scope `scoring` for most of a day behind a notice nobody saw. Now a drop to scope `scoring` is a
   warning on a pull request (its author sees it there) and fails the step on any other run (`GITHUB_EVENT_NAME`
-  push, `workflow_dispatch` or unset: main, a release candidate, a tag that builds). The error names the remedies:
-  restore the identity (pin the moved conda package back in ci.yml's `compilers` entry or `.github/env/openms.yml`,
-  or move the pin to a release built with this identity), or acknowledge a deliberate drop (an OpenMS re-pin) with
-  `scope_drop=<reason, the pull request>` in the pin, which turns the failure into a warning naming the reason. A
-  `scope_drop` the job does not need (scope `all`) warns on a pull request and fails elsewhere, since it would let
-  the next drop through; one without a reason is a malformed pin. A tag normally promotes its candidate and runs
-  no test job, and a tag that builds reuses only a run whose Test step passed, which a failed guard prevents: for a
-  release the guard acts on main and at the candidate dispatch. `tools/semver-check.sh` warns before a patch
-  release when the pin has `scope_drop`: the files OpenMS writes were not compared with the baseline.
+  push, `workflow_dispatch` or unset: main, a release candidate, a tag that builds). The step fails before the
+  Test step, so linux-x64 then runs none of its ctest suite (pull requests still run all of it, at scope
+  `scoring`) until the drop is fixed or acknowledged. The error names the remedies: restore the identity (pin the
+  moved conda package back in ci.yml's `compilers` entry or `.github/env/openms.yml`), or acknowledge a deliberate
+  drop (an OpenMS re-pin) with `scope_drop=<reason, the pull request>` in the pin, which turns the failure into a
+  warning naming the reason. Moving to the new identity takes `scope_drop` first, since no release candidate
+  passes without it: add `scope_drop`, cut the release, then one pull request moves the pin to that release and
+  removes `scope_drop`. A `scope_drop` the job does not need (scope `all`) warns on a pull request and fails
+  elsewhere, since it would let the next drop through; one without a reason is a malformed pin. A tag normally
+  promotes its candidate and runs no test job, and a tag that builds reuses only a run whose Test step passed,
+  which a failed guard prevents: for a release the guard acts on main and at the candidate dispatch.
+  `tools/semver-check.sh` warns before a patch release whenever the pin has `scope_drop` (changed since the last
+  release or not): the files OpenMS writes were not compared with the baseline.
 - **Moving the pin** changes `version`, `asset`, `sha256` and `openms_identity` together and removes `scope_drop`;
   `openms_identity` comes from the artifact `openms-identity-linux-x64-build` of that release's candidate run (kept
   30 days: record it at release time). A stale identity would select scope `all` against a baseline of another
