@@ -8278,15 +8278,16 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // 1.16: a run with spectra but nothing to tag must not pass for a run
   // without tags. Spectra that are MS2, or carry a precursor, yet none could
   // be tagged mean the MS/MS was not read (SCIEX MS Data Converter mzML read
-  // as all MS1 before 1.16): refused after the outputs are written. With no
-  // sign of MS/MS at all the run is MS1-only and FASTag only warns.
+  // as all MS1 before 1.16): refused after the run, exit 13, so (1.16.6)
+  // main() keeps none of the outputs. With no sign of MS/MS at all the run is
+  // MS1-only and FASTag only warns.
   const bool no_ms2_read = n_total > 0 && n_ms2 == 0 && n_untaggable_msn > 0;
   if (no_ms2_read)
     OPENMS_LOG_ERROR << "None of the " << n_total << " spectra of '" << in
                      << "' is an MS2 spectrum with peaks and a precursor, although " << n_untaggable_msn
                      << " of them are MS2 or carry a precursor: FASTag did not read the run's MS/MS spectra "
-                        "(for example, MS levels it cannot find in the mzML). The outputs are written but "
-                        "hold no tags. Rewriting the file with OpenMS FileConverter may help; please report it."
+                        "(for example, MS levels it cannot find in the mzML), and the run keeps none of its "
+                        "outputs. Rewriting the file with OpenMS FileConverter may help; please report it."
                      << std::endl;
   else if (n_total > 0 && n_ms2 == 0)
     OPENMS_LOG_WARN << "Warning: none of the " << n_total << " spectra of '" << in

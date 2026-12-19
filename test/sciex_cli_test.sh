@@ -7,8 +7,8 @@
 #   b. the tags equal those of OpenMS's own reader (-out_spectra makes FASTag
 #      read the run through OnDiscMSExperiment)
 #   c. a run whose MS levels cannot be read (the group's MS level term
-#      renamed) has spectra with precursors but no MS2: the outputs are
-#      written and FASTag exits with 13 and an error
+#      renamed) has spectra with precursors but no MS2: FASTag exits with
+#      13 and an error that says the run keeps none of its outputs
 #   d. an MS1-only run (no MS2 level, no precursor) only warns, exit 0
 #   e. the deposited Mascot mzid of the run (test/fixtures/sciex_mascot.mzid:
 #      no q-values, no decoys, references index=<n>, native ids in the
@@ -52,6 +52,7 @@ sed 's/accession="MS:1000511"/accession="MS:9999511"/' "$MZML" > "$TMP/nolevel.m
 rc=$?
 [ "$rc" -eq 13 ] || { cat "$TMP/c.log" >&2; fail "c: exit $rc, want 13"; }
 grep -q "None of the 14 spectra" "$TMP/c.log" || { cat "$TMP/c.log" >&2; fail "c: no error message"; }
+grep -q "the run keeps none of its outputs" "$TMP/c.log" || { cat "$TMP/c.log" >&2; fail "c: the error does not say no output is kept"; }
 [ ! -e "$TMP/c.tsv" ] || fail "c: a failed run kept its tag table (1.16.6: it keeps none)"
 
 # d. MS1 only: a warning, exit 0
