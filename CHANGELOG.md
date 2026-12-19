@@ -26,18 +26,18 @@
   at the byte offsets its original took from the first open, and some reads go by the path again (the run header,
   `-qc_out`'s run metadata, the SHA-1 of an MGF for `-out_spectra`, OpenMS's readers). On macOS and Linux nothing
   stops another program from renaming a different file onto the input meanwhile (a copy or download finishing, a sync
-  client), and a reader copy then read the other file at the first file's offsets: wrong spectra or a parse error. The
-  readers now note which file they first opened (device and inode, size and modification time; on Windows the volume
-  serial number and file index) and refuse a later open that finds another file or the same file written to, and the
-  run checks its input once more at the end. A run whose input file was replaced, written to (a new modification time
-  is enough), moved away or deleted while FASTag read it now exits with code 2 (INPUT_FILE_NOT_READABLE), writes no
-  output file and says once: "Input '...' changed while FASTag was reading it: another file has taken its name. Run
-  FASTag again on a file that stays unchanged until the run ends. No output was written." (or what else changed). An
-  output written directly to a device or pipe such as `/dev/stdout` keeps what it already got, and the message names
-  it ("do not use what was written to '/dev/stdout'"). On Windows the readers' open handles already refused such a
-  rename; a write to the input is now caught there too. A folder input (a Bruker `.d`) and a pipe are not checked, and
-  a file swapped away and back between two checks goes unnoticed. It changes no output of a run whose input stays
-  unchanged.
+  client). Before, a reader copy then read the other file at the first file's offsets: wrong spectra or a parse error.
+  The readers now note which file they first opened (device and inode, size and modification time; on Windows the
+  volume serial number and file index) and refuse a later open that finds another file or the same file written to,
+  and the run checks its input once more at the end. A run whose input file was replaced, written to (a new
+  modification time is enough), moved away or deleted while FASTag read it now exits with code 2
+  (INPUT_FILE_NOT_READABLE), writes no output file and says once: "Input '...' changed while FASTag was reading it:
+  another file has taken its name. Run FASTag again on a file that stays unchanged until the run ends. No output was
+  written." (or what else changed). An output written directly to a device or pipe such as `/dev/stdout` keeps what it
+  already got, and the message names it ("do not use what was written to '/dev/stdout'"). On Windows the readers' open
+  handles already refused such a rename; a write to the input is now caught there too. A folder input (a Bruker `.d`)
+  and a pipe are not checked, and a file swapped away and back between two checks goes unnoticed. It changes no output
+  of a run whose input stays unchanged.
 
 ### Fixed
 
