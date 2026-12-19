@@ -12,7 +12,7 @@ scratch folder of its own, without GitHub and without secrets:
   - PATH is the one the runner's jobs get (the running listener's, else the
     runner's .path), STUDIO_PYTHON a copy of the runner's pristine Python;
   - `uses:` steps are emulated: setup-micromamba creates the env from the
-    same file and arguments, actions/cache saves and restores with the
+    same file and arguments with the same micromamba, actions/cache saves and restores with the
     command line actions/cache runs on macOS (tar + zstdmt / unzstd), so a
     missing compressor fails here too; upload-artifact checks its path;
   - secrets are a throwaway self-signed code-signing identity (made here,
@@ -300,6 +300,24 @@ STATUS_FN = re.compile(r"\b(success|failure|always|cancelled)\s*\(")
 # the machine): here they go to the scratch tmp/ instead.
 TMP = re.compile(r"(?<![\w./$])/tmp(?=/|\s|$|\"|')")
 ACTIONS_CACHE_TAR = "/usr/bin/tar"
+MICROMAMBA_RELEASES = "https://github.com/mamba-org/micromamba-releases/releases"
+
+
+def micromamba_url(w):
+    """Where setup-micromamba gets micromamba for a step's `with:` (macOS arm64).
+    ci.yml pins micromamba-version to its MICROMAMBA_VERSION, a release tag of
+    mamba-org/micromamba-releases such as 2.10.0-0 (a bare 2.10.0 is build 0
+    there too), so the preflight installs the same release. A tree from
+    before the pin has none: its jobs got the latest release, and so does
+    the preflight."""
+    if w.get("micromamba-url"):
+        return w["micromamba-url"]
+    ver = w.get("micromamba-version") or "latest"
+    if ver == "latest":
+        return MICROMAMBA_RELEASES + "/latest/download/micromamba-osx-arm64"
+    if not re.search(r"-\d+$", ver):
+        ver += "-0"
+    return MICROMAMBA_RELEASES + "/download/%s/micromamba-osx-arm64" % ver
 
 
 class Driver:
@@ -585,14 +603,11 @@ class Driver:
         return 1, {}, "no emulation for %s" % u
 
     def micromamba(self, w, env, log):
-        # setup-micromamba downloads the latest micromamba (no version pinned in
-        # ci.yml); the job-started hook removes the runner's copy every job.
+        # The micromamba setup-micromamba installs; the job-started hook
+        # removes the runner's copy every job.
         mb = os.path.join(self.home, "micromamba-bin", "micromamba")
         os.makedirs(os.path.dirname(mb), exist_ok=True)
-        ver = w.get("micromamba-version", "latest") or "latest"
-        url = w.get("micromamba-url") or (
-            "https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-osx-arm64" if ver == "latest"
-            else "https://github.com/mamba-org/micromamba-releases/releases/download/%s/micromamba-osx-arm64" % ver)
+        url = micromamba_url(w)
         if self.run_cmd(["curl", "-fsSL", "--retry", "3", "-o", mb, url], log, env=env):
             return 1, {}, "cannot download micromamba (%s)" % url
         os.chmod(mb, 0o755)

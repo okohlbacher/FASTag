@@ -11,8 +11,9 @@ extraction, and its digest.
   det-tar.py extract ARCHIVE PARENT TOP [DIGEST]
       Unpacks, by hand, into an empty staging folder under PARENT; refuses any
       member outside TOP/ (absolute, "..", backslashes, drive letters,
-      devices, hard links, duplicates, symlinks that resolve outside TOP),
-      more than DET_TAR_MAX_MEMBERS members or DET_TAR_MAX_BYTES of content
+      devices, hard links, duplicates, symlinks that resolve outside TOP,
+      a folder that resolves outside the staging folder: checked before
+      anything is created), more than DET_TAR_MAX_MEMBERS members or DET_TAR_MAX_BYTES of content
       (200000, 8 GiB) and, given DIGEST, a tree whose digest (below) is not
       DIGEST; only then moves the tree into PARENT/TOP.
   det-tar.py digest DIR [EXTRA]
@@ -106,13 +107,18 @@ def extract(archive, parent, top, want=None):
                     sys.exit("det-tar: refusing %r (not a file, folder or symlink)" % n)
                 dest = os.path.join(stage, *parts)
                 pdir = os.path.dirname(dest)
+                # Resolved BEFORE anything is created (review finding 24): a
+                # link earlier in the archive can point a folder outside the
+                # staging folder, and makedirs would create it there. The
+                # missing tail of the path holds no link and no "..", so
+                # realpath already says where makedirs would write.
+                rp = os.path.realpath(dest if m.isdir() else pdir)
+                if rp != real_stage and not rp.startswith(real_stage + os.sep):
+                    sys.exit("det-tar: refusing %r (its folder resolves outside the staging folder)" % n)
                 if m.isdir():
                     os.makedirs(dest, exist_ok=True)
                     continue
                 os.makedirs(pdir, exist_ok=True)
-                rp = os.path.realpath(pdir)
-                if rp != real_stage and not rp.startswith(real_stage + os.sep):
-                    sys.exit("det-tar: refusing %r (its folder resolves outside the staging folder)" % n)
                 if os.path.lexists(dest):
                     sys.exit("det-tar: refusing %r (a second member of that name)" % n)
                 if m.issym():

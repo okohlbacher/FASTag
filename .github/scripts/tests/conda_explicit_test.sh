@@ -3,7 +3,8 @@
 # this run as written answers) and export's list check against a stub
 # micromamba: the test job takes the build job's list of the build's
 # current attempt only, fails at once when the build ended without one,
-# and refuses a list without md5s.
+# checks the zip against the artifact's digest, and refuses a list without
+# md5s.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 S="$HERE/../conda-explicit.sh"
@@ -15,8 +16,11 @@ bad() { fail=$((fail + 1)); echo "FAIL $1"; [ -n "${2:-}" ] && cat "$2"; }
 LIST='@EXPLICIT
 https://conda.anaconda.org/conda-forge/linux-64/zlib-1.3.2-h0_0.conda#0123456789abcdef0123456789abcdef'
 ( cd "$W" && printf '%s\n' "$LIST" > conda-explicit.txt && python3 -c 'import zipfile; z = zipfile.ZipFile("a.zip", "w"); z.write("conda-explicit.txt")' )
+# The zip's digest as the artifacts API gives it.
+D="sha256:$({ if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } < "$W/a.zip" | cut -d' ' -f1)"
 # The stub: jobs -> $W/jobs (status, conclusion, started_at), artifacts ->
-# $W/arts (created_at, id); "fail" in $W/api makes every call fail.
+# $W/arts (created_at, id, digest); "fail" in $W/api makes every call fail.
+# sleep is a no-op (the download back-off).
 cat > "$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 [ "$(cat "$W/api" 2>/dev/null)" = fail ] && exit 1
@@ -26,7 +30,8 @@ case "$*" in
   *"/artifacts/"*"/zip"*) echo "${*}" | grep -oE 'artifacts/[0-9]+' >> "$W/got"; cat "$W/a.zip" ;;
 esac
 EOF
-chmod +x "$W/bin/gh"
+printf '#!/bin/sh\nexit 0\n' > "$W/bin/sleep"
+chmod +x "$W/bin/gh" "$W/bin/sleep"
 fetch() {  # want_rc name
   rm -rf "$W/out" "$W/got"
   W=$W PATH="$W/bin:$PATH" GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=1 CONDA_LIST_WAIT=0 \
@@ -35,14 +40,26 @@ fetch() {  # want_rc name
   [ "$rc" = "$1" ] && ok "$2" || bad "$2 (exit $rc, want $1)" "$W/log"
 }
 printf 'completed\tsuccess\t2026-12-07T08:00:00Z\n' > "$W/jobs"
-printf '2026-12-07T08:01:00Z\t11\n' > "$W/arts"
+printf '2026-12-07T08:01:00Z\t11\t%s\n' "$D" > "$W/arts"
 fetch 0 "the build's list is fetched"
 grep -qx 'artifacts/11' "$W/got" 2>/dev/null && cmp -s "$W/out/conda-explicit.txt" "$W/conda-explicit.txt" \
   && ok "artifact 11 unpacked as conda-explicit.txt" || bad "artifact 11 unpacked" "$W/log"
+grep -qF "zip $D" "$W/log" && ok "... and its digest logged" || bad "digest not logged" "$W/log"
+# A zip that does not match the artifact's digest is not unpacked (3 tries).
+printf '2026-12-07T08:01:00Z\t11\tsha256:%064d\n' 0 > "$W/arts"
+fetch 1 "a zip that does not match the artifact's digest is refused"
+[ "$(grep -c 'the artifact.s digest is' "$W/log")" = 3 ] && [ ! -e "$W/out/conda-explicit.txt" ] \
+  && ok "... after 3 downloads, nothing unpacked" || bad "digest mismatch" "$W/log"
+# An artifact without a digest fails before any download.
+printf '2026-12-07T08:01:00Z\t11\t-\n' > "$W/arts"
+fetch 1 "an artifact without a sha256 digest is refused"
+[ ! -e "$W/got" ] && grep -q 'has no sha256 digest' "$W/log" \
+  && ok "... before any download" || bad "no digest" "$W/log"
+printf '2026-12-07T08:01:00Z\t11\t%s\n' "$D" > "$W/arts"
 # A re-run build (started 09:00): the 08:01 list is the last attempt's.
 printf 'in_progress\t-\t2026-12-07T09:00:00Z\n' > "$W/jobs"
 fetch 1 "a re-run build's old list is not taken (waits, then the bound)"
-printf '2026-12-07T08:01:00Z\t11\n2026-12-07T09:01:00Z\t12\n' > "$W/arts"
+printf '2026-12-07T08:01:00Z\t11\t%s\n2026-12-07T09:01:00Z\t12\t%s\n' "$D" "$D" > "$W/arts"
 fetch 0 "the re-run build's new list"
 grep -qx 'artifacts/12' "$W/got" 2>/dev/null && ok "the newest list of this attempt (12)" || bad "took $(cat "$W/got" 2>/dev/null)"
 printf 'completed\tfailure\t2026-12-07T10:00:00Z\n' > "$W/jobs"

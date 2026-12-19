@@ -31,7 +31,11 @@
 #   gh release upload <tag> <file> --repo R -> appends an "uploaded" asset to that release in the state
 #   gh api repos/R/actions/artifacts/<aid>/zip
 #     -> a zip of $GH_FIXTURES/artifacts/<run>/<N>/, where $GH_FIXTURES/artids/<aid>
-#        holds "<run>/<N>" (the test's arts() writes both)
+#        holds "<run>/<N>" (the test's arts() writes both); the same bytes on
+#        every call (sorted, fixed time stamps)
+#   gh api repos/R/actions/runs/<id>/artifacts...: an artifact listed without
+#     "digest" gets the one GitHub gives (sha256 of that zip; all zeros when
+#     there is no folder to zip); a listed "digest" (also null) is served as is
 # Hooks: $GH_FIXTURES/split: paginated asset lists come as two pages;
 # $GH_FIXTURES/appear (a JSON release): added to the state at the
 # Nth release listing (N in $GH_FIXTURES/appear.after); $GH_FIXTURES/corrupt:
@@ -97,6 +101,44 @@ while [ $# -gt 0 ]; do
   esac
 done
 out() { if [ -n "$q" ]; then jq -r "$q"; else cat; fi; }
+# zipdir DIR: the artifact zip of DIR on stdout; zipdir --digests JSON: the listing JSON with each missing digest.
+zipdir() {
+  python3 - "$F" "$@" <<'PY'
+import hashlib, io, json, os, sys, zipfile
+def zipbytes(src):
+    b = io.BytesIO()
+    files = sorted(os.path.join(d, f) for d, _, fs in os.walk(src) for f in fs)
+    with zipfile.ZipFile(b, "w") as z:
+        for p in files:
+            zi = zipfile.ZipInfo(os.path.relpath(p, src), (1980, 1, 1, 0, 0, 0))
+            zi.external_attr = (os.stat(p).st_mode & 0o777) << 16
+            with open(p, "rb") as fh:
+                z.writestr(zi, fh.read())
+    return b.getvalue()
+F = sys.argv[1]
+if sys.argv[2] != "--digests":
+    sys.stdout.buffer.write(zipbytes(sys.argv[2])); sys.exit(0)
+raw = open(sys.argv[3]).read()
+try:
+    d = json.loads(raw)
+except ValueError:  # an odd fixture is served as it is
+    sys.stdout.write(raw); sys.exit(0)
+arts = d.get("artifacts") if isinstance(d, dict) else None
+for a in arts if isinstance(arts, list) else []:
+    if not isinstance(a, dict) or "digest" in a:
+        continue
+    ref = os.path.join(F, "artids", str(a.get("id")))
+    src = os.path.join(F, "artifacts", open(ref).read().strip()) if os.path.isfile(ref) else ""
+    a["digest"] = "sha256:" + (hashlib.sha256(zipbytes(src)).hexdigest() if os.path.isdir(src) else "0" * 64)
+json.dump(d, sys.stdout)
+PY
+}
+serve() {  # a fixture file as the API answers it
+  case "$ep" in
+    repos/*/actions/runs/*/artifacts*) zipdir --digests "$1" | out;;
+    *) out < "$1";;
+  esac
+}
 field() { local kv; for kv in "${fields[@]}"; do [ "${kv%%=*}" = "$1" ] && { echo "${kv#*=}"; return; }; done; }
 ep=${ep#https://api.github.com/}
 f="$F/$(echo "$ep" | tr '/?=&:' '_____').json"
@@ -118,16 +160,7 @@ case "$method $ep" in
     aid=${ep%/zip}; aid=${aid##*/}
     [ -f "$F/artids/$aid" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
     src="$F/artifacts/$(cat "$F/artids/$aid")"; [ -d "$src" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
-    python3 - "$src" <<'PY'
-import io, os, sys, zipfile
-src = sys.argv[1]; b = io.BytesIO()
-with zipfile.ZipFile(b, "w") as z:
-    for d, _, fs in os.walk(src):
-        for f in fs:
-            p = os.path.join(d, f); z.write(p, os.path.relpath(p, src))
-sys.stdout.buffer.write(b.getvalue())
-PY
-    exit;;
+    zipdir "$src"; exit;;
   "GET repos/"*/releases\?*|"GET repos/"*/releases)
     n=$(( $(cat "$F/lists" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$F/lists"
     if [ -f "$F/appear" ] && [ "$n" -ge "$(cat "$F/appear.after" 2>/dev/null || echo 1)" ]; then
@@ -173,8 +206,8 @@ PY
     echo "{\"id\": $aid}"; exit 0;;
 esac
 [ -f "$f" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
-out < "$f"
-if [ "$pag" = 1 ] && [ -f "${f%.json}.page2.json" ]; then out < "${f%.json}.page2.json"; fi
+serve "$f"
+if [ "$pag" = 1 ] && [ -f "${f%.json}.page2.json" ]; then serve "${f%.json}.page2.json"; fi
 if [ -f "${f%.json}.then.json" ]; then
   mv "${f%.json}.then.json" "$f"
   t="${f%.json}.then"; while [ -f "$t.then.json" ]; do mv "$t.then.json" "$t.json"; t="$t.then"; done

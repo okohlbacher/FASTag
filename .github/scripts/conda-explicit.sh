@@ -16,7 +16,10 @@
 #   fetch LEG DIR  this run's artifact conda-explicit-LEG, uploaded by the
 #                  current attempt of job "LEG build" (created at or after
 #                  that job's start: a re-run build's new list, never the
-#                  last attempt's), unpacked into DIR (DIR/conda-explicit.txt).
+#                  last attempt's), unpacked into DIR (DIR/conda-explicit.txt)
+#                  once its zip matches the artifact's digest (the listing's
+#                  "digest", sha256 of the zip that upload-artifact recorded;
+#                  an artifact without one fails, as in fetch-artifact.sh).
 #                  Waits while that job is queued or running, at most
 #                  CONDA_LIST_WAIT minutes (default 45); fails at once when it
 #                  completed without one; an API error is retried, then fails
@@ -38,7 +41,8 @@ check_list() {
   bad=$(grep -vE '^(#|@EXPLICIT$|$)' "$f" | grep -vE '^https?://[^ ]+#[0-9a-f]{32}$' || true)
   [ -z "$bad" ] || { echo "::error::$f: package lines without an md5:"; printf '%s\n' "$bad" | head -5; exit 1; }
 }
-sha_of() { local h; h=$(sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"); echo "${h%% *}"; }
+# sha256 of a file, read from stdin (GNU sha256sum escapes a path holding a backslash, as Windows' RUNNER_TEMP does).
+sha_of() { { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } < "$1" | cut -d' ' -f1; }
 
 case "${1:-}" in
 export)
@@ -59,18 +63,19 @@ fetch)
   name="conda-explicit-$leg" job="$leg build"
   R="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
   deadline=$(( $(date +%s) + ${CONDA_LIST_WAIT:-45} * 60 ))
-  errs=0 id=""
+  errs=0 id="" digest=""
   while :; do
     # The build job's latest attempt, and this run's artifacts of that name.
     if j=$(gh api --paginate "$R/jobs?filter=latest&per_page=100" \
              --jq ".jobs[] | select(.name == \"$job\") | [.status, (.conclusion // \"-\"), (.started_at // \"-\")] | @tsv") \
        && a=$(gh api --paginate "$R/artifacts?name=$name&per_page=100" \
-             --jq '.artifacts[] | select(.expired | not) | [.created_at, .id] | @tsv'); then
+             --jq '.artifacts[] | select(.expired | not) | [.created_at, .id, (.digest // "-")] | @tsv'); then
       errs=0
       st=$(cut -f1 <<< "$j" | head -1) concl=$(cut -f2 <<< "$j" | head -1) since=$(cut -f3 <<< "$j" | head -1)
       if [ -n "$j" ] && [ "$since" != - ]; then
         # ISO 8601 UTC strings compare as text: the newest upload of this attempt.
-        id=$(awk -F'\t' -v s="$since" '$1 >= s' <<< "$a" | LC_ALL=C sort | tail -1 | cut -f2)
+        pick=$(awk -F'\t' -v s="$since" '$1 >= s' <<< "$a" | LC_ALL=C sort | tail -1)
+        id=$(cut -f2 <<< "$pick") digest=$(cut -f3 <<< "$pick")
       fi
       [ -n "$id" ] && break
       if [ "$st" = completed ]; then
@@ -85,19 +90,25 @@ fetch)
     [ "$(date +%s)" -lt "$deadline" ] || { echo "::error::no $name from job '$job' within ${CONDA_LIST_WAIT:-45} min (last state: ${st:-unknown})"; exit 1; }
     sleep "${CONDA_LIST_SLEEP:-20}"
   done
+  [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
+    || { echo "::error::artifact $id ($name) has no sha256 digest ($digest): nothing to check its zip against"; exit 1; }
   mkdir -p "$dir"
   ok=0
   for i in 1 2 3; do
-    gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dir/list.zip" && { ok=1; break; }
-    sleep $((i * 10))
+    if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$dir/list.zip"; then
+      got="sha256:$(sha_of "$dir/list.zip")"
+      [ "$got" = "$digest" ] && { ok=1; break; }
+      echo "::warning::artifact $id ($name): the zip has $got, the artifact's digest is $digest"
+    fi
+    [ "$i" = 3 ] || sleep $((i * 10))
   done
-  [ "$ok" = 1 ] || { echo "::error::could not download artifact $id ($name)"; exit 1; }
+  [ "$ok" = 1 ] || { echo "::error::could not download artifact $id ($name) with its digest $digest"; exit 1; }
   "$PY" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$dir/list.zip" "$dir"
   rm -f "$dir/list.zip"
   f="$dir/conda-explicit.txt"
   [ -s "$f" ] || { echo "::error::artifact $id ($name) has no conda-explicit.txt"; exit 1; }
   check_list "$f"; n=$N h=$(sha_of "$f")
-  echo "conda list of job '$job' (artifact $id): $n packages, sha256 $h"
+  echo "conda list of job '$job' (artifact $id, zip $digest): $n packages, sha256 $h"
   echo "- conda environment from job '$job' (artifact $id): $n packages, explicit list \`$h\`, installed without a solve" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   ;;
 *) echo "usage: conda-explicit.sh export FILE | fetch LEG DIR" >&2; exit 2 ;;

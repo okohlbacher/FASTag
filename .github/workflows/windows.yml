@@ -130,6 +130,9 @@ env:
   # the bundle. Must move in lockstep with ci.yml.
   DOTNET_SDK_VERSION: "8.0.428"
   DOTNET_RUNTIME_VERSION: "8.0.34"
+  # The micromamba release of ci.yml's MICROMAMBA_VERSION (see there); must
+  # move in lockstep with ci.yml.
+  MICROMAMBA_VERSION: "2.10.0-0"
   THERMO_SMOKE_RAW_SHA256: ad87e20816a6383fa38f4991b3df012d8a05e92c1e67d8e9e1ef0b6a979330f2
   # Taxonomy index pins -- MUST stay in lockstep with ci.yml (see the comment
   # there for the bump procedure: new data release first -- as a PRE-RELEASE,
@@ -540,6 +543,7 @@ jobs:
       - name: Install the dependencies
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
         with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
           environment-file: fastag/.github/env/openms.yml
           init-shell: bash
           cache-environment: true
@@ -1706,6 +1710,7 @@ jobs:
         if: github.event_name != 'pull_request' && inputs.ctest_repeat == ''
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
         with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
           environment-file: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
           environment-name: fastag
           init-shell: bash
@@ -1714,6 +1719,7 @@ jobs:
         if: github.event_name == 'pull_request' || inputs.ctest_repeat != ''
         uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
         with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
           environment-file: fastag/.github/env/openms.yml
           init-shell: bash
           cache-environment: true

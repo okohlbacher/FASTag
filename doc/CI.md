@@ -414,7 +414,10 @@ finished with nothing to fall back for, and the loop ends there.
     a pristine copy in `pristine/` that the job-completed hook restores.
 
   The jobs fetch the rest themselves:
-  - micromamba and the conda environment (`.github/env/openms.yml`);
+  - micromamba, the release pinned as `MICROMAMBA_VERSION` in ci.yml and
+    windows.yml (owner 2026-12-19; every setup-micromamba step installs it,
+    checked by `.github/scripts/tests/micromamba_pin_test.sh` in job
+    `OpenMS pins`), and the conda environment (`.github/env/openms.yml`);
   - .NET (Microsoft's SDK/runtime archive into `RUNNER_TEMP`, the version in
     ci.yml and windows.yml, the archive's SHA-512 in `.github/env/dotnet.sha512`:
     `.github/scripts/dotnet-fetch.sh`; job `OpenMS pins` checks that every
@@ -423,6 +426,27 @@ finished with nothing to fall back for, and the loop ends there.
   - Playwright's browsers (into the job HOME's cache).
 
   No job needs Xcode.app: Command Line Tools are enough.
+
+### Runner inventory (review finding 17, checked 2026-12-19)
+
+Which runners can take this repository's jobs. Re-check after any runner
+change with `gh api repos/okohlbacher/FASTag/actions/runners` and, on the
+Studio, `~/gh-runners/*/.runner` and the running `Runner.Listener` processes.
+
+- **This repository's self-hosted runners: two, both on the Studio.**
+  `mac-studio` (id 21, labels `self-hosted, macOS, ARM64, studio`) and
+  `mac-studio-test` (id 22, `self-hosted, macOS, ARM64, studio-test`), both in
+  the default pool. The repository is owned by a user, not an organisation:
+  no organisation or enterprise runners and no runner groups. Every job sent
+  there asks for `studio` or `studio-test`, a label only one of the two
+  carries.
+- **The Studio's other runners: 16**, one per other repository of the owner
+  (`OpenMS4-*` and `mzPeakConverter` in `~/gh-runners/`), each registered to
+  its own repository, so none can take a FASTag job. All 18 listeners run as
+  `oliver` (residual risk 6 above). `~/gh-runners/FASTag-preflight.noindex`
+  is the Studio preflight's scratch folder, not a runner.
+- **Everything else is GitHub-hosted**: the Linux and Windows jobs, and the
+  macOS jobs when `MACOS_RUNNER=github` (the `runs-on` of each job).
 
 ### Two runners: the test runner mac-studio-test
 
@@ -683,7 +707,7 @@ the steps redirected into the run's `tmp/`. Steps and their results
    listener PATH, the shims, its hooks equal to the tree's, its `.env`
    (HOME, hooks, its own STUDIO_PYTHON 3.12) and its LaunchAgent;
 2. **conda env**: setup-micromamba's create from `.github/env/openms.yml`
-   with the leg's compilers;
+   with the leg's compilers and ci.yml's pinned micromamba;
 3. **OpenMS**: the cache key, a restore from the preflight's cache, the pin
    check, the pinned prebuilt (by its public download URL; `gh api` needs a
    token), else the source build with `build-openms.sh` and the
@@ -893,7 +917,9 @@ untested fallback. Since then:
   empty 200 body can no longer make a second draft; is-draft must read
   `true` or `false`), `release-upload.sh` (the asset list), `fetch-artifact.sh`
   (its listing runs with pipefail and every page must be an artifact list: no
-  longer "0 artifacts" on a 502), `openms-prebuilt.sh` (404 = no prebuilt;
+  longer "0 artifacts" on a 502; since 2026-12-19 it also keeps the listing's
+  digest and refuses a zip whose sha256 differs, or an artifact without one,
+  before unpacking: review finding 16), `openms-prebuilt.sh` (404 = no prebuilt;
   any other error fails the job instead of an hour's source build that a
   candidate's identity check then rejects; the release is created only on a
   404), `tools/fetch_test_cli.sh` (run lists and artifact pages validated; an
@@ -1531,8 +1557,9 @@ conda-forge upload between the two solves failed the check (glog, 1.20.0). Now e
   `conda-explicit-<leg>` (30 days).
 - **The test job** of that leg waits for that artifact (`conda-explicit.sh fetch <leg>`: an upload of the build
   job's current attempt, never an earlier attempt's; at most `CONDA_LIST_WAIT` = 45 min while the build is queued
-  or running; at once an error when the build ended without one; API errors 5 times in a row are an error) and
-  installs exactly that list with setup-micromamba (`environment-file` = the list, `environment-name: fastag`):
+  or running; at once an error when the build ended without one; API errors 5 times in a row are an error; since
+  2026-12-19 the zip must match the artifact's sha256 digest, as in `fetch-artifact.sh`, and an artifact without
+  one is an error) and installs exactly that list with setup-micromamba (`environment-file` = the list, `environment-name: fastag`):
   no solve, and micromamba checks every package's md5. On GitHub-hosted runners the environment cache is keyed
   on the list itself.
 - **macOS**: `test-macos` `needs: build-macos`. Since 2026-12-07 the test job has its own runner on the Studio

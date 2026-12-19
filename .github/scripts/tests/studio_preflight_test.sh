@@ -16,7 +16,7 @@ T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 python3 "$ROOT/tools/studio-preflight/plan.py" "$ROOT/.github/workflows/ci.yml" T0 0000000000000000000000000000000000000000 0.0.0 > "$T/plan.json" \
   || { echo "FAIL: plan.py"; exit 1; }
 python3 - "$T/plan.json" "$ROOT" <<'PY'
-import json, os, sys, tempfile
+import json, os, re, sys, tempfile
 sys.path.insert(0, os.path.join(sys.argv[2], "tools", "studio-preflight"))
 import driver as D
 p = json.load(open(sys.argv[1]))
@@ -26,7 +26,7 @@ p.update(runner_dir=root, cache_dir=root + "/c", job_path="/usr/bin:/bin", studi
 d = D.Driver(p, root)
 d.secrets = {k: "x" for k in ("MACOS_CERTIFICATE_BASE64", "MACOS_CERTIFICATE_PASSWORD", "MACOS_SIGNING_IDENTITY",
                               "MACOS_APPLE_ID", "MACOS_TEAM_ID", "MACOS_NOTARY_PASSWORD")}
-bad, ran = [], set()
+bad, ran, mm = [], set(), []
 for job, idx, g in p["sequence"]:
     d.job = job
     s = p["jobs"][job]["steps"][idx]
@@ -37,6 +37,8 @@ for job, idx, g in p["sequence"]:
         for k, v in list((s.get("env") or {}).items()) + list((s.get("with") or {}).items()):
             D.interpolate(D.as_str(v), d.ctx)
         D.interpolate(s.get("run") or "", d.ctx)
+        if str(s.get("uses", "")).startswith("mamba-org/setup-micromamba@"):
+            mm.append(D.as_str(D.interpolate(D.as_str((s.get("with") or {}).get("micromamba-version", "")), d.ctx)))
     except D.ExprError as e:
         bad.append("%s/%s: %s" % (job, s.get("name") or s.get("uses"), e))
     if s.get("id") == "mac-signing":
@@ -51,6 +53,18 @@ need = ["Build and install OpenMS", "Configure", "Build", "Test", "Bundle runtim
 for n in need:
     if n not in ran:
         print("FAIL: the preflight would not run", repr(n)); bad.append(n)
+# The preflight installs ci.yml's pinned micromamba (MICROMAMBA_VERSION through the step's micromamba-version).
+pin = D.as_str(p["workflow_env"].get("MICROMAMBA_VERSION", ""))
+if not mm or any(v != pin for v in mm) or not re.fullmatch(r"\d+\.\d+\.\d+-\d+", pin):
+    print("FAIL: the preflight's setup-micromamba steps install %r, not ci.yml's pin %r" % (mm, pin)); bad.append("micromamba")
+R = "https://github.com/mamba-org/micromamba-releases/releases/"
+for w, want in (({"micromamba-version": pin}, R + "download/%s/micromamba-osx-arm64" % pin),
+                ({"micromamba-version": "2.10.0"}, R + "download/2.10.0-0/micromamba-osx-arm64"),
+                ({}, R + "latest/download/micromamba-osx-arm64"),
+                ({"micromamba-version": "latest"}, R + "latest/download/micromamba-osx-arm64"),
+                ({"micromamba-url": "https://example.org/mm"}, "https://example.org/mm")):
+    if D.micromamba_url(w) != want:
+        print("FAIL: micromamba_url(%r) = %r, want %r" % (w, D.micromamba_url(w), want)); bad.append("micromamba_url")
 # The evaluator against GitHub's documented semantics.
 ctx = d.ctx
 cases = [("'a' || 'b'", "a"), ("'' || 'b'", "b"), ("'a' && ''", ""), ("!cancelled()", True), ("1 == '1'", True),
@@ -76,6 +90,7 @@ try:
     D.evaluate("someFunction(1)", ctx); print("FAIL: unknown function accepted"); bad.append("fn")
 except D.ExprError:
     pass
-print("studio_preflight_test: %d step(s) in the plan, %d run, %s" % (len(p["sequence"]), len(ran), "FAIL" if bad else "ok"))
+print("studio_preflight_test: %d step(s) in the plan, %d run, micromamba %s, %s"
+      % (len(p["sequence"]), len(ran), ",".join(sorted(set(mm))), "FAIL" if bad else "ok"))
 sys.exit(1 if bad else 0)
 PY

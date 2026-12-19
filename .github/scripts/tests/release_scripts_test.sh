@@ -523,7 +523,20 @@ env GH_REPO=$R bash "$S/release-draft.sh" is-draft 50 2> /dev/null && bad "R3: i
 # ------------------------------------------------------------------ fetch-artifact.sh
 fa() { env GH_REPO=$R FETCH_SLEEP=0 bash "$S/fetch-artifact.sh" "$@" > "$F/log" 2>&1; }
 fixtures; mkdir -p "$F/artifacts/801/A1"; echo x > "$F/artifacts/801/A1/x.txt"; arts 801 A1 B
-fa 801 A1 "$F/d" 1 30 && [ "$(cat "$F/d/x.txt")" = x ] && ok "S10: fetch-artifact: by id, unpacked" || bad "S10: fetch-artifact by id" "$F/log"
+fa 801 A1 "$F/d" 1 30 && [ "$(cat "$F/d/x.txt")" = x ] && grep -q 'zip sha256:[0-9a-f]\{64\}$' "$F/log" \
+  && ok "S10: fetch-artifact: by id, checked against the artifact's digest, unpacked" || bad "S10: fetch-artifact by id" "$F/log"
+# Review finding 16: the listing's digest (sha256 of the zip) is kept and checked before anything is unpacked.
+echo "{\"artifacts\": [{\"id\": 8011, \"name\": \"A1\", \"expired\": false, \"digest\": \"sha256:$(printf '%064d' 0)\"}]}" \
+  > "$F/repos_o_r_actions_runs_801_artifacts_per_page_100.json"
+: > "$F/calls"
+fa 801 A1 "$F/d" 2 30 && bad "S10: fetch-artifact: a zip that differs from the digest is refused" "$F/log" \
+  || { [ ! -e "$F/d" ] && [ "$(grep -c 'artifacts/8011/zip' "$F/calls")" = 2 ] && grep -q "the zip has sha256:[0-9a-f]\{64\}, the artifact's digest is sha256:0\{64\}" "$F/log" \
+       && ok "S10: fetch-artifact: a zip that differs from the artifact's digest is refused at each attempt, nothing unpacked" || bad "S10: fetch-artifact: digest mismatch" "$F/log"; }
+echo '{"artifacts": [{"id": 8011, "name": "A1", "expired": false, "digest": null}]}' > "$F/repos_o_r_actions_runs_801_artifacts_per_page_100.json"
+: > "$F/calls"
+fa 801 A1 "$F/d" 2 30 && bad "S10: fetch-artifact: an artifact without a digest is refused" "$F/log" \
+  || { ! grep -q 'artifacts/8011/zip' "$F/calls" && grep -q 'has no sha256 digest (null)' "$F/log" \
+       && ok "S10: fetch-artifact: an artifact without a digest fails at once (nothing downloaded)" || bad "S10: fetch-artifact: no digest" "$F/log"; }
 arts 801 A1 A1
 fa 801 A1 "$F/d" 1 30 && bad "S10: fetch-artifact: two artifacts of one name fail" || ok "S10: fetch-artifact: two artifacts of one name fail (none is picked)"
 arts 801 -A1
@@ -898,6 +911,33 @@ pbx upload prebuilt; [ "$(grep -c '^release upload' "$F/calls")" = 1 ] && ok "R4
 mkdir -p "$OM/evil/openms-install"; ln -s /etc "$OM/evil/openms-install/etc"; "$PY" "$S/det-tar.py" create "$OM/evil/openms-install" "$OM/evil.tar.gz" > /dev/null
 mkdir -p "$OM/x"; "$PY" "$S/det-tar.py" extract "$OM/evil.tar.gz" "$OM/x" openms-install > /dev/null 2>&1 \
   && bad "R2: det-tar: a link out of the tree is refused" || { [ ! -e "$OM/x/openms-install" ] && ok "R2: det-tar: a link out of the tree is refused, nothing unpacked" || bad "R2: det-tar left files"; }
+# Review finding 24: links that pass the lexical check (x/s1 -> .. and x/s2 -> s1/../.. both name openms-install)
+# but make x/s2 resolve to the extraction folder, then a folder member or a file member below x/s2. Every folder is
+# resolved before it is created: nothing appears outside the staging folder, not even an empty folder.
+"$PY" - "$OM" <<'PY'
+import io, os, sys, tarfile
+def make(path, members):
+    with tarfile.open(path, "w:gz") as t:
+        for name, kind, link in members:
+            ti = tarfile.TarInfo(name); ti.type, ti.linkname, ti.mode = kind, link, 0o755
+            data = None
+            if kind == tarfile.REGTYPE:
+                ti.size, data = 1, io.BytesIO(b"x")
+            t.addfile(ti, data)
+D, L = tarfile.DIRTYPE, tarfile.SYMTYPE
+head = [("openms-install", D, ""), ("openms-install/x", D, ""),
+        ("openms-install/x/s1", L, ".."), ("openms-install/x/s2", L, "s1/../..")]
+make(os.path.join(sys.argv[1], "esc-folder.tar.gz"), head + [("openms-install/x/s2/escaped", D, "")])
+make(os.path.join(sys.argv[1], "esc-file.tar.gz"), head + [("openms-install/x/s2/escaped/f", tarfile.REGTYPE, "")])
+PY
+for k in folder file; do
+  mkdir -p "$OM/y-$k"
+  "$PY" "$S/det-tar.py" extract "$OM/esc-$k.tar.gz" "$OM/y-$k" openms-install > "$W/dtlog" 2>&1 \
+    && bad "R2: det-tar: a $k member through a link out of the staging folder is refused" "$W/dtlog" \
+    || { grep -q 'resolves outside the staging folder' "$W/dtlog" && [ -z "$(find "$OM/y-$k" -mindepth 1)" ] \
+         && ok "R2: det-tar: a $k member through a link out of the staging folder is refused before its folder is created" \
+         || bad "R2: det-tar: $k member: created outside the staging folder: $(find "$OM/y-$k" -mindepth 1 | tr '\n' ' ')" "$W/dtlog"; }
+done
 
 # ------------------------------------------------------------------ API errors are "unknown" (2026-12-07)
 # A GitHub API error (or an empty or odd 200 body) is retried, then reported as unknown: never "absent", "no run",
