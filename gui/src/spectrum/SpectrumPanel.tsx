@@ -926,7 +926,17 @@ export function StickPlot({
   const HP = 260 - PAD.t + padT
   const H = HP + (strip ? STRIP_H : 0)
   const full = useMemo(() => fullRange(mz), [mz])
-  const [range, setRange] = useState<[number, number]>(full)
+  // The m/z range shown: range is what is drawn; shownRef, the range of the
+  // last step, is what the handlers read. React renders a wheel event's
+  // update in a task of its own, so more wheel steps, or a press, can come
+  // before range is drawn (as in MassGapChart, PR 408, and the mark-up
+  // editor, PR 411): each step starts from the one before.
+  const [range, setDrawn] = useState<[number, number]>(full)
+  const shownRef = useRef(range)
+  const setRange = (r: [number, number]): void => {
+    shownRef.current = r
+    setDrawn(r)
+  }
   useEffect(() => setRange(full), [full])
   const drag = useRef<{ x: number; range: [number, number] } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -967,19 +977,24 @@ export function StickPlot({
   const litPeaks = new Set([hq?.[hl!.step]?.peak, hq?.[hl!.step + 1]?.peak].filter((p): p is number => p != null))
   const unit = spectrum.toleranceUnit
 
-  const zoom = (factor: number, at = (lo + hi) / 2): void => {
+  const zoom = (factor: number, at?: number): void => {
+    const [lo, hi] = shownRef.current
+    const c = at ?? (lo + hi) / 2
     const span = Math.min(full[1] - full[0], Math.max(0.5, (hi - lo) * factor))
-    const f = (at - lo) / (hi - lo)
-    let a = at - f * span
+    const f = (c - lo) / (hi - lo)
+    let a = c - f * span
     a = Math.max(full[0], Math.min(full[1] - span, a))
     setRange([a, a + span])
   }
-  const pan = (dx: number): void => {
+  // By @p k of the range shown.
+  const pan = (k: number): void => {
+    const [lo, hi] = shownRef.current
     const span = hi - lo
-    const a = Math.max(full[0], Math.min(full[1] - span, lo + dx))
+    const a = Math.max(full[0], Math.min(full[1] - span, lo + k * span))
     setRange([a, a + span])
   }
   const userX = (clientX: number): number => {
+    const [lo, hi] = shownRef.current
     const r = svgRef.current?.getBoundingClientRect()
     if (!r || r.width === 0) return (lo + hi) / 2
     const u = ((clientX - r.left) / r.width) * W
@@ -990,7 +1005,7 @@ export function StickPlot({
     zoom(e.deltaY > 0 ? 1.25 : 0.8, userX(e.clientX))
   }
   function onDown(e: PointerEvent<SVGSVGElement>): void {
-    drag.current = { x: e.clientX, range }
+    drag.current = { x: e.clientX, range: shownRef.current }
     e.currentTarget.setPointerCapture?.(e.pointerId)
   }
   function onMove(e: PointerEvent<SVGSVGElement>): void {
@@ -1008,8 +1023,8 @@ export function StickPlot({
     if (e.altKey) return
     if (k === '+' || k === '=') zoom(0.8)
     else if (k === '-' || k === '_') zoom(1.25)
-    else if (k === 'ArrowLeft') pan(-(hi - lo) * 0.1)
-    else if (k === 'ArrowRight') pan((hi - lo) * 0.1)
+    else if (k === 'ArrowLeft') pan(-0.1)
+    else if (k === 'ArrowRight') pan(0.1)
     else if (k === '0' || k === 'Home') setRange(full)
     else return
     e.preventDefault()
