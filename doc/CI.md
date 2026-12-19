@@ -1083,11 +1083,14 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
 # CI: The bundle checks
 
 Step "Verify the bundle is portable (regression guard)" runs the bundle that ships the way a download runs it:
-in ci.yml on every build leg (linux-x64, linux-arm64, macos-arm64; `dist/FASTag/FASTag`, from `/tmp`, without the
-conda environment, most runs under `env -i` with `PATH=/usr/bin:/bin`), in windows.yml in job `windows-x64 build`
-(`dist/FASTag/FASTag.bat`, the build's DLL directories removed from PATH). ci.yml's step runs on every run, pull
-requests included. `windows-x64 build` does not run on a pull request ("Windows ctest and the Linux replay on pull
-requests"): a change to its step is proven by a dispatch of windows.yml on the branch, else by main's push run.
+in ci.yml on every build leg (linux-x64, linux-arm64, macos-arm64; `dist/FASTag/FASTag` without the conda
+environment, the first two runs from `/tmp`, the rest under `env -i` with `PATH=/usr/bin:/bin`), in windows.yml in
+job `windows-x64 build` (`dist/FASTag/FASTag.bat`, the build's DLL directories removed from PATH). ci.yml's step
+runs in every run that builds, pull requests included; it does not run where job `version` skips the build jobs
+(`code=false`: documentation only, a release pull request at its version-bump commit) or a tag or `promote_to` run
+promotes a candidate (the candidate's run checked those bundles). `windows-x64 build` does not run on a pull
+request ("Windows ctest and the Linux replay on pull requests"): a change to its step is proven by a dispatch of
+windows.yml on the branch, else by main's push run.
 
 The step fails unless the bundle:
 
@@ -1095,7 +1098,7 @@ The step fails unless the bundle:
   the bundle);
 - reads OpenMS's `small.mzpeak` (34 MS2 spectra; step "Fetch the mzPeak test archive") at `-threads 2`;
 - writes an mzPeak archive from the shipped example (`-out_spectra`) and reads it back, with tags byte-identical to
-  the mzML's (mzPeakValidator checks the archive in the next step);
+  the mzML's (mzPeakValidator checks the archive in step "Validate every mzPeak archive this job wrote");
 - reads `small.mzpeak` by index at `-threads 16`: run with `FASTAG_TIMING=1`, its log must hold
   `FASTAG_MZPEAK_PATH random`. Above 8 threads without `-subsample`, FASTag reads mzPeak by index through OpenMS's
   `OnDiscMzPeakExperiment`; a build whose OpenMS lacks it streams instead, with the same tags and no message, so
@@ -1106,7 +1109,7 @@ The step fails unless the bundle:
 - finds its shipped data: `-digest_out` reports the shipped background, `-alkylation_out` the tag-only call and
   the shipped human and E. coli proteomes;
 - on Windows, redirects the CRT heap to mimalloc (`FASTAG_ALLOC ... redirected=1` and mimalloc's own report);
-- reads a Thermo .raw and a Bruker .d through its own .NET runtime; in ci.yml `--version` also carries the
+- reads a Thermo .raw (through its own .NET runtime) and a Bruker .d; in ci.yml `--version` also carries the
   RawFileReader notice, and `lib/` holds the OpenMS, Arrow and Parquet libraries.
 
 # CI: Release pull requests

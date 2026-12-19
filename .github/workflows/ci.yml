@@ -1423,7 +1423,8 @@ jobs:
           # still fail every user who asks for -out_spectra.
           # The tags from the archive must be byte-identical to the tags from
           # the mzML, exactly as ctest's mzpeak_roundtrip demands of the
-          # unbundled binary. The archive is validated in the next step.
+          # unbundled binary. Step "Validate every mzPeak archive this job
+          # wrote" validates the archive.
           # At the default -tolerance_by_analyzer on: this example is ion trap by
           # its filter strings, which the archive keeps since OpenMS/OpenMS#10955
           # (in OPENMS_REF from 8024a93964), so both runs tag at 0.5 Da.

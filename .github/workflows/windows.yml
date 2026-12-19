@@ -1227,7 +1227,8 @@ jobs:
           # ...and reads mzPeak by index above 8 threads, as in ci.yml: a
           # build whose OpenMS lacks OnDiscMzPeakExperiment streams instead,
           # with the same tags and no message; only FASTAG_TIMING's path line
-          # tells them apart. No end anchor: the log has CRLF line ends.
+          # tells them apart. The match is not end-anchored (nor is ci.yml's),
+          # so the log's CRLF line ends do not matter.
           FASTAG_TIMING=1 PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
             -in "$WS/ci-data/small.mzpeak" -out "$BW/random.tsv" -threads 16 \
             -fragment_tolerance 20 -fragment_tolerance_unit ppm > "$BW/random.log" 2>&1 \
