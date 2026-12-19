@@ -4702,6 +4702,42 @@
    ]
   },
   {
+   "id": "CLI-E-16",
+   "title": "An input replaced during the run (POSIX: another file renamed onto it after the run opened it, before each thread's reader opens it again; hook FASTAG_TEST_RENAME_ONTO_INPUT): exit 2, 'Input ... changed while FASTag was reading it: another file has taken its name.' once, ending 'No output was written.'; the earlier -out keeps its bytes, nothing is left behind, the same run without the hook exits 0. mzML and MGF (the readers' copies), .mzML.gz during and after its index pass and .mgf.gz (the gzip cursors), mzML with -out_spectra (OpenMS's copies; the run's last check)",
+   "tests": [
+    "ctest:input_identity_cli_test"
+   ]
+  },
+  {
+   "id": "CLI-E-17",
+   "title": "The rename inside a reader's first open, between the open and its reads by the path (POSIX, hook FASTAG_TEST_RENAME_ONTO_INPUT_IN_OPEN), mzML and MGF: the reader refuses the open (InputChanged); the run as in CLI-E-16; the open without the hook succeeds",
+   "tests": [
+    "ctest:input_identity_cli_test",
+    "ctest:input_identity_test"
+   ]
+  },
+  {
+   "id": "CLI-E-18",
+   "title": "CLI-E-16 with -out /dev/stdout and -out_spectra, the other file a byte-identical copy: exit 2 after the rows reached stdout; the message ends 'No output file was written; do not use what was written to /dev/stdout.' instead of 'No output was written.'; no file left",
+   "tests": [
+    "ctest:input_identity_cli_test"
+   ]
+  },
+  {
+   "id": "CLI-E-19",
+   "title": "A reader copy opens the file its original opened, or fails: an IndexedMzMLReader or MgfReader copy made after the input was appended to (every platform) or another file was renamed onto it (POSIX) throws InputChanged (exit 2) naming the change; the original still reads its spectra, a copy of the unchanged file the same ones; the identity (device, inode, size, modification time) of a regular file only",
+   "tests": [
+    "ctest:input_identity_test"
+   ]
+  },
+  {
+   "id": "CLI-E-20",
+   "title": "A gzip cursor whose index's file was replaced by a file of the same size, or only got a new modification time, fails ('changed after it was indexed') instead of decompressing it (every platform)",
+   "tests": [
+    "ctest:input_identity_test"
+   ]
+  },
+  {
    "id": "CLI-X-01",
    "title": "Determinism: the same run twice writes the same bytes",
    "tests": [

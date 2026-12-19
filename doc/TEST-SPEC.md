@@ -156,6 +156,9 @@ hand).
 | CLI-IN-20 | Digest models input (-digest_models; -digest_calibration until 1.20) |
 | CLI-IN-21 | Species call parameters (-species_call_params) |
 
+An input that changes while a run reads it fails the run: CLI-E-16 to
+CLI-E-20 (4.5).
+
 ### 4.3 Outputs and their contracts
 
 The contract of each output, in brackets, is defined in `contracts.py`. The
@@ -271,6 +274,23 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-E-13 | Filter database the tags cannot beat: exit 6 with the fix named |
 | CLI-E-14 | Corrupt mzPeak archive (truncated; its peak member damaged): exit 3, the archive named, no output and no temporary left, also when the tagging stream finds the damage after the outputs were staged (the ion-trap screen kept no candidate, so no peak pass ran before) |
 | CLI-E-15 | mzML with a non-ASCII userParam name, which OpenMS refuses since OpenMS/OpenMS#11046: tagged without -out_spectra (the tags of the same file with ASCII names); with -out_spectra exit 3, OpenMS's message on the `Error: Unable to read file (` line, then the hint to run again without -out_spectra, no output; another ParseError, and this one for a file FASTag's reader turns down, without the hint |
+| CLI-E-16 | An input replaced during the run (POSIX: another file renamed onto it after the run opened it, before each thread's reader opens it again; hook `FASTAG_TEST_RENAME_ONTO_INPUT`): exit 2, "Input '…' changed while FASTag was reading it: another file has taken its name." once, ending "No output was written."; the earlier -out keeps its bytes, nothing is left behind, and the same run without the hook exits 0. mzML and MGF (the readers' copies refuse the other file); .mzML.gz while its index pass runs and after it (`FASTAG_GZ_OVERLAP=0`), and .mgf.gz (the gzip cursors refuse it); mzML with -out_spectra (read through OpenMS, whose copies open the path unchecked: the run's last check finds the change) |
+| CLI-E-17 | The rename inside a reader's first open, between the open and its reads by the path (POSIX, hook `FASTAG_TEST_RENAME_ONTO_INPUT_IN_OPEN`), mzML and MGF: the reader refuses the open (InputChanged) instead of pairing the other file's index or blocks with the first file's handle; the run as in CLI-E-16; the open without the hook succeeds |
+| CLI-E-18 | CLI-E-16 with -out /dev/stdout and -out_spectra, the other file a byte-identical copy: exit 2 after the rows reached stdout; the message ends "No output file was written; do not use what was written to '/dev/stdout'." instead of "No output was written."; no file left |
+| CLI-E-19 | A reader copy opens the file its original opened, or fails: an IndexedMzMLReader or MgfReader copy made after the input was appended to (every platform) or another file was renamed onto it (POSIX) throws InputChanged (a FileNotReadable: exit 2) naming the change ("its size changed from …", "another file has taken its name"); the original still reads its spectra, and a copy of the unchanged file reads the same ones. The identity compared is the device and inode, the size and the modification time of a regular file; a folder, a missing file and an empty path have none |
+| CLI-E-20 | A gzip cursor whose index's file was replaced by a file of the same size, or only got a new modification time, fails ("changed after it was indexed") instead of decompressing it (every platform) |
+
+CLI-E-16 to CLI-E-20 (1.26, #414, `src/FileIdentity.h`): the readers pin the
+input's identity at their first open and compare every later open with it,
+and the run checks the input's path once more when it ends. The CLI cases
+(`input_identity_cli_test`, CLI-E-16 to CLI-E-18) also assert what CLI-X-21
+and CLI-X-22 ask of a failed run. The cases marked POSIX need a rename onto
+an input that a reader holds open. Windows refuses that rename, because
+FASTag's readers hold the input without `FILE_SHARE_DELETE`
+(`src/ReplaceFile.h`); no test checks that refusal. So the CLI test skips (77)
+on Windows, and `input_identity_test` (CLI-E-17, CLI-E-19, CLI-E-20) runs
+there without its POSIX cases; windows.yml requires it to pass. mzPeak,
+Bruker .d and Thermo .raw input are not tested.
 
 ### 4.6 Cross-cutting properties
 
