@@ -50,16 +50,39 @@ good_counts() {
     for k in check_isotope_parents_are_roots check_isotope_sum check_family_sum_eq_rows check_family_sum_le_samples \
              check_sited_le_spectra; do printf '%s\tok\n' "$k"; done; } > "$TMP/cand/delta_counts.tsv"
 }
+# edit FILE CMD...: CMD... FILE, written back to FILE. Fails (a FAIL line, return 1) unless FILE changed, so no case
+# compares a file its edit missed.
+edit() {
+  local f=$1; shift
+  cp "$f" "$TMP/edit.before" && "$@" "$f" > "$TMP/x" && mv "$TMP/x" "$f" \
+    || { bad "edit of ${f#"$TMP"/} failed: $*"; return 1; }
+  cmp -s "$TMP/edit.before" "$f" && { bad "edit of ${f#"$TMP"/} left it unchanged: $*"; return 1; }
+  return 0
+}
+# same_but RE A B N: 0 when A and B without their lines matching RE are byte-identical, 1 when they differ, 2 when
+# either does not hold N such lines. Regular files and cmp, not diff on two process substitutions: under Git for
+# Windows' bash, `diff -q <(grep ...) <(grep ...)` once returned "same" for two digests that differ in one sha256
+# (#398's windows-x64, 2026-12-18; delta_counts.tsv was not accepted, so its edit had taken effect). The line count
+# turns a short or empty read into a failure instead of an equal compare.
+same_but() {
+  local f k
+  grep -v "$1" "$2" > "$TMP/same.a"; grep -v "$1" "$3" > "$TMP/same.b"
+  for f in "$TMP/same.a" "$TMP/same.b"; do
+    k=0; while IFS= read -r _; do k=$((k + 1)); done < "$f"
+    [ "$k" = "$4" ] || { echo "same_but: $k lines of ${f##*/} without $1, want $4 ($2, $3)" >&2; return 2; }
+  done
+  cmp -s "$TMP/same.a" "$TMP/same.b"
+}
 run() { # want_accepted want_pass label
   cand_digest
   bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" \
     > "$TMP/norm" 2> "$TMP/notes" || { bad "$3: bc_digest_appended returned $?"; return; }
-  local n pass=no
+  local n pass=no r
   n=$(grep -c '^appended ' "$TMP/notes")
-  diff -q <(grep -v '^info ' "$TMP/ref/fasta_recon.digest") <(grep -v '^info ' "$TMP/norm") > /dev/null && pass=yes
+  same_but '^info ' "$TMP/ref/fasta_recon.digest" "$TMP/norm" 5; r=$?
+  case $r in 0) pass=yes ;; 1) ;; *) bad "$3: the digests did not read in full"; return ;; esac
   # every line but an accepted "file" line passes unchanged (info lines included)
-  diff -q <(grep -v '^file ' "$TMP/cand.digest") <(grep -v '^file ' "$TMP/norm") > /dev/null \
-    || { bad "$3: a non-file line changed"; return; }
+  same_but '^file ' "$TMP/cand.digest" "$TMP/norm" 3 || { bad "$3: a non-file line changed"; return; }
   if [ "$n" = "$1" ] && [ "$pass" = "$2" ]; then ok "$3 ($n accepted, compares equal: $pass)"
   else bad "$3: want $1 accepted and equal=$2, got $n and $pass ($(tr '\n' ' ' < "$TMP/notes"))"; fi
 }
@@ -74,28 +97,28 @@ cp "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv"; cp "$TMP/ref/out/
 run 0 yes "identical files: nothing to accept"
 
 good_delta; good_counts
-sed "3s/^15.9949/15.9950/" "$TMP/cand/delta.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta.tsv"
-run 1 no "a changed value in an old -delta_out column"
+edit "$TMP/cand/delta.tsv" sed "3s/^15.9949/15.9950/" \
+  && run 1 no "a changed value in an old -delta_out column"
 
 good_delta
-sed "2s/${T}3${T}?:3/${T}4${T}?:3/" "$TMP/cand/delta.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta.tsv"
-run 1 no "a changed spectra count in an old -delta_out column"
+edit "$TMP/cand/delta.tsv" sed "2s/${T}3${T}?:3/${T}4${T}?:3/" \
+  && run 1 no "a changed spectra count in an old -delta_out column"
 
 good_delta
-awk -v t="$T" '{ print $0 t (NR == 1 ? "extra" : "x") }' "$TMP/cand/delta.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta.tsv"
-run 1 no "a sixth appended -delta_out column"
+edit "$TMP/cand/delta.tsv" awk -v t="$T" '{ print $0 t (NR == 1 ? "extra" : "x") }' \
+  && run 1 no "a sixth appended -delta_out column"
 
 good_delta
-sed '$d' "$TMP/cand/delta.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta.tsv"
-run 1 no "a -delta_out row dropped"
+edit "$TMP/cand/delta.tsv" sed '$d' \
+  && run 1 no "a -delta_out row dropped"
 
 good_delta; good_counts
-sed "1s/^shifted_samples${T}9/shifted_samples${T}8/" "$TMP/cand/delta_counts.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta_counts.tsv"
-run 1 no "a changed old -delta_counts_out key"
+edit "$TMP/cand/delta_counts.tsv" sed "1s/^shifted_samples${T}9/shifted_samples${T}8/" \
+  && run 1 no "a changed old -delta_counts_out key"
 
 good_counts
-sed "s/^check_isotope_sum${T}ok/check_isotope_sum${T}FAIL/" "$TMP/cand/delta_counts.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta_counts.tsv"
-run 1 no "a failing appended -delta_counts_out check"
+edit "$TMP/cand/delta_counts.tsv" sed "s/^check_isotope_sum${T}ok/check_isotope_sum${T}FAIL/" \
+  && run 1 no "a failing appended -delta_counts_out check"
 
 good_counts; good_delta
 printf 'a\tc\n' > "$TMP/cand/recon.tsv"
@@ -116,26 +139,32 @@ mv "$TMP/ref/out.away" "$TMP/ref/out"
 
 # A summary line that differs stays a difference.
 good_delta; good_counts
-cand_digest; sed -i.bak 's/^summary 2 MS2 spectra, 5 tags/summary 2 MS2 spectra, 6 tags/' "$TMP/cand.digest"
-if bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" \
-     > "$TMP/norm" 2>/dev/null && grep -q '^summary 2 MS2 spectra, 6 tags$' "$TMP/norm" && grep -q '^file delta.tsv ' "$TMP/norm"; then
-  diff -q <(grep -v '^info ' "$TMP/ref/fasta_recon.digest") <(grep -v '^info ' "$TMP/norm") > /dev/null \
-    && bad "a changed summary line compared equal" || ok "a changed summary line stays a difference"
-else bad "a changed summary line: bc_digest_appended failed or dropped lines"; fi
+cand_digest
+if edit "$TMP/cand.digest" sed 's/^summary 2 MS2 spectra, 5 tags/summary 2 MS2 spectra, 6 tags/'; then
+  if bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" \
+       > "$TMP/norm" 2>/dev/null && grep -q '^summary 2 MS2 spectra, 6 tags$' "$TMP/norm" && grep -q '^file delta.tsv ' "$TMP/norm"; then
+    same_but '^info ' "$TMP/ref/fasta_recon.digest" "$TMP/norm" 5
+    case $? in 0) bad "a changed summary line compared equal" ;; 1) ok "a changed summary line stays a difference" ;;
+               *) bad "a changed summary line: the digests did not read in full" ;; esac
+  else bad "a changed summary line: bc_digest_appended failed or dropped lines"; fi
+fi
 
 # The digest's sha256 must be the candidate file's: a digest line that is not is never rewritten.
 good_delta; good_counts; cand_digest
-sed -i.bak 's/^file delta.tsv .*/file delta.tsv 0000/' "$TMP/cand.digest"
-bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" > "$TMP/norm" 2> "$TMP/notes"
-grep -q '^file delta.tsv 0000$' "$TMP/norm" && ! grep -q '^appended delta.tsv' "$TMP/notes" \
-  && ok "a digest sha256 that is not the file's is not rewritten" || bad "a stale digest sha256 was rewritten"
+if edit "$TMP/cand.digest" sed 's/^file delta.tsv .*/file delta.tsv 0000/'; then
+  bc_digest_appended "$TMP/ref/fasta_recon.digest" "$TMP/cand.digest" "$TMP/cand" "$TMP/ref/out/fasta_recon" > "$TMP/norm" 2> "$TMP/notes"
+  grep -q '^file delta.tsv 0000$' "$TMP/norm" && ! grep -q '^appended delta.tsv' "$TMP/notes" \
+    && ok "a digest sha256 that is not the file's is not rewritten" || bad "a stale digest sha256 was rewritten"
+fi
 
 # A CRLF candidate (bc_delta122 is CR-blind) and a name with a slash are refused.
-good_delta; awk '{ printf "%s\r\n", $0 }' "$TMP/cand/delta.tsv" > "$TMP/x" && mv "$TMP/x" "$TMP/cand/delta.tsv"
-[ "$(bc_crs "$TMP/cand/delta.tsv")" = 3 ] && ok "the CRLF file holds 3 CRs (bc_crs)" \
-  || bad "the CRLF file: bc_crs counts $(bc_crs "$TMP/cand/delta.tsv") CRs, want 3"
-bc_delta122 "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" && ok "(bc_delta122 alone ignores CRs)" || ok "(bc_delta122 refuses CRs)"
-run 1 no "a CRLF -delta_out"
+good_delta
+if edit "$TMP/cand/delta.tsv" awk '{ printf "%s\r\n", $0 }'; then
+  [ "$(bc_crs "$TMP/cand/delta.tsv")" = 3 ] && ok "the CRLF file holds 3 CRs (bc_crs)" \
+    || bad "the CRLF file: bc_crs counts $(bc_crs "$TMP/cand/delta.tsv") CRs, want 3"
+  bc_delta122 "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" && ok "(bc_delta122 alone ignores CRs)" || ok "(bc_delta122 refuses CRs)"
+  run 1 no "a CRLF -delta_out"
+fi
 good_delta; mkdir -p "$TMP/cand/sub" "$TMP/ref/out/fasta_recon/sub"
 cp "$TMP/cand/delta.tsv" "$TMP/cand/sub/x.delta.tsv"; cp "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/ref/out/fasta_recon/sub/x.delta.tsv"
 { echo "file sub/x.delta.tsv $(sha "$TMP/ref/out/fasta_recon/sub/x.delta.tsv")"; } > "$TMP/ref/slash.digest"
@@ -151,6 +180,18 @@ bc_appended_file recon.tsv "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta
   && bad "bc_appended_file accepted recon.tsv" || ok "bc_appended_file refuses other names (the same files as delta.tsv)"
 bc_appended_file run.delta.tsv "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
   && ok "bc_appended_file takes *.delta.tsv" || bad "bc_appended_file refused run.delta.tsv"
+
+# bc_columns (tools/baseline_identity.sh, older baselines; it shares bc_delta122's compare, bc_cut_eq_): the
+# baseline's columns first, then more.
+good_delta
+r=$(bc_columns "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv")
+[ "$r" = "16 21" ] && ok "bc_columns takes the baseline's 16 columns, then 5" || bad "bc_columns on a good delta.tsv: '$r'"
+bc_columns "$TMP/cand/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
+  && bad "bc_columns accepted the same column count" || ok "bc_columns refuses the same column count"
+if edit "$TMP/cand/delta.tsv" sed "3s/^15.9949/15.9950/"; then
+  bc_columns "$TMP/ref/out/fasta_recon/delta.tsv" "$TMP/cand/delta.tsv" > /dev/null \
+    && bad "bc_columns accepted a changed old value" || ok "bc_columns refuses a changed old value"
+fi
 
 [ $nfail = 0 ] && { echo "gate_appended_test: all passed"; exit 0; }
 echo "gate_appended_test: $nfail failed" >&2; exit 1
