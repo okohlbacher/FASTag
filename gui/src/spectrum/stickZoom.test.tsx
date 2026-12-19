@@ -47,7 +47,7 @@ function shown(svg: SVGSVGElement): [number, number] {
 
 // A quarter into the plot: m/z 70 + 0.25 × 1060 = 335.
 const X = 48 + 0.25 * 940
-const wheelIn = (svg: SVGSVGElement): boolean => fireEvent.wheel(svg, { deltaY: -100, clientX: X, clientY: 100 })
+const wheelIn = (svg: SVGSVGElement, x = X): boolean => fireEvent.wheel(svg, { deltaY: -100, clientX: x, clientY: 100 })
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -64,6 +64,23 @@ describe('stick plot zoom', () => {
     const fast = plot()
     await act(async () => {
       for (let i = 0; i < 3; i++) wheelIn(fast)
+    })
+    expect(shown(fast)).toEqual(shown(drawn))
+  })
+
+  it('a fast wheel step zooms about the m/z under the pointer where it is now', async () => {
+    // The pointer moves between two steps: the second zooms about the m/z
+    // under it in the range of the first step, not in the range drawn.
+    const X2 = 48 + 0.75 * 940
+    const drawn = plot()
+    await act(async () => void wheelIn(drawn))
+    await act(async () => void wheelIn(drawn, X2))
+    // m/z 123 + 0.75 × 848 = 759 under the pointer, then a span of 678.4.
+    expect(shown(drawn)).toEqual([250.2, 928.6])
+    const fast = plot()
+    await act(async () => {
+      wheelIn(fast)
+      wheelIn(fast, X2)
     })
     expect(shown(fast)).toEqual(shown(drawn))
   })
@@ -89,6 +106,15 @@ describe('stick plot zoom', () => {
     await act(async () => void (scrolls = wheelIn(svg)))
     expect(scrolls).toBe(false)
     expect(shown(svg)).toEqual([123, 971])
+  })
+
+  it('a sideways wheel or swipe does not zoom and scrolls the page', async () => {
+    // Shift+wheel and a sideways trackpad swipe come as deltaX with deltaY 0.
+    const svg = plot()
+    let scrolls = false
+    await act(async () => void (scrolls = fireEvent.wheel(svg, { deltaX: 100, deltaY: 0, clientX: X, clientY: 100 })))
+    expect(scrolls).toBe(true)
+    expect(shown(svg)).toEqual([70, 1130])
   })
 
   it('the keys step from the last step too', async () => {

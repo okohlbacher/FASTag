@@ -1002,9 +1002,11 @@ export function StickPlot({
   }
   // The wheel zooms and does not scroll the page. React listens to the wheel
   // passively (preventDefault does nothing there, and Chromium logs an
-  // error), so the plot has a listener of its own.
+  // error), so the plot has a listener of its own. A sideways wheel or swipe
+  // (deltaY 0; Shift+wheel too) does not zoom and scrolls the page as before.
   const wheelRef = useRef<(e: globalThis.WheelEvent) => void>(() => undefined)
   wheelRef.current = (e) => {
+    if (e.deltaY === 0) return
     e.preventDefault()
     zoom(e.deltaY > 0 ? 1.25 : 0.8, userX(e.clientX))
   }
