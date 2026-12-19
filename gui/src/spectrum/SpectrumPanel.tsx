@@ -16,7 +16,7 @@
 // A file with neither is dumped at FASTag's defaults, and the tab says so.
 // No other reader: without the input there is "Locate input…".
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react'
 import { parseDump, type SpectrumPeaks } from './dump'
 import { hasStep, ladderFor, laddersFor, lineLabel, residueMasses, seriesText, tagRowFrom, type Ladder, type SeriesCall } from './ladder'
 import { TermSeq } from './TermSeq'
@@ -1000,10 +1000,21 @@ export function StickPlot({
     const u = ((clientX - r.left) / r.width) * W
     return lo + ((u - padL) / (W - padL - PAD.r)) * (hi - lo)
   }
-  function onWheel(e: WheelEvent<SVGSVGElement>): void {
+  // The wheel zooms and does not scroll the page. React listens to the wheel
+  // passively (preventDefault does nothing there, and Chromium logs an
+  // error), so the plot has a listener of its own.
+  const wheelRef = useRef<(e: globalThis.WheelEvent) => void>(() => undefined)
+  wheelRef.current = (e) => {
     e.preventDefault()
     zoom(e.deltaY > 0 ? 1.25 : 0.8, userX(e.clientX))
   }
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const on = (e: globalThis.WheelEvent): void => wheelRef.current(e)
+    svg.addEventListener('wheel', on, { passive: false })
+    return () => svg.removeEventListener('wheel', on)
+  }, [])
   function onDown(e: PointerEvent<SVGSVGElement>): void {
     drag.current = { x: e.clientX, range: shownRef.current }
     e.currentTarget.setPointerCapture?.(e.pointerId)
@@ -1080,7 +1091,6 @@ export function StickPlot({
         role="img"
         tabIndex={0}
         aria-label={`Stick plot of ${mz.length} peaks, m/z ${fmt(lo, 1)} to ${fmt(hi, 1)}${ladder ? `, ${ladder.matched} on the ladder` : ''}`}
-        onWheel={onWheel}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={() => (drag.current = null)}

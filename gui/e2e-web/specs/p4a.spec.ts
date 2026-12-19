@@ -109,6 +109,36 @@ test('another tag redraws the ladder; zoom; ◀ ▶ walk the Tags table order', 
   }
 })
 
+test('wheel steps that come before React draws the first zoom as far as each drawn one by one', async ({ page }) => {
+  // React renders a wheel event's update in a task of its own, so a fast
+  // wheel or trackpad can send more steps first (as with the mass-shift zoom,
+  // PR 408, and the mark-up editor, PR 411). Three steps dispatched in one
+  // task come before any drawing in every browser; each is 0.8 of the range.
+  // The plot's wheel listener is not passive: in a passive one (React's)
+  // preventDefault logs a console error in Chromium, and the page scrolls.
+  await openTags(page, 'spectrum')
+  await firstRow(page).click()
+  await page.getByRole('button', { name: 'Open in Spectrum' }).click()
+  await expect(page.getByTestId('ladder-verdict')).toBeVisible()
+  const hint = page.locator('.sp-plot-tools .hint')
+  const shown = async (): Promise<[number, number]> => {
+    const m = /m\/z ([\d.]+)–([\d.]+)/.exec((await hint.textContent()) ?? '')!
+    return [Number(m[1]), Number(m[2])]
+  }
+  const [lo, hi] = await shown()
+  await page.locator('.sp-svg').evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }
+    for (let i = 0; i < 3; i++) el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, ...at }))
+  })
+  await expect
+    .poll(async () => {
+      const [a, b] = await shown()
+      return (b - a) / (hi - lo)
+    })
+    .toBeCloseTo(0.8 ** 3, 2)
+})
+
 test('five spectra in a row: every tag of each on its peaks, walking ◀ or ▶', async ({ page }) => {
   await openTags(page, 'spectrum')
   await firstRow(page).click()

@@ -82,6 +82,15 @@ describe('stick plot zoom', () => {
     expect(hi).toBeCloseTo(335 + 0.75 * span + 0.1 * span, 1)
   })
 
+  it('the wheel zooms and does not scroll the page', async () => {
+    // React listens to the wheel passively, where preventDefault does nothing.
+    const svg = plot()
+    let scrolls = true
+    await act(async () => void (scrolls = wheelIn(svg)))
+    expect(scrolls).toBe(false)
+    expect(shown(svg)).toEqual([123, 971])
+  })
+
   it('the keys step from the last step too', async () => {
     // Keys are drawn before the next one in a browser (React renders a key's
     // update before the next task), but they read the same range.
