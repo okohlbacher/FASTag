@@ -419,7 +419,24 @@ digests equal the 1.25.0 set, info lines included. 1.26.0's `--helphelp` is
 1.25.0's but for the version, and the data-built `buildtaxdb` is byte for byte
 the dax-built 1.25.0 one. Before anything was written, the 1.25.0 bundle on
 data passed against `refs-1.25.0` (9 cases) and the 1.25.0 `refs-dev` (7
-cases), both written on dax, with the appended-columns rule off.
+cases), both written on dax, with the appended-columns rule off. The branch
+that moved the pins was built on data against OpenMS cabcbfec42 and compared
+with the 1.26.0 bundle at f362b7ce, in two runs with the same results (the
+commit that adds this text changes only docs):
+- `score_identity_test`: 274 comparisons SAME (full precision, 1 and 8
+  threads, scope `all`; its delegated `baseline_identity_test` 126 SAME, no
+  interface row reported).
+- `baseline_identity_test` on its own: 126 SAME (86 mzML, 40 MGF) with the
+  1.26.0 `buildtaxdb` (2 .taxdb equal).
+- `tools/gate_job.sh`: GATE JOB PASS (gate.sh 9 cases against `refs-1.26.0`,
+  `baseline_identity_gate.sh` 60 SAME, the 13 ctest tests with the baseline
+  required).
+- `tools/gate_new_cases.sh`: 7 cases PASS against the new `refs-dev`. The
+  branch's script, run with the 1.26.0 bundle, writes the 7 digests again with
+  the same non-info lines.
+
+gate.sh and `gate_new_cases.sh` accept no line under the appended-columns rule
+and pass with `GATE_APPENDED=0` too. No run got a compatibility argument.
 
 A newer pin tests today's default paths; 1.11.0 tested only the legacy ones.
 The pin moves to the newest release when a release changes outputs or option

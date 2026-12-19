@@ -11,7 +11,8 @@ OpenMS cabcbfec42) on node data at 32 threads:
 
 with the inputs staged by `gate_new_cases.sh --stage` in `data:/scratch/kohlbach/gate-in-1.12`. Every
 `same_as` line is "yes" against `refs-1.26.0` (gate.sh's digests of the same bundle). A second run of the
-bundle against them (with the appended-columns rule off) gives NEW CASES PASS (7 cases).
+bundle against them (with the appended-columns rule off), and the branch that moved the pin (f362b7ce, built on data
+against OpenMS cabcbfec42, with the rule on and off), give NEW CASES PASS (7 cases).
 
 Against the 1.25.0 set (written on dax) every digest is the same, info lines included: 1.26.0's output change
 (#413, the parameter order of `-out_spectra .mzML` from mzPeak) is not reached by these cases, and none reads mzPeak.
