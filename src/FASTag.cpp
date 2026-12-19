@@ -2881,8 +2881,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // (OpenMS's MetaInfoRegistry numbers a name when it first meets it). Both paths meet them on several threads at
   // once (the stream's decoding threads and its metadata pass, the reads by index), so a name that comes later in
   // the archive could be met first and the order changed from run to run: an archive whose MS2 carry a parameter
-  // only some of them have, first met after the first 64 spectra, came out in either order at 4 and 16 threads on
-  // both paths. With -out_spectra .mzML every spectrum's metadata is therefore read once, in file order, on this
+  // only some of them have, first met after the first 64 spectra, came out in either order by index at 16 threads
+  // and streamed at 4 and 16. By index, the reads that skip spectra (the probe's MS2, the screen's draw) could also
+  // meet the names of an MS2 past the first 64 spectra before those of an MS1 ahead of it, in every run and at
+  // -threads 1 too. With -out_spectra .mzML every spectrum's metadata is therefore read once, in file order, on this
   // thread before any other read (meetMzPeakNamesInFileOrder()), so the order is the file's at every thread count.
   // Only there: no other output depends on it, and the read costs time on one thread, 0.46 s at 64 threads (by index,
   // 5.94 -> 6.40 s) and 0.36 s at 8 (streamed, 8.94 -> 9.30 s) on a 166,697-spectrum point archive with -out_spectra

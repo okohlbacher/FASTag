@@ -65,9 +65,10 @@
 # ahead of it (the CHANGELOG 1.23.0 example), and one whose names are first met after the first 64 spectra (100 MS1
 # without parameters; the MS2 at 100 carries "...Early:" behind 3,000 other parameters, which make it slow to
 # convert, and every later MS2 "...Later:" ahead of "...Early:"). Without the read in file order (1.25.0) the stream
-# met an MS2's names first on the first copy, and on the second both paths wrote "Later:" first in most runs at 4 and
-# 16 threads. Both paths, at 4 and 16 threads, must write them in file order: Ion Injection Time first, and "Early:"
-# before "Later:". Skipped without python3 or pyarrow; any other failure to make the copies fails the test.
+# met an MS2's names first on the first copy, and on the second both paths wrote "Later:" first in every run of these
+# checks. By index at 16 threads and streamed at 4 and 16 threads, the export must write them in file order: Ion
+# Injection Time first, and "Early:" before "Later:". Skipped without python3 or pyarrow; any other failure to make
+# the copies fails the test.
 #
 # Both pyarrow helpers end with os._exit(0) once the archive is closed and "written" is out: the interpreter's
 # teardown after pyarrow once aborted ("terminate called without an active exception", linux-arm64, 2026-12-16), and

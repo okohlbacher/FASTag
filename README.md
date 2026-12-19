@@ -553,7 +553,8 @@ names, and both paths meet names on several threads at once, so a run with
 file order, on one thread (about 0.5 s for 166,697 spectra): the parameters
 then come in the archive's order on both paths and at every thread count.
 Without it, an archive whose spectra carry different parameters could have
-them written in another order from run to run. By index the
+them written in an order other than the file's, often one that changed from
+run to run. By index the
 chromatograms are read at the open, as the stream reads them before its first
 spectrum, so an archive whose chromatograms cannot be read exits 3 on both
 paths. By index, a damaged peak array is reported as `error reading mzPeak
@@ -3063,8 +3064,9 @@ on the fixture). For an `-out_spectra` `.mzML` written from an mzPeak archive
 this holds because the run reads every spectrum's metadata once, in file
 order, before the parallel reads: OpenMS writes a spectrum's parameters in the
 order in which the process first met their names (1.25.0 and earlier could
-order them differently from run to run on an archive whose spectra carry
-different parameters; the content was the same). Row memory on the mzML path
+order them other than the file does, often differently from run to run,
+on an archive whose spectra carry different parameters; the content was the
+same). Row memory on the mzML path
 is bounded by a ring of three
 blocks of 65,536 spectra, so it grows with the file up to ~196,000 MS2 spectra
 and stays flat beyond; it does not depend on the thread count. Some options
