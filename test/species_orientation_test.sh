@@ -89,7 +89,8 @@ COMMON=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_t
         -max_evalue 0 -max_tags 200 -keep_subsumed_tags -uniform_tolerance)
 # -uniform_tolerance: the ITMS fixture is tagged at the given 600 ppm, not its analyzer's 0.5 Da, so the
 # run has gapped rows (since 1.21 none are tagged at a Da tolerance) and the gapped-row exclusion below is tested.
-# No -extension_da_stop: references made with the greedy extension (#151).
+# No -extension_da_stop: references made with the greedy extension (#151). At this 600 ppm the ppm stop (the
+# default since 1.26.0) acts on COMMON's -extension 1; its checks recount the run's own rows.
 export FASTAG_TAXONOMY_DIR="$TAXDIR"
 export FASTAG_FULL_PRECISION=1
 
@@ -206,8 +207,10 @@ done
 # gain at most 2 spectra from the reversed readings, and the both count is
 # at most forward + that predicted gain.
 # The bound of 2 holds at the given 600 ppm (-uniform_tolerance, as COMMON); at the analyzer's 0.5 Da,
-# where 1.21 tags no gaps, more ungapped tags pass the cutoff and genus 1279 gains 3.
-LIGHT=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -keep_subsumed_tags -uniform_tolerance)
+# where 1.21 tags no gaps, more ungapped tags pass the cutoff and genus 1279 gains 3. The bound was measured with
+# 1.25.0's extension (-extension_ppm_greedy); with the ppm stop, the default since 1.26.0, genus 4930 gains 3.
+LIGHT=(-in "$IN" -tag_length 7 -extension 1 -extension_ppm_greedy -fragment_tolerance 600 -fragment_tolerance_unit ppm
+       -keep_subsumed_tags -uniform_tolerance)
 run light "${LIGHT[@]}" -species_out auto "${TAX[@]}" -threads 2 || { cat "$TMP/light.log" >&2; fail "default-cutoff run"; }
 run light_both "${LIGHT[@]}" -species_out auto "${TAX[@]}" -species_orientation both -threads 2 \
   || { cat "$TMP/light_both.log" >&2; fail "default-cutoff both run"; }

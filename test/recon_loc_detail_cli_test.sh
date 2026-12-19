@@ -144,7 +144,12 @@ check ecoli -in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_
 # with a phosphate on T11 (index 10), as a pT spectrum can look: every b/y
 # ion without the site intact, every ion carrying it only after the H3PO4
 # loss. The option must raise the phospho gap's loc_score (the loss ions
-# count) and leave the placements as they are.
+# count) and leave the placements as they are. With 1.25.0's extension
+# (-extension_ppm_greedy): the ppm stop, the default since 1.26.0, ends an
+# extension at a peak without a complementary ion, and in this spectrum one
+# ion of every b/y pair lost H3PO4, so no peak has a complement against the
+# intact precursor: every tag stays at 3 residues and none places
+# (extension_ppm_stop_cli_test tests the stop).
 if command -v python3 > /dev/null 2>&1; then
   python3 - "$TMP/phos.mgf" <<'PY'
 import sys
@@ -168,9 +173,9 @@ with open(sys.argv[1], "w", newline="\n") as f:
     f.write("END IONS\n")
 PY
   [ -s "$TMP/phos.mgf" ] || fail "phos: cannot write the phospho spectrum"
-  run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -threads 1 -out "$TMP/p0.tsv" -recon_out "$TMP/p0.r.tsv" \
+  run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -extension_ppm_greedy -threads 1 -out "$TMP/p0.tsv" -recon_out "$TMP/p0.r.tsv" \
     -recon_localize -recon_loc_detail
-  run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -threads 1 -out "$TMP/p1.tsv" -recon_out "$TMP/p1.r.tsv" \
+  run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -extension_ppm_greedy -threads 1 -out "$TMP/p1.tsv" -recon_out "$TMP/p1.r.tsv" \
     -recon_localize -recon_loc_detail -recon_loc_neutral_loss
   tr -d '\r' < "$TMP/p0.r.tsv" | cut -f1-11 > "$TMP/p0.c11"
   tr -d '\r' < "$TMP/p1.r.tsv" | cut -f1-11 > "$TMP/p1.c11"
@@ -190,7 +195,7 @@ PY
   # -delta_out localizes on its own (localize(), no loss ions): the same with and without the option.
   for k in 0 1; do
     a=(); [ $k = 1 ] && a=(-recon_loc_neutral_loss)
-    run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -threads 1 -out "$TMP/d$k.tsv" -recon_out "$TMP/d$k.r.tsv" \
+    run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -extension_ppm_greedy -threads 1 -out "$TMP/d$k.tsv" -recon_out "$TMP/d$k.r.tsv" \
       -recon_localize -delta_out "$TMP/d$k.delta.tsv" -delta_spectra_out "$TMP/d$k.dspec.tsv" ${a[@]+"${a[@]}"}
   done
   same "$TMP/d0.delta.tsv" "$TMP/d1.delta.tsv" "phos: -recon_loc_neutral_loss changed -delta_out"

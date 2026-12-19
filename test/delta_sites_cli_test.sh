@@ -211,7 +211,10 @@ tr -d '\r' < "$TMP/syn.sn.tsv" | awk -F'\t' 'NR > 1 && ($26 == "-" || $26 == "fr
 
 # ---- 1.21.6 (#314-#316): compositions, isotope variants, families on delta_compose.mgf
 # (TMT6plex on the N-terminus unsearched; TMT, TMT + Phospho, 2 x Phospho, and a 13C precursor pick).
-COMPARGS=(-in "$COMP" -recon_fasta "$DB" -extension 3)
+# -extension_ppm_greedy: the counts below were measured with 1.25.0's extension. With the ppm stop (the default since
+# 1.26.0) extension ends earlier on this in-silico ppm file and fewer spectra place (54 instead of 60 named, no
+# isotope variant); extension_ppm_stop_cli_test tests the stop.
+COMPARGS=(-in "$COMP" -recon_fasta "$DB" -extension 3 -extension_ppm_greedy)
 check_run comp "${COMPARGS[@]}"
 grep -q '^Delta compositions: 3 rows named (60 spectra), 0 ambiguous; isotope variants: 1 rows (6 spectra)' "$TMP/log" \
   || fail "comp: log $(grep '^Delta compositions' "$TMP/log")"
