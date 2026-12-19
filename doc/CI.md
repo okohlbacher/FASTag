@@ -427,6 +427,27 @@ finished with nothing to fall back for, and the loop ends there.
 
   No job needs Xcode.app: Command Line Tools are enough.
 
+### Runner inventory (review finding 17, checked 2026-12-19)
+
+Which runners can take this repository's jobs. Re-check after any runner
+change with `gh api repos/okohlbacher/FASTag/actions/runners` and, on the
+Studio, `~/gh-runners/*/.runner` and the running `Runner.Listener` processes.
+
+- **This repository's self-hosted runners: two, both on the Studio.**
+  `mac-studio` (id 21, labels `self-hosted, macOS, ARM64, studio`) and
+  `mac-studio-test` (id 22, `self-hosted, macOS, ARM64, studio-test`), both in
+  the default pool. The repository is owned by a user, not an organisation:
+  no organisation or enterprise runners and no runner groups. Every job sent
+  there asks for `studio` or `studio-test`, a label only one of the two
+  carries.
+- **The Studio's other runners: 16**, one per other repository of the owner
+  (`OpenMS4-*` and `mzPeakConverter` in `~/gh-runners/`), each registered to
+  its own repository, so none can take a FASTag job. All 18 listeners run as
+  `oliver` (residual risk 6 above). `~/gh-runners/FASTag-preflight.noindex`
+  is the Studio preflight's scratch folder, not a runner.
+- **Everything else is GitHub-hosted**: the Linux and Windows jobs, and the
+  macOS jobs when `MACOS_RUNNER=github` (the `runs-on` of each job).
+
 ### Two runners: the test runner mac-studio-test
 
 Set up like the first, in its own folder, as its own LaunchAgent, same user
