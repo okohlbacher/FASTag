@@ -330,7 +330,7 @@ awk -F'\t' -v c="$col" 'NR > 1 && (index($c, "<[Carbamidomethyl]@C>") != 1 || in
 # TITLE, then SCANS, except those the tolerance probe reads (8 clusters of 8 at
 # 17 c, FASTag.cpp draw_run_samples); the acquisition probe is off. Without the
 # walk in file order (MgfReader::meetNamesInFileOrder) the parallel reads met
-# TITLE first in 5 of 10 runs at 8 threads (2026-12-19).
+# TITLE first in 7 of 10 runs at 8 threads (2026-12-19).
 l="$TMP/l"; mkdir -p "$l"
 awk '/^BEGIN IONS/ {i = k++; probe = i % 17 < 8 && i < 136}
      /^TITLE=/ {if (i >= 48 && !probe) print; next}

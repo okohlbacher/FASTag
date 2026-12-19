@@ -780,8 +780,9 @@ namespace FASTag
       bytes.resize(static_cast<std::size_t>(b.end[i] - b.begin[i]));
       in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
       if (!in) return i + 1;
-      // parseBlock() sets them from a line that starts, past blanks, with "TITLE=" or "SCANS=": a block without
-      // either is not parsed (RAWSCANS= in every block of a Bruker DataAnalysis MGF is not SCANS=)
+      // parseBlock() sets them from a line that starts, past blanks, with "TITLE=" or "SCANS=". A block in which
+      // neither key follows a line start or a blank is not parsed (RAWSCANS= in every block of a Bruker DataAnalysis
+      // MGF is not SCANS=)
       if (!may_hold_key(bytes, "TITLE=") && !may_hold_key(bytes, "SCANS=")) continue;
       try
       {

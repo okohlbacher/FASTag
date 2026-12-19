@@ -253,8 +253,9 @@ namespace FASTag
       the order to the file's: the first block that carries either name gives the names it carries in its order, and
       the other comes later in the file. Usually that is the first block.
 
-      The blocks are read straight through; one without a line that starts with "TITLE=" or "SCANS=" is not parsed. A
-      block that cannot be read or parsed ends the walk: the read that needs it reports the error, as before.
+      The blocks are read straight through; a block in which neither "TITLE=" nor "SCANS=" follows a line start or a
+      blank is not parsed. A block that cannot be read or parsed ends the walk: the read that needs it reports the
+      error, as before.
 
       @return the number of blocks read
     */

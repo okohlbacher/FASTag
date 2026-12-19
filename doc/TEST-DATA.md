@@ -43,7 +43,8 @@ same way, and written with `FileConverter -write_scan_index true` if needed.
   k-th MS2, 1/3/8 threads to agree, `-out_spectra` to round-trip, and checks
   USI, `-recon_id_out`, `-digest_out`, charge-less input, subsampling, the
   error exits, and the order of TITLE and SCANS in `-out_spectra` `.mzML` at 1
-  and 8 threads on a copy whose blocks carry them in different orders.
+  and 8 threads on a copy in which block 10 carries SCANS alone and most
+  blocks from 48 on carry TITLE, then SCANS.
 - `mzml_to_mgf_test` runs `tools/mzml_to_mgf.py` on the fixture mzML (the
   output must equal the vendored MGF byte for byte) and on two timsTOF-shaped
   fixtures (`test/fixtures/README.md`): diaTracer's layout, with the precursor
