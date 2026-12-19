@@ -1080,6 +1080,35 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
   mzML files (OpenMS/OpenMS#11046; CHANGELOG 1.22.0). The same move made the
   macOS install relocatable (see "Two runners"), which changes the macOS recipe and so every non-Windows key.
 
+# CI: The bundle checks
+
+Step "Verify the bundle is portable (regression guard)" runs the bundle that ships the way a download runs it:
+in ci.yml on every build leg (linux-x64, linux-arm64, macos-arm64; `dist/FASTag/FASTag`, from `/tmp`, without the
+conda environment, most runs under `env -i` with `PATH=/usr/bin:/bin`), in windows.yml in job `windows-x64 build`
+(`dist/FASTag/FASTag.bat`, the build's DLL directories removed from PATH). ci.yml's step runs on every run, pull
+requests included. `windows-x64 build` does not run on a pull request ("Windows ctest and the Linux replay on pull
+requests"): a change to its step is proven by a dispatch of windows.yml on the branch, else by main's push run.
+
+The step fails unless the bundle:
+
+- reaches OpenMS's "File not found" on `-in nonexistent.mzML` (every library and OpenMS's shared data resolve from
+  the bundle);
+- reads OpenMS's `small.mzpeak` (34 MS2 spectra; step "Fetch the mzPeak test archive") at `-threads 2`;
+- writes an mzPeak archive from the shipped example (`-out_spectra`) and reads it back, with tags byte-identical to
+  the mzML's (mzPeakValidator checks the archive in the next step);
+- reads `small.mzpeak` by index at `-threads 16`: run with `FASTAG_TIMING=1`, its log must hold
+  `FASTAG_MZPEAK_PATH random`. Above 8 threads without `-subsample`, FASTag reads mzPeak by index through OpenMS's
+  `OnDiscMzPeakExperiment`; a build whose OpenMS lacks it streams instead, with the same tags and no message, so
+  only this line tells the two apart. The test job fails such a build (it requires `mzpeak_random_test` to pass,
+  and that test skips there); this check fails the bundle that ships, for example after a move of the OpenMS pin.
+  It fails on the 1.22.0 release bundle (OpenMS `efc0382897`, without `OnDiscMzPeakExperiment`: no such line) and on
+  a bundle run with `FASTAG_MZPEAK_PATH=stream` (`FASTAG_MZPEAK_PATH stream`). It takes about a second;
+- finds its shipped data: `-digest_out` reports the shipped background, `-alkylation_out` the tag-only call and
+  the shipped human and E. coli proteomes;
+- on Windows, redirects the CRT heap to mimalloc (`FASTAG_ALLOC ... redirected=1` and mimalloc's own report);
+- reads a Thermo .raw and a Bruker .d through its own .NET runtime; in ci.yml `--version` also carries the
+  RawFileReader notice, and `lib/` holds the OpenMS, Arrow and Parquet libraries.
+
 # CI: Release pull requests
 
 - **Required checks on main** (branch protection; admins may override, `enforce_admins` off;
