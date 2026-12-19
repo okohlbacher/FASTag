@@ -137,6 +137,49 @@ test('feedback: mark up, redact, save locally, preview equals the export', async
   await expect(button).toBeFocused()
 })
 
+test('feedback: a pen stroke keeps the moves and the release that come before they are drawn', async ({ page }) => {
+  // React draws a pointermove's update in a task of its own, and a fast
+  // release can come first (WebKit on Linux, the mass-shift zoom of PR 408).
+  // The last moves and the release, dispatched in one task, come before any
+  // drawing in every browser.
+  await openApp(page)
+  await page.getByRole('button', { name: 'Feedback', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Feedback' })
+  await dialog.getByRole('button', { name: 'Mark up…' }).click()
+  await dialog.getByRole('button', { name: 'Pen' }).click()
+  const canvas = dialog.locator('canvas.fb-canvas')
+  await expect(canvas).toBeVisible()
+  const box = (await canvas.boundingBox())!
+  // Image pixels per page pixel: the screenshot is fitted into the editor.
+  const k = Number(/^Screenshot, (\d+) by/.exec((await canvas.getAttribute('aria-label'))!)![1]) / box.width
+  await canvas.evaluate((el) =>
+    el.addEventListener('pointerdown', (e) => ((window as unknown as { e2ePointerId: number }).e2ePointerId = (e as PointerEvent).pointerId), { once: true })
+  )
+  await page.mouse.move(box.x + 20, box.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 60, box.y + 40, { steps: 4 })
+  await canvas.evaluate(
+    (el, { xs, ys }) => {
+      const pointerId = (window as unknown as { e2ePointerId: number }).e2ePointerId
+      const ev = (type: string, i: number, buttons: number): PointerEvent =>
+        new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId, pointerType: 'mouse', isPrimary: true, button: type === 'pointerup' ? 0 : -1, buttons, clientX: xs[i], clientY: ys[i] })
+      el.dispatchEvent(ev('pointermove', 0, 1))
+      el.dispatchEvent(ev('pointermove', 1, 1))
+      el.dispatchEvent(ev('pointerup', 1, 0))
+    },
+    { xs: [box.x + 120, box.x + 180], ys: [box.y + 70, box.y + 100] }
+  )
+  await page.mouse.up()
+  const row = dialog.locator('[data-shape-row]')
+  await expect(row).toHaveCount(1)
+  await expect(row).toHaveAttribute('aria-label', '1: Pen')
+  // From (20, 20) to (180, 100) on the page: 160 by 80, as image pixels.
+  const w = Number(await dialog.getByLabel('Shape 1 width in pixels').inputValue())
+  const h = Number(await dialog.getByLabel('Shape 1 height in pixels').inputValue())
+  expect(Math.abs(w - 160 * k)).toBeLessThan(2)
+  expect(Math.abs(h - 80 * k)).toBeLessThan(2)
+})
+
 test('feedback: Escape closes, the text stays for the session, the shortcut opens it', async ({ page }) => {
   await openApp(page)
   await page.keyboard.press('ControlOrMeta+Shift+F')

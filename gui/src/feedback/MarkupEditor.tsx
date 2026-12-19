@@ -38,10 +38,15 @@ export default function MarkupEditor({ image, numberBase, onDone, onCancel }: Pr
   const [color, setColor] = useState(0)
   const [corners, setCorners] = useState(false)
   const [firstCorner, setFirstCorner] = useState<{ x: number; y: number } | null>(null)
+  // A shape being drawn, until the button is released: draft is what is
+  // drawn; drag, where it started and the shape so far, is what the handlers
+  // read. React renders a pointermove's update in a task of its own, so the
+  // last moves and the release can come before draft is drawn (as in
+  // MassGapChart, PR 408): the shape takes its end from the release.
   const [draft, setDraft] = useState<Shape | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [note, setNote] = useState('')
-  const drag = useRef<{ start: { x: number; y: number } } | null>(null)
+  const drag = useRef<{ start: { x: number; y: number }; shape: Shape } | null>(null)
   const listRef = useRef<HTMLOListElement>(null)
 
   // The display size: the image fitted into the editor (never enlarged).
@@ -125,26 +130,43 @@ export default function MarkupEditor({ image, numberBase, onDone, onCancel }: Pr
       return
     }
     e.currentTarget.setPointerCapture?.(e.pointerId)
-    drag.current = { start: p }
-    setDraft(tool === 'pen' ? { n: n(), type: 'pen', color, points: [p.x, p.y], x: p.x, y: p.y, w: 0, h: 0 } : make(tool, p, p))
+    const shape: Shape = tool === 'pen' ? { n: n(), type: 'pen', color, points: [p.x, p.y], x: p.x, y: p.y, w: 0, h: 0 } : make(tool, p, p)
+    drag.current = { start: p, shape }
+    setDraft(shape)
+  }
+
+  // The drag's shape with its end at @p p: a pen stroke goes on to p.
+  const dragTo = (d: { start: { x: number; y: number }; shape: Shape }, p: { x: number; y: number }): Shape => {
+    if (d.shape.type !== 'pen') return make(d.shape.type, d.start, p, d.shape.n)
+    const points = [...(d.shape.points ?? []), p.x, p.y]
+    return { ...d.shape, points, ...bbox(points) }
   }
 
   function onPointerMove(e: PointerEvent<HTMLCanvasElement>): void {
-    if (!drag.current || !draft) return
-    const p = at(e)
-    if (draft.type === 'pen') {
-      const points = [...(draft.points ?? []), p.x, p.y]
-      setDraft({ ...draft, points, ...bbox(points) })
-    } else setDraft(make(draft.type, drag.current.start, p, draft.n))
+    const d = drag.current
+    if (!d) return
+    d.shape = dragTo(d, at(e))
+    setDraft(d.shape)
   }
 
-  function onPointerUp(): void {
-    const d = draft
+  function onPointerUp(e: PointerEvent<HTMLCanvasElement>): void {
+    const d = drag.current
     drag.current = null
     setDraft(null)
     if (!d) return
-    const big = d.type === 'pen' ? (d.points?.length ?? 0) >= 4 : d.type === 'arrow' ? Math.hypot(d.w, d.h) >= 3 : d.w >= 3 && d.h >= 3
-    if (big) added(d)
+    // The release ends the shape: a pen stroke takes its point unless the
+    // last move was there already.
+    const p = at(e)
+    const pts = d.shape.points ?? []
+    const there = d.shape.type === 'pen' && pts[pts.length - 2] === p.x && pts[pts.length - 1] === p.y
+    const s = there ? d.shape : dragTo(d, p)
+    const big = s.type === 'pen' ? (s.points?.length ?? 0) >= 4 : s.type === 'arrow' ? Math.hypot(s.w, s.h) >= 3 : s.w >= 3 && s.h >= 3
+    if (big) added(s)
+  }
+
+  function onPointerCancel(): void {
+    drag.current = null
+    setDraft(null)
   }
 
   // Add: the current tool's shape in the middle of the image, for keyboard
@@ -251,10 +273,7 @@ export default function MarkupEditor({ image, numberBase, onDone, onCancel }: Pr
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={() => {
-            drag.current = null
-            setDraft(null)
-          }}
+          onPointerCancel={onPointerCancel}
         />
         <div className="fb-shapes">
           <h4 id="fb-shapes-h">Shapes</h4>
