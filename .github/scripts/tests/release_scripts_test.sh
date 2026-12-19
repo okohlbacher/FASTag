@@ -523,7 +523,20 @@ env GH_REPO=$R bash "$S/release-draft.sh" is-draft 50 2> /dev/null && bad "R3: i
 # ------------------------------------------------------------------ fetch-artifact.sh
 fa() { env GH_REPO=$R FETCH_SLEEP=0 bash "$S/fetch-artifact.sh" "$@" > "$F/log" 2>&1; }
 fixtures; mkdir -p "$F/artifacts/801/A1"; echo x > "$F/artifacts/801/A1/x.txt"; arts 801 A1 B
-fa 801 A1 "$F/d" 1 30 && [ "$(cat "$F/d/x.txt")" = x ] && ok "S10: fetch-artifact: by id, unpacked" || bad "S10: fetch-artifact by id" "$F/log"
+fa 801 A1 "$F/d" 1 30 && [ "$(cat "$F/d/x.txt")" = x ] && grep -q 'zip sha256:[0-9a-f]\{64\}$' "$F/log" \
+  && ok "S10: fetch-artifact: by id, checked against the artifact's digest, unpacked" || bad "S10: fetch-artifact by id" "$F/log"
+# Review finding 16: the listing's digest (sha256 of the zip) is kept and checked before anything is unpacked.
+echo "{\"artifacts\": [{\"id\": 8011, \"name\": \"A1\", \"expired\": false, \"digest\": \"sha256:$(printf '%064d' 0)\"}]}" \
+  > "$F/repos_o_r_actions_runs_801_artifacts_per_page_100.json"
+: > "$F/calls"
+fa 801 A1 "$F/d" 2 30 && bad "S10: fetch-artifact: a zip that differs from the digest is refused" "$F/log" \
+  || { [ ! -e "$F/d" ] && [ "$(grep -c 'artifacts/8011/zip' "$F/calls")" = 2 ] && grep -q "the zip has sha256:[0-9a-f]\{64\}, the artifact's digest is sha256:0\{64\}" "$F/log" \
+       && ok "S10: fetch-artifact: a zip that differs from the artifact's digest is refused at each attempt, nothing unpacked" || bad "S10: fetch-artifact: digest mismatch" "$F/log"; }
+echo '{"artifacts": [{"id": 8011, "name": "A1", "expired": false, "digest": null}]}' > "$F/repos_o_r_actions_runs_801_artifacts_per_page_100.json"
+: > "$F/calls"
+fa 801 A1 "$F/d" 2 30 && bad "S10: fetch-artifact: an artifact without a digest is refused" "$F/log" \
+  || { ! grep -q 'artifacts/8011/zip' "$F/calls" && grep -q 'has no sha256 digest (null)' "$F/log" \
+       && ok "S10: fetch-artifact: an artifact without a digest fails at once (nothing downloaded)" || bad "S10: fetch-artifact: no digest" "$F/log"; }
 arts 801 A1 A1
 fa 801 A1 "$F/d" 1 30 && bad "S10: fetch-artifact: two artifacts of one name fail" || ok "S10: fetch-artifact: two artifacts of one name fail (none is picked)"
 arts 801 -A1

@@ -896,7 +896,9 @@ untested fallback. Since then:
   empty 200 body can no longer make a second draft; is-draft must read
   `true` or `false`), `release-upload.sh` (the asset list), `fetch-artifact.sh`
   (its listing runs with pipefail and every page must be an artifact list: no
-  longer "0 artifacts" on a 502), `openms-prebuilt.sh` (404 = no prebuilt;
+  longer "0 artifacts" on a 502; since 2026-12-19 it also keeps the listing's
+  digest and refuses a zip whose sha256 differs, or an artifact without one,
+  before unpacking: review finding 16), `openms-prebuilt.sh` (404 = no prebuilt;
   any other error fails the job instead of an hour's source build that a
   candidate's identity check then rejects; the release is created only on a
   404), `tools/fetch_test_cli.sh` (run lists and artifact pages validated; an
