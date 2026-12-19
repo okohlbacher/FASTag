@@ -5,7 +5,8 @@ machine half is [test/spec/matrix.yaml](../test/spec/matrix.yaml): every item
 below has an ID there, with the tests that cover it.
 [test/spec/coverage.py](../test/spec/coverage.py) checks each of those
 references and reports the IDs that nothing covers. `ctest -R spec_coverage_test`
-fails when this document and the matrix name different IDs.
+fails when an item of the matrix has no row here or this document names an ID
+the matrix lacks.
 
 Goal: every mode, every input and every output of the CLI is tested against a
 stated oracle, on every platform FASTag ships for. The GUI must show every

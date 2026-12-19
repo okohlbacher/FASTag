@@ -7,8 +7,8 @@
 #   (b) MGF: likewise
 #   (c) mzML with -out_spectra, read through OpenMS's OnDiscMSExperiment, whose copies open the path again
 #       unchecked: the run's last check (TOPPFASTag::main_) finds the change
-#   (d) .mzML.gz, read while its index pass runs and (FASTAG_GZ_OVERLAP=0) after it, and .mgf.gz: the gzip
-#       cursors refuse the other file
+#   (d) .mzML.gz, read while its index pass runs and (FASTAG_GZ_OVERLAP=0) after it, and .mgf.gz: after the
+#       pass the gzip cursors refuse the other file; the live read does not, only the run's last check finds it
 #   (e) -out to /dev/stdout (written directly) with -out_spectra, the other file a byte-identical copy (so
 #       OpenMS's copies read on): stdout got the rows; the message says that no output file was written and
 #       names /dev/stdout
@@ -16,6 +16,8 @@
 #   path:
 #   (f) mzML and MGF: the reader refuses the open; the run says so once
 # Each time an earlier -out stays as it was and nothing is left behind; the same run without the hook exits 0.
+# The message checked is the run's last check's (TOPPFASTag::main_), whatever came before it; the readers' and
+# cursors' own refusals are checked by input_identity_test.
 # POSIX only: on Windows FASTag's readers refuse a rename onto the input. Exits 77 (ctest SKIP) there and
 # when the binary cannot start.
 set -u

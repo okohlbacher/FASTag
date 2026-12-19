@@ -6,15 +6,16 @@ checks each reference (the case ids match, the ctest is registered, the spec
 file exists and holds the text), merges the results of runs where given, and
 writes which IDs are covered, covered only by a manual procedure, or not at
 all. It also lists every CLI option no test sets (CLI-X-18) and checks that
-doc/TEST-SPEC.md and the matrix name the same IDs.
+each item of the matrix has a row in doc/TEST-SPEC.md and that every ID the
+doc names is an item.
 
   coverage.py [--results specrun-*.json ...] [--pw-json playwright.json ...]
               [--node-json visibility-*.json ...] [--md coverage.md]
               [--json coverage.json] [--check]
 
---check exits 1 on a broken reference, an ID in only one of the doc and the
-matrix, or a stale matrix.json (ctest spec_coverage_test). Standard library
-only (PyYAML optional, as specrun.py).
+--check exits 1 on a broken reference, an item without a row in the doc, an
+ID the doc names that the matrix lacks, or a stale matrix.json (ctest
+spec_coverage_test). Standard library only (PyYAML optional, as specrun.py).
 """
 
 from __future__ import annotations
@@ -33,6 +34,8 @@ import specrun  # noqa: E402
 
 # Area, group and item at least (CLI-M-01, GUI-W-QC-RESULTS): not GUI-WORKFLOWS.md.
 ID_RE = re.compile(r"\b((?:CLI|GUI|PLAT)-[A-Z0-9]+(?:-[A-Za-z0-9]+)+)\b")
+# The doc defines an item in the first cell of a table row; prose only names it.
+ROW_ID_RE = re.compile(r"^\|\s*`?((?:CLI|GUI|PLAT)-[A-Z0-9]+(?:-[A-Za-z0-9]+)+)`?\s*\|", re.M)
 
 
 def read(path: str) -> str:
@@ -215,10 +218,11 @@ def main() -> int:
     doc_ids = set(ID_RE.findall(doc))
     # Prefix mentions in the doc (CLI-OUT-*, GUI-W-<WF>-<STEP>) are not IDs.
     doc_ids = {i for i in doc_ids if not i.endswith("-") and "<" not in i}
-    missing_in_doc = sorted(set(ids) - doc_ids)
+    # Every item has its row (a mention in prose is not one); every ID the doc names is an item.
+    missing_in_doc = sorted(set(ids) - set(ROW_ID_RE.findall(doc)))
     missing_in_matrix = sorted(i for i in doc_ids - set(ids) if not re.search(r"-(XX|NN|N)$", i))
     if doc and missing_in_doc:
-        problems.append(f"IDs in the matrix but not in doc/TEST-SPEC.md: {missing_in_doc}")
+        problems.append(f"IDs in the matrix without a row in doc/TEST-SPEC.md: {missing_in_doc}")
     if doc and missing_in_matrix:
         problems.append(f"IDs in doc/TEST-SPEC.md but not in the matrix: {missing_in_matrix}")
     # Every case covers known IDs.
