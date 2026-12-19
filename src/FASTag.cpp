@@ -2884,7 +2884,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // only some of them have, first met after the first 64 spectra, came out in either order at 4 and 16 threads on
   // both paths. With -out_spectra .mzML every spectrum's metadata is therefore read once, in file order, on this
   // thread before any other read (meetMzPeakNamesInFileOrder()), so the order is the file's at every thread count.
-  // Only there: no other output depends on it, and the read costs one metadata pass on one thread.
+  // Only there: no other output depends on it, and the read costs time on one thread, 0.46 s at 64 threads (by index,
+  // 5.94 -> 6.40 s) and 0.36 s at 8 (streamed, 8.94 -> 9.30 s) on a 166,697-spectrum point archive with -out_spectra
+  // .mzML (dax, 2026-12-19, medians of 5; the same tags and export, the same peak RSS within 2 %).
   const bool mzpeak_names_in_order = mzpeak_in && !out_spectra.empty() && !mzpeak_out;
   std::unique_ptr<FASTag::MzPeakInput> mzs;
   // The reader by index is not destroyed when run_() returns: it is kept to the end of the process, which follows at
@@ -2897,9 +2899,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // Only the reader by index, and only when its archive has a spectrum. The stream is destroyed as before: its
   // destructor joins its reader thread. OnDiscMzPeakExperiment::openFile() starts a read of the spectrum extras on a
   // thread of its own (std::async) that can outlast the open, and the archive's shared state waits for it when it is
-  // destroyed. MzPeakRandomAccess's constructor then reads the metadata of the first spectra (up to 64): the first
-  // of them waits for that read and takes its result, even a failed one. So when the archive has a spectrum, that
-  // thread is done before run_() returns, and keeping the reader skips no wait.
+  // destroyed. MzPeakRandomAccess's constructor then reads the metadata of the first spectra (up to 64, every one
+  // under -out_spectra .mzML): the first of them waits for that read and takes its result, even a failed one. So
+  // when the archive has a spectrum, that thread is done before run_() returns, and keeping the reader skips no wait.
   struct KeepToExit
   {
     std::unique_ptr<FASTag::MzPeakInput>& in;

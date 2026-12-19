@@ -546,12 +546,14 @@ archive once and decodes its peaks once. There the stream would read ahead, and
 reading by index needed less memory in nearly every case measured, on Linux at
 9-192 threads (CHANGELOG 1.23.2 has the numbers and the exceptions); macOS,
 Windows and more than 192 threads were not measured. The tags and every other
-output are the same on both paths. One exception: on an archive whose MS2
-carry a parameter the MS1 lack, the stream can meet an MS2's parameter names
-first (seen on a 139-spectrum one), so its `-out_spectra` `.mzML` can order a
-spectrum's parameters differently from run to run; by index the metadata of
-the first 64 spectra is read first, in file order, so the names met in them
-are met in file order in every run, as the stream meets them. By index the
+output are the same on both paths. OpenMS writes a spectrum's parameters to
+`-out_spectra` `.mzML` in the order in which the process first met their
+names, and both paths meet names on several threads at once, so a run with
+`-out_spectra` `.mzML` first reads the metadata of every spectrum once, in
+file order, on one thread (about 0.5 s for 166,697 spectra): the parameters
+then come in the archive's order on both paths and at every thread count.
+Without it, an archive whose spectra carry different parameters could have
+them written in another order from run to run. By index the
 chromatograms are read at the open, as the stream reads them before its first
 spectrum, so an archive whose chromatograms cannot be read exits 3 on both
 paths. By index, a damaged peak array is reported as `error reading mzPeak
@@ -3057,14 +3059,12 @@ mzPeak, PXD028735, PXD046192 profile mzML) at 8-128 threads. Any `MALLOC_*` vari
 `FASTAG_TIMING=1` prints `FASTAG_ALLOC heap_pad=64MiB mmap_threshold=32MiB` when it is on.
 
 Output is identical at every thread count (`threads_test` checks every output
-on the fixture). One exception: an `-out_spectra` `.mzML` written from an
-mzPeak archive whose MS2 carry a parameter the MS1 lack can order a spectrum's
-parameters differently from run to run where the archive is streamed (at up to
-8 threads, with `-subsample` or with `FASTAG_MZPEAK_PATH=stream`; seen on a
-139-spectrum archive, in 1.23.1 as well; the content is the same), because
-OpenMS writes them in the order the process first met their names. Read by
-index, the names met in the first 64 spectra are met in file order in every
-run, as the stream meets them. Row memory on the mzML path
+on the fixture). For an `-out_spectra` `.mzML` written from an mzPeak archive
+this holds because the run reads every spectrum's metadata once, in file
+order, before the parallel reads: OpenMS writes a spectrum's parameters in the
+order in which the process first met their names (1.25.0 and earlier could
+order them differently from run to run on an archive whose spectra carry
+different parameters; the content was the same). Row memory on the mzML path
 is bounded by a ring of three
 blocks of 65,536 spectra, so it grows with the file up to ~196,000 MS2 spectra
 and stays flat beyond; it does not depend on the thread count. Some options
