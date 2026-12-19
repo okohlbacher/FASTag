@@ -34,4 +34,4 @@ openms_identity=b8a3525b24e62edf28900a77bd6282c1ee550b32756704f4f8e210d376293efb
 # -extension_ppm_greedy, which ctd_diff_test (it runs with this pin) wants named in the CHANGELOG above 1.25.0: the
 # 1.26.0 release PR adds that entry. Remove this line and move the pin to 1.26.0 once it is out (doc/CI.md "Score
 # baseline").
-suspended=deliberate output change in feat/extension-ppm-stop-default (the ppm extension stop is the default in 1.26.0: -extension runs at a ppm tolerance change), no release carries it yet
+suspended=deliberate output change in #415 (the ppm extension stop is the default in 1.26.0: -extension runs at a ppm tolerance change), no release carries it yet
