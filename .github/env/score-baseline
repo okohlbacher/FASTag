@@ -27,3 +27,11 @@ sha256=5ab8d25056247691dee1e7390b4254aa452034db3cd271cd622a978fb0d524c7
 # 50251371818, 517227ca), so the step selects scope all again (1.22.0, on OpenMS efc0382897, had left main at scope
 # scoring since the move to cabcbfec42 in 1.23.1).
 openms_identity=b8a3525b24e62edf28900a77bd6282c1ee550b32756704f4f8e210d376293efb
+# Suspended 2026-12-19 for the ppm extension stop as the default (-extension_ppm_stop on by default in 1.26.0; owner
+# 2026-12-19): a deliberate output change. Runs with -extension at a ppm fragment tolerance (Orbitrap, TOF MS2) stop
+# extending at ambiguous steps, so their tags and every report built on them change; -extension_ppm_greedy restores
+# 1.25.0's extension (tools/baseline_compat.sh gives it to a candidate compared with 1.25.0). The CTD gains
+# -extension_ppm_greedy, which ctd_diff_test (it runs with this pin) wants named in the CHANGELOG above 1.25.0: the
+# 1.26.0 release PR adds that entry. Remove this line and move the pin to 1.26.0 once it is out (doc/CI.md "Score
+# baseline").
+suspended=deliberate output change in feat/extension-ppm-stop-default (the ppm extension stop is the default in 1.26.0: -extension runs at a ppm tolerance change), no release carries it yet
