@@ -4,6 +4,7 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "IndexedMzMLReader.h"
+#include "FileIdentity.h"
 #include "GzipInput.h"
 #include "MzMLDirectDecoder.h"
 #include "RunQC.h"
@@ -420,6 +421,17 @@ namespace FASTag
       /// Why the last read() failed.
       const std::string& error() const { return error_; }
 
+      /// The file the handle reads (src/FileIdentity.h); not known() for a gzip file's content.
+      FileIdentity identity() const
+      {
+        if (gz_) return {};
+#ifdef _WIN32
+        return FileIdentity::ofHandle(h_);
+#else
+        return FileIdentity::ofDescriptor(fd_);
+#endif
+      }
+
       /// A gzip file read while its pass runs: count this handle's waits in @p pace.
       void setPace(Gzip::Pace* pace)
       {
@@ -589,6 +601,10 @@ namespace FASTag
     /// The file's referenceableParamGroups, read once at open and shared by
     /// every per-thread copy; never null once the reader is ok().
     std::shared_ptr<const ParamGroups> groups;
+    /// A file on disk: the file the first handle opened (src/FileIdentity.h), which every
+    /// copy must open again, as it reads at the original's offsets. A gzip file's cursors
+    /// check theirs against the index (src/GzipInput.cpp).
+    FileIdentity identity;
 
     explicit Impl(std::string p) : path(std::move(p)) {}
   };
@@ -1164,6 +1180,18 @@ namespace FASTag
     : impl_(std::make_unique<Impl>(path))
   {
     impl_->gz = std::move(gz);
+    // A file on disk: the handle the spectra are read through is opened first, and the identity
+    // of its file pinned for the copies. The index, a scan and the run header are read by the
+    // path below, so the path is asked before and after (path with path, handle with handle:
+    // some file systems, overlayfs before Linux 4.19, give an open file another device and inode).
+    FileIdentity path_before;
+    if (!impl_->gz)
+    {
+      path_before = FileIdentity::ofPath(path);
+      if (!impl_->in.open(path)) return;
+      impl_->identity = impl_->in.identity();
+      testRenameOntoInputInOpen(path);
+    }
     std::shared_ptr<const std::vector<std::uint64_t>> offsets;
     if (impl_->gz)
     {
@@ -1191,7 +1219,14 @@ namespace FASTag
 
     impl_->offsets = offsets;
     impl_->groups = read_param_groups(path, offsets->front(), impl_->gz);
-    impl_->ok = impl_->in.open(path, impl_->gz);
+    if (impl_->gz)
+    {
+      impl_->ok = impl_->in.open(path, impl_->gz);
+      return;
+    }
+    // Did the reads by the path above, and the handle, read one file?
+    requireSameFile(path, path_before, FileIdentity::ofPath(path));
+    impl_->ok = true;
   }
 
   IndexedMzMLReader::IndexedMzMLReader(const std::string& path, std::shared_ptr<const Gzip::Index> gz,
@@ -1204,6 +1239,7 @@ namespace FASTag
     impl_->offsets = offs;
     impl_->groups = read_param_groups(path, offs->front(), impl_->gz);
     impl_->ok = impl_->in.open(path, impl_->gz);
+    impl_->identity = impl_->in.identity();
   }
 
   std::vector<std::uint64_t> IndexedMzMLReader::scanSpectrumOffsets(const std::string& path,
@@ -1335,8 +1371,11 @@ namespace FASTag
     impl_->groups = other.impl_->groups;
     impl_->rebuilt = other.impl_->rebuilt;
     impl_->direct_on = other.impl_->direct_on;
+    impl_->identity = other.impl_->identity;
     if (!other.impl_->ok) return;
     impl_->ok = impl_->in.open(impl_->path, impl_->gz);
+    // The copy reads at the original's offsets: from the original's file only.
+    if (impl_->ok && !impl_->gz) requireSameFile(impl_->path, impl_->identity, impl_->in.identity());
   }
 
   IndexedMzMLReader::~IndexedMzMLReader()

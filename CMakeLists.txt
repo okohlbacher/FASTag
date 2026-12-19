@@ -152,6 +152,8 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
 # 1.24: gzip-compressed spectra input (.mzML.gz, .mgf.gz), streamed through zlib (access points).
 set(FASTAG_CORE_SOURCES_124 src/GzipInput.cpp src/GzipMzML.cpp)
+# 1.26: which file an input path names, pinned at the first open and checked at every later one.
+set(FASTAG_CORE_SOURCES_126 src/FileIdentity.cpp)
 # ---- 1.16 QC: core sources ----
 set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
@@ -159,7 +161,7 @@ set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
             ${FASTAG_CORE_SOURCES_E} ${FASTAG_CORE_SOURCES_A} ${FASTAG_CORE_SOURCES_D} ${FASTAG_CORE_SOURCES_F}
             ${FASTAG_CORE_SOURCES_113} ${FASTAG_CORE_SOURCES_116} ${FASTAG_CORE_SOURCES_QC}
-            ${FASTAG_CORE_SOURCES_TERM} ${FASTAG_CORE_SOURCES_124})
+            ${FASTAG_CORE_SOURCES_TERM} ${FASTAG_CORE_SOURCES_124} ${FASTAG_CORE_SOURCES_126})
 target_include_directories(fastag_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>)
@@ -1488,6 +1490,26 @@ if(FASTAG_BUILD_TESTS)
   target_link_libraries(gzip_input_test PRIVATE fastag_core ZLIB::ZLIB)
   target_include_directories(gzip_input_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   add_test(NAME gzip_input_test COMMAND gzip_input_test)
+
+  # 1.26 (src/FileIdentity.h): a reader copy, and a gzip cursor, that would open another file than the one its
+  # original opened (another file renamed onto the input, or the file written to) fails instead of reading it.
+  add_executable(input_identity_test test/input_identity_test.cpp src/IndexedMzMLReader.cpp
+                 src/MzMLDirectDecoder.cpp src/MgfReader.cpp)
+  target_link_libraries(input_identity_test PRIVATE fastag_core ZLIB::ZLIB)
+  target_include_directories(input_identity_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_compile_definitions(input_identity_test PRIVATE
+                             FASTAG_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures")
+  if(OpenMP_CXX_FOUND)
+    target_link_libraries(input_identity_test PRIVATE OpenMP::OpenMP_CXX)
+  endif()
+  add_test(NAME input_identity_test COMMAND input_identity_test)
+  add_test(NAME input_identity_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/input_identity_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mgf
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/dia_like.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/chymo_insilico.mgf)
+  set_tests_properties(input_identity_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.24: .mzML.gz and .mgf.gz (gzipped at test time, also multi-member and
   # bgzip) give the plain file's outputs byte for byte, -out_spectra included;

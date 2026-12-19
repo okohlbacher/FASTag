@@ -1859,11 +1859,13 @@ jobs:
           # (#173, the stop event). mzqc_test and mzqc_cli_test: the mzQC run QC
           # (Windows paths and URIs, pymzqc through uv). replace_file_test,
           # output_guard_test and packed_taxdb_cli_test: publishing a file
-          # while others read it (src/ReplaceFile.h). mzpeak_random_test: it
+          # while others read it (src/ReplaceFile.h); input_identity_test: a
+          # reader copy refuses an input written to since its original opened
+          # it (src/FileIdentity.h). mzpeak_random_test: it
           # skips only where OpenMS has no OnDiscMzPeakExperiment, and a build
           # without it would quietly stream mzPeak input above 8 threads (the
           # default reads by index there, 1.23.2).
-          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test mzpeak_random_test indexed_mzml_test mimalloc_redirect_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species stop_request_cli_test mzqc_test mzqc_cli_test replace_file_test output_guard_test packed_taxdb_cli_test; do
+          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test mzpeak_random_test indexed_mzml_test mimalloc_redirect_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species stop_request_cli_test mzqc_test mzqc_cli_test replace_file_test output_guard_test packed_taxdb_cli_test input_identity_test; do
             grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
           done

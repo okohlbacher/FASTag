@@ -55,6 +55,8 @@
 // $Authors: Oliver Kohlbacher $
 #pragma once
 
+#include "FileIdentity.h"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -333,6 +335,8 @@ namespace FASTag::Gzip
     /// @brief Whether the pass read the content to its end (no Consumer cut it short, no failure). Waits as size().
     bool whole() const;
     std::uint64_t compressedSize() const { return file_size_; }  ///< the gzip file's size
+    /// @brief The gzip file the pass opened (src/FileIdentity.h): a cursor that opens another fails to read.
+    const FileIdentity& identity() const { return identity_; }
     std::uint64_t span() const { return span_.load(); }  ///< the decompressed bytes between access points
     std::size_t members() const;  ///< gzip members read (waits as size())
     std::size_t pointCount() const;  ///< the access points kept so far
@@ -390,6 +394,7 @@ namespace FASTag::Gzip
     std::string path_;
     std::uint64_t size_ = 0;
     std::uint64_t file_size_ = 0;
+    FileIdentity identity_;
     std::atomic<std::uint64_t> span_{FIRST_SPAN};
     std::size_t members_ = 0;
     bool whole_ = false;

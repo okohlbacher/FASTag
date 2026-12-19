@@ -54,6 +54,7 @@
 #include "Digest.h"
 #include "FASTagger.h"
 #include "FastaFilter.h"
+#include "FileIdentity.h"
 #include "Glyco.h"
 #include "GzipInput.h"
 #include "GzipMzML.h"
@@ -479,4 +480,16 @@ protected:
   /// 1.24.x: the index pass of a .mzML.gz read while it runs (main_() reports its failure, whatever ended the run).
   std::shared_ptr<const FASTag::Gzip::Index> gz_live_index_;
   bool gz_failure_said_ = false;  ///< the run reported the pass's failure itself
+  /**
+    1.26: the input, pinned before the run first reads it (src/FileIdentity.h). main_() checks
+    once more at the end: a run whose input changed while it was read (another file renamed
+    onto its name, or the file written to) fails with INPUT_FILE_NOT_READABLE, whatever else
+    the change did to the run. Covers the reads by the path in between, OpenMS's readers
+    included; the readers' copies check at every open of their own.
+  */
+  void pinInput_(const std::string& in);
+  std::string input_path_;
+  FASTag::FileIdentity input_identity_;
+  /// The run's outputs written directly (a device or pipe, OutputGuard.h): main_()'s message names them.
+  std::vector<std::string> direct_outputs_;
 };
