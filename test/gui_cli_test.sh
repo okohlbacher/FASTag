@@ -309,7 +309,9 @@ run_in "$TMP/a1" "$TMP/a1.out" "$TMP/a1.err" -in "$IN" -out tags.tsv ${ARGS[@]+"
 cmp -s "$TMP/a0/tags.tsv" "$TMP/a1/tags.tsv" || fail "(a) -probe_input '' -dump_spectrum '' changes the tag TSV"
 # stdout but for TOPPBase's timing line ("FASTag took ... (wall), ...").
 untimed() { grep -vE '^FASTag took .* \(wall\)' "$1"; }
-cmp -s <(untimed "$TMP/a0.out") <(untimed "$TMP/a1.out") || fail "(a) -probe_input '' -dump_spectrum '' changes stdout"
+untimed "$TMP/a0.out" > "$TMP/side.a"
+untimed "$TMP/a1.out" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "(a) -probe_input '' -dump_spectrum '' changes stdout"
 
 # ---- (b) -probe_input ---------------------------------------------------------
 probe() { # probe <name> <file> [args]: runs, requires exit 0 and no file, checks the schema
@@ -420,7 +422,8 @@ census_run() { # census_run <name> <file> [args]: a real run with -census, in $T
 # Every 7th MS2 of the Ecoli fixture (20 spectra), at the CLI default
 # (its MS2 are ion trap by their filter strings: 0.5 Da under the per-analyser
 # tolerance, deisotoping) and at 0.3 Da for every spectrum.
-EIDS=(); while IFS= read -r _id; do EIDS+=("$_id"); done < <(ids "$IN" | awk 'NR % 7 == 1')  # no mapfile: bash 3.2 (macOS)
+ids "$IN" | awk 'NR % 7 == 1' > "$TMP/eids.txt"
+EIDS=(); while IFS= read -r _id; do EIDS+=("$_id"); done < "$TMP/eids.txt"  # no mapfile: bash 3.2 (macOS)
 [ ${#EIDS[@]} -ge 15 ] || fail "(d) found only ${#EIDS[@]} spectrum IDs in the fixture"
 for cfg in default da; do
   A=(); [ $cfg = da ] && A=(-fragment_tolerance 0.3 -fragment_tolerance_unit Da -uniform_tolerance)
@@ -440,7 +443,9 @@ eidx=$(val "$TMP/d_default/3.jsonl.v" index)
 dump "$MGF" "index=$eidx" "$TMP/mgf3.jsonl"
 dump "$IN" "${EIDS[3]}" "$TMP/mz3off.jsonl" -uniform_tolerance
 [ "$(val "$TMP/mz3off.jsonl.v" tolerance)" = "20 ppm" ] || fail "(d) off: tolerance $(val "$TMP/mz3off.jsonl.v" tolerance)"
-cmp -s <(val "$TMP/mgf3.jsonl.v" peaks) <(val "$TMP/mz3off.jsonl.v" peaks) || fail "(d) the MGF twin dumps other peaks"
+val "$TMP/mgf3.jsonl.v" peaks > "$TMP/side.a"
+val "$TMP/mz3off.jsonl.v" peaks > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "(d) the MGF twin dumps other peaks"
 # Threads: the same bytes.
 for th in 1 3 8; do dump "$IN" "${EIDS[5]}" "$TMP/th$th.jsonl" -threads $th; done
 cmp -s "$TMP/th1.jsonl" "$TMP/th3.jsonl" && cmp -s "$TMP/th1.jsonl" "$TMP/th8.jsonl" || fail "(d) threads change the dump"
@@ -452,7 +457,8 @@ cmp -s "$TMP/dout.jsonl" "$TMP/d_default/0.jsonl" || fail "(d) -out changes the 
 
 # Profile MS2: the dump has the profile points as read, as the tagger tags
 # them.
-PIDS=(); while IFS= read -r _id; do PIDS+=("$_id"); done < <(ids "$FIX/profile_ms2_small.mzML")
+ids "$FIX/profile_ms2_small.mzML" > "$TMP/pids.txt"
+PIDS=(); while IFS= read -r _id; do PIDS+=("$_id"); done < "$TMP/pids.txt"
 census_run pleg "$FIX/profile_ms2_small.mzML" -threads 2
 mkdir -p "$TMP/d_pleg"
 for k in "${!PIDS[@]}"; do
@@ -486,7 +492,9 @@ if grep -qE '^ +-ion_series <' "$TMP/helphelp.txt"; then
   # Not vacuous: the c/z preparation drops peaks the b/y one keeps.
   ndiff=0
   for k in "${!EIDS[@]}"; do
-    cmp -s <(val "$TMP/d_icz/$k.jsonl.v" peaks) <(val "$TMP/d_default/$k.jsonl.v" peaks) || ndiff=$((ndiff + 1))
+    val "$TMP/d_icz/$k.jsonl.v" peaks > "$TMP/side.a"
+    val "$TMP/d_default/$k.jsonl.v" peaks > "$TMP/side.b"
+    cmp -s "$TMP/side.a" "$TMP/side.b" || ndiff=$((ndiff + 1))
   done
   [ "$ndiff" -gt 0 ] || fail "(d) -ion_series cz dumps the b/y peaks of every spectrum (the check is weak)"
   # auto on the CID fixture reads b/y: the plain dump's bytes.
@@ -503,7 +511,9 @@ if [ $RC = 0 ] && [ -s "$TMP/mzp/e.mzpeak" ]; then
   # OpenMS/OpenMS#10955 (before FASTag's pin 8024a93964) has no filter strings,
   # so it is not read as ion trap; off keeps the check valid for either.
   dump "$TMP/mzp/e.mzpeak" "${EIDS[3]}" "$TMP/mzp3.jsonl" -uniform_tolerance
-  cmp -s <(val "$TMP/mzp3.jsonl.v" peaks) <(val "$TMP/mz3off.jsonl.v" peaks) || fail "(d) mzPeak dumps other peaks"
+  val "$TMP/mzp3.jsonl.v" peaks > "$TMP/side.a"
+  val "$TMP/mz3off.jsonl.v" peaks > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" || fail "(d) mzPeak dumps other peaks"
   # -out_spectra keeps only the spectra that carry a reported tag.
   ntagged=$(tail -n +2 "$TMP/mzp/tags.tsv" | cut -f1 | sort -u | wc -l | tr -d ' ')
   probe mzpeak "$TMP/mzp/e.mzpeak"

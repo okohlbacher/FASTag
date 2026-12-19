@@ -92,8 +92,9 @@ ms2=$(grep -c 'name="ms level" value="2"' "$IN")
 # ---- (d) tag yield is the census's ------------------------------------------------
 run "$TMP/on/clog" -in "$IN" -out "$TMP/on/c.tsv" "${LOOSE[@]}" -threads 2 -census_out auto -qc_out "$TMP/on/qc2.tsv"
 cmp -s "$TMP/on/qc.tsv" "$TMP/on/qc2.tsv" || fail "(d) -census_out changes the QC file"
-read -r cen_n cen_t < <(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) if ($i == "best_evalue") c = i; next }
-  { ++n; if ($c != "" && $c + 0 <= 0.01) ++t } END { print n, t + 0 }' "$TMP/on/c.census.tsv")
+awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) if ($i == "best_evalue") c = i; next }
+  { ++n; if ($c != "" && $c + 0 <= 0.01) ++t } END { print n, t + 0 }' "$TMP/on/c.census.tsv" > "$TMP/side.a"
+read -r cen_n cen_t < "$TMP/side.a"
 [ "$(qcv "$TMP/on/qc.tsv" ms2_tagged_e001)" = "$cen_t" ] || fail "(d) ms2_tagged_e001 $(qcv "$TMP/on/qc.tsv" ms2_tagged_e001) != census $cen_t"
 [ "$cen_t" -gt 0 ] || fail "(d) the fixture has no tag at E <= 0.01"
 [ "$cen_n" = "$ms2" ] || fail "(d) census rows $cen_n != MS2 $ms2"
@@ -112,6 +113,7 @@ run "$TMP/s4" -in "$SYN" -out "$TMP/s4.tsv" "${TIGHT[@]}" -threads 4 -qc_out "$T
 cmp -s "$TMP/sqc1.tsv" "$TMP/sqc4.tsv" || fail "(c) synthetic: QC differs between 1 and 4 threads"
 Q="$TMP/sqc1.tsv"
 in_clusters=
+"$HELPER" --expect > "$TMP/expect.txt"
 while read -r key want; do
   want=${want%$'\r'}
   case "$key" in
@@ -123,7 +125,7 @@ while read -r key want; do
     redundancy_in_clusters) in_clusters=$want;;
     *) got=$(qcv "$Q" "$key"); [ "$got" = "$want" ] || fail "(b) $key = $got, expected $want";;
   esac
-done < <("$HELPER" --expect)
+done < "$TMP/expect.txt"
 red_n=$(qcv "$Q" redundancy_ms2)
 want_share=$(awk -v a="$in_clusters" -v b="$red_n" 'BEGIN { printf "%.4f", a / b }')
 [ "$(qcv "$Q" redundancy_share)" = "$want_share" ] || fail "(b) redundancy_share $(qcv "$Q" redundancy_share) != $want_share"
@@ -158,7 +160,8 @@ for k in "fix -uniform_tolerance" "syn"; do
   if [ "$1" = fix ]; then src="$IN"; else src="$SYN"; fi
   run "$TMP/on/k$1" -in "$src" -out "$TMP/on/k$1.tsv" -fragment_tolerance 10 -fragment_tolerance_unit ppm ${2:-} -threads 2 \
     -qc_out "$TMP/on/qck$1.tsv" -digest_out "$TMP/on/dk$1.tsv"
-  read -r dv dn < <(awk -F'\t' '{ sub(/\r$/, "") } $1 == "share" && $2 == "kr" { print $3, $4 }' "$TMP/on/dk$1.tsv")
+  awk -F'\t' '{ sub(/\r$/, "") } $1 == "share" && $2 == "kr" { print $3, $4 }' "$TMP/on/dk$1.tsv" > "$TMP/side.a"
+  read -r dv dn < "$TMP/side.a"
   qv=$(qcv "$TMP/on/qck$1.tsv" tag_end_kr_share)
   qn=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "tag_end_kr_share" { print $4 }' "$TMP/on/qck$1.tsv")
   if [ "$dv" = "-" ]; then
@@ -274,8 +277,9 @@ keys=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 ~ /^psm_estimate/ { print
 [ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_model)" = v2 ] || fail "(k) model"
 [ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_calibration)" = test-v2 ] || fail "(k) calibration version"
 # The census of the same run: near-empty = n_peaks < 15; tagged = best_evalue <= 0.01.
-read -r c_n c_t c_s c_st < <(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "n_peaks") p = i; if ($i == "best_evalue") b = i }; next }
-  { ++n; t = ($b != "" && $b + 0 <= 0.01); tg += t; if ($p + 0 < 15) { ++s; st += t } } END { print n, tg + 0, s + 0, st + 0 }' "$TMP/on/c.census.tsv")
+awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "n_peaks") p = i; if ($i == "best_evalue") b = i }; next }
+  { ++n; t = ($b != "" && $b + 0 <= 0.01); tg += t; if ($p + 0 < 15) { ++s; st += t } } END { print n, tg + 0, s + 0, st + 0 }' "$TMP/on/c.census.tsv" > "$TMP/side.a"
+read -r c_n c_t c_s c_st < "$TMP/side.a"
 [ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_sparse_ms2)" = "$c_s" ] || fail "(k) sparse $(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_sparse_ms2) != census $c_s"
 got=$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_unflagged)
 awk -v g="$got" -v n="$c_n" -v t="$c_t" -v s="$c_s" -v st="$c_st" 'BEGIN { w = s * 0 + (t - st) * 0.5 + (n - t - s + st) * 0.1
@@ -328,11 +332,12 @@ if command -v "$PY" >/dev/null 2>&1; then
     --run "$TMP/on/c.census.tsv" "$TMP/anchor.ids.tsv" -o "$TMP/anchor.tsv" > "$TMP/anchor.log" 2>&1 \
     || { cat "$TMP/anchor.log" >&2; fail "(l) psm_anchor.py failed"; }
   # The table's rates are the list's, by bin (n_peaks < 15 apart).
-  read -r a_t a_yt a_u a_yu < <(awk -F'\t' 'NR == FNR { if (FNR > 1) id[$1] = 1; next }
+  awk -F'\t' 'NR == FNR { if (FNR > 1) id[$1] = 1; next }
     FNR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "spectrum") sp = i; if ($i == "best_evalue") b = i; if ($i == "n_peaks") p = i }; next }
     { match($sp, /scan=[0-9]+/); k = substr($sp, RSTART + 5, RLENGTH - 5) + 0; t = ($b != "" && $b + 0 <= 0.01)
       if ($p + 0 < 15) next; if (t) { ++nt; yt += (k in id) } else { ++nu; yu += (k in id) } }
-    END { print nt, yt + 0, nu, yu + 0 }' "$TMP/anchor.ids.tsv" "$TMP/on/c.census.tsv")
+    END { print nt, yt + 0, nu, yu + 0 }' "$TMP/anchor.ids.tsv" "$TMP/on/c.census.tsv" > "$TMP/side.a"
+  read -r a_t a_yt a_u a_yu < "$TMP/side.a"
   awk -F'\t' -v w="$(awk "BEGIN { printf \"%.6f\", $a_yt / $a_t }")" -v u="$(awk "BEGIN { printf \"%.6f\", $a_yu / $a_u }")" \
     '/^#/ { next } $1 == "ITMS" { ok = ($2 == w && $3 == u && $6 == "2.8" && $7 == "0") } END { exit !ok }' "$TMP/anchor.tsv" \
     || fail "(l) anchored rates: $(grep '^ITMS' "$TMP/anchor.tsv") (expected $a_yt/$a_t, $a_yu/$a_u)"

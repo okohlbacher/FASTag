@@ -41,7 +41,8 @@ run "$TMP/s/log" -in "$IN" -out "$TMP/s/tags.tsv" -census_out auto -census_score
 P="$TMP/plain/tags.census.tsv"; C="$TMP/s/tags.census.tsv"
 NC=$(head -1 "$P" | tr '\t' '\n' | wc -l | tr -d ' ')
 cmp -s "$TMP/plain/tags.tsv" "$TMP/s/tags.tsv" || fail "(a) the tag TSV differs with -census_score"
-cmp -s "$P" <(cut -f1-"$NC" "$C") || fail "(a) the census columns differ with -census_score"
+cut -f1-"$NC" "$C" > "$TMP/side.b"
+cmp -s "$P" "$TMP/side.b" || fail "(a) the census columns differ with -census_score"
 [ "$(head -1 "$C" | cut -f$((NC + 1))-)" = "$(printf 'pre_best_evalue\tpre_best_len\tpre_best_mean_conf\tpre_tag_cover\tident_score')" ] \
   || fail "(a) score columns: $(head -1 "$C" | cut -f$((NC + 1))-)"
 NS=$((NC + 5))
@@ -69,14 +70,20 @@ run "$TMP/nf/log" -in "$IN" -out "$TMP/nf/tags.tsv" -tag_length 4 -census_out au
 run "$TMP/f/log" -in "$IN" -out "$TMP/f/tags.tsv" -tag_length 4 -fasta "$DB" -census_out auto -census_score ${ARGS[@]+"${ARGS[@]}"}
 NF4="$TMP/nf/tags.census.tsv"; F="$TMP/f/tags.census.tsv"
 [ "$(awk -F'\t' -v s=$ST '$s == "filtered"' "$F" | wc -l | tr -d ' ')" -gt 0 ] || fail "(b) -fasta filtered no spectrum"
-cmp -s <(cut -f$((NC + 1))-"$NS" "$NF4") <(cut -f$((NC + 1))-"$NS" "$F") \
+cut -f$((NC + 1))-"$NS" "$NF4" > "$TMP/side.a"
+cut -f$((NC + 1))-"$NS" "$F" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" \
   || fail "(b) pre_* or ident_score change with -fasta"
-cmp -s <(cut -f1-"$NC" "$NF4") <(cut -f1-"$NC" "$F") && fail "(b) -fasta changed no census column (test not sensitive)"
+cut -f1-"$NC" "$NF4" > "$TMP/side.a"
+cut -f1-"$NC" "$F" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" && fail "(b) -fasta changed no census column (test not sensitive)"
 
 # ---- (c) ---------------------------------------------------------------------------------------------------
 S="$TMP/s/sorted.tsv"
 [ "$(head -1 "$S")" = "$(printf 'ident_rank\t%s' "$(head -1 "$C")")" ] || fail "(c) sorted header"
-cmp -s <(tail -n +2 "$C" | sort) <(tail -n +2 "$S" | cut -f2- | sort) || fail "(c) sorted rows are not the census rows"
+tail -n +2 "$C" | sort > "$TMP/side.a"
+tail -n +2 "$S" | cut -f2- | sort > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "(c) sorted rows are not the census rows"
 awk -F'\t' -v n=$((NS + 1)) 'NR > 1 { if ($1 != NR - 1) bad = 1; if (NR > 2 && ($n > p || ($n == p && $2 + 0 < pi + 0))) bad = 1; p = $n; pi = $2 }
      END { exit bad }' "$S" || fail "(c) order: non-increasing score, ties by input index, ranks 1..n"
 
@@ -89,7 +96,8 @@ run "$TMP/i/log" -in "$IN" -out "$TMP/i/tags.tsv" -census_out auto -census_score
 I="$TMP/i/tags.census.tsv"
 [ "$(col "$I" ident_score)" = "$NS" ] && [ "$(col "$I" identified)" = $((NS + 1)) ] && [ "$(col "$I" triage)" = $((NS + 2)) ] \
   || fail "(d) column order: $(head -1 "$I" | cut -f$NS-)"
-cmp -s "$C" <(cut -f1-"$NS" "$I") || fail "(d) the scored columns differ with -census_ids"
+cut -f1-"$NS" "$I" > "$TMP/side.b"
+cmp -s "$C" "$TMP/side.b" || fail "(d) the scored columns differ with -census_ids"
 
 # ---- (e) ---------------------------------------------------------------------------------------------------
 if command -v python3 >/dev/null 2>&1; then

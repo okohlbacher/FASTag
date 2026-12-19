@@ -87,8 +87,9 @@ n=$(wc -l < "$TMP/s.tsv" | tr -d ' ')
 [ "$n" -ge 3 ] || fail "a: the Sage run's FASTA holds $n entries"
 [ "$(wc -l < "$TMP/m.tsv" | tr -d ' ')" -eq $((2 * n)) ] || fail "a: not one decoy per entry"
 head -n "$n" "$TMP/m.tsv" | cmp -s - "$TMP/s.tsv" || fail "a: the targets differ from the Sage run's -fasta_out"
+tail -n "$n" "$TMP/m.tsv" > "$TMP/side.b"
 awk -F'\t' '{ s = ""; for (i = length($2); i > 0; --i) s = s substr($2, i, 1); print "rev_" $1 "\t" s }' "$TMP/s.tsv" \
-  | cmp -s - <(tail -n "$n" "$TMP/m.tsv") || fail "a: the decoys are not the reversed targets with rev_"
+  | cmp -s - "$TMP/side.b" || fail "a: the decoys are not the reversed targets with rev_"
 grep -q '(no decoys)' "$TMP/s/run.log" || fail "a: the Sage run's log changed"
 for f in t.tsv r.tsv sl.tsv; do cmp -s "$TMP/s/$f" "$TMP/m/$f" || fail "b: $f differs between sage and msfragger"; done
 
@@ -145,8 +146,9 @@ grep -q '^# protease: non_tryptic Chymotrypsin' "$TMP/fs/sl.tsv" || fail "f: the
 loglines() { local pat=$1 l; while IFS= read -r l; do
     l=${l//"$TMP"/<tmp>}; l=${l//"$FIX"/<fix>}; l=${l//"$DATA"/<data>}; l=${l//"$BIN"/<bin>}
     printf '%s\n' "$l"; done < "$2" | grep -i "$pat"; }
-diff <(loglines 'protease\|chymotrypsin\|fits' "$TMP/fs/run.log" | sed 's#<tmp>/f[sm]#<run>#g') \
-     <(loglines 'protease\|chymotrypsin\|fits' "$TMP/fm/run.log" | sed 's#<tmp>/f[sm]#<run>#g') > /dev/null \
+loglines 'protease\|chymotrypsin\|fits' "$TMP/fs/run.log" | sed 's#<tmp>/f[sm]#<run>#g' > "$TMP/side.a"
+loglines 'protease\|chymotrypsin\|fits' "$TMP/fm/run.log" | sed 's#<tmp>/f[sm]#<run>#g' > "$TMP/side.b"
+diff "$TMP/side.a" "$TMP/side.b" > /dev/null \
   || fail "f: the protease call differs between sage and msfragger"
 # The same targets without the decoys: the background, and so the call, is equal.
 SKT=()
@@ -154,10 +156,14 @@ for x in "${SK[@]}"; do [ "$x" = "$TMP/skew.fasta" ] && SKT+=("$DB") || SKT+=("$
 mkdir -p "$TMP/ft"
 ( cd "$TMP/ft" && "$BIN" "${SKT[@]}" -out t.tsv -shortlist_out sl.tsv -fasta_out red.fasta -search_config_out sage.json \
     > run.log 2>&1 ) || { cat "$TMP/ft/run.log" >&2; fail "f: ft exit non-zero"; }
-grep -q -- "-recon_fasta $DB" <(echo "${SKT[*]}") || fail "f: the target-only run does not use $DB"
-diff <(grep '^# protease' "$TMP/fs/sl.tsv") <(grep '^# protease' "$TMP/ft/sl.tsv") > /dev/null \
+grep -q -- "-recon_fasta $DB" <<< "${SKT[*]}" || fail "f: the target-only run does not use $DB"
+grep '^# protease' "$TMP/fs/sl.tsv" > "$TMP/side.a"
+grep '^# protease' "$TMP/ft/sl.tsv" > "$TMP/side.b"
+diff "$TMP/side.a" "$TMP/side.b" > /dev/null \
   || fail "f: the sl.tsv protease call moves when decoys are added (decoys in the background)"
-diff <(loglines 'protease' "$TMP/fs/run.log") <(loglines 'protease' "$TMP/ft/run.log") > /dev/null \
+loglines 'protease' "$TMP/fs/run.log" > "$TMP/side.a"
+loglines 'protease' "$TMP/ft/run.log" > "$TMP/side.b"
+diff "$TMP/side.a" "$TMP/side.b" > /dev/null \
   || fail "f: the logged protease check moves when decoys are added (decoys in the background)"
 if [ -z "${FASTAG_PREV_BIN:-}" ] && [ "${FASTAG_IDENTITY_REQUIRED:-0}" = 1 ]; then
   fail "f: FASTAG_IDENTITY_REQUIRED=1 but FASTAG_PREV_BIN is unset"
@@ -170,7 +176,9 @@ if [ -n "${FASTAG_PREV_BIN:-}" ]; then
     for f in t.tsv sl.tsv red.fasta cfg; do
       cmp -s "$TMP/fp_$eng/$f" "$TMP/fn_$eng/$f" || fail "f: $eng $f differs from FASTAG_PREV_BIN"
     done
-    diff <(grep -v 'took\|Peak Memory' "$TMP/fp_$eng/run.log") <(grep -v 'took\|Peak Memory' "$TMP/fn_$eng/run.log") > /dev/null \
+    grep -v 'took\|Peak Memory' "$TMP/fp_$eng/run.log" > "$TMP/side.a"
+    grep -v 'took\|Peak Memory' "$TMP/fn_$eng/run.log" > "$TMP/side.b"
+    diff "$TMP/side.a" "$TMP/side.b" > /dev/null \
       || fail "f: $eng log differs from FASTAG_PREV_BIN"
   done
   echo "f: sage and comet hand-off outputs equal FASTAG_PREV_BIN"
@@ -217,7 +225,8 @@ plog() { grep -h '^Preset ' "$@"; }  # the -preset log line
 runh "$TMP/i1" "${I[@]}" -search_engine msfragger -preset db_reduction
 runh "$TMP/i2" "${I[@]}" -search_engine msfragger "${REC[@]}"
 for f in t.tsv r.tsv red.fasta cfg; do cmp -s "$TMP/i1/$f" "$TMP/i2/$f" || fail "i: $f differs from the explicit preset values"; done
-diff <(grep -v '^# preset db_reduction' "$TMP/i1/sl.tsv") "$TMP/i2/sl.tsv" > /dev/null || fail "i: sl.tsv differs from the explicit preset values"
+grep -v '^# preset db_reduction' "$TMP/i1/sl.tsv" > "$TMP/side.a"
+diff "$TMP/side.a" "$TMP/i2/sl.tsv" > /dev/null || fail "i: sl.tsv differs from the explicit preset values"
 grep -q '^# settings: max_evalue 100, min_spectra 1, gapped yes,' "$TMP/i1/sl.tsv" || fail "i: shortlist header settings"
 grep -qxF "# preset db_reduction (doc/SHORTLIST.md): $ALL" "$TMP/i1/sl.tsv" || fail "i: shortlist header lacks the preset line"
 grep -qF "Preset db_reduction: $ALL;" "$TMP/i1/run.log" || fail "i: no log line for the preset"

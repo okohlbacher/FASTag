@@ -317,8 +317,9 @@ fi
 PY=${FASTAG_PYTHON:-python3}
 mzml_masked() { tr -d '\r' < "$1" | sed -E 's/completionTime="[^"]*"//; s/(name="completion time" value=")[^"]*"/\1"/; s/<fileChecksum>[^<]*</<fileChecksum></; s/(<software id="so_dp_[^"]*" version=")[^"]*"/\1"/; s/(<offset [^>]*>)[0-9]+</\1</; s/(<indexListOffset>)[0-9]+</\1</'; }
 masked_same() {
-  if cmp -s <(mzml_masked "$2") <(mzml_masked "$3"); then echo "  ok   $1"
-  else echo "  FAIL $1: $2 and $3 differ"; diff <(mzml_masked "$2") <(mzml_masked "$3") | head -10; fail=1; fi
+  mzml_masked "$2" > "$OUT/side.a"; mzml_masked "$3" > "$OUT/side.b"
+  if cmp -s "$OUT/side.a" "$OUT/side.b"; then echo "  ok   $1"
+  else echo "  FAIL $1: $2 and $3 differ"; diff "$OUT/side.a" "$OUT/side.b" | head -10; fail=1; fi
 }
 if [ -z "${FASTAG_BASELINE_BIN:-}" ] || [ ! -x "${FASTAG_BASELINE_BIN:-}" ] || ! command -v "$PY" >/dev/null 2>&1; then
   if [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then

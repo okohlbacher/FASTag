@@ -50,8 +50,12 @@ run() { # run <name> <args...>: tags in $TMP/<name>.tsv, log in $TMP/<name>.log
 # Rows of the spectra whose native IDs are in $1 (one per line), header kept.
 # rows_of and lfcmp strip CR: on Windows FASTag writes CRLF and awk reads it
 # as LF, so a rows_of extract and a run's own TSV differ by CR alone.
-rows_of() { awk -F'\t' 'NR==FNR{want[$0]=1; next} FNR==1 || ($1 in want)' <(tr -d '\r' < "$1") <(tr -d '\r' < "$2"); }
-lfcmp() { cmp -s <(tr -d '\r' < "$1") <(tr -d '\r' < "$2"); }
+# Both write their CR-stripped copies to $TMP/side.[ab] first.
+rows_of() {
+  tr -d '\r' < "$1" > "$TMP/side.a"; tr -d '\r' < "$2" > "$TMP/side.b"
+  awk -F'\t' 'NR==FNR{want[$0]=1; next} FNR==1 || ($1 in want)' "$TMP/side.a" "$TMP/side.b"
+}
+lfcmp() { tr -d '\r' < "$1" > "$TMP/side.a"; tr -d '\r' < "$2" > "$TMP/side.b"; cmp -s "$TMP/side.a" "$TMP/side.b"; }
 # Spectra with at least one tag.
 tagged() { awk -F'\t' 'FNR>1 && !seen[$1]++ {print $1}' "$1" | LC_ALL=C sort; }
 ids_of() { tr -d '\r' < "$1" | grep -o '<spectrum [^>]*' | sed -E 's/.* id="([^"]*)".*/\1/'; }
@@ -139,7 +143,9 @@ if "$BIN" -in "$SMALL" -out "$TMP/mk.tsv" -out_spectra "$TMP/prof.mzpeak" -threa
     # Arrays and types, spectrum by spectrum (the run header carries dates
     # and versions).
     spectra() { tr -d '\r' < "$1" | sed -n '/<spectrum /,/<\/spectrum>/p' | grep -v 'dataProcessingRef'; }
-    cmp -s <(spectra "$TMP/bx.mzML") <(spectra "$TMP/mpx_legacy.mzML") \
+    spectra "$TMP/bx.mzML" > "$TMP/side.a"
+    spectra "$TMP/mpx_legacy.mzML" > "$TMP/side.b"
+    cmp -s "$TMP/side.a" "$TMP/side.b" \
       || fail "mzPeak legacy -out_spectra spectra differ from 1.11's (arrays or types)"
   fi
 else

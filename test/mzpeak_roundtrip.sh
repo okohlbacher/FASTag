@@ -125,7 +125,8 @@ identical "subsampled archive: 1 thread == 4 threads" "$OUT/h1.tsv" "$OUT/h4.tsv
 HROWS=$(rows "$OUT/h1.tsv")
 ck "subsampling kept some but not all rows (0 < $HROWS < $ROWS)" \
    "$([ "$HROWS" != MISSING ] && [ "$HROWS" -gt 0 ] && [ "$HROWS" -lt "$ROWS" ] && echo yes)" "yes"
-EXTRA=$(tail -n +2 "$OUT/h1.tsv" | sort | comm -23 - <(tail -n +2 "$OUT/c.tsv" | sort) | wc -l | tr -d ' ')
+tail -n +2 "$OUT/c.tsv" | sort > "$OUT/c.sorted"
+EXTRA=$(tail -n +2 "$OUT/h1.tsv" | sort | comm -23 - "$OUT/c.sorted" | wc -l | tr -d ' ')
 ck "subsampled rows are rows of the full run" "$EXTRA" "0"
 
 # I. 1.18: -qc_out <name>.mzQC in the same run embeds the mzQC as the member

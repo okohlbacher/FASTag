@@ -61,13 +61,17 @@ check_join() {  # dir want
   cmp -s "$TMP/plain/tags.tsv" "$d/tags.tsv" || fail "(a) $d: the tag TSV differs with -census_ids"
   local n; n=$(( $(head -1 "$c" | tr '\t' '\n' | wc -l) - 2 ))
   [ "$n" = "$NC" ] || fail "(a) $d: $n census columns before identified and triage, want $NC"
-  cmp -s "$PC" <(cut -f1-"$n" "$c") || fail "(a) $d: the census columns differ with -census_ids"
+  cut -f1-"$n" "$c" > "$TMP/side.b"
+  cmp -s "$PC" "$TMP/side.b" || fail "(a) $d: the census columns differ with -census_ids"
   [ "$(col "$c" identified)" = "$CID" ] && [ "$(col "$c" triage)" = "$CTR" ] || fail "(a) $d: header"
   awk -F'\t' -v n=$CTR 'NF != n { exit 1 }' "$c" || fail "(a) $d: a row has not $CTR fields"
-  cmp -s "$PS" <(awk -F'\t' '$1 != "census_ids"' "$s") || fail "(a) $d: the phase-A summary rows differ"
+  awk -F'\t' '$1 != "census_ids"' "$s" > "$TMP/side.b"
+  cmp -s "$PS" "$TMP/side.b" || fail "(a) $d: the phase-A summary rows differ"
   awk -F'\t' 'NF != 5 { exit 1 }' "$s" || fail "(a) $d: a summary line has not five fields"
   # (b) identified per native id
-  cmp -s <(tr -d '\r' < "$want" | sort) <(tr -d '\r' < "$c" | awk -F'\t' -v sp=$CSP -v id=$CID 'BEGIN { OFS = "\t" } NR > 1 { print $sp, $id }' | sort) \
+  tr -d '\r' < "$want" | sort > "$TMP/side.a"
+  tr -d '\r' < "$c" | awk -F'\t' -v sp=$CSP -v id=$CID 'BEGIN { OFS = "\t" } NR > 1 { print $sp, $id }' | sort > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" \
     || fail "(b) $d: identified differs from the expectation"
   # (c) triage = identified 0, tagged/placed, best_evalue <= 0.01; empty for unknown
   awk -F'\t' -v t="${3:-0.01}" -v id=$CID -v tr=$CTR -v st=$CST -v be=$CBE 'NR > 1 {
@@ -123,7 +127,8 @@ run "$TMP/r1/log" -in "$IN" -out "$TMP/r1/tags.tsv" -fasta "$DB" -recon_out "$TM
   -census_ids "$TMP/good.idXML" ${ARGS[@]+"${ARGS[@]}"}
 cmp -s "$TMP/r0/recon.tsv" "$TMP/r1/recon.tsv" || fail "(a) recon.tsv differs with -census_ids"
 cmp -s "$TMP/r0/tags.tsv" "$TMP/r1/tags.tsv" || fail "(a) -fasta: tags differ with -census_ids"
-cmp -s "$TMP/r0/tags.census.tsv" <(cut -f1-"$NC" "$TMP/r1/tags.census.tsv") || fail "(a) -recon_out: census columns differ"
+cut -f1-"$NC" "$TMP/r1/tags.census.tsv" > "$TMP/side.b"
+cmp -s "$TMP/r0/tags.census.tsv" "$TMP/side.b" || fail "(a) -recon_out: census columns differ"
 [ "$(awk -F'\t' -v s=$CST 'NR > 1 && $s == "placed"' "$TMP/r1/tags.census.tsv" | wc -l)" -gt 0 ] || fail "no placed row with -recon_out"
 
 # ---- (f) provenance and refusals ----------------------------------------------------

@@ -39,7 +39,9 @@ for f in ${OUTS[@]+"${OUTS[@]}"}; do
 done
 # idXML carries a creation date; compare it without that line.
 for t in 3 8; do
-  cmp -s <(grep -v 'date=' "$TMP/t1/ids.idXML") <(grep -v 'date=' "$TMP/t$t/ids.idXML") \
+  grep -v 'date=' "$TMP/t1/ids.idXML" > "$TMP/side.a"
+  grep -v 'date=' "$TMP/t$t/ids.idXML" > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" \
     || fail "ids.idXML differs between -threads 1 and $t"
 done
 # 1.12 E2: the fragment-tied complement window is deterministic too.

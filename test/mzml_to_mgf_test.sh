@@ -56,13 +56,15 @@ n=$(grep -c '<spectrum ' "$FIX/diatracer_like.mzML")
 grep -q "^$n MS2 spectra written" "$TMP/b.log" || fail "diaTracer: no '$n MS2 spectra written'"
 grep -q "warning" "$TMP/b.log" && { cat "$TMP/b.log" >&2; fail "diaTracer: unexpected warning"; }
 # PEPMASS is the isolation window target, numerically; TITLE the frame ID.
-paste <(grep -o 'name="isolation window target m/z" value="[^"]*"' "$FIX/diatracer_like.mzML" | sed 's/.*value="//; s/"$//') \
-      <(sed -n 's/^PEPMASS=//p' "$TMP/dt.mgf") \
+grep -o 'name="isolation window target m/z" value="[^"]*"' "$FIX/diatracer_like.mzML" | sed 's/.*value="//; s/"$//' > "$TMP/side.a"
+sed -n 's/^PEPMASS=//p' "$TMP/dt.mgf" > "$TMP/side.b"
+paste "$TMP/side.a" "$TMP/side.b" \
   | awk '$1 + 0 != $2 + 0 {bad=1} END {exit bad || NR == 0}' || fail "diaTracer: PEPMASS is not the isolation window target m/z"
 [ "$(sed -n 's/^TITLE=//p' "$TMP/dt.mgf" | head -1)" = "frame=1" ] || fail "diaTracer: TITLE is not the frame ID"
 grep -q '^SCANS=' "$TMP/dt.mgf" && fail "diaTracer: SCANS without a scan= ID"
-paste <(grep -o 'name="scan start time" value="[^"]*"' "$FIX/diatracer_like.mzML" | sed 's/.*value="//; s/"$//') \
-      <(sed -n 's/^RTINSECONDS=//p' "$TMP/dt.mgf") \
+grep -o 'name="scan start time" value="[^"]*"' "$FIX/diatracer_like.mzML" | sed 's/.*value="//; s/"$//' > "$TMP/side.a"
+sed -n 's/^RTINSECONDS=//p' "$TMP/dt.mgf" > "$TMP/side.b"
+paste "$TMP/side.a" "$TMP/side.b" \
   | awk '{d = $1 * 60 - $2; if (d < 0) d = -d; if (d > 1e-9 * $2) bad=1} END {exit bad || NR == 0}' \
   || fail "diaTracer: RTINSECONDS is not the scan start time in minutes x 60"
 [ "$(grep -c '^CHARGE=[0-9]*+$' "$TMP/dt.mgf")" -eq "$n" ] || fail "diaTracer: the charge from a selectedIon without m/z was lost"
@@ -82,13 +84,15 @@ grep -q "warning: 1 MS2 spectra have neither a selected ion m/z" "$TMP/c.log" ||
 [ "$(empty_blocks "$TMP/dda_skip.mgf")" -eq 0 ] || fail "--skip-empty: blocks without peaks remain"
 grep -q "warning: 4 MS2 spectra have no peaks: left out (--skip-empty)" "$TMP/c2.log" || fail "--skip-empty: count"
 # The skipped blocks are the empty ones and nothing else.
-cmp -s <(awk '/^BEGIN IONS/ {b=""; p=0} {b=b $0 "\n"} /^[0-9]/ {p=1} /^END IONS/ && p {printf "%s\n", b}' "$TMP/dda.mgf") "$TMP/dda_skip.mgf" \
+awk '/^BEGIN IONS/ {b=""; p=0} {b=b $0 "\n"} /^[0-9]/ {p=1} /^END IONS/ && p {printf "%s\n", b}' "$TMP/dda.mgf" > "$TMP/side.a"
+cmp -s "$TMP/side.a" "$TMP/dda_skip.mgf" \
   || fail "--skip-empty changed more than the empty blocks"
 # Every PEPMASS is a selected ion m/z, once each: none from a precursor
 # FASTag does not count (no PEPMASS=0 from a target of 0), and the MS2 whose
 # first precursor has neither ion nor target takes its second one's.
-cmp -s <(grep -o 'name="selected ion m/z" value="[^"]*"' "$FIX/ddapasef_empty.mzML" | sed 's/.*value="//; s/"$//' | awk '{printf "%.10g\n", $1}' | sort) \
-       <(sed -n 's/^PEPMASS=//p' "$TMP/dda.mgf" | awk '{printf "%.10g\n", $1}' | sort) \
+grep -o 'name="selected ion m/z" value="[^"]*"' "$FIX/ddapasef_empty.mzML" | sed 's/.*value="//; s/"$//' | awk '{printf "%.10g\n", $1}' | sort > "$TMP/side.a"
+sed -n 's/^PEPMASS=//p' "$TMP/dda.mgf" | awk '{printf "%.10g\n", $1}' | sort > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" \
   || fail "ddaPASEF: PEPMASS values are not the selected ion m/z values"
 # Selected ion m/z wins over the (rounded) isolation window target.
 first=$(grep -m1 -o 'name="selected ion m/z" value="[^"]*"' "$FIX/ddapasef_empty.mzML" | sed 's/.*value="//; s/"$//')
@@ -146,14 +150,18 @@ for pair in "diatracer_like.mzML dt.mgf" "ddapasef_empty.mzML dda.mgf" "ddapasef
   [ -e "$m" ] || tag "$FIX/$1" "$m"
   tag "$TMP/$2" "$g"
   [ "$(wc -l < "$m")" -gt 1 ] || fail "$1: no tags; the check would prove nothing"
-  cmp -s <(cut -f2- "$m") <(cut -f2- "$g") || { diff <(cut -f2- "$m") <(cut -f2- "$g") | head >&2; fail "$2: tags differ from $1"; }
+  cut -f2- "$m" > "$TMP/side.a"
+  cut -f2- "$g" > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" || { diff "$TMP/side.a" "$TMP/side.b" | head >&2; fail "$2: tags differ from $1"; }
   [ "$(grep -o '[0-9]* MS2 spectra, [0-9]* tags' "$m.log")" = "$(grep -o '[0-9]* MS2 spectra, [0-9]* tags' "$g.log")" ] \
     || fail "$2: MS2 or tag count differs from $1"
   [ "$(grep -o '[0-9]* of [0-9]* MS2 spectra carry no precursor charge' "$m.log")" = \
     "$(grep -o '[0-9]* of [0-9]* MS2 spectra carry no precursor charge' "$g.log")" ] || fail "$2: no-charge count differs"
   # Column 1: index=<k> is the block whose TITLE is the mzML row's native ID.
   awk '/^BEGIN IONS/ {k++} /^TITLE=/ {sub(/^TITLE=/, ""); print "index=" k-1 "\t" $0}' "$TMP/$2" > "$TMP/$2.map"
-  paste <(cut -f1 "$g" | tail -n +2) <(cut -f1 "$m" | tail -n +2) \
+  cut -f1 "$g" | tail -n +2 > "$TMP/side.a"
+  cut -f1 "$m" | tail -n +2 > "$TMP/side.b"
+  paste "$TMP/side.a" "$TMP/side.b" \
     | awk -F'\t' 'NR==FNR {t[$1]=$2; next} t[$1] != $2 {bad=1; print "row " FNR ": " $1 " -> " $2 > "/dev/stderr"} END {exit bad}' "$TMP/$2.map" - \
     || fail "$2: column 1 does not name the block of the mzML spectrum"
 done

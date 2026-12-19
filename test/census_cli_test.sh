@@ -101,8 +101,9 @@ check_run() {  # census summary tags log mzML_for_count subsampled [max_tags [re
   fi
   local rep; rep=$(col "$c" 14 | awk '{ s += $1 } END { print s + 0 }')
   [ "$rep" = "$(rows "$t")" ] || fail "(b) $c: n_reported sums to $rep, the tag TSV has $(rows "$t") rows"
-  cmp -s <(awk -F'\t' 'NR > 1 && ($12 == "tagged" || $12 == "placed") { print $2 }' "$c" | sort -u) \
-         <(tail -n +2 "$t" | cut -f1 | sort -u) || fail "(c) $c: tagged/placed spectra are not the tag TSV's"
+  awk -F'\t' 'NR > 1 && ($12 == "tagged" || $12 == "placed") { print $2 }' "$c" | sort -u > "$TMP/side.a"
+  tail -n +2 "$t" | cut -f1 | sort -u > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" || fail "(c) $c: tagged/placed spectra are not the tag TSV's"
   for st in $(col "$c" 12 | sort -u); do
     case " $STATUSES " in *" $st "*) ;; *) fail "$c: unknown status '$st'";; esac
   done
@@ -115,8 +116,9 @@ check_run() {  # census summary tags log mzML_for_count subsampled [max_tags [re
   [ "$(sed -n 2p "$s" | cut -f1,2)" = "$(printf 'run\tversion')" ] || fail "(f) $s: does not start with the run rows"
   [ "$(summary "$s" census_version)" = 4 ] || fail "(f) $s: census_version"
   # (j) census 2
-  cmp -s <(awk -F'\t' 'NR > 1 && $3 > m[$1] { m[$1] = $3 } END { for (k in m) print k "\t" m[k] }' "$t" | sort) \
-         <(awk -F'\t' 'NR > 1 && $21 != "" { print $2 "\t" $21 }' "$c" | sort) \
+  awk -F'\t' 'NR > 1 && $3 > m[$1] { m[$1] = $3 } END { for (k in m) print k "\t" m[k] }' "$t" | sort > "$TMP/side.a"
+  awk -F'\t' 'NR > 1 && $21 != "" { print $2 "\t" $21 }' "$c" | sort > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" \
     || fail "(j) $c: max_len is not the longest tag TSV row of the spectrum"
   awk -F'\t' 'NR > 1 && (($15 == "") != ($21 == "") || ($15 == "") != ($22 == "") \
                || ($21 != "" && ($21 + 0 < $16 + 0 || $22 + 0 < $21 + 0))) { exit 1 }' "$c" \
@@ -166,7 +168,9 @@ col "$C" 12 | grep -qx placed && fail "(d) placed without -recon_out"
 # ---- (g) the MGF twin -----------------------------------------------------------
 mkdir -p "$TMP/mgf"
 run "$TMP/mgf/log" -in "$MGF" -out "$TMP/mgf/tags.tsv" -census_out auto ${ARGS[@]+"${ARGS[@]}"}
-cmp -s <(cut -f3- "$C") <(cut -f3- "$TMP/mgf/tags.census.tsv") || fail "(g) the MGF census differs from the mzML's"
+cut -f3- "$C" > "$TMP/side.a"
+cut -f3- "$TMP/mgf/tags.census.tsv" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "(g) the MGF census differs from the mzML's"
 [ "$(rows "$TMP/mgf/tags.census.tsv")" = 139 ] || fail "(g) the MGF census has $(rows "$TMP/mgf/tags.census.tsv") rows"
 
 # ---- census_edge: every status where it belongs --------------------------------
@@ -194,7 +198,9 @@ for seed in 1 7; do
   grep -q "Subsampling: tagging 6 of 12 input spectra" "$d/log" || fail "(h) seed $seed: no subsampling line"
   "$HELPER" --sampled-ms2 "$E" 6 $seed > "$d/want" || fail "(h) the census_test helper failed"
   [ -s "$d/want" ] || fail "(h) seed $seed selects no MS2; pick another seed"
-  cmp -s <(tr -d '\r' < "$d/want") <(col "$d/tags.census.tsv" 1 | tr -d '\r') || fail "(h) seed $seed: rows $(col "$d/tags.census.tsv" 1 | tr '\n' ' ') are not the sampled MS2 $(tr '\n' ' ' < "$d/want")"
+  tr -d '\r' < "$d/want" > "$TMP/side.a"
+  col "$d/tags.census.tsv" 1 | tr -d '\r' > "$TMP/side.b"
+  cmp -s "$TMP/side.a" "$TMP/side.b" || fail "(h) seed $seed: rows $(col "$d/tags.census.tsv" 1 | tr '\n' ' ') are not the sampled MS2 $(tr '\n' ' ' < "$d/want")"
   check_run "$d/tags.census.tsv" "$d/tags.census_summary.tsv" "$d/tags.tsv" "$d/log" "" 1
   [ "$(summary "$d/tags.census_summary.tsv" input_spectra)" = 12 ] || fail "(h) input_spectra"
 done

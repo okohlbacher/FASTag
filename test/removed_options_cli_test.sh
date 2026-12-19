@@ -144,7 +144,8 @@ while IFS='|' read -r name value repl rel reason; do
   "$BIN" -in "$IN" -out "$TMP/c/t.tsv" "${args[@]}" > "$TMP/c/out" 2> "$TMP/c/err" </dev/null
   rc=$?
   [ $rc = 6 ] || { cat "$TMP/c/err" >&2; fail "${args[*]}: exit $rc, not 6"; }
-  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "")" <(tr -d '\r' < "$TMP/c/err") \
+  tr -d '\r' < "$TMP/c/err" > "$TMP/side.a"
+  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "")" "$TMP/side.a" \
     || { cat "$TMP/c/err" >&2; fail "${args[*]}: no pointing message"; }
   grep -q "Unknown (or deprecated)\|Invalid value\|Trailing arguments" "$TMP/c/err" && fail "${args[*]}: TOPPBase parsed it"
   [ -e "$TMP/c/t.tsv" ] && fail "${args[*]}: an output was written"
@@ -153,7 +154,8 @@ done < "$TMP/rows.txt"
 "$BIN" -in "$IN" -out "$TMP/all.tsv" "${ALL[@]}" > /dev/null 2> "$TMP/all.err" </dev/null
 [ $? = 6 ] || fail "all rows at once: not exit 6"
 [ "$(grep -c ' was removed in ' "$TMP/all.err")" = "$na" ] || { cat "$TMP/all.err" >&2; fail "all rows at once: not one message per row"; }
-grep -qx "Error: $na options were removed; see the CHANGELOG, \"Removed\". Nothing was run." <(tr -d '\r' < "$TMP/all.err") || fail "no count line"
+tr -d '\r' < "$TMP/all.err" > "$TMP/side.a"
+grep -qx "Error: $na options were removed; see the CHANGELOG, \"Removed\". Nothing was run." "$TMP/side.a" || fail "no count line"
 # --name (TOPPBase takes two dashes too)
 first=$(head -1 "$TMP/rows.txt" | cut -d'|' -f1)
 "$BIN" -in "$IN" -out "$TMP/dd.tsv" "--$first" > /dev/null 2>&1 </dev/null; [ $? = 6 ] || fail "--$first: not exit 6"
@@ -205,9 +207,10 @@ PYEOF
 tr -d '\r' < "$TMP/old.ini.skip" > "$TMP/skip.lf" && mv "$TMP/skip.lf" "$TMP/old.ini.skip"
 "$BIN" -in "$IN" -out "$TMP/i.tsv" -ini "$TMP/old.ini" > /dev/null 2> "$TMP/ini.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/ini.err" >&2; fail "-ini with removed names: not exit 6"; }
+tr -d '\r' < "$TMP/ini.err" > "$TMP/side.a"
 while IFS='|' read -r name value repl rel reason; do
   grep -qxF -- "$name|$value" "$TMP/old.ini.skip" && continue
-  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "$TMP/old.ini")" <(tr -d '\r' < "$TMP/ini.err") \
+  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "$TMP/old.ini")" "$TMP/side.a" \
     || { cat "$TMP/ini.err" >&2; fail "-ini: no pointing message for -$name $value"; }
 done < "$TMP/rows.txt"
 [ -e "$TMP/i.tsv" ] && fail "-ini: an output was written"
@@ -287,7 +290,8 @@ sed 's/name="alkylation_alias_budget" value="0.0"/name="alkylation_alias_budget"
 sed 's/name="alkylation_alias_budget" value="0.0"/name="alkylation_alias_budget" value="0.5"/' "$G121" > "$TMP/t5/half.ini"
 "$BIN" -in "$IN" -out "$TMP/t5/h.tsv" -ini "$TMP/t5/half.ini" > /dev/null 2> "$TMP/t5/h.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/t5/h.err" >&2; fail "alkylation_alias_budget 0.5 in an INI: not exit 6"; }
-grep -qxF -- "Error: -alkylation_alias_budget (in $TMP/t5/half.ini) was removed in 1.21.3 (the alias budget is now the default); use -alkylation_alias_needs_database to turn it off." <(tr -d '\r' < "$TMP/t5/h.err") \
+tr -d '\r' < "$TMP/t5/h.err" > "$TMP/side.a"
+grep -qxF -- "Error: -alkylation_alias_budget (in $TMP/t5/half.ini) was removed in 1.21.3 (the alias budget is now the default); use -alkylation_alias_needs_database to turn it off." "$TMP/side.a" \
   || { cat "$TMP/t5/h.err" >&2; fail "alkylation_alias_budget 0.5 in an INI: the pointing error"; }
 grep -q "^Warning:" "$TMP/t5/h.err" && fail "alkylation_alias_budget 0.5 in an INI: a warning"
 [ -e "$TMP/t5/h.tsv" ] && fail "alkylation_alias_budget 0.5 in an INI: an output was written"
@@ -300,7 +304,8 @@ sed 's#<ITEM name="in" #<ITEM name="label_discovery_out" value="" type="string" 
 for v in 0 0.0 0.5; do
   "$BIN" -in "$IN" -out "$TMP/t5/c$v.tsv" -alkylation_alias_budget $v > /dev/null 2> "$TMP/t5/c.err" </dev/null
   [ $? = 6 ] || { cat "$TMP/t5/c.err" >&2; fail "-alkylation_alias_budget $v on the command line: not exit 6"; }
-  grep -qxF -- "Error: -alkylation_alias_budget was removed in 1.21.3 (the alias budget is now the default); use -alkylation_alias_needs_database to turn it off." <(tr -d '\r' < "$TMP/t5/c.err") \
+  tr -d '\r' < "$TMP/t5/c.err" > "$TMP/side.a"
+  grep -qxF -- "Error: -alkylation_alias_budget was removed in 1.21.3 (the alias budget is now the default); use -alkylation_alias_needs_database to turn it off." "$TMP/side.a" \
     || { cat "$TMP/t5/c.err" >&2; fail "-alkylation_alias_budget $v: the pointing error"; }
 done
 # a JSON -ini: not tolerated (no copy of a JSON file is written)
@@ -317,7 +322,8 @@ mkdir -p "$TMP/t6"
 sed 's/name="gap_groups" value="false"/name="gap_groups" value="true"/' "$G121" > "$TMP/t6/on.ini"
 "$BIN" -in "$IN" -out "$TMP/t6/o.tsv" -ini "$TMP/t6/on.ini" > /dev/null 2> "$TMP/t6/o.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/t6/o.err" >&2; fail "gap_groups true in an INI: not exit 6"; }
-grep -qxF -- "Error: -gap_groups (in $TMP/t6/on.ini) was removed in 1.22.0 (never validated, and no effect at the default settings); no replacement." <(tr -d '\r' < "$TMP/t6/o.err") \
+tr -d '\r' < "$TMP/t6/o.err" > "$TMP/side.a"
+grep -qxF -- "Error: -gap_groups (in $TMP/t6/on.ini) was removed in 1.22.0 (never validated, and no effect at the default settings); no replacement." "$TMP/side.a" \
   || { cat "$TMP/t6/o.err" >&2; fail "gap_groups true in an INI: the pointing error"; }
 [ "$(grep -c ' was removed in ' "$TMP/t6/o.err")" = 1 ] || { cat "$TMP/t6/o.err" >&2; fail "gap_groups true in an INI: not one message"; }
 [ -e "$TMP/t6/o.tsv" ] && fail "gap_groups true in an INI: an output was written"
@@ -336,7 +342,8 @@ printf '{\n  "gap_groups": false\n}\n' > "$TMP/t6/old.json"
 "$BIN" -in "$IN" -out "$TMP/t6/j.tsv" -ini "$TMP/t6/old.json" > /dev/null 2> "$TMP/t6/j.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/t6/j.err" >&2; fail "gap_groups false in a JSON -ini: not exit 6"; }
 # the pointing error, not TOPPBase's own refusal (also exit 6)
-grep -qxF -- "Error: -gap_groups (in $TMP/t6/old.json) was removed in 1.22.0 (never validated, and no effect at the default settings); no replacement." <(tr -d '\r' < "$TMP/t6/j.err") \
+tr -d '\r' < "$TMP/t6/j.err" > "$TMP/side.a"
+grep -qxF -- "Error: -gap_groups (in $TMP/t6/old.json) was removed in 1.22.0 (never validated, and no effect at the default settings); no replacement." "$TMP/side.a" \
   || { cat "$TMP/t6/j.err" >&2; fail "gap_groups false in a JSON -ini: the pointing error"; }
 grep -q "Unknown (or deprecated)" "$TMP/t6/j.err" && fail "gap_groups false in a JSON -ini: TOPPBase parsed it"
 echo "removed_options_cli_test: passed ($n rows: command line, INI, JSON, another tool's section, the build's INI; the ignored 1.21 defaults in an INI)"

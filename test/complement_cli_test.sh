@@ -46,8 +46,10 @@ cp "$TMP/a/t.tsv" "$TMP/absent.tsv"
 [ "$(wc -l < "$TMP/absent.tsv")" -gt 10 ] || fail "too few tags at defaults; the comparisons would prove nothing"
 cmp -s "$TMP/a/t.tsv" "$TMP/e/t.tsv" || fail "-complement_window 0.02Da changed the tags"
 # 1.20's spelling (-complement_tolerance_unit Da -complement_tolerance 0.02) listed nothing; nor does 0.02Da.
-cmp -s <(mzml_masked "$TMP/a/s.mzML") <(mzml_masked "$TMP/e/s.mzML") \
-  || { diff <(mzml_masked "$TMP/a/s.mzML") <(mzml_masked "$TMP/e/s.mzML") | head -6 >&2
+mzml_masked "$TMP/a/s.mzML" > "$TMP/side.a"
+mzml_masked "$TMP/e/s.mzML" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" \
+  || { diff "$TMP/side.a" "$TMP/side.b" | head -6 >&2
        fail "-complement_window 0.02Da changed the -out_spectra mzML"; }
 grep -q 'parameter: complement' "$TMP/a/s.mzML" && fail "a default complement option is listed in -out_spectra"
 

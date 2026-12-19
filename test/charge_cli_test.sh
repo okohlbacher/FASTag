@@ -151,7 +151,8 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
     cut -f1-3 "$TMP/base/t.delta.tsv" | cmp -s "$TMP/delta3" - \
       || fail "t.delta.tsv's first three columns at defaults differ from $FASTAG_BASELINE_BIN"
     n=$(wc -l < "$TMP/base/t.label.tsv")
-    head -n "$n" "$TMP/as111.label.tsv" | cmp -s - <(as111 "$TMP/base/t.label.tsv") \
+    as111 "$TMP/base/t.label.tsv" > "$TMP/side.b"
+    head -n "$n" "$TMP/as111.label.tsv" | cmp -s - "$TMP/side.b" \
       || fail "the 1.11 label rows are not a prefix of t.label.tsv"
   else
     for x in delta.tsv label.tsv; do
@@ -171,8 +172,10 @@ mkdir -p "$TMP/oa" "$TMP/oe"
 ( cd "$TMP/oe" && "$BIN" -in "$TMP/noz.mgf" -out t.tsv -out_spectra s.mzML -threads 2 -unknown_charge assume2 \
     -charge_min 2 -charge_max 4 -precursor_isotope_errors 0 > log 2>&1 ) \
   || { cat "$TMP/oe/log" >&2; fail "-out_spectra with the defaults spelled out failed"; }
-cmp -s <(mzml_masked "$TMP/oa/s.mzML") <(mzml_masked "$TMP/oe/s.mzML") \
-  || { diff <(mzml_masked "$TMP/oa/s.mzML") <(mzml_masked "$TMP/oe/s.mzML") | head -20 >&2
+mzml_masked "$TMP/oa/s.mzML" > "$TMP/side.a"
+mzml_masked "$TMP/oe/s.mzML" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" \
+  || { diff "$TMP/side.a" "$TMP/side.b" | head -20 >&2
        fail "the #6 options at their defaults changed the -out_spectra mzML"; }
 grep -Eq 'parameter: (unknown_charge|charge_min|charge_max|precursor_isotope_errors|isotope_error)"' "$TMP/oa/s.mzML" \
   && fail "a default #6 option is listed in -out_spectra"
@@ -229,8 +232,11 @@ done
 # ---- header charges: never replaced -----------------------------------------
 full "$TMP/c_assume" "$MGF" -threads 2
 full "$TMP/c_enum" "$MGF" -threads 2 -unknown_charge enumerate
-cmp -s <(tr -d '\r' < "$TMP/c_assume/t.digest.tsv") <(tr -d '\r' < "$TMP/c_enum/t.digest.tsv") || fail "enumerate changed -digest_out on a fully charged input"
-tr -d '\r' < "$TMP/c_enum/t.tsv" | cut -f1-12 | cmp -s - <(tr -d '\r' < "$TMP/c_assume/t.tsv") || fail "enumerate changed the tags of a fully charged input"
+tr -d '\r' < "$TMP/c_assume/t.digest.tsv" > "$TMP/side.a"
+tr -d '\r' < "$TMP/c_enum/t.digest.tsv" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "enumerate changed -digest_out on a fully charged input"
+tr -d '\r' < "$TMP/c_assume/t.tsv" > "$TMP/side.b"
+tr -d '\r' < "$TMP/c_enum/t.tsv" | cut -f1-12 | cmp -s - "$TMP/side.b" || fail "enumerate changed the tags of a fully charged input"
 awk -F'\t' 'NR > 1 && ($14 != "header" || $16 != 1) { bad++ } END { exit bad > 0 }' "$TMP/c_enum/t.tsv" \
   || fail "enumerate: a charged precursor was not tagged at its header charge alone"
 tr -d '\r' < "$MGF" | awk '/^TITLE=/ { n++ } /^CHARGE=/ { sub(/^CHARGE=/, ""); sub(/\+$/, ""); print "index=" n - 1 "\t" $0 }' \
@@ -340,7 +346,9 @@ spectra_of() { awk -F'\t' -v t="$2" 'NR > 1 && $2 == t { print $4; f = 1 } END {
 ev=best  # (1.21: -species_evidence was removed; best is fixed)
 "$BIN" -in "$TMP/noz.mgf" -out "$TMP/sp_$ev.tsv" "${SPC[@]}" -unknown_charge enumerate -species_out auto "${TAX[@]}" \
   -threads 2 > "$TMP/sp_$ev.log" 2>&1 || { cat "$TMP/sp_$ev.log" >&2; fail "species ($ev) failed"; }
-cmp -s <(cut -f1-16 "$TMP/sp0.tsv") <(cut -f1-16 "$TMP/sp_$ev.tsv") || fail "-species changed the tags ($ev)"
+cut -f1-16 "$TMP/sp0.tsv" > "$TMP/side.a"
+cut -f1-16 "$TMP/sp_$ev.tsv" > "$TMP/side.b"
+cmp -s "$TMP/side.a" "$TMP/side.b" || fail "-species changed the tags ($ev)"
 R="$TMP/sp_$ev.species.tsv"
 [ -s "$R" ] || fail "no species report ($ev)"
 for t in 4932 4930; do
@@ -382,7 +390,9 @@ if grep -q -- '-species_orientation' <<< "$HELPHELP" && grep -q -- '-species_cal
     esac
     "$BIN" -in "$TMP/noz.mgf" -out "$TMP/spo_$v.tsv" "${SPC[@]}" -unknown_charge enumerate -species_out auto "${TAX[@]}" \
       "${VA[@]}" -threads 2 > "$TMP/spo_$v.log" 2>&1 || { cat "$TMP/spo_$v.log" >&2; fail "species ($v) failed"; }
-    cmp -s <(cut -f1-16 "$TMP/sp0.tsv") <(cut -f1-16 "$TMP/spo_$v.tsv") || fail "-species_out ($v) changed the tags"
+    cut -f1-16 "$TMP/sp0.tsv" > "$TMP/side.a"
+    cut -f1-16 "$TMP/spo_$v.tsv" > "$TMP/side.b"
+    cmp -s "$TMP/side.a" "$TMP/side.b" || fail "-species_out ($v) changed the tags"
     R="$TMP/spo_$v.species.tsv"
     [ -s "$R" ] || fail "no species report ($v)"
     for t in 4932 4930; do

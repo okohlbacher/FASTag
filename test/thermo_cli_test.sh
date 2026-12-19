@@ -208,8 +208,10 @@ for t in 1 3; do
 done
 ck "raw: probes (by analyzer, complement auto) at 1 and 3 threads give the same tags" \
    "$(cmp -s "$W/c1.tsv" "$W/c3.tsv" && cmp -s "$W/c1.qc.tsv" "$W/c3.qc.tsv" && echo same)" "same"
+grep -E '^(Tolerance by analyzer|Complement)' "$W/c1.err" > "$W/side.a"
+grep -E '^(Tolerance by analyzer|Complement)' "$W/c3.err" > "$W/side.b"
 ck "raw: probes at 1 and 3 threads report the same draws" \
-   "$(cmp -s <(grep -E '^(Tolerance by analyzer|Complement)' "$W/c1.err") <(grep -E '^(Tolerance by analyzer|Complement)' "$W/c3.err") && echo same)" "same"
+   "$(cmp -s "$W/side.a" "$W/side.b" && echo same)" "same"
 echo "  info raw: $(qcv "$W/q.qc.tsv" instrument_model) / $(qcv "$W/q.qc.tsv" instrument_serial_number) / $(qcv "$W/q.qc.tsv" start_timestamp)"
 
 run=$(basename "$RAW"); run=${run%.*}

@@ -76,6 +76,7 @@ for in in "${INPUTS[@]}"; do
   awk -F'\t' 'NF != 5 { exit 1 }' "$d/read.tsv" || fail "(a) $b: a line of -qc_read's output has not five fields"
   grep -q $'^run\tqc_source\tmzQC\t' "$d/read.tsv" || fail "(a) $b: no qc_source row"
   rows "$d/run.qc.tsv" | sort > "$d/tsv.rows"
+  rows "$d/read.tsv" > "$d/read.rows"
   # precursor_charge_6plus (FASTag's mzQC row of 6 holds 6 and higher): the sum of the TSV's charges >= 6.
   sum6=$(awk -F'\t' '$2 ~ /^precursor_charge_[0-9]+$/ { z = substr($2, 18) + 0; if (z >= 6) n += $3 } END { print n + 0 }' "$d/tsv.rows")
   while IFS=$'\t' read -r sec key val; do
@@ -83,7 +84,7 @@ for in in "${INPUTS[@]}"; do
     if [ "$key" = precursor_charge_6plus_share ]; then continue; fi  # the share of that sum, rounded as the TSV rounds
     grep -qxF "$sec"$'\t'"$key"$'\t'"$val" "$d/tsv.rows" \
       || fail "(a) $b: -qc_read gives $sec $key = $val; the TSV report has '$(awk -F'\t' -v s="$sec" -v k="$key" '$1 == s && $2 == k { print $3 }' "$d/tsv.rows")'"
-  done < <(rows "$d/read.tsv")
+  done < "$d/read.rows"
   # What the report holds must come back: count_ms2 whenever the writer puts the counts in the mzQC file (MzQC.cpp:
   # not subsampled, and both count_ms1 and count_ms2 known; a vendor run can lack the MS1 count), and the charge-0
   # share whenever the TSV gives one (the file's charge tables need MS2).
