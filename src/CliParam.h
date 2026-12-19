@@ -32,7 +32,7 @@ namespace FASTag::Cli
   inline constexpr int TAG_LENGTH = 3;  ///< -tag_length
   inline constexpr int EXTENSION = 0;  ///< -extension
   inline constexpr bool EXTENSION_DA_STOP = false;  ///< -extension_da_stop is a flag (#151; opt-in until a held-out test)
-  inline constexpr bool EXTENSION_PPM_STOP = false;  ///< -extension_ppm_stop is a flag (#151 follow-up; opt-in until a held-out test)
+  inline constexpr bool EXTENSION_PPM_STOP = true;  ///< on since 1.26.0 (#151 follow-up; opt-in -extension_ppm_stop in 1.25.0); -extension_ppm_greedy turns it off
   inline constexpr int GAPS = 1;       ///< -gaps
   inline constexpr const char* GAPS_DA = "off";  ///< gaps at a Da tolerance: off since 1.16.6 (PREREG-gaps-da; -gaps_da removed in 1.21)
   inline constexpr bool DEISOTOPE = true;  ///< -no_deisotope is a flag, off

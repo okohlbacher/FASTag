@@ -90,11 +90,20 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "its nearest peak), or whose peak has no complementary ion. Without it the closest fit is "
                 "appended, as 1.19.0 and earlier, which at 0.5 Da often appends wrong residues; ppm MS2 are not "
                 "affected. A default change awaits a preregistered held-out test", true);
+  // 1.26.0 (owner 2026-12-19): the ppm stop (opt-in -extension_ppm_stop in 1.25.0, #376) is the default. A TOPP
+  // flag cannot default to on, so the positively named off-switch -extension_ppm_greedy (rule 16, as
+  // -uniform_tolerance and -alkylation_alias_needs_database) restores 1.25.0's extension. -extension_ppm_stop stays
+  // registered, without effect, so that command lines and INI files of 1.25.0 keep working (a 1.25.0 INI holds it
+  // at false, its old default, and runs with the stop); given together with -extension_ppm_greedy it is refused.
   registerFlag_("extension_ppm_stop",
-                "Opt-in. With -extension, for MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF): the stop of "
-                "-extension_da_stop (more than one residue mass fits the step, or its peak has no complementary "
-                "ion). Without it the closest fit is appended, as 1.24 and earlier; Da MS2 are not affected (use "
-                "-extension_da_stop). A default change awaits a preregistered held-out test", true);
+                "No effect since 1.26.0: the stop it switched on in 1.25.0 is the default (use "
+                "-extension_ppm_greedy to turn it off). Kept so that command lines and INI files of 1.25.0 keep "
+                "working", true);
+  registerFlag_("extension_ppm_greedy",
+                "With -extension, for MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF): append the closest fit "
+                "at every step, as 1.25.0 and earlier did by default. Without it (the default since 1.26.0) extension "
+                "stops at a step that more than one residue mass fits within the tolerance, or whose peak has no "
+                "complementary ion, the stop of -extension_da_stop at a Da tolerance. Da MS2 are not affected", true);
   registerIntOption_("gaps", "<n>", FASTag::Cli::GAPS,
                      "Allow a tag to cross one missing peak, spelling the two "
                      "residues either side of it from their summed mass; "

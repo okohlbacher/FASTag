@@ -20,11 +20,18 @@
 #                                                                since 1.21.3, changes only that report; until 1.21
 #                                                                -alkylation_alias_budget 0, its default; without
 #                                                                the report the flag would only add a warning)
+#   -extension_ppm_greedy        given (a flag)        1.26.0    unless the run gives -extension_ppm_stop (changes
+#                                                                only -extension runs at a ppm tolerance; the ppm
+#                                                                stop, opt-in -extension_ppm_stop in 1.25.0, is the
+#                                                                default since 1.26.0; a 1.25.0 run with
+#                                                                -extension_ppm_stop is the candidate's default run,
+#                                                                and the candidate refuses both flags together)
 #   The CI score pin and the node gate compare against 1.25.0 since 2026-12-18 (1.22.0 from 2026-12-09, 1.21.3
-#   from 2026-12-07): that baseline lists every option above, so BC_LACK is empty and the candidate runs at its own
-#   defaults (the alias budget included). No default changed from 1.22.0 to 1.25.0 (1.25.0 added
-#   -extension_ppm_stop, off by default), so no row was added. The rows act only for an explicitly older baseline
-#   (FASTAG_BASELINE_BIN / FASTAG_SCORE_BASELINE_BIN set to one). So do the appended-columns rules below
+#   from 2026-12-07): that baseline lists every option above except -extension_ppm_greedy, so until they move to
+#   1.26.0 BC_LACK holds that one row and the candidate's compared runs get -extension_ppm_greedy (the extension of
+#   1.25.0); every other default is the candidate's own (the alias budget included). No default changed from 1.22.0
+#   to 1.25.0 (1.25.0 added -extension_ppm_stop, off by default). The other rows act only for an explicitly older
+#   baseline (FASTAG_BASELINE_BIN / FASTAG_SCORE_BASELINE_BIN set to one). So do the appended-columns rules below
 #   (bc_appended_file, bc_digest_appended): 1.22.0 and later write 1.21.6's -delta_out columns and -delta_counts_out
 #   keys themselves.
 # A baseline "lacks" such an option when it lists neither its 1.21 name nor its 1.20 one; a 1.20 baseline gets the
@@ -95,12 +102,13 @@
 # compares such an argument). -ini is refused against a baseline that lacks a table option.
 # BC_TABLE columns: the option (1.21 name), its legacy value ("flag": the flag given; "unset": the flag not given),
 # its name until 1.20 ("-": the same), when it applies (always; shortlist: with a shortlist output; alkylation: with
-# -alkylation_out).
+# -alkylation_out; noppmstop: unless the run gives -extension_ppm_stop).
 BC_TABLE='complement_window 0.02Da - always
 uniform_tolerance flag tolerance_by_analyzer always
 keep_subsumed_tags flag subsume_tags always
 extension_da_stop unset - always
-alkylation_alias_needs_database flag - alkylation'
+alkylation_alias_needs_database flag - alkylation
+extension_ppm_greedy flag - noppmstop'
 BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
 # The -preset table (1.21) of the source tree this file belongs to; FASTAG_PRESETS_TSV overrides it.
 BC_PRESETS=${FASTAG_PRESETS_TSV:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/data/cli/presets.tsv}
@@ -155,6 +163,7 @@ bc_extra() {
       bc_gives shortlist_out "$@" || bc_gives fasta_out "$@" || bc_gives search_config_out "$@" || continue
     fi
     if [ "$when" = alkylation ]; then bc_gives alkylation_out "$@" || continue; fi
+    if [ "$when" = noppmstop ]; then bc_gives extension_ppm_stop "$@" && continue; fi
     case $val in
       flag) printf '%s\n' "-$opt" ;;
       unset) ;;

@@ -628,6 +628,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
                      << "' is neither a count of spectra (e.g. 5000) nor a share (e.g. 10%, at most 100%)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
+  // 1.26.0: -extension_ppm_stop (1.25.0's opt-in, now the default) and its off-switch contradict each other.
+  if (getFlag_("extension_ppm_stop") && getFlag_("extension_ppm_greedy"))
+  {
+    OPENMS_LOG_ERROR << "-extension_ppm_stop and -extension_ppm_greedy contradict each other: the ppm stop is the "
+                        "default since 1.26.0 (-extension_ppm_stop has no effect), and -extension_ppm_greedy turns it "
+                        "off. Give -extension_ppm_greedy alone for the extension of 1.25.0 and earlier, or neither."
+                     << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
   // -recon_fasta human|mouse|yeast|ecoli names a shipped proteome; a file of that name in the working directory
   // would make the value mean two things, so it is refused rather than one of them chosen silently.
   if (const std::string v = getParam_().getValue("recon_fasta").toString();
@@ -1121,7 +1130,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
   p.extension_da_stop = getFlag_("extension_da_stop");
-  p.extension_ppm_stop = getFlag_("extension_ppm_stop");
+  // 1.26.0: the ppm stop is on unless -extension_ppm_greedy (both given: refused above).
+  p.extension_ppm_stop = !getFlag_("extension_ppm_greedy");
+  if (getFlag_("extension_ppm_stop"))
+    OPENMS_LOG_WARN << "-extension_ppm_stop has no effect since 1.26.0: the ppm stop it switched on is the default "
+                       "(-extension_ppm_greedy turns it off)." << std::endl;
   p.max_gaps = getIntOption_("gaps");
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");

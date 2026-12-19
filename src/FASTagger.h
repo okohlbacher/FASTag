@@ -89,9 +89,10 @@ namespace FASTag
     /// extension_da_stop leaves alone. On 8 Pandey Orbitrap development runs
     /// (PXD000561, -extension 6) the best extended tag agreed with the PSM
     /// peptide in 65.5 % of identified spectra without it and 81.6 % with it
-    /// (#151 follow-up). It changes Orbitrap extension and the shortlist recipe
-    /// (-extension 6), so it is opt-in (-extension_ppm_stop) until a
-    /// preregistered held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md).
+    /// (#151 follow-up; development data). The CLI's default since 1.26.0
+    /// (opt-in -extension_ppm_stop in 1.25.0; -extension_ppm_greedy turns it
+    /// off, Cli::EXTENSION_PPM_STOP); the library default keeps the extension
+    /// of 1.25.0 and earlier, as for extension_da_stop.
     bool   extension_ppm_stop = false;
     int    max_gaps       = 0;      ///< gap edges allowed per tag; 0 = off, 1 = max
     /// Gap edges also for spectra tagged at a Da fragment tolerance (tol_ppm

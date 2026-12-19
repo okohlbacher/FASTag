@@ -969,7 +969,8 @@ if(FASTAG_BUILD_TESTS)
   add_test(NAME extension_da_stop_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/extension_da_stop_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
-  # -extension_ppm_stop (#151 follow-up): opt-in; changes only -extension at a ppm tolerance.
+  # The ppm extension stop (#151 follow-up; opt-in -extension_ppm_stop in 1.25.0): the default since 1.26.0,
+  # -extension_ppm_greedy turns it off; changes only -extension at a ppm tolerance.
   add_test(NAME extension_ppm_stop_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/extension_ppm_stop_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)

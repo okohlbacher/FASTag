@@ -38,6 +38,9 @@ int main(int argc, char** argv)
   // here so a change to a default is a deliberate edit in two places.
   check(p.tag_length == 3, "tag_length 3");
   check(p.max_extension == 0, "extension 0");
+  check(!p.extension_da_stop, "the Da extension stop off (opt-in -extension_da_stop)");
+  check(p.extension_ppm_stop && !lib.extension_ppm_stop,
+        "the ppm extension stop on (1.26.0; -extension_ppm_greedy turns it off; the library default is off)");
   check(p.max_gaps == 1, "gaps 1 (the library default is 0)");
   check(p.deisotope, "deisotoping on (the library default is off)");
   check(p.peaks_per_window == 10, "peaks_per_window 10");
