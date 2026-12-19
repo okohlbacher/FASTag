@@ -57,6 +57,8 @@ describe('map: param overlay vs CLI manifest', () => {
     // and recon_fasta (recon_proteome).
     // 1.21 C1 removes the switches glyco, species and census: a report's path switches it on.
     // 1.22.0 removes gap_groups (rendered).
+    // 1.26 adds extension_ppm_greedy, rendered (Tagging, advanced) in place of extension_ppm_stop, now hidden (no
+    // effect: the careful extension in ppm is the default).
     expect(RENDERED.length).toBe(108)
     // 1.13 digqual adds digest_quality, hidden as experimental.
     // TMT pseudo-residue and reporter filtering add two hidden experimental options.
@@ -77,7 +79,8 @@ describe('map: param overlay vs CLI manifest', () => {
     // 1.21 C8 removes shortlist_defaults and adds preset, hidden: the app sets each value itself.
     // 1.21.3 replaces alkylation_alias_budget (removed: the budget is the default) by its off-switch
     // alkylation_alias_needs_database, hidden as before.
-    expect(HIDDEN_PARAMS.length).toBe(22)
+    // 1.26 hides extension_ppm_stop (no effect since the careful extension in ppm is the default).
+    expect(HIDDEN_PARAMS.length).toBe(23)
     for (const n of ['resolved_out', 'tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join'])
       expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(n)
     for (const n of ['columns', 'keep_subsumed_tags']) expect(RENDERED).toContain(n)
@@ -85,12 +88,13 @@ describe('map: param overlay vs CLI manifest', () => {
     for (const n of ['uniform_tolerance', 'fragment_tolerance_itms']) expect(RENDERED).toContain(n)
     for (const n of ['qc_out', 'census_score', 'census_sorted_out', 'delta_spectra_out', 'census_ids_accept', 'search_missed_cleavages', 'digest_quality', 'ion_series_hybrid', 'shortlist_protease', 'check_header_out'])
       expect(RENDERED).toContain(n)
-    for (const n of ['progress_events', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_needs_database', 'alkylation_immonium_gate']) expect(HIDDEN_PARAMS).toContain(n)
+    for (const n of ['progress_events', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_needs_database', 'alkylation_immonium_gate', 'extension_ppm_stop']) expect(HIDDEN_PARAMS).toContain(n)
+    expect(RENDERED).toContain('extension_ppm_greedy')
     for (const r of manifest.removed.filter((r) => !r.value)) expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(r.name)
     expect(RENDERED).toContain('acquisition_check')
     expect(PARAM_BY_NAME.get('acquisition_check')?.choices).toEqual(['refuse', 'warn', 'off'])
     expect(RENDERED).toContain('recon_fasta')
-    expect(manifest.params.length).toBe(130) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail; 1.18: + qc_psm_estimate; 1.17 silac: + label_format; wave 2026-12-02: + qc_psm_estimate_v2, qc_psm_calibration, qc_merge, qc_merge_out, qc_merge_tsv, qc_read; F5 follow-ups: + recon_loc_neutral_loss; #151: + extension_da_stop; alkylation phase 2: + alkylation_resolved_alias, alkylation_immonium_gate; 1.20.1 (G14): + params_out; 1.21: - 22 removed, then - 49 (B and D: data/cli/removed-options.tsv), then - 10 + 3 (C merges), then - glyco, species, census, shortlist_defaults + preset (C1, C8); 1.21.3: - alkylation_alias_budget + alkylation_alias_needs_database; 1.22.0: - gap_groups; #151 follow-up: + extension_ppm_stop
+    expect(manifest.params.length).toBe(131) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail; 1.18: + qc_psm_estimate; 1.17 silac: + label_format; wave 2026-12-02: + qc_psm_estimate_v2, qc_psm_calibration, qc_merge, qc_merge_out, qc_merge_tsv, qc_read; F5 follow-ups: + recon_loc_neutral_loss; #151: + extension_da_stop; alkylation phase 2: + alkylation_resolved_alias, alkylation_immonium_gate; 1.20.1 (G14): + params_out; 1.21: - 22 removed, then - 49 (B and D: data/cli/removed-options.tsv), then - 10 + 3 (C merges), then - glyco, species, census, shortlist_defaults + preset (C1, C8); 1.21.3: - alkylation_alias_budget + alkylation_alias_needs_database; 1.22.0: - gap_groups; #151 follow-up: + extension_ppm_stop; 1.26: + extension_ppm_greedy
   })
   it('renders or hides every parameter of the manifest once', () => {
     // In addition to the pinned counts above: every manifest parameter is

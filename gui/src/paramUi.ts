@@ -308,14 +308,21 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'Off by default (the tags of earlier versions). At 0.5 Da almost every peak has a neighbour one residue away, and off often appends wrong residues: on 143 ion-trap runs (CPTAC) the best extended tag agreed with the database search in 5 % of identified spectra with it off, against about half with it on. Not yet tested on held-out data for species and database reduction.'
     }
   },
-  extension_ppm_stop: {
-    // #151 follow-up (2026-12-16): opt-in (off by default, the extension of 1.24 and earlier) until a preregistered
-    // held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md).
+  // 1.26 (owner 2026-12-19): the careful extension in ppm (opt-in "Careful extension in ppm", -extension_ppm_stop,
+  // in 1.25) is the default; this off-switch brings back the extension of 1.25 and earlier.
+  extension_ppm_greedy: {
     section: 'Tagging, advanced',
-    label: 'Careful extension in ppm',
+    label: 'Greedy extension in ppm',
     help: {
-      text: 'With Extension above 0, for spectra tagged with a tolerance in ppm (Orbitrap and TOF spectra while One tolerance for every analyser is off, the default, or every spectrum when the fragment tolerance is in ppm), extension stops at a step that more than one residue fits within the tolerance, or whose peak has no complementary ion. Off appends the closest fit at every step. Spectra tagged in Da are not affected (Careful extension in Da).',
-      tip: 'Off by default (the tags of earlier versions). On 8 Orbitrap development runs the best extended tag agreed with the database search in 66 % of identified spectra with it off, against 82 % with it on. Not yet tested on held-out data, nor for species and database reduction.'
+      text: 'With Extension above 0, for spectra tagged with a tolerance in ppm (Orbitrap and TOF spectra while One tolerance for every analyser is off, the default, or every spectrum when the fragment tolerance is in ppm), extension appends the closest fit at every step, as FASTag 1.25 and earlier did. Off (the default since 1.26) extension stops at a step that more than one residue fits within the tolerance, or whose peak has no complementary ion. Spectra tagged in Da are not affected (Careful extension in Da).',
+      tip: 'Off by default. On 8 Orbitrap development runs the best extended tag agreed with the database search in 82 % of identified spectra with it off, against 66 % with it on, but with it off far fewer tags reach the 7 residues a database or species lookup needs. Turn it on for the tags of FASTag 1.25 and earlier.'
+    }
+  },
+  extension_ppm_stop: {
+    // 1.26: without effect, kept so that 1.25 command lines and INI files keep working (the CLI warns when it is given).
+    hidden: 'no effect since 1.26: the careful extension in ppm it switched on in 1.25 is the default (Greedy extension in ppm turns it off)',
+    help: {
+      text: 'In FASTag 1.25 this switched the careful extension in ppm on. Since 1.26 that is the default and the option does nothing; Greedy extension in ppm turns the careful extension off.'
     }
   },
   max_tags: {

@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 130 parameters: 108 in the form, in 28 groups (the Advanced headings), and 22 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 131 parameters: 108 in the form, in 28 groups (the Advanced headings), and 23 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -369,7 +369,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 130)
+## 4. Parameter-to-workflow mapping (all 131)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -397,7 +397,7 @@ under "Other analyses" there.
 | Tag columns and files (W1) | `usi_collection` | USI column (PRIDE accession) | output “USI column” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tag columns and files (W1) | `out_spectra` | Spectra with tags | output “Spectra with tags” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tagging, advanced (global) | `extension_da_stop` | Careful extension in Da | Advanced (all) |  |
-| Tagging, advanced (global) | `extension_ppm_stop` | Careful extension in ppm | Advanced (all) |  |
+| Tagging, advanced (global) | `extension_ppm_greedy` | Greedy extension in ppm | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gap_penalty` | Gap penalty | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `db_orientation` | Db orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
@@ -498,6 +498,7 @@ under "Other analyses" there.
 | not in the form | `data_paths` | Data paths | hidden: capability check for the app; prints JSON and exits |  |
 | not in the form | `debug` | Debug | hidden: TOPP boilerplate |  |
 | not in the form | `dump_spectrum` | Dump spectrum | hidden: spectrum dump for programs; prints JSON lines and exits |  |
+| not in the form | `extension_ppm_stop` | Extension ppm stop | hidden: no effect since 1.26: the careful extension in ppm it switched on in 1.25 is the default (Greedy extension in ppm turns it off) |  |
 | not in the form | `fasta_proteins` | Fasta proteins | hidden: set by the GUI: 3 whenever a filter database is given, so the tables name the proteins of each database hit |  |
 | not in the form | `force` | Force | hidden: TOPP boilerplate |  |
 | not in the form | `in` | In | hidden: dedicated input picker |  |
