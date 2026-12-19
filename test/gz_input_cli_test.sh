@@ -21,7 +21,8 @@
 #   ms1/ms2 null, the index "not_checked";
 # - 1.24.x: the .mzML.gz is read while its index pass runs, with the plain
 #   file's tags (also after the pass, FASTAG_GZ_OVERLAP=0); a spectrumList
-#   count that does not match is read again, also with -ini; a count the
+#   count that does not match is read again, also with -ini, and stdout has
+#   one summary and one "FASTag took" line, the run's read again; a count the
 #   file cannot hold, or an output that is a pipe, is read after the pass
 #   (see the section below);
 # - -recon_fasta with decoys and no hand-off: one WARN with the decoy count
@@ -229,7 +230,8 @@ grep -q "Not a zip archive" "$TMP/f/.mzpeak.gz.err" && bad ".mzpeak.gz: read as 
 # and under the default -tolerance_by_analyzer on this ion-trap run (its
 # probe runs beside the loop; every MS2 waits for it). A spectrumList count
 # one too high or too low: the spectra found do not match it, and the run is
-# read again after the pass (a WARN), with -ini too. A count far too high
+# read again after the pass (a WARN), with -ini too; stdout has the summary and
+# the "FASTag took" line of that reading only. A count far too high
 # for the file, and -out to a pipe, are read after the pass. A file
 # truncated after its last spectrum fails as one truncated earlier: exit 3,
 # no output.
@@ -273,6 +275,10 @@ for f in count_hi_Ecoli_MS2_small count_lo_Ecoli_MS2_small count_hi_noindex coun
   live3 "$f" "$f.mzML" -tag_length 4 -threads 4
   has "$f: read again" "it is read again, after decompressing it once more" "$TMP/live/$f/live.err"
   ck "$f: one summary on stdout" "$(grep -c ' MS2 spectra, ' "$TMP/live/$f/live.out")" "1"
+  # TOPPBase's timing line of the discarded reading stays off stdout: one, after the summary.
+  order=$(grep -E ' MS2 spectra, |^FASTag took ' "$TMP/live/$f/live.out" |
+          sed -E 's/^FASTag took .*/took/; s/.* MS2 spectra, .*/summary/' | tr '\n' ' ')
+  ck "$f: one timing line on stdout, after the summary" "$order" "summary took "
 done
 # Read again with -ini holding an item TOPPBase no longer knows (-gap_groups at its old default: TOPPBase
 # reads a copy without it, which the run removes once read): the second reading has the copy too.

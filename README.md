@@ -733,7 +733,9 @@ its decompressed size and access points.
   spectrum is about to leave the 32 MiB. When the pass ends, the spectra it
   found are checked against the file's index (without a usable index,
   against the count): when they differ, the outputs begun are dropped and
-  the file is read once more, the pass first, with a WARN. Read after the
+  the file is read once more, the pass first, with a WARN. On stdout, the
+  lines that open the run (the modifications, for one) then come twice, and
+  the one "FASTag took" timing line is the second reading's. Read after the
   pass, as described above: MGF, runs with `-out_spectra`, runs whose
   probes measure the spectra before tagging (`-complement_window auto`,
   which `-fragment_tolerance_unit Da` implies, and `-ion_series auto`), and
