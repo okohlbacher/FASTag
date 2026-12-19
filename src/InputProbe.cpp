@@ -535,19 +535,6 @@ namespace FASTag::Probe
       if (!best) return {};
       return lowerCase(MassAnalyzer::NamesOfAnalyzerType[static_cast<std::size_t>(best->getType())]);
     }
-
-    /// Reads [first, first + min(len, 16 KB)) of @p f.
-    std::string readHead(std::istream& f, std::pair<std::uint64_t, std::uint64_t> range)
-    {
-      if (range.second <= range.first) return {};
-      const std::uint64_t len = std::min<std::uint64_t>(range.second - range.first, 16384);
-      std::string s(static_cast<std::size_t>(len), '\0');
-      f.clear();
-      f.seekg(static_cast<std::streamoff>(range.first));
-      f.read(s.data(), static_cast<std::streamsize>(len));
-      s.resize(static_cast<std::size_t>(f.gcount()));
-      return s;
-    }
   }
 
   // ---- -probe_input -------------------------------------------------------
@@ -739,14 +726,12 @@ namespace FASTag::Probe
         {
         }
         const MzmlHeader header = readMzmlHeader(in);
-        // The scan configuration of a kept head. Of a gzip-compressed file
-        // through the reader that has just read the head: its cursor still
-        // holds those bytes, where a stream of its own would decompress the
-        // text again.
-        std::unique_ptr<std::istream> raw;
-        if (mz.fast && !mz.gz) raw = std::make_unique<std::ifstream>(in, std::ios::binary);
-        const auto config_of = [&raw, &mz](FASTag::IndexedMzMLReader& r, std::size_t i) -> std::string {
-          if (!mz.gz) return scanConfigRef(readHead(*raw, r.spectrumByteRange(i)));
+        // The scan configuration of a kept head, read through the reader
+        // that has just read the head: its own handle, so the bytes come
+        // from the file its offsets were taken from (a stream opened by the
+        // path could find another file renamed onto it, src/FileIdentity.h);
+        // of a gzip-compressed file its cursor, which still holds them.
+        const auto config_of = [](FASTag::IndexedMzMLReader& r, std::size_t i) -> std::string {
           const auto range = r.spectrumByteRange(i);
           if (range.second <= range.first) return {};
           return scanConfigRef(r.readBytes(range.first, static_cast<std::size_t>(

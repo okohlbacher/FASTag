@@ -33,7 +33,9 @@
 //     every open trusts offsets taken from the first: while one handle blocks
 //     a replace, all of them read the same file. With share-delete a replace
 //     between two opens would mix two files. (POSIX has that gap: rename(2)
-//     never waits for readers. Open item in BACKLOG.) The other readers of a
+//     never waits for readers. Since 1.26 the readers pin the file's identity
+//     at the first open and a run fails when its input changed:
+//     src/FileIdentity.h.) The other readers of a
 //     file FASTag replaces (taxonomy header probes, the -ini scan) read for
 //     milliseconds, within the retry.
 //   - OpenMS and its libraries: Xerces (mzML, idXML, -ini; FILE_SHARE_READ

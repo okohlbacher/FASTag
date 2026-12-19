@@ -1149,7 +1149,7 @@ CHANGELOG's "Removed" sections list the same names.
 | Code | Name | When FASTag returns it |
 |---|---|---|
 | 0 | EXECUTION_OK | Success |
-| 2 | INPUT_FILE_NOT_READABLE | The input cannot be opened or read |
+| 2 | INPUT_FILE_NOT_READABLE | The input cannot be opened or read, or (1.26) it changed while FASTag read it: another file took its name, or it was written to ("Input '...' changed while FASTag was reading it") |
 | 3 | INPUT_FILE_CORRUPT | The input cannot be decoded (a `.raw` also when the .NET runtime fails to start; a truncated or damaged `.mzML.gz` or `.mgf.gz`; for `-probe_input`, a `.raw` or `.d` that is no Thermo or timsTOF run), the `-digest_models` table or a shipped digest table is invalid, or the species index or taxonomy cannot be loaded |
 | 4 | INPUT_FILE_EMPTY | The `-fasta` or `-entrapment_fasta` file has no usable sequence, or an MGF input has no `BEGIN IONS` block |
 | 5 | CANNOT_WRITE_OUTPUT_FILE | An output cannot be written, for example because the disk is full |

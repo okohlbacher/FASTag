@@ -190,6 +190,8 @@ namespace FASTag
       @throw OpenMS::Exception::ParseError as scanBlocks
       @throw OpenMS::Exception::FileEmpty as scanBlocks
       @throw OpenMS::Exception::FileNotReadable as scanBlocks, or when the file cannot be opened
+      @throw InputChanged (a FileNotReadable, src/FileIdentity.h) when @p path names another file, or the file
+        changed, by the end of the open: the scan and the reads after it went by the path
     */
     explicit MgfReader(const std::string& path, std::size_t chunk_bytes = std::size_t{4} << 20,
                        std::uint64_t max_block = MAX_BLOCK_BYTES);
@@ -220,6 +222,8 @@ namespace FASTag
 
       @param[in] other the reader to copy
       @throw OpenMS::Exception::FileNotReadable when the file cannot be opened again
+      @throw InputChanged (a FileNotReadable, src/FileIdentity.h) when the path no longer names the file
+        @p other opened, unchanged: the copy would read another file at the original's offsets
     */
     MgfReader(const MgfReader& other);
     MgfReader& operator=(const MgfReader&) = delete;

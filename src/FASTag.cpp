@@ -559,26 +559,46 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     thrown = std::current_exception();
   }
+  std::string gz_error;
   if (gz_live_index_)
   {
-    std::string error;
     try
     {
       gz_live_index_->wait();
     }
     catch (const Exception::BaseException& e)
     {
-      error = e.what();
+      gz_error = e.what();
     }
     gz_live_index_.reset();
-    if (!error.empty() && !gz_failure_said_)
+  }
+  // 1.26: the input changed while the run read it (src/FileIdentity.h). Whatever that did to the
+  // run -- a copy of a reader refused it, a read failed, OpenMS read the other file, or nothing
+  // showed -- the run fails, and is not read again live.
+  if (!input_path_.empty())
+  {
+    const FASTag::FileIdentity now = FASTag::FileIdentity::ofPath(input_path_);
+    if (!now.sameAs(input_identity_))
     {
-      OPENMS_LOG_ERROR << error << " No output was written." << std::endl;
-      return INPUT_FILE_CORRUPT;
+      OPENMS_LOG_ERROR << FASTag::InputChanged::message(input_path_, input_identity_, now)
+                       << " No output was written." << std::endl;
+      g_gz_live_rerun.store(false);
+      return INPUT_FILE_NOT_READABLE;
     }
+  }
+  if (!gz_error.empty() && !gz_failure_said_)
+  {
+    OPENMS_LOG_ERROR << gz_error << " No output was written." << std::endl;
+    return INPUT_FILE_CORRUPT;
   }
   if (thrown) std::rethrow_exception(thrown);
   return rc;
+}
+
+void TOPPFASTag::pinInput_(const std::string& in)
+{
+  input_identity_ = FASTag::FileIdentity::ofPath(in);
+  input_path_ = input_identity_.known ? in : std::string();
 }
 
 TOPPFASTag::ExitCodes TOPPFASTag::run_()
@@ -2638,6 +2658,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   const auto is_mgf = [](const std::string& p) {
     return FileHandler::getTypeByFileName(p) == FileTypes::MGF;
   };
+  // Before the input is first opened: which file the run reads (main_() checks it at the end).
+  pinInput_(in);
   const bool bruker_in = FASTag::Bruker::isBrukerPath(in);
   if (bruker_in && !FASTag::Bruker::supported())
   {
@@ -5999,6 +6021,16 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   std::vector<std::unique_ptr<FASTag::MgfReader>> mreaders(read_threads);
   std::vector<std::unique_ptr<IMSExperimentRandomAccess>> vreaders(read_threads);
   std::vector<std::unique_ptr<PeakPickerHiRes>> pickers(read_threads);
+  // Test hook (test/input_identity_cli_test.sh, with FASTAG_TEST_HOOKS=1): another file is renamed
+  // onto the input here, after the run opened it and before each thread's reader opens it again.
+  if (const char* hooks = std::getenv("FASTAG_TEST_HOOKS"); hooks && std::strcmp(hooks, "1") == 0)
+    if (const char* other = std::getenv("FASTAG_TEST_RENAME_ONTO_INPUT"); other && *other)
+    {
+      std::error_code ec;
+      std::filesystem::rename(other, in, ec);
+      std::cerr << "FASTAG_TEST renamed onto the input" << (ec ? ": failed, " + ec.message() : std::string())
+                << std::endl;
+    }
   const auto t_readers_a = Clock::now();
   for (int t = 0; t < read_threads; ++t)
   {

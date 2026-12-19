@@ -249,6 +249,16 @@ namespace FASTag::Gzip
 
       std::uint64_t size() const { return size_; }
 
+      /// The file the handle reads (src/FileIdentity.h).
+      FileIdentity identity() const
+      {
+#ifdef _WIN32
+        return FileIdentity::ofHandle(h_);
+#else
+        return FileIdentity::ofDescriptor(fd_);
+#endif
+      }
+
       /// Up to @p n bytes at @p offset; the number read (0 at the end), or -1 on an error.
       long long readAt(std::uint64_t offset, unsigned char* dst, std::size_t n)
       {
@@ -557,6 +567,7 @@ namespace FASTag::Gzip
     File f;
     if (!f.open(path)) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
     ix->file_size_ = f.size();
+    ix->identity_ = f.identity();
     ix->pass_(f, consumer, nullptr);
     return ix;
   }
@@ -571,6 +582,7 @@ namespace FASTag::Gzip
     Live& lv = *ix->live_;
     if (!lv.file.open(path)) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
     ix->file_size_ = lv.file.size();
+    ix->identity_ = lv.file.identity();
     lv.sink = std::move(sink);
     lv.finished = std::move(finished);
     lv.pace = pace;
@@ -829,7 +841,11 @@ namespace FASTag::Gzip
       if (!opened)
       {
         if (!file.open(ix->path())) return fail("the gzip file could not be opened");
-        if (file.size() != ix->compressedSize()) return fail("the gzip file changed after it was indexed");
+        // Another file renamed onto the path, or this one written to, since the pass opened it:
+        // the access points would decompress it at the first file's offsets.
+        if (file.size() != ix->compressedSize() ||
+            (ix->identity().known && !file.identity().sameAs(ix->identity())))
+          return fail("the gzip file changed after it was indexed");
         opened = true;
       }
       if (ring.empty()) makeRing();

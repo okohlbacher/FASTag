@@ -4,6 +4,7 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "MgfReader.h"
+#include "FileIdentity.h"
 #include "GzipInput.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
@@ -249,12 +250,19 @@ namespace FASTag
   {
     std::string path;  ///< the file, also the name in messages
     std::shared_ptr<const Gzip::Index> gz;  ///< a gzip file's access points, when it is one
+    /// A file on disk read by a reader: the file the path named before the reader first opened
+    /// it (src/FileIdentity.h). A stream has no handle to ask, so the path is asked again once
+    /// a stream is open (check()). A gzip file's cursors check theirs against the index.
+    FileIdentity first;
 
     std::unique_ptr<std::istream> open() const
     {
       if (gz) return std::make_unique<Gzip::Stream>(gz);
       return std::make_unique<std::ifstream>(path, std::ios::binary);
     }
+
+    /// Throws InputChanged when the path no longer names the file first opened, unchanged.
+    void check() const { requireSameFile(path, first, FileIdentity::ofPath(path)); }
   };
 
   namespace
@@ -275,13 +283,13 @@ namespace FASTag
   MgfReader::Blocks MgfReader::scanBlocks(const std::string& path, std::size_t chunk_bytes,
                                           std::uint64_t max_block)
   {
-    return scan_(Source{path, nullptr}, chunk_bytes, max_block);
+    return scan_(Source{path, nullptr, {}}, chunk_bytes, max_block);
   }
 
   MgfReader::Blocks MgfReader::scanBlocks(const std::string& path, const std::shared_ptr<const Gzip::Index>& gz,
                                           std::size_t chunk_bytes, std::uint64_t max_block)
   {
-    return scan_(Source{path, gz}, chunk_bytes, max_block);
+    return scan_(Source{path, gz, {}}, chunk_bytes, max_block);
   }
 
   MgfReader::Blocks MgfReader::scan_(const Source& src, std::size_t chunk_bytes, std::uint64_t max_block)
@@ -670,7 +678,8 @@ namespace FASTag
                        std::uint64_t max_block)
     : impl_(std::make_unique<Impl>())
   {
-    impl_->src = Source{path, std::move(gz)};
+    impl_->src = Source{path, std::move(gz), {}};
+    if (!impl_->src.gz) impl_->src.first = FileIdentity::ofPath(path);
     impl_->blocks = std::make_shared<const Blocks>(scan_(impl_->src, chunk_bytes, max_block));
     // The text before the first block, at most HEADER_SCAN bytes of it: a
     // file-level CHARGE= there is a Mascot default this reader does not apply.
@@ -698,6 +707,8 @@ namespace FASTag
     impl_->settings = settings;
     impl_->in = impl_->src.open();
     if (!*impl_->in) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
+    // The scan, the header and this stream: all from the file first opened?
+    impl_->src.check();
   }
 
   MgfReader::MgfReader(const MgfReader& other)
@@ -709,6 +720,8 @@ namespace FASTag
     impl_->header_charge = other.impl_->header_charge;
     impl_->in = impl_->src.open();
     if (!*impl_->in) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, impl_->src.path);
+    // The copy reads at the original's offsets: from the original's file only.
+    impl_->src.check();
   }
 
   MgfReader::~MgfReader() = default;

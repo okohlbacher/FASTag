@@ -118,11 +118,17 @@ namespace FASTag
 
       Reads the index, or rebuilds the offsets by scanning the file when it
       has no index or one that does not point at its spectra (see
-      indexRebuilt()). Never throws: check ok(), and fall back to
-      OnDiscMSExperiment when it is false (an unreadable file, or one with
-      no spectrumList).
+      indexRebuilt()). Check ok(), and fall back to OnDiscMSExperiment when
+      it is false (an unreadable file, or one with no spectrumList).
+
+      The file's identity is pinned at the first open (src/FileIdentity.h):
+      the index, a scan and the run header are read by the path, and every
+      copy opens the path again.
 
       @param[in] path Path of the mzML file.
+      @throw InputChanged (a FileNotReadable, src/FileIdentity.h) when
+        @p path names another file, or the file changed, by the end of the
+        open; nothing else.
     */
     explicit IndexedMzMLReader(const std::string& path);
     /**
@@ -160,6 +166,9 @@ namespace FASTag
       one thread.
 
       @param[in] other The reader to share the index with.
+      @throw InputChanged (a FileNotReadable) when the path no longer names
+        the file @p other opened, unchanged: the copy would read another file at the original's
+        offsets (a file renamed onto the input during the run).
     */
     IndexedMzMLReader(const IndexedMzMLReader& other);
     IndexedMzMLReader& operator=(const IndexedMzMLReader&) = delete;
