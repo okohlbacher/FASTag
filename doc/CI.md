@@ -1557,8 +1557,9 @@ conda-forge upload between the two solves failed the check (glog, 1.20.0). Now e
   `conda-explicit-<leg>` (30 days).
 - **The test job** of that leg waits for that artifact (`conda-explicit.sh fetch <leg>`: an upload of the build
   job's current attempt, never an earlier attempt's; at most `CONDA_LIST_WAIT` = 45 min while the build is queued
-  or running; at once an error when the build ended without one; API errors 5 times in a row are an error) and
-  installs exactly that list with setup-micromamba (`environment-file` = the list, `environment-name: fastag`):
+  or running; at once an error when the build ended without one; API errors 5 times in a row are an error; since
+  2026-12-19 the zip must match the artifact's sha256 digest, as in `fetch-artifact.sh`, and an artifact without
+  one is an error) and installs exactly that list with setup-micromamba (`environment-file` = the list, `environment-name: fastag`):
   no solve, and micromamba checks every package's md5. On GitHub-hosted runners the environment cache is keyed
   on the list itself.
 - **macOS**: `test-macos` `needs: build-macos`. Since 2026-12-07 the test job has its own runner on the Studio
