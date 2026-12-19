@@ -152,12 +152,17 @@ test('feedback: a pen stroke keeps the moves and the release that come before th
   const box = (await canvas.boundingBox())!
   // Image pixels per page pixel: the screenshot is fitted into the editor.
   const k = Number(/^Screenshot, (\d+) by/.exec((await canvas.getAttribute('aria-label'))!)![1]) / box.width
+  // Every point on a whole page pixel: on a canvas at a fractional page
+  // position, WebKit made the stroke one page pixel short (the real mouse
+  // and the dispatched events were rounded to whole pixels differently).
+  const x0 = Math.ceil(box.x)
+  const y0 = Math.ceil(box.y)
   await canvas.evaluate((el) =>
     el.addEventListener('pointerdown', (e) => ((window as unknown as { e2ePointerId: number }).e2ePointerId = (e as PointerEvent).pointerId), { once: true })
   )
-  await page.mouse.move(box.x + 20, box.y + 20)
+  await page.mouse.move(x0 + 20, y0 + 20)
   await page.mouse.down()
-  await page.mouse.move(box.x + 60, box.y + 40, { steps: 4 })
+  await page.mouse.move(x0 + 60, y0 + 40, { steps: 4 })
   await canvas.evaluate(
     (el, { xs, ys }) => {
       const pointerId = (window as unknown as { e2ePointerId: number }).e2ePointerId
@@ -167,7 +172,7 @@ test('feedback: a pen stroke keeps the moves and the release that come before th
       el.dispatchEvent(ev('pointermove', 1, 1))
       el.dispatchEvent(ev('pointerup', 1, 0))
     },
-    { xs: [box.x + 120, box.x + 180], ys: [box.y + 70, box.y + 100] }
+    { xs: [x0 + 120, x0 + 180], ys: [y0 + 70, y0 + 100] }
   )
   await page.mouse.up()
   const row = dialog.locator('[data-shape-row]')
