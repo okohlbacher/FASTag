@@ -116,6 +116,8 @@ test('wheel steps that come before React draws the first zoom as far as each dra
   // task come before any drawing in every browser; each is 0.8 of the range.
   // The plot's wheel listener is not passive: in a passive one (React's)
   // preventDefault logs a console error in Chromium, and the page scrolls.
+  // A step out of the whole spectrum, where the plot opens, cannot zoom: it
+  // is not cancelled, and the page scrolls as before.
   await openTags(page, 'spectrum')
   await firstRow(page).click()
   await page.getByRole('button', { name: 'Open in Spectrum' }).click()
@@ -126,11 +128,12 @@ test('wheel steps that come before React draws the first zoom as far as each dra
     return [Number(m[1]), Number(m[2])]
   }
   const [lo, hi] = await shown()
-  await page.locator('.sp-svg').evaluate((el) => {
+  const scrolls = await page.locator('.sp-svg').evaluate((el) => {
     const r = el.getBoundingClientRect()
     const at = { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }
-    for (let i = 0; i < 3; i++) el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100, ...at }))
+    return [100, -100, -100, -100].map((deltaY) => el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY, ...at })))
   })
+  expect(scrolls).toEqual([true, false, false, false])
   await expect
     .poll(async () => {
       const [a, b] = await shown()

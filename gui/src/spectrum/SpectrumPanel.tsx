@@ -930,7 +930,8 @@ export function StickPlot({
   // last step, is what the handlers read. React renders a wheel event's
   // update in a task of its own, so more wheel steps, or a press, can come
   // before range is drawn (as in MassGapChart, PR 408, and the mark-up
-  // editor, PR 411): each step starts from the one before.
+  // editor, PR 411): each step starts from the one before. Set it only with
+  // setRange, never setDrawn (stickZoom.test.tsx checks each way it is set).
   const [range, setDrawn] = useState<[number, number]>(full)
   const shownRef = useRef(range)
   const setRange = (r: [number, number]): void => {
@@ -977,14 +978,21 @@ export function StickPlot({
   const litPeaks = new Set([hq?.[hl!.step]?.peak, hq?.[hl!.step + 1]?.peak].filter((p): p is number => p != null))
   const unit = spectrum.toleranceUnit
 
-  const zoom = (factor: number, at?: number): void => {
+  // False when the range stays as it is: zooming out of the whole spectrum,
+  // or in at the narrowest span (m/z 0.5).
+  const zoom = (factor: number, at?: number): boolean => {
     const [lo, hi] = shownRef.current
     const c = at ?? (lo + hi) / 2
     const span = Math.min(full[1] - full[0], Math.max(0.5, (hi - lo) * factor))
     const f = (c - lo) / (hi - lo)
     let a = c - f * span
     a = Math.max(full[0], Math.min(full[1] - span, a))
+    // The same range up to rounding: at m/z with decimals, a step out of the
+    // whole spectrum lands a few ulp off it.
+    const eps = 1e-9 * (full[1] - full[0])
+    if (Math.abs(a - lo) <= eps && Math.abs(a + span - hi) <= eps) return false
     setRange([a, a + span])
+    return true
   }
   // By @p k of the range shown.
   const pan = (k: number): void => {
@@ -1000,15 +1008,16 @@ export function StickPlot({
     const u = ((clientX - r.left) / r.width) * W
     return lo + ((u - padL) / (W - padL - PAD.r)) * (hi - lo)
   }
-  // The wheel zooms and does not scroll the page. React listens to the wheel
-  // passively (preventDefault does nothing there, and Chromium logs an
-  // error), so the plot has a listener of its own. A sideways wheel or swipe
-  // (deltaY 0; Shift+wheel too) does not zoom and scrolls the page as before.
+  // The wheel zooms the plot instead of scrolling the page. React listens to
+  // the wheel passively (preventDefault does nothing there, and Chromium logs
+  // an error), so the plot has a listener of its own. Where the plot cannot
+  // zoom further (out of the whole spectrum, the default view, or in at the
+  // narrowest span) the wheel scrolls the page as before, and so does a
+  // sideways wheel or swipe (deltaY 0; Shift+wheel too), which does not zoom.
   const wheelRef = useRef<(e: globalThis.WheelEvent) => void>(() => undefined)
   wheelRef.current = (e) => {
     if (e.deltaY === 0) return
-    e.preventDefault()
-    zoom(e.deltaY > 0 ? 1.25 : 0.8, userX(e.clientX))
+    if (zoom(e.deltaY > 0 ? 1.25 : 0.8, userX(e.clientX))) e.preventDefault()
   }
   useEffect(() => {
     const svg = svgRef.current
