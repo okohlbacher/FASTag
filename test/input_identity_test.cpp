@@ -8,8 +8,8 @@
 //     new modification time each change it; a folder, a missing file and an empty path have none.
 //  2. IndexedMzMLReader and MgfReader: a copy made after another file was renamed onto the input (POSIX), or
 //     after the file was appended to (everywhere), throws InputChanged (a FileNotReadable: exit code 2)
-//     saying what changed; the original reads the spectra it read before; a copy of an unchanged file reads
-//     them too.
+//     saying what changed. A copy of the unchanged file reads a spectrum as the original did; after the rename
+//     the original still reads it (after the append only the copy's refusal is checked).
 //  3. Gzip cursors: a cursor of an index whose file was replaced by one of the same size, or only got a new
 //     modification time, fails to read ("changed after it was indexed"), where a size check alone let it
 //     decompress the file.

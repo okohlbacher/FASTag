@@ -1228,9 +1228,9 @@ if(FASTAG_BUILD_TESTS)
   # The spec-driven CLI cases (doc/TEST-SPEC.md 6.1, test/spec/matrix.yaml),
   # their fast tier and offline: every mode, output contract and refusal on
   # the in-repo fixtures in seconds. test-matrix.yml runs the full tier on
-  # every platform, nightly. spec_coverage_test: every spec ID traces to tests
-  # that exist, and doc/TEST-SPEC.md and the matrix name the same IDs. Skip
-  # (77) without python3.
+  # every platform, nightly. spec_coverage_test: every test the matrix names
+  # exists, every matrix item has a table row in doc/TEST-SPEC.md, and every
+  # ID the doc names is a matrix item. Skip (77) without python3.
   add_test(NAME spec_fast_test
            COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$@\"" _
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/spec/specrun.py --fastag $<TARGET_FILE:FASTag> --tier fast --offline --capability atomic
