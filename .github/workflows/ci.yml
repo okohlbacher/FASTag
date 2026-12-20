@@ -155,10 +155,10 @@ env:
   # from OpenMS/OpenMS by SHA; if that is refused, the checkout deepens
   # develop until the commit is there.
   # windows.yml carries the same two values and must move in lockstep.
-  OPENMS_REF: cabcbfec42b1d0c00a3f45edaea995f180acfbc9
+  OPENMS_REF: a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9
   # The OpenMS pull request that holds OPENMS_REF ("" once the pin is a
   # develop commit): the checkout's fallback fetches that ref.
-  OPENMS_PR: "11233"
+  OPENMS_PR: ""
   # The macOS floor, CHOSEN rather than inherited from whatever SDK the runner
   # image happens to ship. v1.4.2 went out with minos 14.0 on arm64 (macos-14)
   # and 15.0 on x64, while the libOpenMS.dylib bundled beside it asked for

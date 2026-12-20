@@ -37,3 +37,5 @@ sha256=5e44c5d2ae5246e57fbb5d9fe2dba3982b97dc83bfa98cc4ec884d135629b391
 # and ran at scope scoring against 1.25.0 since. 1.26.0's candidate and main's test job on 535651c9 (run
 # 50473542448) share it, so the step selects scope all again.
 openms_identity=8b308fc79bfe5e1126c03b91be6ceec8a9e3274ac661cc7371e15212e5e43798
+
+scope_drop=OpenMS develop repin changes the OpenMS identity. Compare scoring with 1.26.0 until a release ships the new pin.
