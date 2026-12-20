@@ -98,7 +98,18 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 fail=0
 ck() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1: got '$2' want '$3'"; fail=1; fi; }
 identical() { if cmp -s "$2" "$3"; then echo "  ok   $1"; else echo "  FAIL $1: $2 and $3 differ"; fail=1; fi; }
-run() { local name="$1"; shift; FASTAG_TIMING=1 "$BIN" "$@" >"$OUT/$name.log" 2>&1; }
+run() {
+  local name="$1" rc=0
+  shift
+  FASTAG_TIMING=1 "$BIN" "$@" >"$OUT/$name.log" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf '\nFASTag run %s exited %s. Arguments:' "$name" "$rc" >&2
+    printf ' %q' "$@" >&2
+    printf '\n' >&2
+    cat "$OUT/$name.log" >&2
+  fi
+  return "$rc"
+}
 passes() { grep -E '^FASTAG_MZPEAK ' "$OUT/$1.log" | sed 's/^FASTAG_MZPEAK //'; }
 probe_lines() { grep -c '^Tolerance by analyzer: mzPeak probe pass' "$OUT/$1.log"; }
 counts() { tr -d '\r' < "$OUT/$1.log" | grep -E '^[0-9]+ MS2 spectra, [0-9]+ tags'; }
