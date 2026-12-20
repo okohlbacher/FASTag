@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.26.1 (2026-12-20)
+
+### Fixed
+
+- **Windows mzPeak streaming.** Runs with more than 8 threads using `-subsample` or
+  `FASTAG_MZPEAK_PATH=stream` could undercount spectra or fail with exit code 13 on valid archives.
+  FASTag now allocates counters for every tagging thread, restoring complete run summaries and reports,
+  including `q_db` when using `-entrapment_fasta`. (#426)
+- **Exit code 13 diagnostics.** The error now says that the run discarded its outputs. (#426)
+- **Spectrum plot.** Fast wheel events zoom around the pointer using the latest visible range.
+  The page scrolls again when the plot reaches its zoom limit. (#421)
+- **Gzip mzML retry.** When FASTag retries a read after an index or spectrum-count mismatch, stdout
+  reports a single “FASTag took” line for the successful pass. Startup messages can appear twice. (#423)
+- **MGF export.** mzML output from MGF and MGF.gz preserves the order in which TITLE and SCANS
+  (`Scan_ID`) first appear in the input, regardless of thread count. (#425)
+
 ## 1.26.0 (2026-12-19)
 
 ### Changed
