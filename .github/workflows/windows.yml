@@ -1224,6 +1224,18 @@ jobs:
           cmp -s "$BW/ml.tsv" "$BW/mp.tsv" || { echo "::error::tags from the bundle-written archive differ from the mzML tags"; diff "$BW/ml.tsv" "$BW/mp.tsv" | head; exit 1; }
           [ "$(grep -c . "$BW/mp.tsv")" -gt 1 ] || { echo "::error::the bundle round trip produced no tags"; exit 1; }
           echo "bundle round trip: $(grep -o 'Wrote [0-9]* spectra' "$BW/write.log"), tags byte-identical"
+          # ...and reads mzPeak by index above 8 threads, as in ci.yml: a
+          # build whose OpenMS lacks OnDiscMzPeakExperiment streams instead,
+          # with the same tags and no message; only FASTAG_TIMING's path line
+          # tells them apart. The match is not end-anchored (nor is ci.yml's),
+          # so the log's CRLF line ends do not matter.
+          FASTAG_TIMING=1 PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
+            -in "$WS/ci-data/small.mzpeak" -out "$BW/random.tsv" -threads 16 \
+            -fragment_tolerance 20 -fragment_tolerance_unit ppm > "$BW/random.log" 2>&1 \
+            || { cat "$BW/random.log"; echo "::error::the shipped bundle failed on small.mzpeak at -threads 16"; exit 1; }
+          grep -q '^FASTAG_MZPEAK_PATH random' "$BW/random.log" \
+            || { cat "$BW/random.log"; echo "::error::the shipped bundle streams mzPeak at -threads 16 instead of reading it by index (no 'FASTAG_MZPEAK_PATH random' line): was it built against an OpenMS without OnDiscMzPeakExperiment?"; exit 1; }
+          echo "mzPeak at -threads 16 through the bundle: $(grep '^FASTAG_MZPEAK_PATH ' "$BW/random.log" | tr -d '\r')"
           # ...and finds its shipped digest data: -digest_out without
           # -digest_models must report the shipped background.
           PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
@@ -1286,7 +1298,7 @@ jobs:
             || { cat "$BW/bruker.log"; echo "::error::the shipped bundle cannot read a Bruker .d"; exit 1; }
           grep -E "Bruker timsTOF input: [1-9][0-9]* MS2 spectra" "$BW/bruker.log" \
             || { cat "$BW/bruker.log"; echo "::error::the shipped bundle read no spectra from the .d"; exit 1; }
-          echo "Portability check passed: runs standalone, no build-environment leakage, reads and writes mzPeak, mimalloc redirected, reads .raw and .d."
+          echo "Portability check passed: runs standalone, no build-environment leakage, reads and writes mzPeak, reads it by index at 16 threads, mimalloc redirected, reads .raw and .d."
 
       # Every mzPeak archive this job wrote, through mzPeakValidator in full
       # mode. ctest's mzpeak_validate already covered the round-trip archives
