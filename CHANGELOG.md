@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.27.0 (2026-12-20)
+
+### Changed
+
+- **mzPeak export includes spectrum type.** FASTag now builds against OpenMS
+  develop at `a37ab80b6c`. The mzPeak writer adds a nullable `spectrum_type`
+  column to `spectra_metadata.parquet` and records its mapping, the updated
+  member checksum, and the OpenMS version in `mzpeak_index.json`. In six
+  comparisons on each of macOS arm64 and Linux arm64, tag tables, peak data,
+  precursors, scans, and selected ions were byte-identical to 1.26.1. (#429)
+- **Delta annotations can change with the OpenMS pin.** On the PXD014764 node
+  gate sample, two `-delta_out` rows gained modification annotations or updated
+  their classification. Tag and reconstruction tables were byte-identical.
+
 ## 1.26.1 (2026-12-20)
 
 ### Fixed
