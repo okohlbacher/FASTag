@@ -266,8 +266,8 @@ systems.
 **Windows builds are not code-signed**, so SmartScreen will warn on first run.
 
 **Building from source** needs OpenMS 3.7 (develop), a C++23 compiler with OpenMP and
-CMake ≥ 3.28. Releases are built against OpenMS develop plus its mzPeak reading changes
-([OpenMS/OpenMS#11233](https://github.com/OpenMS/OpenMS/pull/11233), commit `cabcbfec42`, not yet merged),
+CMake ≥ 3.28. FASTag builds against OpenMS develop at
+[`a37ab80b6c`](https://github.com/OpenMS/OpenMS/commit/a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9),
 compiled from source with the libraries listed in
 [`.github/env/openms.yml`](.github/env/openms.yml). [BUILDING.md](BUILDING.md) gives the
 steps: environment, OpenMS, FASTag, tests and the desktop app.

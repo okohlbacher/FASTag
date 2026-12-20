@@ -17,7 +17,7 @@ at the end.
 | Ninja | any recent; CI uses Ninja on every platform |
 | C++ compiler | C++23 with OpenMP: GCC 13 or 14, conda-forge clang 19 with `llvm-openmp` on macOS (Apple's clang has no OpenMP), MSVC 2022 on Windows |
 | Libraries | exactly those in [`.github/env/openms.yml`](.github/env/openms.yml) (Arrow/Parquet 24, Boost 1.92, libxml2, Eigen, ...) |
-| OpenMS | [`cabcbfec42`](https://github.com/OpenMS/OpenMS/pull/11233/commits/cabcbfec42b1d0c00a3f45edaea995f180acfbc9), OpenMS/OpenMS#11233's head on 2026-12-14 (not yet merged): develop `867bb4a556` plus its mzPeak reading changes |
+| OpenMS | [`a37ab80b6c`](https://github.com/OpenMS/OpenMS/commit/a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9), OpenMS develop |
 | Disk / time | OpenMS: about 1 h on 4 cores, a few GB; FASTag: about 1 min on 32 cores |
 
 ## 1. Conda environment
@@ -48,13 +48,12 @@ build from a Visual Studio 2022 developer prompt (see `windows.yml`).
 ```bash
 git init openms-src && cd openms-src
 git remote add origin https://github.com/OpenMS/OpenMS.git
-git fetch --depth 1 origin cabcbfec42b1d0c00a3f45edaea995f180acfbc9
+git fetch --depth 1 origin a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9
 git checkout FETCH_HEAD
 cd ..
 ```
 
-The commit is OpenMS/OpenMS#11233's head on 2026-12-14, not yet on develop. Should the fetch by SHA be refused, fetch
-the pull request (`git fetch origin pull/11233/head`) and check out `cabcbfec42`.
+The pin is on OpenMS develop. If the server refuses a shallow fetch by SHA, fetch develop and check out the pinned commit.
 
 ```bash
 cmake -S openms-src -B openms-build -G Ninja \
