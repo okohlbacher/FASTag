@@ -55,7 +55,12 @@
 # outside the mask exits 3 streamed and 0 by index. Checked on a copy of the Orbitrap archive with one Parquet row
 # group per spectrum and its last spectrum's m/z damaged (with pyarrow): -subsample 10 at -threads 16 exits 3 with
 # the stream's wording without FASTAG_MZPEAK_PATH, 0 by index. FASTAG_MZPEAK_PATH=stream at -threads 16 (the
-# stream's read-ahead, no longer the default there) gives the tags of -threads 4.
+# stream's read-ahead, no longer the default there) gives the tags of -threads 4, and so does -subsample 50% at
+# -threads 16 those of -threads 4; both also the same "<n> MS2 spectra, <m> tags" line, and the stream at -threads 16
+# the QC and digest reports of -threads 4. The line and the reports sum what each tagging thread counted. With
+# MSVC's OpenMP, where omp_set_num_threads() sets the count for the whole process, the stream's reader thread (which
+# sets its decoding threads) left counters for 4 of the 16 threads (1.26.0 and before): the line and the reports
+# missed the other threads' spectra, and a run whose MS2 none of the 4 tagged exited 13 (windows-x64, 2026-12-19).
 #
 # The parameter order: -out_spectra .mzML writes a spectrum's parameters in the order in which the process first met
 # their names, so with -out_spectra .mzML every spectrum's metadata is read once in file order, on one thread, before
@@ -67,8 +72,10 @@
 # convert, and every later MS2 "...Later:" ahead of "...Early:"). Without the read in file order (1.25.0) the stream
 # met an MS2's names first on the first copy, and on the second both paths wrote "Later:" first in every run of these
 # checks. By index at 16 threads and streamed at 4 and 16 threads, the export must write them in file order: Ion
-# Injection Time first, and "Early:" before "Later:". Skipped without python3 or pyarrow; any other failure to make
-# the copies fails the test.
+# Injection Time first, and "Early:" before "Later:". Every such run starts in an empty directory (a failed run keeps
+# the files an earlier one left, so its order would be read from them), counts every MS2 of its archive (99 and 39),
+# and prints its output to stderr when it fails. Skipped without python3 or pyarrow; any other failure to make the
+# copies fails the test.
 #
 # Both pyarrow helpers end with os._exit(0) once the archive is closed and "written" is out: the interpreter's
 # teardown after pyarrow once aborted ("terminate called without an active exception", linux-arm64, 2026-12-16), and
@@ -94,6 +101,7 @@ identical() { if cmp -s "$2" "$3"; then echo "  ok   $1"; else echo "  FAIL $1: 
 run() { local name="$1"; shift; FASTAG_TIMING=1 "$BIN" "$@" >"$OUT/$name.log" 2>&1; }
 passes() { grep -E '^FASTAG_MZPEAK ' "$OUT/$1.log" | sed 's/^FASTAG_MZPEAK //'; }
 probe_lines() { grep -c '^Tolerance by analyzer: mzPeak probe pass' "$OUT/$1.log"; }
+counts() { tr -d '\r' < "$OUT/$1.log" | grep -E '^[0-9]+ MS2 spectra, [0-9]+ tags'; }
 ALL=(-tag_length 2 -fragment_tolerance 1 -fragment_tolerance_unit Da -max_evalue 0 -uniform_tolerance -threads 4)
 
 # The archives.
@@ -167,11 +175,15 @@ run d_probe -in "$OUT/orbi.mzpeak" -out "$OUT/d_probe.tsv" -threads 4 -uniform_t
 ck "without FASTAG_MZPEAK_PATH, -threads 4: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/d_probe.log")" \
    "FASTAG_MZPEAK_PATH stream"
 # The stream above 8 threads (its read-ahead on), which the default no longer takes there: the same tags.
-FASTAG_MZPEAK_PATH=stream run s16 -in "$OUT/orbi.mzpeak" -out "$OUT/s16.tsv" -threads 16
+FASTAG_MZPEAK_PATH=stream run s16 -in "$OUT/orbi.mzpeak" -out "$OUT/s16.tsv" -qc_out "$OUT/s16.qc.tsv" \
+  -digest_out "$OUT/s16.dg.tsv" -threads 16
 ck "FASTAG_MZPEAK_PATH=stream, -threads 16: exits 0" "$?" "0"
 ck "FASTAG_MZPEAK_PATH=stream, -threads 16: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/s16.log")" \
    "FASTAG_MZPEAK_PATH stream"
 identical "FASTAG_MZPEAK_PATH=stream, -threads 16: tags == -threads 4" "$OUT/o.tsv" "$OUT/s16.tsv"
+ck "FASTAG_MZPEAK_PATH=stream, -threads 16: the MS2 and tag counts == -threads 4" "$(counts s16)" "$(counts o)"
+identical "FASTAG_MZPEAK_PATH=stream, -threads 16: QC report == -threads 4" "$OUT/o.qc.tsv" "$OUT/s16.qc.tsv"
+identical "FASTAG_MZPEAK_PATH=stream, -threads 16: digest report == -threads 4" "$OUT/o.dg.tsv" "$OUT/s16.dg.tsv"
 # -subsample streams at any thread count (1.23.2): the default at -threads 16 reads as the stream does.
 FASTAG_MZPEAK_PATH=stream run sub4 -in "$OUT/orbi.mzpeak" -out "$OUT/sub4.tsv" -threads 4 -subsample 50%
 ck "-subsample 50%, stream, -threads 4: exits 0" "$?" "0"
@@ -180,6 +192,8 @@ ck "without FASTAG_MZPEAK_PATH, -subsample 50%, -threads 16: exits 0" "$?" "0"
 ck "without FASTAG_MZPEAK_PATH, -subsample 50%, -threads 16: the stream" "$(grep '^FASTAG_MZPEAK_PATH ' "$OUT/dsub16.log")" \
    "FASTAG_MZPEAK_PATH stream"
 identical "without FASTAG_MZPEAK_PATH, -subsample 50%, -threads 16: tags == the stream's" "$OUT/sub4.tsv" "$OUT/dsub16.tsv"
+ck "without FASTAG_MZPEAK_PATH, -subsample 50%, -threads 16: the MS2 and tag counts == -threads 4" \
+   "$(counts dsub16)" "$(counts sub4)"
 
 # Read by index: the same runs, one open and one peak pass each, the same outputs and lines.
 FASTAG_MZPEAK_PATH=random run r_probe -in "$OUT/orbi.mzpeak" -out "$OUT/r_probe.tsv" -threads 4 -uniform_tolerance \
@@ -306,19 +320,34 @@ PYEOF
   elif [ "$made" != written ]; then
     echo "  FAIL parameter-order archives not made ($PYO):"; printf '%s\n' "$made" | tail -5 | sed 's/^/    /'; fail=1
   else
-    # The first exported spectrum's trailer parameters, in the order written.
-    trailer() { tr -d '\r' < "$1" | awk '/<spectrum /{n++} n==1' | grep -o 'userParam name="\[Thermo Trailer Extra\][^"]*"' \
+    # The first exported spectrum's trailer parameters, in the order written ('' without an export).
+    trailer() { [ -f "$1" ] || return 0
+                tr -d '\r' < "$1" | awk '/<spectrum /{n++} n==1' | grep -o 'userParam name="\[Thermo Trailer Extra\][^"]*"' \
                   | sed 's/.*\]//; s/"$//' | tr '\n' '|'; }
     # The same of the first exported spectrum with Later:, Early: and Later: only.
-    later() { tr -d '\r' < "$1" | awk '/<spectrum /{ if (b ~ /Later:/) exit; b = "" }
+    later() { [ -f "$1" ] || return 0
+      tr -d '\r' < "$1" | awk '/<spectrum /{ if (b ~ /Later:/) exit; b = "" }
       /userParam name="\[Thermo Trailer Extra\](Early|Later):"/ { match($0, /\](Early|Later):/); b = b substr($0, RSTART + 1, RLENGTH - 1) "|" }
       END { if (b ~ /Later:/) print b }'; }
-    order() {  # order <archive> <path> <threads> <run name> [FASTag args...]: runs it and prints its exit code
-      local arc="$1" p="$2" t="$3" d="$OUT/$4"; shift 4
-      mkdir -p "$d"
+    # order <archive> <path> <threads> <run name> [FASTag args...]: runs it and prints its exit code. Each run starts in
+    # an empty directory: a failed run keeps the files an earlier run left at its paths (1.16.6), so its order would
+    # be read from an earlier run's export. A run that fails prints its output to stderr (in ctest's log) and keeps it
+    # as <run name>.failed-<k>.log.
+    order() {
+      local arc="$1" p="$2" t="$3" d="$OUT/$4" rc k; shift 4
+      rm -rf "$d"; mkdir -p "$d"
       ( cd "$d" && FASTAG_TIMING=1 FASTAG_MZPEAK_PATH=$p "$BIN" -in "$arc" -out t.tsv -out_spectra s.mzML -threads "$t" \
-          "$@" > log 2>&1 ); echo $?
+          "$@" > log 2>&1 )
+      rc=$?
+      if [ "$rc" != 0 ]; then
+        k=1; while [ -e "$d.failed-$k.log" ]; do k=$((k + 1)); done
+        cp "$d/log" "$d.failed-$k.log"
+        { echo "    FASTAG_MZPEAK_PATH=$p FASTag -in $arc -out t.tsv -out_spectra s.mzML -threads $t $*: exit $rc ($d.failed-$k.log):"
+          tr -d '\r' < "$d/log" | sed 's/^/      /'; } >&2
+      fi
+      echo "$rc"
     }
+    ms2() { [ -f "$1" ] || return 0; tr -d '\r' < "$1" | sed -n 's/^\([0-9]*\) MS2 spectra, .*/\1/p'; }
     for a in "" "-acquisition_check off" "-acquisition_check off -uniform_tolerance"; do
       for pt in "random 16" "stream 4" "stream 16"; do
         set -- $pt
@@ -327,6 +356,7 @@ PYEOF
           ck "parameter order, $1 -threads $2 [${a:-defaults}] run $rep: exits 0" "$(order "$OUT/params.mzpeak" $1 $2 po $a)" "0"
           ck "parameter order, $1 -threads $2 [${a:-defaults}] run $rep: file order" "$(trailer "$OUT/po/s.mzML")" \
              "Ion Injection Time (ms):|Charge State:|Monoisotopic M/Z:|"
+          ck "parameter order, $1 -threads $2 [${a:-defaults}] run $rep: MS2 counted" "$(ms2 "$OUT/po/log")" "99"
         done
       done
     done
@@ -339,6 +369,7 @@ PYEOF
              "$(order "$OUT/late.mzpeak" $1 $2 pl $a)" "0"
           ck "names met after 64 spectra, $1 -threads $2 [${a:-defaults}] run $rep: file order" "$(later "$OUT/pl/s.mzML")" \
              "Early:|Later:|"
+          ck "names met after 64 spectra, $1 -threads $2 [${a:-defaults}] run $rep: MS2 counted" "$(ms2 "$OUT/pl/log")" "39"
         done
       done
     done

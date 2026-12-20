@@ -4761,7 +4761,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     size_t ms1_lo = 1, ms1_hi = 0;
     bool ms1_has = false;
   };
-  std::vector<PerThread> per_thread(static_cast<size_t>(std::max(1, omp_get_max_threads())));
+  // One per thread of the tagging loop's team (num_threads(read_threads)), not omp_get_max_threads(): with MSVC's
+  // OpenMP (2.0) omp_set_num_threads() sets the count for the whole process, and the mzPeak stream's reader thread
+  // sets its decoding threads (MzPeakStream::run_()), so here it could be 4 at -threads 16. The loop's threads above
+  // it then counted into entries past the end, and the run's counts missed theirs: "0 MS2 spectra", exit 13, on a
+  // valid archive (windows-x64, 2026-12-19).
+  std::vector<PerThread> per_thread(static_cast<size_t>(read_threads));
   for (PerThread& q : per_thread) q.digest = FASTag::Digest::TerminusCounter(digest_settings.window);
   // 1.12 D #3g: -alkylation_out's Cys forms and settings; placements are
   // read for every tag only when another reader needs them all.
@@ -8286,15 +8291,16 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // 1.16: a run with spectra but nothing to tag must not pass for a run
   // without tags. Spectra that are MS2, or carry a precursor, yet none could
   // be tagged mean the MS/MS was not read (SCIEX MS Data Converter mzML read
-  // as all MS1 before 1.16): refused after the outputs are written. With no
-  // sign of MS/MS at all the run is MS1-only and FASTag only warns.
+  // as all MS1 before 1.16): refused after the run, exit 13, so (1.16.6)
+  // main() keeps none of the outputs. With no sign of MS/MS at all the run is
+  // MS1-only and FASTag only warns.
   const bool no_ms2_read = n_total > 0 && n_ms2 == 0 && n_untaggable_msn > 0;
   if (no_ms2_read)
     OPENMS_LOG_ERROR << "None of the " << n_total << " spectra of '" << in
                      << "' is an MS2 spectrum with peaks and a precursor, although " << n_untaggable_msn
                      << " of them are MS2 or carry a precursor: FASTag did not read the run's MS/MS spectra "
-                        "(for example, MS levels it cannot find in the mzML). The outputs are written but "
-                        "hold no tags. Rewriting the file with OpenMS FileConverter may help; please report it."
+                        "(for example, MS levels it cannot find in the mzML), and the run keeps none of its "
+                        "outputs. Rewriting the file with OpenMS FileConverter may help; please report it."
                      << std::endl;
   else if (n_total > 0 && n_ms2 == 0)
     OPENMS_LOG_WARN << "Warning: none of the " << n_total << " spectra of '" << in
