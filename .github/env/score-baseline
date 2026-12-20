@@ -26,16 +26,8 @@
 # Moving it: a deliberate output change moves version past the change (as the
 # node gate's pinned release, tools/gate_job.sh), with asset, sha256 and
 # openms_identity of the new release.
-version=1.26.0
-asset=FASTag-1.26.0-linux-x64.tar.gz
-sha256=5e44c5d2ae5246e57fbb5d9fe2dba3982b97dc83bfa98cc4ec884d135629b391
-# release candidate run 50469464248 (release/1.26.0, a00a7e7a), artifact openms-identity-linux-x64-build (OpenMS
-# cabcbfec42, from OpenMS/OpenMS#11233, its head on 2026-12-14); the sha256 is that run's manifest's and the GitHub
-# asset digest. 1.26.0 carries #413 (-out_spectra .mzML from mzPeak in the archive's parameter order). The OpenMS
-# tree is 1.25.0's, but conda-forge's packages moved (gcc 14.4.0 build 7 to 8 among them): main's linux-x64 test job
-# has had this identity since 2026-12-19 (run 50458713295, 9915ee73; b8a3525b... until run 50362892394, 463db0c6)
-# and ran at scope scoring against 1.25.0 since. 1.26.0's candidate and main's test job on 535651c9 (run
-# 50473542448) share it, so the step selects scope all again.
-openms_identity=8b308fc79bfe5e1126c03b91be6ceec8a9e3274ac661cc7371e15212e5e43798
-
-scope_drop=OpenMS develop repin changes the OpenMS identity. Compare scoring with 1.26.0 until a release ships the new pin.
+version=1.27.0
+asset=FASTag-1.27.0-linux-x64.tar.gz
+sha256=56630f0e45b592e555c5d277723f4bb3a564546ac8d66944efaa1ca1b498afaa
+# Release candidate run 50650180899, OpenMS develop a37ab80b6c.
+openms_identity=d73e45dfcc12008c870035e42a57515ddf4b72829c0cef48929344b606eb0916

@@ -6,12 +6,12 @@
 #   gate_job.sh <candidate FASTag (wrapper or binary)> <outdir>
 #
 # Runs, and requires, all of:
-#   1. gate.sh against GATE_REFS (default refs-1.26.0: the digests of the
-#      pinned 1.26.0 release bundle, written on node data with gate.sh --refs;
+#   1. gate.sh against GATE_REFS (default refs-1.27.0: the digests of the
+#      pinned 1.27.0 release bundle, written on node data with gate.sh --refs;
 #      gate.sh gives a 1.21 binary the 1.21 spelling of its cases; refs-1.10.0
 #      failed 5 of 9 cases on 1.16.6 by design, #178): "GATE PASS";
-#   2. tools/baseline_identity_gate.sh against the pinned release, 1.26.0
-#      (the linux-x64 release bundle, and a buildtaxdb built from the v1.26.0
+#   2. tools/baseline_identity_gate.sh against the pinned release, 1.27.0
+#      (the linux-x64 release bundle, and a buildtaxdb built from the v1.27.0
 #      tree; #178), including buildtaxdb: "BASELINE IDENTITY PASS". The pin
 #      moves to the newest release when a release changes outputs or option
 #      descriptions by design (1.16.6 until 1.17.0 changed the -qc_out
@@ -27,11 +27,12 @@
 #      parameters of -out_spectra .mzML from mzPeak in the archive's order at
 #      every thread count (#413; no gate case writes .mzML from mzPeak, so
 #      refs-1.26.0 equal refs-1.25.0 but for the version info line), and CI's
-#      OpenMS identity moved with conda-forge's packages. Build a candidate against
-#      /ceph/ibmi/abi/oliver/opt/openms-pr11233-cabcbfec-vendor, the OpenMS of
-#      1.23.1 to 1.26.0: on another OpenMS the mzPeak case differs. An older baseline (1.11.0 is still on /ceph)
-#      runs through tools/baseline_compat.sh, which restores the defaults
-#      that changed since; its interface case is not compared;
+#      OpenMS identity moved with conda-forge's packages. FASTag 1.27.0
+#      adds spectrum_type to mzPeak and updates some delta annotations after
+#      the OpenMS develop repin. Build candidates against
+#      /ceph/ibmi/abi/oliver/opt/openms-develop-a37ab80b6c-vendor.
+#      An older baseline runs through tools/baseline_compat.sh, which
+#      restores legacy defaults; its interface case is not compared.
 #   3. with GATE_JOB_BUILD=<build dir>: ctest of every test that compares
 #      with FASTAG_BASELINE_BIN (baseline_identity_test, recon_ids_test,
 #      shortlist_cli_test, the charge_cli_test parts, species_call_cli_test,
@@ -45,7 +46,7 @@
 # (#324); the rule is bc_digest_appended of tools/baseline_compat.sh, which this
 # script hands to gate.sh as GATE_COMPAT (gate.sh's own default is the copy in
 # $GATE). Every other gate.sh line is compared byte for byte; GATE_APPENDED=0
-# switches the rule off. Against refs-1.26.0 (1.22.0 and later write those
+# switches the rule off. Against refs-1.27.0 (1.22.0 and later write those
 # columns) it accepts nothing; it acts only for refs of a release before 1.21.6.
 #
 # Environment: GATE (default /ceph/ibmi/abi/oliver/fastag-gate), GATE_REFS, GATE_COMPAT, GATE_APPENDED,
@@ -58,10 +59,10 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 CAND=${1:?candidate FASTag}
 OUT=${2:?outdir}
 GATE=${GATE:-/ceph/ibmi/abi/oliver/fastag-gate}
-export GATE_REFS=${GATE_REFS:-$GATE/refs-1.26.0}
+export GATE_REFS=${GATE_REFS:-$GATE/refs-1.27.0}
 export GATE_COMPAT=${GATE_COMPAT:-$HERE/baseline_compat.sh}
-export FASTAG_BASELINE_BIN=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.26.0/FASTag/FASTag}
-export FASTAG_BASELINE_BUILDTAXDB=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.26.0-tools/buildtaxdb}
+export FASTAG_BASELINE_BIN=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.27.0/FASTag/FASTag}
+export FASTAG_BASELINE_BUILDTAXDB=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.27.0-tools/buildtaxdb}
 export FASTAG_DIGEST_DIR=${FASTAG_DIGEST_DIR:-$HERE/../data/digest}
 mkdir -p "$OUT" || exit 2
 OUT=$(CDPATH= cd -- "$OUT" && pwd)
