@@ -224,6 +224,15 @@ namespace FASTag
       return marker_at(a) < marker_at(b) || (marker_at(a) == marker_at(b) && is_end(a) && !is_end(b));
     }
 
+    /// Whether @p block may have a line with @p key ("TITLE=", say): the key at a line start or after a blank. More
+    /// than parseBlock() takes (a blank inside a line), never less.
+    bool may_hold_key(std::string_view block, std::string_view key)
+    {
+      for (std::size_t p = block.find(key); p != std::string_view::npos; p = block.find(key, p + 1))
+        if (p == 0 || block[p - 1] == '\n' || is_trim(block[p - 1])) return true;
+      return false;
+    }
+
     /// A trimmed line outside the blocks that looks like spectrum content:
     /// a peak line or a per-spectrum key (not CHARGE=, which a Mascot header
     /// may set for the file).
@@ -753,6 +762,40 @@ namespace FASTag
     parseBlock(buf, i, b.begin[i], impl_->src.path, spec, impl_->counts);
     if (buf.capacity() > KEEP_BUFFER) std::string().swap(buf);
     return spec;
+  }
+
+  Size MgfReader::meetNamesInFileOrder()
+  {
+    const Blocks& b = *impl_->blocks;
+    const Size n = b.begin.size();
+    std::istream& in = *impl_->in;
+    std::string& bytes = impl_->buffer;
+    // Straight through the file from the first block, one seek: a seek and a read per block took 3 s on a
+    // 355 MB MGF without either name (2026-12-19). getSpectrum() leaves the stream at the end of its block.
+    in.clear();
+    if (n > 0) in.seekg(static_cast<std::streamoff>(b.begin[0]));
+    for (Size i = 0; i < n; ++i)
+    {
+      if (i > 0) in.ignore(static_cast<std::streamsize>(b.begin[i] - b.end[i - 1]));
+      bytes.resize(static_cast<std::size_t>(b.end[i] - b.begin[i]));
+      in.read(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+      if (!in) return i + 1;
+      // parseBlock() sets them from a line that starts, past blanks, with "TITLE=" or "SCANS=". A block in which
+      // neither key follows a line start or a blank is not parsed (RAWSCANS= in every block of a Bruker DataAnalysis
+      // MGF is not SCANS=)
+      if (!may_hold_key(bytes, "TITLE=") && !may_hold_key(bytes, "SCANS=")) continue;
+      try
+      {
+        const MSSpectrum s = getSpectrum(i);
+        if (s.metaValueExists("TITLE") || s.metaValueExists("Scan_ID")) return i + 1;
+      }
+      catch (const Exception::BaseException&)
+      {
+        return i + 1;
+      }
+    }
+    if (bytes.capacity() > KEEP_BUFFER) std::string().swap(bytes);
+    return n;
   }
 
   const ExperimentalSettings& MgfReader::settings() const { return *impl_->settings; }

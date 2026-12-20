@@ -23,6 +23,8 @@
 #      SHA-1; a header CHARGE= is warned about only when a block lacks one
 #   k. -columns proforma declares fixed residue modifications only: a terminal fixed
 #      modification is in the flanking masses, not in the prefix
+#   l. -out_spectra .mzML lists TITLE and SCANS in the order of the first block
+#      that carries either, at 1 and 8 threads
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
@@ -322,5 +324,26 @@ col=$(head -1 "$k/tags.tsv" | tr '\t' '\n' | grep -nx proforma | cut -d: -f1)
 [ "$(wc -l < "$k/tags.tsv")" -gt 1 ] || fail "-columns proforma: no rows; the check would prove nothing"
 awk -F'\t' -v c="$col" 'NR > 1 && (index($c, "<[Carbamidomethyl]@C>") != 1 || index($c, "<[TMT6plex]")) {print; exit 1}' "$k/tags.tsv" \
   || fail "-columns proforma: prefix is not <[Carbamidomethyl]@C> alone (a terminal fixed mod leaked in)"
+
+# ---- l. -out_spectra .mzML: TITLE and SCANS (Scan_ID) in the file's order at any
+# thread count. Block 10 carries SCANS alone; from block 48 on, the blocks carry
+# TITLE, then SCANS, except those the tolerance probe reads (8 clusters of 8 at
+# 17 c, FASTag.cpp draw_run_samples); the acquisition probe is off. Without the
+# walk in file order (MgfReader::meetNamesInFileOrder) the parallel reads met
+# TITLE first in 7 of 10 runs at 8 threads (2026-12-19).
+l="$TMP/l"; mkdir -p "$l"
+awk '/^BEGIN IONS/ {i = k++; probe = i % 17 < 8 && i < 136}
+     /^TITLE=/ {if (i >= 48 && !probe) print; next}
+     /^SCANS=/ {if (i == 10 || (i >= 48 && !probe)) print; next}
+     {print}' "$MGF" > "$l/order.mgf"
+ORDER_ARGS=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da
+            -uniform_tolerance -acquisition_check off)
+for t in 1 8 8 8 8 8; do
+  run "$l/log" -in "$l/order.mgf" -out "$l/tags.tsv" -out_spectra "$l/o.mzML" -threads "$t" "${ORDER_ARGS[@]}"
+  got=$(awk '/<spectrum / {s = ""}
+             /<userParam name="(TITLE|Scan_ID)"/ {match($0, /name="[^"]*"/); s = s substr($0, RSTART + 6, RLENGTH - 7) " "}
+             /<\/spectrum>/ {if (s ~ /TITLE/ && s ~ /Scan_ID/) print s}' "$l/o.mzML" | sort -u)
+  [ "$got" = "Scan_ID TITLE " ] || fail "-out_spectra at -threads $t lists '$got'; the file's order is 'Scan_ID TITLE '"
+done
 
 echo "mgf_cli_test: all checks passed"

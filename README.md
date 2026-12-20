@@ -621,7 +621,9 @@ offset of the first, so no spectrum is dropped silently.
 Each block becomes one MS2 spectrum, the way OpenMS's `MascotGenericFile`
 reads it, and its spectrum ID is **`index=<k>`**, the block's 0-based position
 (PSI-MS `MS:1000774`, multiple peak list nativeID format). The TITLE is kept as
-metadata (written to `-out_spectra`) but never used as the ID.
+metadata (written to `-out_spectra`) but never used as the ID. In `-out_spectra`
+`.mzML`, TITLE and SCANS come in the order of the first block that carries
+either, at every thread count.
 
 | MGF | read as |
 |---|---|

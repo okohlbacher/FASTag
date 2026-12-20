@@ -243,6 +243,25 @@ namespace FASTag
     OpenMS::MSSpectrum getSpectrum(OpenMS::Size i);
 
     /**
+      @brief Meets the parameter names of the blocks in file order: reads the blocks from the first, on the calling
+      thread, until one carries a TITLE or a SCANS line.
+
+      OpenMS numbers a meta value's name when the process first meets it, and the mzML writer lists a spectrum's
+      parameters in that order (-out_spectra .mzML). This reader keeps two keys as meta values, TITLE and SCANS
+      (Scan_ID), in the order a block lists them. Reads on several threads can meet a block that lists them in another
+      order, or only one of them, before the first block that carries them. Called before any other read, this fixes
+      the order to the file's: the first block that carries either name gives the names it carries in its order, and
+      the other comes later in the file. Usually that is the first block.
+
+      The blocks are read straight through; a block in which neither "TITLE=" nor "SCANS=" follows a line start or a
+      blank is not parsed. A block that cannot be read or parsed ends the walk: the read that needs it reports the
+      error, as before.
+
+      @return the number of blocks read
+    */
+    OpenMS::Size meetNamesInFileOrder();
+
+    /**
       @brief The run-level settings an MGF supports.
 
       One SourceFile naming the input, OpenMS's MGF file type (written to

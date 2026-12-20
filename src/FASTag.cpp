@@ -3195,6 +3195,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
                          "BEGIN IONS were ignored (only the first "
                       << FASTag::MgfReader::HEADER_SCAN << " were looked at for a CHARGE= default)."
                       << std::endl;
+    // -out_spectra .mzML: TITLE and SCANS (Scan_ID) in the order of the first block that carries either, as for
+    // mzPeak (mzpeak_names_in_order, above). The serial reads before the loop (the acquisition probe's first MS2,
+    // the tolerance probe's clusters) meet them first when they reach such a block, at any thread count, but not
+    // always the first one; past their reach the parallel reads met them, in either order from run to run (a
+    // crafted MGF, 2026-12-19). Usually this reads one block.
+    if (!out_spectra.empty() && !mzpeak_out) mgf->meetNamesInFileOrder();
   }
   // A random-access vendor reader (Thermo .raw): its scan headers are
   // indexed here, before any output is opened, so an unreadable file or a
