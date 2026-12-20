@@ -2,8 +2,9 @@
 
 What a CI runner cannot show about the released Windows installer. CI
 (`windows-installer-smoke.yml`) already installs the published installer
-silently, opens it from the Start menu, takes screenshots, runs the CLI,
-checks share locks and uninstalls, on Windows Server 2025 (x64) and Windows 11
+silently, opens it from the Start menu, takes screenshots, runs the CLI
+(also on a Thermo .raw with the runner's .NET moved aside), checks share
+locks and uninstalls, on Windows Server 2025 (x64) and Windows 11
 on ARM64. This list is the rest, on a real Windows 11 PC.
 
 **Before you start (1 min).** A Windows 11 PC without FASTag. Sign in as a

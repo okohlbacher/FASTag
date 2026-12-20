@@ -16,6 +16,10 @@ name: windows-installer-smoke
 #     main window and for "FASTag ready" in its UI Automation tree, save
 #     desktop screenshots; close the window as a user does;
 #   - one tagging run of the bundled CLI on the bundled example;
+#   - a Thermo .raw on a machine without .NET (the runner's .NET moved aside
+#     for the step): read through the install's own runtime, and refused
+#     with the reason (exit 6, no .NET 8 or newer runtime) once that is moved
+#     aside too (tools/windows_desktop_smoke.ps1 -Phase raw);
 #   - share locks (tools/windows_share_lock_check.ps1): a reader holding a
 #     FASTag output while FASTag commits a new run to that name (with and
 #     without share-delete, letting go during the retry), and FASTag reading
@@ -46,6 +50,15 @@ on:
 permissions:
   contents: read
 
+env:
+  # The Thermo .raw of windows.yml's installed-app checks (ci.yml's
+  # THERMO_SMOKE_RAW_SHA256): OpenMS's own test data
+  # (src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw, 2 MB), fetched
+  # per run, never committed or shipped. Any OpenMS commit that has the file
+  # with this sha256 serves, so the commit need not follow OPENMS_REF.
+  THERMO_SMOKE_RAW_REF: cabcbfec42b1d0c00a3f45edaea995f180acfbc9
+  THERMO_SMOKE_RAW_SHA256: ad87e20816a6383fa38f4991b3df012d8a05e92c1e67d8e9e1ef0b6a979330f2
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.release_tag || 'latest' }}
   cancel-in-progress: true
@@ -59,9 +72,9 @@ jobs:
         # The runners' screen is 1024x768 (smaller than the window FASTag
         # opens); one leg at 1920x1080, the usual desktop at 100 %.
         # ps: the shell of the smoke phases without one of their own
-        # (screen, install, inspect, cli, uninstall). Windows PowerShell 5.1
-        # (powershell), the only one a stock Windows PC has, on the 1024x768
-        # legs; PowerShell 7 (pwsh) on the 1920x1080 leg.
+        # (screen, install, inspect, cli, raw, uninstall). Windows
+        # PowerShell 5.1 (powershell), the only one a stock Windows PC has,
+        # on the 1024x768 legs; PowerShell 7 (pwsh) on the 1920x1080 leg.
         include:
           - os: windows-2025
             screen: ''
@@ -162,6 +175,27 @@ jobs:
       - name: One tagging run with the bundled CLI
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: ./tools/windows_desktop_smoke.ps1 -Phase cli -Out $env:OUT
+      - name: Fetch a Thermo .raw
+        id: raw
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/thermo-smoke.raw"
+          curl -fsSL --retry 3 -o "$f" \
+            "https://raw.githubusercontent.com/OpenMS/OpenMS/$THERMO_SMOKE_RAW_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
+          got=$(sha256sum < "$f" | cut -d' ' -f1)
+          [ "$got" = "$THERMO_SMOKE_RAW_SHA256" ] || { echo "::error::thermo-smoke.raw has sha256 $got, not $THERMO_SMOKE_RAW_SHA256"; exit 1; }
+          echo "path=$(cygpath -w "$f")" >> "$GITHUB_OUTPUT"
+      # On a machine without .NET: the runner's .NET runtimes moved aside for
+      # the step (and back). As installed, the CLI reads the .raw through the
+      # install's own runtime; with that moved aside too it must refuse with
+      # exit 6 and "no .NET 8 (or newer) runtime was found".
+      - name: A Thermo .raw without the machine's .NET
+        if: ${{ !cancelled() && steps.raw.outcome == 'success' }}
+        env:
+          RAW: ${{ steps.raw.outputs.path }}
+        run: ./tools/windows_desktop_smoke.ps1 -Phase raw -Out $env:OUT -Raw $env:RAW -HideMachineDotnet
       # PowerShell 7 on every leg (the script needs it).
       - name: Share locks (outputs held by readers, inputs held by FASTag)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -182,5 +216,6 @@ jobs:
             smoke-out/*.json
             smoke-out/screens
             smoke-out/cli/run.log
+            smoke-out/raw/*.log
           if-no-files-found: warn
           retention-days: 30

@@ -1521,6 +1521,13 @@ Two workflows take a release from green candidates to a verified release without
    its saves count for the 7-day rule here. Only this step's env holds `SWH_TOKEN` (`studio_runner_test.sh`).
 4. **Report**: a comment on the release PR (mentioning the owner on failure) and the job summary. Tap or website
    failed or did not finish: the job fails. The laptop's `brew upgrade` is not part of it.
+5. **Windows installer smoke, by hand** (not started by post-release.yml or anything else: windows-installer-smoke.yml
+   has only `workflow_dispatch`): once the release is published, `gh workflow run windows-installer-smoke.yml -f
+   release_tag=vX.Y.Z` (about 6.5-9 minutes; empty `release_tag`: the latest release), then check that the run is
+   green. It changes no release. On Windows Server 2025 (x64) and Windows 11 on ARM64 it installs the installer
+   users download (checked against the release's sha256 digest), opens it from the Start menu, runs the bundled CLI
+   on the example and on a Thermo .raw without the machine's .NET, checks share locks and uninstalls ("CI: The
+   published Windows installer on a desktop").
 
 **A red tag run is reported on GitHub** (`release-notify.yml`, job tag-run, `.github/scripts/tag-run-alarm.sh`).
 On 1.21.3 the ci.yml tag run sat red for 40 minutes: post-release ends quietly ("not published") on a red tag run,
@@ -1699,14 +1706,30 @@ does, on GitHub-hosted `windows-2025` (x64) and `windows-11-arm` (Windows 11, th
 are interactive: install per user (`/S /CurrentUser`), check the files, the Start-menu shortcut, the Apps entry, the
 bundled CLI's `--version` and WebView2, open the shortcut through the desktop shell, wait for the window and for
 "FASTag ready" in its UI Automation tree, take desktop and window screenshots, close the window, run the bundled CLI
-once, check share locks (`tools/windows_share_lock_check.ps1`: readers holding an output while FASTag commits to
-it; FASTag holding its input while others rename, delete, replace or write it), uninstall and list what stays. The
-phases are `tools/windows_desktop_smoke.ps1 -Phase ...`. They run in Windows PowerShell 5.1, the only PowerShell a
-stock Windows PC has, on the two 1024x768 legs, and in PowerShell 7 on the 1920x1080 leg (launch and close always
-in 5.1; the share-lock script needs 7).
+once, read a Thermo .raw without the machine's .NET (below), check share locks
+(`tools/windows_share_lock_check.ps1`: readers holding an output while FASTag commits to it; FASTag holding its
+input while others rename, delete, replace or write it), uninstall and list what stays. The phases are
+`tools/windows_desktop_smoke.ps1 -Phase ...`. They run in Windows PowerShell 5.1, the only PowerShell a stock
+Windows PC has, on the two 1024x768 legs, and in PowerShell 7 on the 1920x1080 leg (launch and close always in 5.1;
+the share-lock script needs 7).
 
-- Started by hand: `gh workflow run windows-installer-smoke.yml -f release_tag=vX.Y.Z` (empty: the latest
-  release); a run takes about 6-9 minutes. It changes no release. A window larger than the work area (the screen
-  less the taskbar) is a warning, not a failure.
+- Started by hand after each published release (post-release list, item 5): `gh workflow run
+  windows-installer-smoke.yml -f release_tag=vX.Y.Z` (empty: the latest release); a run takes about 6.5-9 minutes.
+  It changes no release. A window larger than the work area (the screen less the taskbar) is a warning, not a
+  failure.
+- **A Thermo .raw on a machine without .NET** (`-Phase raw -HideMachineDotnet`): the runners have .NET, so the step
+  renames the machine's .NET folders (`%ProgramFiles%\dotnet` and any other folder with a hostfxr or
+  Microsoft.NETCore.App at a registered install location, on PATH or in the per-user folders) to
+  `<folder>.hidden-by-smoke` and back afterwards (each folder, also when another cannot be moved back), and fails if
+  one is still there before the runs or still renamed after them. The CLI runs as typed in a
+  terminal, with no `DOTNET_ROOT`, `DOTNET_ROOT_X64` or `DOTNET_ROOT_ARM64`, on the .raw of windows.yml's
+  installed-app checks (OpenMS test data, pinned by sha256 in the workflow). As installed, it must read the .raw
+  through the install's own runtime (`resources\fastag\bin\dotnet`): exit 0 and "Thermo .raw input: N scans
+  indexed". With that folder renamed too (no .NET anywhere), it must refuse before opening any output: exit 6
+  (ILLEGAL_PARAMETERS) and "this build cannot read Thermo .raw files: no .NET 8 (or newer) runtime was found
+  (looked in C:\Program Files\dotnet). ..." (`FASTag::Thermo::readerMissing()`). The logs are in the artifact
+  (`raw/*.log`). By hand without `-HideMachineDotnet`, the phase names the PC's .NET and reads the .raw as
+  installed; it skips the refusal case only when `%ProgramFiles%\dotnet` has a .NET 8 (or newer), the one place the
+  CLI looks with no `DOTNET_ROOT` set (a per-user or other .NET does not stop the refusal).
 - What a runner cannot show (SmartScreen and Smart App Control, Defender as shipped, OneDrive, scaling, a second
   monitor, a standard user) is in `doc/WINDOWS-DESKTOP-CHECK.md`, a ten-minute check by hand.
