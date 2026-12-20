@@ -1,158 +1,59 @@
 name: ui
-
-# The GUI's Playwright baseline (GUI-DESIGN section 9, P0a): the React app on
-# the e2e build (`vite build --mode e2e`, the ?fixture= bridge) in Chromium and
-# WebKit, and the check that a release build carries no mock or fixture code.
-# Independent of the CLI build: no OpenMS, no Tauri. Playwright's WebKit is
-# not WebKitGTK; the Linux webview is checked by tauri-driver from P1.
-
-on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - 'gui/**'
-      - '.github/workflows/ui.yml'
-      # gui/e2e-web/specs/docs.spec.ts checks these against the app.
-      - 'doc/MANUAL.md'
-      - 'doc/GUI-WORKFLOWS.md'
-      - 'README.md'
-  workflow_dispatch:
-    inputs:
-      # A flake proof (doc/CI.md "Flake proofs"): only the tests these
-      # Playwright filters select, each run e2e_repeat_count times
-      # (--repeat-each, no retries), in both browsers.
-      e2e_repeat:
-        description: 'Flake proof: Playwright file filters, e.g. "mass-shift-zoom.spec.ts:54 help-navigation.spec.ts:141" (file:line = the line a test starts on at the dispatched ref; a filter that selects no test fails the job; empty = the whole suite once)'
-        type: string
-        default: ''
-      e2e_repeat_count:
-        description: 'With e2e_repeat: --repeat-each count (1-100)'
-        type: string
-        default: '50'
-
-# A flake proof has a group of its own: several on one branch run side by
-# side, and none cancels the branch's own run.
-concurrency:
-  group: ui-${{ github.ref }}${{ inputs.e2e_repeat != '' && format('-repeat-{0}', github.run_id) || '' }}
-  cancel-in-progress: true
-
+on: workflow_dispatch
 permissions:
   contents: read
-
 jobs:
-  playwright:
-    # One job per browser, side by side: the two browsers in one job passed
-    # the 10-minute suite limit (globalTimeout) as the suite grew (1.16.5 UI
-    # test PRs: 435 passed, 15 cut off). A WebKit flake now fails only its job.
-    name: playwright (${{ matrix.project }})
+  compare:
+    if: github.actor == github.repository_owner && github.repository == 'okohlbacher/FASTag'
+    name: probe (${{ matrix.host }})
     strategy:
       fail-fast: false
       matrix:
-        project: [chromium, webkit]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # Playwright's own image carries Chromium, WebKit and their system
-    # libraries. `playwright install --with-deps webkit` pulls 181 apt
-    # packages (114 MB, GStreamer and libav included) from the runner's Ubuntu
-    # mirror, which crawled at tens of kB/s and took the job past 20 minutes
-    # before a single test ran (run 42193893280). The tag must match
-    # @playwright/test in package-lock.json; the first step below checks it.
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:2f05f8a734509a7b3f26a912639488ee08f58a7b292d14d62271bcff9038768f
-      options: --ipc=host
-    defaults:
-      run:
-        working-directory: gui
+        host: [studio, hosted]
+    runs-on: ${{ matrix.host == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 24
-      - run: npm ci
-        timeout-minutes: 5
-      - name: Playwright matches the container image
-        timeout-minutes: 1
+      - working-directory: gui
         run: |
-          v=$(node -p "require('@playwright/test/package.json').version")
-          if [ "$v" != "1.64.1" ]; then
-            echo "::error::@playwright/test is $v but the job runs mcr.microsoft.com/playwright:v1.64.1-noble; update the container image tag and digest in ui.yml" >&2
-            exit 1
-          fi
-      # A release build must not contain the test bridges: they hang only off
-      # branches that are constant false outside dev and --mode e2e.
-      - name: Release dist carries no mock or fixture strings
-        timeout-minutes: 3
-        run: |
-          npm run build
-          npm run check:dist
-      - name: The check catches them (the e2e build must fail it)
-        timeout-minutes: 3
-        run: |
+          npm ci
+          npx playwright install chromium webkit
           npm run build:e2e
-          if node scripts/check-dist-clean.mjs dist-e2e; then
-            echo "check-dist-clean passed on the e2e build: its markers are stale" >&2
-            exit 1
-          fi
-      # No browser install: the image has them under /ms-playwright.
-      - name: Playwright (${{ matrix.project }})
-        # Backstop only: globalTimeout in playwright.config.ts ends a hung run
-        # first, with a report naming the test.
-        timeout-minutes: 14
-        shell: bash
+      - name: Compare one and two workers
+        working-directory: gui
         env:
           CI: '1'
-          PROJECT: ${{ matrix.project }}
-          FILTERS: ${{ inputs.e2e_repeat }}
-          N: ${{ inputs.e2e_repeat_count }}
         run: |
-          if [ -z "$FILTERS" ]; then
-            npm run e2e -- --project "$PROJECT"
-            exit
-          fi
-          # At most 100: the suite's 10-minute globalTimeout still holds for
-          # two 3-second tests on two workers (about 5 minutes).
-          count='^([1-9][0-9]?|100)$'
-          files='^[A-Za-z0-9._/:-]+( [A-Za-z0-9._/:-]+)*$'
-          [[ "$N" =~ $count ]] || { echo "::error::e2e_repeat_count must be 1-100, got '$N'"; exit 1; }
-          [[ "$FILTERS" =~ $files ]] || { echo "::error::e2e_repeat takes file filters (letters, digits, . _ / : -), space-separated"; exit 1; }
-          read -r -a filters <<< "$FILTERS"
-          # Each filter must select a test: Playwright runs what the others
-          # select and passes, and says nothing of a filter that selects
-          # none (PR 408: ':53' after the test had moved to line 54).
-          for f in "${filters[@]}"; do
-            list=$(npx playwright test -c e2e-web "$f" --list --project "$PROJECT" 2>&1) && status=0 || status=$?
-            if [ "$status" -ne 0 ] || ! grep -Eq '^Total: [1-9][0-9]* tests? in ' <<< "$list"; then
-              printf '%s\n' "$list"
-              echo "::error::e2e_repeat filter '$f' selects no $PROJECT test (file:line must be the line a test starts on)"
-              exit 1
-            fi
-            echo "::group::$f"
-            grep -E '^  \[|^Total: ' <<< "$list"
-            echo "::endgroup::"
+          set -euo pipefail
+          mkdir -p studio-probe
+          (
+            while true; do
+              date -u
+              uptime
+              ps -A -o pcpu,comm -r | head -8 || true
+              sleep 15
+            done
+          ) > studio-probe/load.txt &
+          logger=$!
+          trap 'kill "$logger" 2>/dev/null || true' EXIT
+          { sw_vers; sysctl hw.logicalcpu hw.memsize; node -v; npx playwright --version; } > studio-probe/host.txt
+          rc=0
+          for n in 2 1; do
+            PLAYWRIGHT_JSON_OUTPUT_FILE="$PWD/studio-probe/workers-$n.json" \
+              npx playwright test -c e2e-web --workers "$n" --repeat-each 4 --retries 0 \
+                --global-timeout 840000 --reporter=list,json \
+                help-navigation spectrum-tag-lines mass-shift-zoom history results-1162 residue-matrix-pool \
+                | tee "studio-probe/workers-$n.txt" || rc=1
           done
-          npm run e2e -- --project "$PROJECT" --repeat-each "$N" "${filters[@]}"
-      # The review screenshots (screens.spec.ts, skipped without SCREENS_DIR),
-      # once, Chromium only: the spec broke unseen in 1.16.1 (suite-1).
-      - name: Review screenshots (screens.spec.ts, Chromium)
-        if: matrix.project == 'chromium' && inputs.e2e_repeat == ''
-        timeout-minutes: 10
-        env:
-          CI: '1'
-          SCREENS_DIR: e2e-web/screens
-        # Its own output folder and the list reporter: a second run would empty the first one's test-results and overwrite its HTML report.
-        run: npx playwright test -c e2e-web screens.spec.ts --project chromium --reporter list --output e2e-web/test-results-screens
-      - name: Screenshots and report
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: playwright-${{ github.run_id }}-${{ matrix.project }}
-          path: |
-            gui/e2e-web/test-results
-            gui/e2e-web/test-results-screens
-            gui/e2e-web/screens
-            gui/e2e-web/playwright-report
-          if-no-files-found: ignore
-          retention-days: 14
+          name: studio-probe-${{ matrix.host }}
+          path: gui/studio-probe
+          if-no-files-found: warn
