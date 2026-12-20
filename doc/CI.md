@@ -1251,7 +1251,9 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
 - **The pin.** `.github/env/score-baseline` names the release (`version`, `asset`: its linux-x64 portable tarball),
   the tarball's `sha256` (the release candidate manifest's) and `openms_identity`: the OpenMS identity of the job
   that built it (`.github/scripts/openms-identity.sh`; artifact `openms-identity-linux-x64-build` of the candidate
-  run). Now: 1.26.0, candidate run 50469464248 (2026-12-19, OpenMS cabcbfec42), which carries #413's output change
+  run). Now: 1.27.0, candidate run 50650180899 (OpenMS develop a37ab80b6c).
+  This release adds the mzPeak spectrum_type column and updates some delta annotations.
+  Previously: 1.26.0, candidate run 50469464248 (2026-12-19, OpenMS cabcbfec42), which carries #413's output change
   (`-out_spectra .mzML` from mzPeak in the archive's parameter order); before it 1.25.0, run 50208164128, from
   2026-12-18, the first release that carries #400's output change, 1.22.0, run 48121006840, from 2026-12-09
   (suspended for #400 from its merge on 2026-12-18), 1.21.3, run 47773697810, from 2026-12-07, and 1.20.1, run
@@ -1262,7 +1264,7 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
   reader tests: a skip there fails the job. linux-arm64 and macOS run the test as before (it skips).
 - **OpenMS differences.** The step compares the job's own OpenMS identity (the install's tree digest, the compiler,
   the conda environment and the .NET runtime) with the pin's:
-  - equal (today: main and 1.26.0 share `8b308fc7...`; on 2026-12-19 conda-forge's packages moved under the same
+  - equal (for example, main and 1.26.0 shared `8b308fc7...`; on 2026-12-19 conda-forge's packages moved under the same
     OpenMS tree, gcc 14.4.0 build 7 to 8 among them, and main ran at scope `scoring` against 1.25.0's `b8a3525b...`
     until the pin moved to 1.26.0; from the OpenMS move to cabcbfec42 in 1.23.1 until #400 suspended the pin, it ran
     at scope `scoring` against 1.22.0): `FASTAG_SCORE_SCOPE=all`, every output is compared,

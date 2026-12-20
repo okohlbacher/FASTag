@@ -38,7 +38,7 @@
 # is opened; on the Orbitrap archive the tagging stream, after the outputs were staged (the screen keeps no
 # candidate, so no peak pass runs before; 1.22.0 found it in the probe's pass). Either way the run exits 3
 # (INPUT_FILE_CORRUPT), names the archive, and leaves no output and no temporary file. With FASTAG_BASELINE_BIN
-# (the pinned release, 1.26.0, or one before the screen such as 1.22.0) the baseline must exit the same. So must a
+# (the pinned release, 1.27.0, or one before the screen such as 1.22.0) the baseline must exit the same. So must a
 # copy of the Orbitrap archive with a chromatogram member that cannot be read (python3): the stream reads the
 # chromatograms before any spectrum, and by index the open reads them (1.23.2), so it exits 3 on every path, the
 # default at -threads 16 included.
@@ -59,7 +59,7 @@
 # -threads 16 those of -threads 4; both also the same "<n> MS2 spectra, <m> tags" line, and the stream at -threads 16
 # the QC and digest reports of -threads 4. The line and the reports sum what each tagging thread counted. With
 # MSVC's OpenMP, where omp_set_num_threads() sets the count for the whole process, the stream's reader thread (which
-# sets its decoding threads) left counters for 4 of the 16 threads (1.26.0 and before): the line and the reports
+# sets its decoding threads) left counters for 4 of the 16 threads (1.27.0 and before): the line and the reports
 # missed the other threads' spectra, and a run whose MS2 none of the 4 tagged exited 13 (windows-x64, 2026-12-19).
 #
 # The parameter order: -out_spectra .mzML writes a spectrum's parameters in the order in which the process first met
