@@ -16,7 +16,7 @@
 // A file with neither is dumped at FASTag's defaults, and the tab says so.
 // No other reader: without the input there is "Locate input…".
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react'
 import { parseDump, type SpectrumPeaks } from './dump'
 import { hasStep, ladderFor, laddersFor, lineLabel, residueMasses, seriesText, tagRowFrom, type Ladder, type SeriesCall } from './ladder'
 import { TermSeq } from './TermSeq'
@@ -926,7 +926,18 @@ export function StickPlot({
   const HP = 260 - PAD.t + padT
   const H = HP + (strip ? STRIP_H : 0)
   const full = useMemo(() => fullRange(mz), [mz])
-  const [range, setRange] = useState<[number, number]>(full)
+  // The m/z range shown: range is what is drawn; shownRef, the range of the
+  // last step, is what the handlers read. React renders a wheel event's
+  // update in a task of its own, so more wheel steps, or a press, can come
+  // before range is drawn (as in MassGapChart, PR 408, and the mark-up
+  // editor, PR 411): each step starts from the one before. Set it only with
+  // setRange, never setDrawn (stickZoom.test.tsx checks each way it is set).
+  const [range, setDrawn] = useState<[number, number]>(full)
+  const shownRef = useRef(range)
+  const setRange = (r: [number, number]): void => {
+    shownRef.current = r
+    setDrawn(r)
+  }
   useEffect(() => setRange(full), [full])
   const drag = useRef<{ x: number; range: [number, number] } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -967,30 +978,56 @@ export function StickPlot({
   const litPeaks = new Set([hq?.[hl!.step]?.peak, hq?.[hl!.step + 1]?.peak].filter((p): p is number => p != null))
   const unit = spectrum.toleranceUnit
 
-  const zoom = (factor: number, at = (lo + hi) / 2): void => {
+  // False when the range stays as it is: zooming out of the whole spectrum,
+  // or in at the narrowest span (m/z 0.5).
+  const zoom = (factor: number, at?: number): boolean => {
+    const [lo, hi] = shownRef.current
+    const c = at ?? (lo + hi) / 2
     const span = Math.min(full[1] - full[0], Math.max(0.5, (hi - lo) * factor))
-    const f = (at - lo) / (hi - lo)
-    let a = at - f * span
+    const f = (c - lo) / (hi - lo)
+    let a = c - f * span
     a = Math.max(full[0], Math.min(full[1] - span, a))
+    // The same range up to rounding: at m/z with decimals, a step out of the
+    // whole spectrum lands a few ulp off it.
+    const eps = 1e-9 * (full[1] - full[0])
+    if (Math.abs(a - lo) <= eps && Math.abs(a + span - hi) <= eps) return false
     setRange([a, a + span])
+    return true
   }
-  const pan = (dx: number): void => {
+  // By @p k of the range shown.
+  const pan = (k: number): void => {
+    const [lo, hi] = shownRef.current
     const span = hi - lo
-    const a = Math.max(full[0], Math.min(full[1] - span, lo + dx))
+    const a = Math.max(full[0], Math.min(full[1] - span, lo + k * span))
     setRange([a, a + span])
   }
   const userX = (clientX: number): number => {
+    const [lo, hi] = shownRef.current
     const r = svgRef.current?.getBoundingClientRect()
     if (!r || r.width === 0) return (lo + hi) / 2
     const u = ((clientX - r.left) / r.width) * W
     return lo + ((u - padL) / (W - padL - PAD.r)) * (hi - lo)
   }
-  function onWheel(e: WheelEvent<SVGSVGElement>): void {
-    e.preventDefault()
-    zoom(e.deltaY > 0 ? 1.25 : 0.8, userX(e.clientX))
+  // The wheel zooms the plot instead of scrolling the page. React listens to
+  // the wheel passively (preventDefault does nothing there, and Chromium logs
+  // an error), so the plot has a listener of its own. Where the plot cannot
+  // zoom further (out of the whole spectrum, the default view, or in at the
+  // narrowest span) the wheel scrolls the page as before, and so does a
+  // sideways wheel or swipe (deltaY 0; Shift+wheel too), which does not zoom.
+  const wheelRef = useRef<(e: globalThis.WheelEvent) => void>(() => undefined)
+  wheelRef.current = (e) => {
+    if (e.deltaY === 0) return
+    if (zoom(e.deltaY > 0 ? 1.25 : 0.8, userX(e.clientX))) e.preventDefault()
   }
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const on = (e: globalThis.WheelEvent): void => wheelRef.current(e)
+    svg.addEventListener('wheel', on, { passive: false })
+    return () => svg.removeEventListener('wheel', on)
+  }, [])
   function onDown(e: PointerEvent<SVGSVGElement>): void {
-    drag.current = { x: e.clientX, range }
+    drag.current = { x: e.clientX, range: shownRef.current }
     e.currentTarget.setPointerCapture?.(e.pointerId)
   }
   function onMove(e: PointerEvent<SVGSVGElement>): void {
@@ -1008,8 +1045,8 @@ export function StickPlot({
     if (e.altKey) return
     if (k === '+' || k === '=') zoom(0.8)
     else if (k === '-' || k === '_') zoom(1.25)
-    else if (k === 'ArrowLeft') pan(-(hi - lo) * 0.1)
-    else if (k === 'ArrowRight') pan((hi - lo) * 0.1)
+    else if (k === 'ArrowLeft') pan(-0.1)
+    else if (k === 'ArrowRight') pan(0.1)
     else if (k === '0' || k === 'Home') setRange(full)
     else return
     e.preventDefault()
@@ -1065,7 +1102,6 @@ export function StickPlot({
         role="img"
         tabIndex={0}
         aria-label={`Stick plot of ${mz.length} peaks, m/z ${fmt(lo, 1)} to ${fmt(hi, 1)}${ladder ? `, ${ladder.matched} on the ladder` : ''}`}
-        onWheel={onWheel}
         onPointerDown={onDown}
         onPointerMove={onMove}
         onPointerUp={() => (drag.current = null)}
