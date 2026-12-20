@@ -45,6 +45,10 @@ namespace
   std::atomic<bool> g_gz_live_off{false};
   /// 1.24.x: the run read live did not read what the reader of the complete file reads: main() reads it again.
   std::atomic<bool> g_gz_live_rerun{false};
+  /// 1.26.x: keeps TOPPBase's "FASTag took ..." line of a run that is read again (g_gz_live_rerun) off stdout:
+  /// set when main_() returns, lifted by main() once TOPPBase::main() has returned. Stdout keeps one such line,
+  /// the kept run's.
+  std::optional<Logger::LogSinkGuard> g_gz_rerun_untimed;
   /// FASTAG_TIMING: the named steps before and after the tagging loop, in
   /// the order they ran (one clock read each, so recorded always); printed
   /// as one FASTAG_TIMING_STEPS line when main_() ends.
@@ -600,6 +604,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return INPUT_FILE_CORRUPT;
   }
   if (thrown) std::rethrow_exception(thrown);
+  // Read again (main()): the "FASTag took ..." line TOPPBase writes next times this discarded run, so it is kept off
+  // stdout, which gets the one of the run read again. TOPPBase writes it on this thread.
+  if (g_gz_live_rerun.load()) g_gz_rerun_untimed.emplace(getThreadLocalLogInfo(), std::cout);
   return rc;
 }
 
@@ -8968,7 +8975,8 @@ int main(int argc, const char** argv)
   //
   // 1.24.x: a gzip mzML read while its index pass ran that did not read what
   // the reader of the complete file reads (main_() says so) is run again,
-  // without the overlap; nothing of the first run is kept.
+  // without the overlap; nothing of the first run is kept, nor its "FASTag
+  // took ..." line on stdout (g_gz_rerun_untimed).
   for (;;)
   {
     TOPPFASTag tool;
@@ -8982,6 +8990,7 @@ int main(int argc, const char** argv)
                 << std::endl;
       rc = TOPPBase::UNKNOWN_ERROR;
     }
+    g_gz_rerun_untimed.reset();
     if (!g_gz_live_rerun.exchange(false)) break;
     FASTag::Outputs::discard();
     g_gz_live_off.store(true);
