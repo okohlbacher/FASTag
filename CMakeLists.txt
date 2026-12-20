@@ -1394,6 +1394,11 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_BINARY_DIR}/mzpeak-passes)
   set_tests_properties(mzpeak_passes_test PROPERTIES SKIP_RETURN_CODE 77)
+  add_test(NAME windows_openmp_probe
+    COMMAND python ${CMAKE_CURRENT_SOURCE_DIR}/test/windows_openmp_probe.py
+      $<TARGET_FILE:FASTag> ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+      ${CMAKE_CURRENT_BINARY_DIR}/windows-openmp-probe)
+
 
   # The mzPeak reader, spectrum by spectrum: what MzPeakStream hands out
   # (with a mask, from several threads, centroiding profile MS2) against

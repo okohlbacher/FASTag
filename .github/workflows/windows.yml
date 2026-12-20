@@ -1815,7 +1815,7 @@ jobs:
           n=$(ctest --test-dir fastag/build -N -R "$RE" | tr -d '\r' | sed -n 's/^Total Tests: \([0-9]*\)$/\1/p')
           [ "${n:-0}" -gt 0 ] || { echo "::error::no ctest test matches '$RE'"; exit 1; }
           echo "ctest -R '$RE' ($n tests) --repeat until-fail:$N"
-          ctest --test-dir fastag/build -R "$RE" --repeat "until-fail:$N" --output-on-failure --timeout 1500 2>&1 | tee ctest-repeat.log
+          ctest --test-dir fastag/build -R "$RE" --repeat "until-fail:$N" --verbose --timeout 1500 2>&1 | tee ctest-repeat.log
           # A skipped test (exit 77, SKIP_RETURN_CODE) leaves ctest at 0: no proof.
           # grep the file itself (no pipe: SIGPIPE under pipefail); both
           # patterns end before a CR.

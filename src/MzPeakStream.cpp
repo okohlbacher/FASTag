@@ -6,6 +6,7 @@
 #include "MzPeakStream.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
+#include <OpenMS/SYSTEM/SysInfo.h>
 #include <OpenMS/FORMAT/MzPeakFile.h>
 #include <OpenMS/FORMAT/OPTIONS/PeakFileOptions.h>
 #include <OpenMS/PROCESSING/CENTROIDING/PeakPickerHiRes.h>
@@ -52,6 +53,22 @@ namespace FASTag
 #else
       static_cast<void>(threads);
 #endif
+    }
+
+    void setProbeBackgroundThreads(int threads)
+    {
+#ifdef _OPENMP
+      if (std::getenv("FASTAG_PROBE_THREAD_LOCAL"))
+      {
+        if (!SysInfo::ompThreadCountIsGlobal())
+        {
+          throw std::runtime_error("Probe requires the process-wide MSVC OpenMP runtime");
+        }
+        SysInfo::setOmpThreadsOfThisThread(std::max(1, threads));
+        return;
+      }
+#endif
+      setThreads(threads);
     }
 
     /// mzPeakPasses(): an open is counted before every MzPeakFile::transform() of this file, a peak pass when a pass
@@ -214,7 +231,7 @@ namespace FASTag
     // saved; with half, 0.3-0.5 s, and the reader still reads most of the
     // run before the loop starts.
     decoding_ = read_ahead_ > 0 ? std::max(1, threads_ / 2) : threads_;
-    setThreads(decoding_);
+    setProbeBackgroundThreads(decoding_);
     std::exception_ptr error;
     try
     {
@@ -525,7 +542,7 @@ namespace FASTag
     if (min_want_.load(std::memory_order_seq_cst) < next_) publish_(next_);
     // All threads again once taking, from the next decode batch on
     // (MzPeakFile decodes a batch with the calling thread's OpenMP threads).
-    if (decoding_ != threads_ && taking_.load(std::memory_order_relaxed)) setThreads(decoding_ = threads_);
+    if (decoding_ != threads_ && taking_.load(std::memory_order_relaxed)) setProbeBackgroundThreads(decoding_ = threads_);
   }
 
   MSSpectrum MzPeakStream::take(std::size_t i, PeakPickerHiRes& picker)
