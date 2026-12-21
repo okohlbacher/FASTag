@@ -31,6 +31,7 @@
 // SPDX-License-Identifier: MIT
 
 #include "MzPeakStream.h"
+#include "SpectrumPull.h"
 #include "RunQC.h"
 #include "SpectrumSampler.h"
 
@@ -174,6 +175,54 @@ namespace
 
 int main()
 {
+  // Exercise the export hand-off independently of the installed writer API.
+  {
+    struct ReadError {};
+    FASTag::SpectrumPull source([](auto sink) {
+      MSSpectrum sp;
+      sp.setRT(1);
+      sink(sp);
+      sp.setRT(2);
+      sink(sp);
+      throw ReadError{};
+    });
+    check(source.next()->getRT() == 1, "first borrowed spectrum");
+    check(source.next()->getRT() == 2, "second borrowed spectrum");
+    try
+    {
+      source.next();
+      check(false, "reader failure must reach writer");
+    }
+    catch (const ReadError&) {}
+  }
+  {
+    struct WriteError {};
+    bool exited = false;
+    try
+    {
+      FASTag::SpectrumPull source([&](auto sink) {
+        MSSpectrum sp;
+        try
+        {
+          sink(sp);
+          check(false, "cancelled sink must stop the read");
+        }
+        catch (...)
+        {
+          exited = true;
+          throw;
+        }
+      });
+      source.next();
+      throw WriteError{};
+    }
+    catch (const WriteError&) {}
+    check(exited, "writer failure cancels and joins the blocked reader");
+  }
+  {
+    FASTag::SpectrumPull empty([](auto) {});
+    check(!empty.next(), "empty reader ends immediately");
+  }
   if (!MzPeakFile::isSupported())
   {
     std::cerr << "SKIP: this OpenMS has no mzPeak support\n";

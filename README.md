@@ -586,8 +586,11 @@ commit above):
   whole archive and drops the spectra not chosen; it cannot skip ahead.
 - Streamed, `-out_spectra` with an mzPeak input reads the archive once more,
   with its peaks.
-- `-out_spectra` to `.mzpeak` holds the spectra it writes in memory, and the
-  archive carries peaks, MS level, retention time, polarity, native IDs,
+- `-out_spectra` to `.mzpeak` streams peaks to OpenMS while retaining
+  spectrum metadata and the indices of tagged spectra. With older OpenMS
+  builds lacking `MzPeakFile::storeStreaming()`, FASTag also keeps all
+  selected peaks in memory until export.
+- The archive carries peaks, MS level, retention time, polarity, native IDs,
   precursors and source files, but no activation, chromatograms, instrument
   configuration, data-processing history or run references (mzPeakValidator
   reports the missing run references as errors).
@@ -999,7 +1002,7 @@ vendored.
 | `-out <file>` | — | Tag list, tab-separated |
 | `-preset <name>` | none | The settings of an app workflow, for each option the run does not give: `export_tags` (`-extension 3 -columns res_conf`), `species` (`-extension 2`), `mass_shift` (`-extension 3`), `characterize` (`-extension 2`), `db_reduction` (the shortlist recipe: `-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2`; doc/SHORTLIST.md). An option on the command line wins, and one in an `-ini` file when its value is not the default. The outputs stay to be named. `data/cli/presets.tsv` holds them; the app's workflows read the same file |
 | `-fasta <file>` | none | Report only tags occurring in these sequences |
-| `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Needs memory proportional to the *file*, not the thread count, unlike every other path. An mzpeak archive also carries the run's mzQC (`run.mzQC`) when `-qc_out` names a `.mzQC` file |
+| `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Memory for indices and metadata grows with the spectrum count. An mzpeak archive also carries the run's mzQC (`run.mzQC`) when `-qc_out` names a `.mzQC` file |
 | `-tag_length <n> ...` | 3 | Seed tag length in residues, or several in one pass over the input, e.g. `-tag_length 3 4 5` (`-tag_lengths` until 1.20). Each length is tagged, scored and capped by `-max_tags` exactly as on its own, and a spectrum's rows are those runs' rows in ascending length. A tag several lengths report (same tag, charge, flanking masses and gapped flag, typically after extension) is kept only from the length that scores it best (lowest E-value; ties go to the shorter length), in every output. Masses are compared at full precision, so two different readings that merely print alike are both kept. The caps apply per length before this, so a spectrum can end up with fewer rows than they allow. `-delta_out` samples the lowest-E-value placed tag across lengths, and the species report pools a spectrum's tags across lengths. Several lengths are not combined with `-entrapment_fasta`. 4 under `-preset db_reduction` |
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 under `-preset db_reduction` |
 | `-extension_da_stop` | off | Advanced, opt-in (a flag since 1.21; `on|off` until 1.20). With `-extension`, for MS2 tagged at a Da fragment tolerance (ion trap, by analyzer): stop extending at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. Without it the extension is that of 1.19.0 and earlier (the closest fit at every step). ppm MS2 are not affected. A default change awaits a preregistered held-out test (#151) |

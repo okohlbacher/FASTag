@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Lower memory use during mzPeak export.** With OpenMS builds that provide
+  `MzPeakFile::storeStreaming()`, FASTag feeds selected spectra to the writer
+  in input order without collecting all their peaks in memory. Older builds
+  continue to use `store()`.
+
 ## 1.27.0 (2026-12-20)
 
 ### Changed
