@@ -2014,10 +2014,14 @@ phospho-enriched, which co-enriches sialylated glycopeptides) 12,533 of 27,345
 MS2 are flagged and on PXD020401 (mouse phagosomes, rich in lysosomal
 glycoproteins) 12,707 of 49,964; there the matched ions sit within 1-3 ppm of
 their masses (decoy masses 0.25 Th off match HexNAc over 1,000 times less often),
-HexNAc 204.087 is the base peak of 289 and 4,098 spectra, and Sage identifies
-6% and 1% of those, against 34% and 48% of the spectra without 204.087 (PXD020401's
-cysteines were blocked with N-ethylmaleimide and then carbamidomethylated; searched
-with these forms variable instead of Carbamidomethyl fixed: 2% and 53%). Co-isolated glycopeptides flag spectra
+HexNAc 204.087 is the base peak of 289 and 4,098 spectra, respectively.
+At 1% spectrum-level q, the PXD003531 Sage search with variable phosphorylation
+on S/T/Y identifies 6.9% (20 of 289) of the base-peak spectra and 37.0%
+(4,094 of 11,072) of the spectra without 204.087. The corresponding shares
+for PXD020401 are 1% and 48%. PXD020401's cysteines were blocked with
+N-ethylmaleimide and then carbamidomethylated. When Sage searches these forms
+as variable rather than fixing Carbamidomethyl, the shares are 2% and 53%.
+Co-isolated glycopeptides flag spectra
 of other peptides too: the flag says a glycan fragmented in the isolation
 window.
 
