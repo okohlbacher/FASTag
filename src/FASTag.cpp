@@ -7,6 +7,9 @@
 // --------------------------------------------------------------------------
 
 #include "FASTagTool.h"
+#ifdef FASTAG_HAVE_MZPEAK_STORE_STREAMING
+#include "SpectrumPull.h"
+#endif
 #include "Presets.h"
 #include "RemovedOptions.h"
 #include "Terminus.h"
@@ -8831,14 +8834,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     // from an mzML input, or in one more pass over an mzPeak archive.
     // Per-spectrum sourceFile/dataProcessing references are cleared so the
     // run-level metadata cannot dangle.
+    const auto prepare = [](MSSpectrum& sp)
+    {
+      sp.setSourceFile(SourceFile());
+      sp.setDataProcessing({});
+      FASTag::useSelectedIonTarget(sp);
+    };
     const auto each_kept = [&](const std::function<void(MSSpectrum&)>& sink)
     {
-      const auto clean = [&sink](MSSpectrum& sp)
+      const auto clean = [&](MSSpectrum& sp)
       {
-        sp.setSourceFile(SourceFile());
-        sp.setDataProcessing({});
-        // As tagged: a selected-ion m/z 0 written as the isolation target.
-        FASTag::useSelectedIonTarget(sp);
+        prepare(sp);
         sink(sp);
       };
       if (mzpeak_in)
@@ -8854,9 +8860,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     };
     if (mzpeak_out)
     {
-      // MzPeakFile::store() writes a whole experiment, so the kept spectra
-      // are held in memory. It refuses spectra with an ion mobility per
-      // peak, which it cannot store yet.
+#ifndef FASTAG_HAVE_MZPEAK_STORE_STREAMING
+      // Older OpenMS requires a complete experiment.
       PeakMap out_map;
       out_map.getExperimentalSettings() = kept.getExperimentalSettings();
       each_kept([&out_map](MSSpectrum& sp) { out_map.addSpectrum(std::move(sp)); });
@@ -8870,7 +8875,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
                          << std::endl;
         return INCOMPATIBLE_INPUT_DATA;
       }
-      // MzPeakFile::store builds the archive as <file>.tmp-<unique> and
+#endif
+      // OpenMS builds the archive as <file>.tmp-<unique> and
       // renames it: in a temporary folder of its own, so that a signal or a
       // failure leaves at most that hidden folder (removed with the run's
       // temporaries) and the rename lands inside it. An archive cannot go to
@@ -8885,12 +8891,56 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         return CANNOT_WRITE_OUTPUT_FILE;
       }
       const std::string spectra_dest = (std::filesystem::path(sp_folder) / sp.filename()).string();
+#ifdef FASTAG_HAVE_MZPEAK_STORE_STREAMING
+      std::exception_ptr input_error;
+      bool refused_im = false;
+      // Preserve the selected mzPeak reader and its centroiding policy. Other
+      // inputs are already indexable, so pull them on the writer thread.
+      std::optional<FASTag::SpectrumPull> source;
+      if (mzpeak_in) source.emplace(each_kept);
+      auto index = kept_idx.begin();
+      MSSpectrum current;
+      const auto next = [&]() -> const MSSpectrum*
+      {
+        try
+        {
+          const MSSpectrum* spectrum = nullptr;
+          if (source) spectrum = source->next();
+          else if (index != kept_idx.end())
+          {
+            current = read_spectrum(*index++);
+            prepare(current);
+            spectrum = &current;
+          }
+          if (spectrum && spectrum->containsIMData())
+          {
+            refused_im = true;
+            throw std::runtime_error("per-peak ion mobility");
+          }
+          return spectrum;
+        }
+        catch (...)
+        {
+          // OpenMS may wrap callback exceptions as file creation failures.
+          input_error = std::current_exception();
+          throw;
+        }
+      };
+#endif
       try
       {
+#ifdef FASTAG_HAVE_MZPEAK_STORE_STREAMING
+        MzPeakFile().storeStreaming(spectra_dest, kept.getExperimentalSettings(), next);
+#else
         MzPeakFile().store(spectra_dest, out_map);
+#endif
       }
-      catch (const Exception::BaseException& e)
+      catch (const std::exception& e)
       {
+#ifdef FASTAG_HAVE_MZPEAK_STORE_STREAMING
+        if (refused_im) return refuse_im();
+        if (input_error) std::rethrow_exception(input_error);
+#endif
         OPENMS_LOG_ERROR << "Failed writing " << out_spectra << ": " << e.what() << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
       }
@@ -8915,7 +8965,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         else
           OPENMS_LOG_INFO << "Embedded the mzQC as run.mzQC in " << out_spectra << std::endl;
       }
-      OPENMS_LOG_INFO << "Wrote " << out_map.size() << " spectra to " << out_spectra << std::endl;
+      OPENMS_LOG_INFO << "Wrote " << kept_idx.size() << " spectra to " << out_spectra << std::endl;
     }
     else
     {

@@ -83,6 +83,13 @@ unset(FASTAG_HAVE_MZPEAK_PERSISTENT_READERS CACHE)
 check_cxx_source_compiles("#include <OpenMS/FORMAT/MzPeakFile.h>
 int main() { OpenMS::MzPeakFile f; f.setSpectrumIndices({0}); return f.hasSpectrumIndices() ? 0 : 1; }"
   FASTAG_HAVE_MZPEAK_PERSISTENT_READERS)
+unset(FASTAG_HAVE_MZPEAK_STORE_STREAMING CACHE)
+check_cxx_source_compiles("#include <OpenMS/FORMAT/MzPeakFile.h>
+#include <OpenMS/METADATA/ExperimentalSettings.h>
+int main() {
+  OpenMS::MzPeakFile().storeStreaming({}, OpenMS::ExperimentalSettings{},
+    []() -> const OpenMS::MSSpectrum* { return nullptr; });
+}" FASTAG_HAVE_MZPEAK_STORE_STREAMING)
 unset(CMAKE_REQUIRED_LIBRARIES)
 if(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
   add_compile_definitions(FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS)
@@ -333,6 +340,9 @@ else()
   message(STATUS "libzip not found: -out_spectra .mzpeak with -qc_out .mzQC is refused")
 endif()
 
+if(FASTAG_HAVE_MZPEAK_STORE_STREAMING)
+  target_compile_definitions(FASTag PRIVATE FASTAG_HAVE_MZPEAK_STORE_STREAMING)
+endif()
 target_link_libraries(FASTag PRIVATE fastag_core OpenMS_CLI ZLIB::ZLIB)
 # So --help reports FASTag's version instead of the OpenMS it was built against.
 target_compile_definitions(FASTag PRIVATE FASTAG_VERSION="${PROJECT_VERSION}")
