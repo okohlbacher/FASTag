@@ -123,7 +123,7 @@ env:
   # (3.7.0-dev; see ci.yml). Pinned by SHA -- a moving ref would silently change what a
   # release contains -- and part of the cache key. Keep both values in
   # lockstep with ci.yml.
-  OPENMS_REF: a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9
+  OPENMS_REF: 3f5f455274200750f0bd0124e2190eef4115c0d1
   OPENMS_PR: ""
   # The .NET pins of ci.yml (vendor readers, 1.15.2): the SDK builds the Thermo
   # bridge's managed half (part of the OpenMS cache key), the runtime ships in

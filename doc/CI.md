@@ -995,7 +995,7 @@ owner-only signing, a conda lock.
 # CI: the OpenMS pin
 
 FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.yml` (the two move in lockstep).
-It is `a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9` on OpenMS develop, which includes the mzPeak reader changes
+It is `3f5f455274200750f0bd0124e2190eef4115c0d1` on OpenMS develop, which includes the mzPeak reader changes
 from OpenMS/OpenMS#11233. FASTag 1.23.1 through 1.26.1 used `cabcbfec42` from that pull request. Before it,
 `efc0382897d4f8c3af48f6cf02cc29228392c656` (FASTag 1.22.0 to 1.23.0): OpenMS develop at the merge of the mzPeak CV terms
 (OpenMS/OpenMS#11069, squash-merged 2026-12-08: `MzPeakFile::store()` writes the data file content, MS:1000524,
