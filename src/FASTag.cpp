@@ -15,6 +15,9 @@
 
 #include <random>
 #include <numeric>
+#include <limits>
+#include <locale>
+#include <type_traits>
 #include <sstream>
 
 #include <future>
@@ -1988,6 +1991,81 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       OPENMS_LOG_WARN << "FASTAG_LABEL_FORMAT=5 is ignored without -label_out." << std::endl;
   }
   const bool silac3_on = digest_settings.label_format == 5;  // the MS1 pass (SilacPairs)
+  FASTag::SilacPairs::Settings s3_settings;
+  if (silac3_on)
+  {
+    auto& st = s3_settings;
+    st.keep_candidates = std::getenv("FASTAG_SILAC3_DUMP") != nullptr;
+    st.infer_charge = st.split_pro = st.heavy_ms1 = true;
+    FASTag::SilacPairs::setV6(st);
+    if (const char* overrides = std::getenv("FASTAG_SILAC3_SET"); overrides && *overrides)
+    {
+      std::stringstream assignments(overrides);
+      std::set<std::string> seen;
+      std::string assignment;
+      bool valid = std::string_view(overrides).back() != ',';
+      while (valid && std::getline(assignments, assignment, ','))
+      {
+        const auto eq = assignment.find('=');
+        const std::string key = assignment.substr(0, eq);
+        if (eq == std::string::npos || !seen.insert(key).second) { valid = false; break; }
+        std::istringstream input(assignment.substr(eq + 1));
+        input.imbue(std::locale::classic());
+        double value = 0;
+        if (!(input >> std::noskipws >> value) || !input.eof() || !std::isfinite(value))
+        {
+          valid = false;
+          break;
+        }
+        auto assign = [value](auto& field, double min, double max)
+        {
+          using T = std::remove_reference_t<decltype(field)>;
+          if (value < min || value > max) return false;
+          if constexpr (std::is_integral_v<T>)
+          {
+            if (std::trunc(value) != value ||
+                value >= std::ldexp(1.0, std::numeric_limits<T>::digits)) return false;
+          }
+          field = static_cast<T>(value);
+          return true;
+        };
+        if (key == "z_min") valid = assign(st.z_min, 1, 100);
+        else if (key == "ppm") valid = assign(st.ppm, 0, 1e9);
+        else if (key == "rt_window") valid = assign(st.rt_window, 0, 1e9);
+        else if (key == "im_window") valid = assign(st.im_window, 0, 1e9);
+        else if (key == "decoy_offset") valid = assign(st.decoy_offset, 0, 1e9);
+        else if (key == "cos_min") valid = assign(st.cos_min, 0, 1);
+        else if (key == "corr_min") valid = assign(st.corr_min, -1, 1);
+        else if (key == "scans_min") valid = assign(st.scans_min, 1, 1e6);
+        else if (key == "tail_factor") valid = assign(st.tail_factor, 0, 1e9);
+        else if (key == "pre_max") valid = assign(st.pre_max, 0, 1);
+        else if (key == "peak_ratio") valid = assign(st.peak_ratio, 0, 1e9);
+        else if (key == "crosstalk_da") valid = assign(st.crosstalk_da, 0, 1e9);
+        else if (key == "pairs_min") valid = assign(st.pairs_min, 0, 1e9);
+        else if (key == "decoy_ratio") valid = assign(st.decoy_ratio, 0, 1e9);
+        else if (key == "rate_min") valid = assign(st.rate_min, 0, 1);
+        else if (key == "ends_min") valid = assign(st.ends_min, 0, 1e9);
+        else if (key == "ends_agree_min") valid = assign(st.ends_agree_min, 0, 1);
+        else if (key == "y1_min") valid = assign(st.y1_min, 0, 1e9);
+        else if (key == "y1_confirm_min") valid = assign(st.y1_confirm_min, 0, 1);
+        else if (key == "centroid_ppm") valid = assign(st.centroid_ppm, 0, 1e9);
+        else if (key == "enr_min") valid = assign(st.enr_min, 0, 1e9);
+        else if (key == "enr_max") valid = assign(st.enr_max, 0, 1e9);
+        else if (key == "enr_share_min") valid = assign(st.enr_share_min, 0, 1);
+        else if (key == "he_min") valid = assign(st.he_min, 0, 1e9);
+        else if (key == "shift_tol") valid = assign(st.shift_tol, 0, 1);
+        else if (key == "y1_hires_only") valid = assign(st.y1_hires_only, 0, 1);
+        else if (key == "y1_both_confirms") valid = assign(st.y1_both_confirms, 0, 1);
+        else valid = false;
+      }
+      if (!valid || st.enr_min > st.enr_max || st.ppm <= 0 || st.centroid_ppm <= 0 ||
+          st.rt_window <= 0 || st.decoy_offset <= 0)
+      {
+        OPENMS_LOG_ERROR << "Invalid FASTAG_SILAC3_SET: expected unique, recognized key=value settings in range." << std::endl;
+        return ILLEGAL_PARAMETERS;
+      }
+    }
+  }
   digest_settings.low_resolution = !p.tol_ppm;
   FD::ModelTable protease_models;
   const std::string digest_models = getStringOption_("digest_models");
@@ -6592,56 +6670,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // time order past the MS2 precursors. Bruker runs stream their MS1 frames
   // in a read of their own (the loop loaded MS2 only). Only -label_out reads it.
   namespace SP = FASTag::SilacPairs;
-  const SP::Settings s3_settings = [silac3_on] {
-    SP::Settings st;
-    st.keep_candidates = std::getenv("FASTAG_SILAC3_DUMP") != nullptr;
-    // format 5 = format 4 (charge inference, heavy proline apart, the MS1 check of a heavy-only call) + the v6 rules
-    st.infer_charge = st.split_pro = st.heavy_ms1 = silac3_on;
-    if (silac3_on) SP::setV6(st);
-    // Development only (not an interface): FASTAG_SILAC3_SET="key=value,..."
-    // overrides the numeric constants for tuning on development data.
-    if (const char* ov = std::getenv("FASTAG_SILAC3_SET"))
-    {
-      std::stringstream ss(ov);
-      std::string kv;
-      while (std::getline(ss, kv, ','))
-      {
-        const auto eq = kv.find('=');
-        if (eq == std::string::npos) continue;
-        const std::string k = kv.substr(0, eq);
-        const double v = std::atof(kv.c_str() + eq + 1);
-        if (k == "z_min") st.z_min = static_cast<int>(v);
-        else if (k == "ppm") st.ppm = v;
-        else if (k == "rt_window") st.rt_window = v;
-        else if (k == "im_window") st.im_window = v;
-        else if (k == "decoy_offset") st.decoy_offset = v;
-        else if (k == "cos_min") st.cos_min = v;
-        else if (k == "corr_min") st.corr_min = v;
-        else if (k == "scans_min") st.scans_min = static_cast<int>(v);
-        else if (k == "tail_factor") st.tail_factor = v;
-        else if (k == "pre_max") st.pre_max = v;
-        else if (k == "peak_ratio") st.peak_ratio = v;
-        else if (k == "crosstalk_da") st.crosstalk_da = v;
-        else if (k == "pairs_min") st.pairs_min = static_cast<std::size_t>(v);
-        else if (k == "decoy_ratio") st.decoy_ratio = v;
-        else if (k == "rate_min") st.rate_min = v;
-        else if (k == "ends_min") st.ends_min = static_cast<std::size_t>(v);
-        else if (k == "ends_agree_min") st.ends_agree_min = v;
-        else if (k == "y1_min") st.y1_min = static_cast<std::size_t>(v);
-        else if (k == "y1_confirm_min") st.y1_confirm_min = v;
-        else if (k == "centroid_ppm") st.centroid_ppm = v;
-        else if (k == "enr_min") st.enr_min = v;
-        else if (k == "enr_max") st.enr_max = v;
-        else if (k == "enr_share_min") st.enr_share_min = v;
-        else if (k == "he_min") st.he_min = static_cast<std::size_t>(v);
-        else if (k == "shift_tol") st.shift_tol = v;
-        else if (k == "y1_hires_only") st.y1_hires_only = v != 0;
-        else if (k == "y1_both_confirms") st.y1_both_confirms = v != 0;
-        else OPENMS_LOG_WARN << "FASTAG_SILAC3_SET: unknown key " << k << std::endl;
-      }
-    }
-    return st;
-  }();
   std::vector<SP::Evaluated> s3_ev;
   SP::Call s3_head;  // queries, no_charge, ms1, ms1_im, ms1_source
   bool s3_ms1_read = false;
