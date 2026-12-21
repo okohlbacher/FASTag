@@ -847,6 +847,49 @@ int main()
             "light partners carry the MS1 check; the call is by tag ends (MS1 pairs alone fail on the rate)");
     }
     {
+      D::Silac2Call ends;
+      auto& arg10 = ends.labels[3];
+      arg10.alias = "AL";
+      arg10.route = "y";
+      arg10.call = "present";
+      arg10.share = 0.99;
+      arg10.ci[0] = 0.95;
+      auto features = mk(100, 45, 3, 0, 0);
+      for (std::size_t i = 0; i < 100; ++i)
+      {
+        features[i].heavy = 1u << 3;
+        features[i].y1 = 1u << 5;
+      }
+      check(SP::summarise(features, s4, &ends).labels[3].call == "present",
+            "Arg10 y1 and enrichment resolve an AL alias");
+      for (auto& feature : features) feature.lowres = true;
+      check(SP::summarise(features, s4, &ends).labels[3].call == "not_detected",
+            "ion-trap y1 cannot resolve an AL alias");
+      for (auto& feature : features)
+      {
+        feature.lowres = false;
+        feature.y1 = (1u << 5) | (1u << 3);
+      }
+      check(SP::summarise(features, s4, &ends).labels[3].call == "not_detected",
+            "mixed light and heavy y1 cannot resolve an AL alias");
+    }
+    {
+      SP::Settings exact = s4;
+      SP::setV7(exact);
+      auto features = mk(100, 0, 0, 25, 0);
+      for (auto& feature : features)
+        for (auto& match : feature.matches) match.measured = SP::labels()[2].delta + 0.004;
+      auto call = SP::summarise(features, exact, &e2).labels[2];
+      check(call.shift_check == "fail" && call.call == "not_detected",
+            "off-mass pairs cannot support the tag-end fallback");
+      features = mk(100, 45, 3, 25, 0);
+      for (auto& feature : features)
+        for (auto& match : feature.matches) match.measured = SP::labels()[2].delta + 0.004;
+      call = SP::summarise(features, exact, &e2).labels[2];
+      check(call.shift_check == "fail" && call.call == "present" && call.basis == "tag_ends",
+            "independent enrichment can support the fallback despite off-mass pairs");
+    }
+    {
       // the description says why a tag-end call was not made
       SP::Call c = SP::summarise(mk(100, 0, 0, 0, 0), s4, &e2);
       c.format = 4;

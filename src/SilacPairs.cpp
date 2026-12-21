@@ -698,6 +698,7 @@ namespace FASTag::SilacPairs
       // label's heavy residue; per feature (any of its duplicates): a light partner at the label shift (the
       // precursor the heavy form), or at a decoy shift; an enrichment peak one spacing below the monoisotopic peak,
       // or two below (its decoy). Peaks count at enr_min..enr_max of the monoisotopic peak, co-eluting with it.
+      bool arg10_enrichment_confirmed = false;
       if (s.heavy_ms1)
       {
         const std::uint8_t bit = static_cast<std::uint8_t>(1u << l);
@@ -705,7 +706,7 @@ namespace FASTag::SilacPairs
           return r >= s.enr_min && r <= s.enr_max && corr >= s.corr_min && both >= static_cast<std::uint32_t>(s.scans_min);
         };
         // per kept feature: heavy end, light partner, decoy partner (lower, upper), measured, enrichment, its decoy
-        std::vector<std::array<char, 7>> per(feats.size(), std::array<char, 7>{});
+        std::vector<std::array<char, 10>> per(feats.size(), std::array<char, 10>{});
         for (std::size_t i = 0; i < feats.size(); ++i)
         {
           const Evaluated& e = ev[feats[i].src];
@@ -723,9 +724,19 @@ namespace FASTag::SilacPairs
             f[4] = 1;
             if (enr_hit(e.enr, e.enr_corr, e.enr_both)) f[5] = 1;
             if (enr_hit(e.enr2, e.enr2_corr, e.enr2_both)) f[6] = 1;
+            // Resolve the AL tag-end alias with Arg10 y1 and MS1 evidence
+            // from the same observation. Use the same selection for its decoy.
+            if (l == 3 && (e.heavy & bit) && !e.lowres &&
+                (e.y1 & (1u << 5)) && !(e.y1 & (1u << 3)))
+            {
+              f[7] = 1;
+              if (enr_hit(e.enr, e.enr_corr, e.enr_both)) f[8] = 1;
+              if (enr_hit(e.enr2, e.enr2_corr, e.enr2_both)) f[9] = 1;
+            }
           }
         }
         std::size_t d_lo = 0, d_hi = 0;
+        std::size_t arg10_n = 0, arg10_hits = 0, arg10_decoys = 0;
         for (std::size_t i = 0; i < feats.size(); ++i)
         {
           if (feat_rep[i] != i || !per[i][0]) continue;
@@ -737,14 +748,19 @@ namespace FASTag::SilacPairs
           L.he_enr_n += f[4] ? 1 : 0;
           L.he_enr += f[5] ? 1 : 0;
           L.he_enr_decoys += f[6] ? 1 : 0;
+          arg10_n += f[7] ? 1 : 0;
+          arg10_hits += f[8] ? 1 : 0;
+          arg10_decoys += f[9] ? 1 : 0;
         }
         L.he_pair_decoys = static_cast<double>(d_lo + d_hi) / 2.0;
         auto beats = [&](std::size_t hits, double decoys) {
           return hits >= s.he_min && static_cast<double>(hits) >= s.decoy_ratio * std::max(1.0, decoys);
         };
-        const bool by_pairs = beats(L.he_pairs, L.he_pair_decoys);
+        const bool by_pairs = L.shift_check != "fail" && beats(L.he_pairs, L.he_pair_decoys);
         const bool by_enr = beats(L.he_enr, static_cast<double>(L.he_enr_decoys)) &&
                             static_cast<double>(L.he_enr) >= s.enr_share_min * static_cast<double>(L.he_enr_n);
+        arg10_enrichment_confirmed = beats(arg10_hits, static_cast<double>(arg10_decoys)) &&
+            static_cast<double>(arg10_hits) >= s.enr_share_min * static_cast<double>(arg10_n);
         L.ms1_check = L.he_features < s.he_min ? "few" : (by_pairs || by_enr) ? "pass" : "fail";
       }
       // The call.
@@ -773,7 +789,8 @@ namespace FASTag::SilacPairs
         if (ends && L.y1_check != "fail")
         {
           const Digest::Silac2Label& E = ends->labels[static_cast<std::size_t>(l)];
-          const bool by_ends = E.alias.empty() && E.call == "present" && E.share >= s.ends_share_min && E.ci[0] >= s.ends_ci_low_min;
+          const bool resolved_arg10 = l == 3 && E.alias == "AL" && E.route == "y" && arg10_enrichment_confirmed;
+          const bool by_ends = (E.alias.empty() || resolved_arg10) && E.call == "present" && E.share >= s.ends_share_min && E.ci[0] >= s.ends_ci_low_min;
           if (by_ends && s.heavy_ms1 && L.ms1_check != "pass") L.ends_unsupported = true;
           else if (by_ends)
           {
