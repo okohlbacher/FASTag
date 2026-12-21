@@ -46,6 +46,25 @@ COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit
 
 # ---- existing outputs unchanged, report structure
 run "${COMMON[@]}" -out "$TMP/base.tsv"
+
+# Experimental settings are read only for format 5 and are validated before
+# FASTag opens the input or creates reports.
+for settings in 'shift_tol=NaN' 'pairs_min=-1' 'pairs_min=1.5' 'y1_hires_only=2' \
+                'ppm=1junk' 'ppm=1,ppm=2' 'ppm=1,' 'unknown=1' 'enr_min=2,enr_max=1'; do
+  if FASTAG_LABEL_FORMAT=5 FASTAG_SILAC3_SET="$settings" "$BIN" "${COMMON[@]}" \
+      -out "$TMP/bad-tags.tsv" -label_out "$TMP/bad-label.tsv" > "$TMP/log" 2>&1; then
+    fail "accepted malformed SILAC settings: $settings"
+  fi
+  grep -q 'Invalid FASTAG_SILAC3_SET' "$TMP/log" || fail "wrong failure for SILAC settings: $settings"
+  [ ! -e "$TMP/bad-tags.tsv" ] && [ ! -e "$TMP/bad-label.tsv" ] || fail "invalid settings created output"
+done
+FASTAG_LABEL_FORMAT=1 FASTAG_SILAC3_SET='shift_tol=NaN' run "${COMMON[@]}" -out "$TMP/off-tags.tsv"
+same "$TMP/base.tsv" "$TMP/off-tags.tsv" "inactive SILAC settings affected tags"
+FASTAG_LABEL_FORMAT=5 FASTAG_SILAC3_SET='shift_tol=0,y1_hires_only=0,y1_both_confirms=0' \
+  run "${COMMON[@]}" -out "$TMP/on-tags.tsv" -label_out "$TMP/on-label.tsv"
+[ "$(val "$TMP/on-label.tsv" ms1pair format)" = 5 ] || fail "valid overrides did not produce format 5"
+same "$TMP/base.tsv" "$TMP/on-tags.tsv" "experimental SILAC settings affected tags"
+
 run "${COMMON[@]}" -out "$TMP/d.tsv" -digest_out "$TMP/digest.tsv" -label_out "$TMP/label.tsv"
 same "$TMP/base.tsv" "$TMP/d.tsv" "-digest_out/-label_out changed the tag TSV"
 for f in digest label; do
