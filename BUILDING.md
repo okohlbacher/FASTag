@@ -17,7 +17,7 @@ at the end.
 | Ninja | any recent; CI uses Ninja on every platform |
 | C++ compiler | C++23 with OpenMP: GCC 13 or 14, conda-forge clang 19 with `llvm-openmp` on macOS (Apple's clang has no OpenMP), MSVC 2022 on Windows |
 | Libraries | exactly those in [`.github/env/openms.yml`](.github/env/openms.yml) (Arrow/Parquet 24, Boost 1.92, libxml2, Eigen, ...) |
-| OpenMS | [`a37ab80b6c`](https://github.com/OpenMS/OpenMS/commit/a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9), OpenMS develop |
+| OpenMS | [`3f5f455274`](https://github.com/OpenMS/OpenMS/commit/3f5f455274200750f0bd0124e2190eef4115c0d1), OpenMS develop |
 | Disk / time | OpenMS: about 1 h on 4 cores, a few GB; FASTag: about 1 min on 32 cores |
 
 ## 1. Conda environment
@@ -48,7 +48,7 @@ build from a Visual Studio 2022 developer prompt (see `windows.yml`).
 ```bash
 git init openms-src && cd openms-src
 git remote add origin https://github.com/OpenMS/OpenMS.git
-git fetch --depth 1 origin a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9
+git fetch --depth 1 origin 3f5f455274200750f0bd0124e2190eef4115c0d1
 git checkout FETCH_HEAD
 cd ..
 ```

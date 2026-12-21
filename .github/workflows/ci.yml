@@ -155,7 +155,7 @@ env:
   # from OpenMS/OpenMS by SHA; if that is refused, the checkout deepens
   # develop until the commit is there.
   # windows.yml carries the same two values and must move in lockstep.
-  OPENMS_REF: a37ab80b6c2bc7930ea5cc0a502148ef4ab33bc9
+  OPENMS_REF: 3f5f455274200750f0bd0124e2190eef4115c0d1
   # The OpenMS pull request that holds OPENMS_REF ("" once the pin is a
   # develop commit): the checkout's fallback fetches that ref.
   OPENMS_PR: ""
