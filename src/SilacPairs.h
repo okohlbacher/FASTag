@@ -214,10 +214,13 @@ namespace FASTag::SilacPairs
                                      ///< light peptide adds the light y1; v5 left such MS2 out and saw true Orbitrap HCD pairs fail)
     double shift_tol = 0;            ///< (b) > 0: an MS1-pair call needs the pairs' median measured shift within this (Da) of
                                      ///< the label's exact mass (shift_check); a chemical near-isobar a few mDa off fails it
+    bool consistent_arg6_y1 = false;  ///< v7: use the same y1 resolution gate for Pro6 and Arg6, and only let retained pairs vote
   };
 
   /// Format 5: sets the v6 rules (y1_hires_only, y1_both_confirms, shift_tol 0.002 Da) on top of format 4's.
   void setV6(Settings& s);
+  /// V7 preserves v6 thresholds and aligns the Arg6/Pro6 y1 evidence checks.
+  void setV7(Settings& s);
 
   /// One shift (index 1..NUM_SHIFTS-1; 0 is the precursor's own envelope).
   struct Shift
@@ -435,7 +438,8 @@ namespace FASTag::SilacPairs
   Call summarise(const std::vector<Evaluated>& ev, const Settings& s, const Digest::Silac2Call* ends);
 
   /// Format 4: an Arg6 match that looks like heavy proline made from Arg10 (measured shift, Arg10 chain, R+10 y1).
-  bool proLike(const Evaluated& e, const Match& m, const Shift& sf, const std::array<Shift, NUM_SHIFTS>& sh);
+  bool proLike(const Evaluated& e, const Match& m, const Shift& sf, const std::array<Shift, NUM_SHIFTS>& sh,
+               const Settings& s);
 
   /// The call when there is no MS1 to read (@p source says why).
   Call noMs1(const std::string& source);

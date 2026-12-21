@@ -1997,7 +1997,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     auto& st = s3_settings;
     st.keep_candidates = std::getenv("FASTAG_SILAC3_DUMP") != nullptr;
     st.infer_charge = st.split_pro = st.heavy_ms1 = true;
-    FASTag::SilacPairs::setV6(st);
+    FASTag::SilacPairs::setV7(st);
     if (const char* overrides = std::getenv("FASTAG_SILAC3_SET"); overrides && *overrides)
     {
       std::stringstream assignments(overrides);

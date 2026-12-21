@@ -531,7 +531,8 @@ namespace FASTag::SilacPairs
     }
   }
 
-  bool proLike(const Evaluated& e, const Match& m, const Shift& sf, const std::array<Shift, NUM_SHIFTS>& sh)
+  bool proLike(const Evaluated& e, const Match& m, const Shift& sf, const std::array<Shift, NUM_SHIFTS>& sh,
+               const Settings& s)
   {
     // Arg6 (13C6, 6.020129 Da) against heavy proline made from Arg10 (13C5 15N1, 6.013809 Da, 0.00632 Da less).
     // The same tests on a decoy shift, offset alike, keep the decoys fair.
@@ -547,7 +548,8 @@ namespace FASTag::SilacPairs
         if (so.label == 3 && so.n == 1 && so.kind == 0 && so.sign < 0) return true;
       }
     // (c) the heavier form's MS2 (the precursor) shows the R+10 y1 and not the R+6 one
-    if (sf.sign < 0 && (e.y1 & (1u << 5)) && !(e.y1 & (1u << 4))) return true;
+    if (sf.sign < 0 && (!s.consistent_arg6_y1 || !s.y1_hires_only || !e.lowres) &&
+        (e.y1 & (1u << 5)) && !(e.y1 & (1u << 4))) return true;
     return false;
   }
 
@@ -587,7 +589,7 @@ namespace FASTag::SilacPairs
             {
               const Shift& sf = sh[static_cast<std::size_t>(m.shift)];
               if (sf.label != l || sf.n != n || sf.kind != kind) continue;
-              if (s.split_pro && l == 1 && n == 1 && proLike(ev[i], m, sf, sh))
+              if (s.split_pro && l == 1 && n == 1 && proLike(ev[i], m, sf, sh, s))
               {
                 // format 4: heavy proline made from Arg10 (+6.0138 Da), counted apart, decoys alike
                 pro_items.push_back(Item{m.light_mono, ev[i].rt, ev[i].im, ev[i].z, pro_items.size()});
@@ -665,6 +667,7 @@ namespace FASTag::SilacPairs
           {
             const Shift& sf = sh[static_cast<std::size_t>(m.shift)];
             if (sf.label != l || sf.n != 1 || sf.kind != 0 || sf.sign > 0) continue;
+            if (s.consistent_arg6_y1 && s.split_pro && l == 1 && proLike(e, m, sf, sh, s)) continue;
             if (s.y1_hires_only && e.lowres)
             {
               ++L.y1_lowres;  // format 5: an ion-trap MS2 does not vote
@@ -712,7 +715,7 @@ namespace FASTag::SilacPairs
           {
             const Shift& sf = sh[static_cast<std::size_t>(m.shift)];
             if (sf.label != l || sf.n != 1 || sf.sign > 0) continue;
-            if (s.split_pro && l == 1 && proLike(e, m, sf, sh)) continue;
+            if (s.split_pro && l == 1 && proLike(e, m, sf, sh, s)) continue;
             f[static_cast<std::size_t>(1 + sf.kind)] = 1;
           }
           if (e.enr >= 0)
@@ -819,6 +822,12 @@ namespace FASTag::SilacPairs
     s.shift_tol = 0.002;
   }
 
+  void setV7(Settings& s)
+  {
+    setV6(s);
+    s.consistent_arg6_y1 = true;
+  }
+
   Call noMs1(const std::string& source)
   {
     Call c;
@@ -844,7 +853,10 @@ namespace FASTag::SilacPairs
     using Digest::num;
     const std::string F3 = std::to_string(c.format), SEC = "silac" + F3;
     add("ms1pair", "format", F3, "-",
-        c.format == 5 ? "Label report format 5 (the SILAC v6 candidate, FASTAG_LABEL_FORMAT=5; development, not validated on held-out "
+        c.format == 5 && s.consistent_arg6_y1
+            ? "Label report format 5 (experimental SILAC v7, FASTAG_LABEL_FORMAT=5). For Arg6, the y1 check uses "
+              "only the pairs retained after separating heavy proline, with the same resolution filter in both checks."
+        : c.format == 5 ? "Label report format 5 (the SILAC v6 candidate, FASTAG_LABEL_FORMAT=5; development, not validated on held-out "
                         "data): as format 4, with the y1 check read on high-resolution MS2 only (a heavy-form MS2 with both y1 ions "
                         "confirms) and an MS1-pair call only when the pairs' median shift lies within " + g(s.shift_tol) +
                         " Da of the label's exact mass."

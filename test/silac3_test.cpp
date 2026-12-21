@@ -611,6 +611,54 @@ int main()
         check(value(SP::rows(c4, sc), "ms1pair", "Arg10.shift_check").rfind("<missing", 0) == 0, "format-4 rows have no shift check row");
       }
     }
+    // Arg6 pair classification and y1 validation must use compatible evidence.
+    {
+      SP::Settings st;
+      st.split_pro = true;
+      SP::setV7(st);
+      const auto shifts = SP::shifts(st.decoy_offset);
+      int arg6_heavy = 0;
+      for (int i = 1; i < SP::NUM_SHIFTS; ++i)
+      {
+        const auto& shift = shifts[static_cast<std::size_t>(i)];
+        if (shift.label == 1 && shift.n == 1 && shift.kind == 0 && shift.sign == -1) arg6_heavy = i;
+      }
+
+      const double arg6_mass = SP::labels()[1].delta;
+      std::vector<SP::Evaluated> features(200);
+      for (std::size_t i = 0; i < features.size(); ++i)
+      {
+        auto& e = features[i];
+        e.feature = true;
+        e.z = 2;
+        e.mono = 400.0 + static_cast<double>(i);
+        e.rt = 100;
+        if (i < 20) e.matches.push_back({arg6_heavy, e.mono - arg6_mass / e.z, 1, 1, arg6_mass});
+      }
+
+      features[0].y1 = 1u << 5;  // R+10 only
+      features[0].lowres = true;
+      auto call = SP::summarise(features, st, nullptr).labels[1];
+      check(call.pairs == 20 && call.pro6 == 0 && call.call == "present",
+            "ion-trap y1 cannot classify an exact Arg6 pair as Pro6");
+      features[0].lowres = false;
+      call = SP::summarise(features, st, nullptr).labels[1];
+      check(call.pairs == 19 && call.pro6 == 1 && call.call == "not_detected",
+            "high-resolution R+10 y1 can still classify a pair as Pro6");
+
+      features[0].y1 = 0;
+      constexpr double pro6_mass = 6.013809;
+      for (std::size_t i = 20; i < 30; ++i)
+      {
+        auto& e = features[i];
+        e.y1 = 1u << 3;  // light R only, on a pair classified as Pro6
+        e.matches.push_back({arg6_heavy, e.mono - pro6_mass / e.z, 1, 1, pro6_mass});
+      }
+      call = SP::summarise(features, st, nullptr).labels[1];
+      check(call.pairs == 20 && call.pro6 == 10 && call.y1_contradict == 0 && call.call == "present",
+            "y1 from excluded Pro6 pairs cannot veto the retained Arg6 pairs");
+    }
+
     // y1Flags: a peak at the K+8 y1 above 5 % of the base peak, R y1 below it.
     {
       const auto& y = SP::y1Masses();
