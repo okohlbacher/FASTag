@@ -29,9 +29,9 @@
 #      refs-1.26.0 equal refs-1.25.0 but for the version info line), and CI's
 #      OpenMS identity moved with conda-forge's packages. FASTag 1.27.0
 #      adds spectrum_type to mzPeak and updates some delta annotations after
-#      the OpenMS develop repin. Build candidates against
-#      /ceph/ibmi/abi/oliver/opt/openms-develop-a37ab80b6c-vendor.
-#      FASTag 1.28.0 uses OpenMS 3f5f455274 for streaming mzPeak export.
+#      the OpenMS develop repin. FASTag 1.28.0 uses OpenMS 3f5f455274 for
+#      streaming mzPeak export. Build candidates against
+#      /ceph/ibmi/abi/oliver/opt/openms-develop-3f5f455274-vendor.
 #      An older baseline runs through tools/baseline_compat.sh, which
 #      restores legacy defaults; its interface case is not compared.
 #   3. with GATE_JOB_BUILD=<build dir>: ctest of every test that compares

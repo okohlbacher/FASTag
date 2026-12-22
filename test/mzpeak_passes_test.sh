@@ -59,7 +59,7 @@
 # -threads 16 those of -threads 4; both also the same "<n> MS2 spectra, <m> tags" line, and the stream at -threads 16
 # the QC and digest reports of -threads 4. The line and the reports sum what each tagging thread counted. With
 # MSVC's OpenMP, where omp_set_num_threads() sets the count for the whole process, the stream's reader thread (which
-# sets its decoding threads) left counters for 4 of the 16 threads (1.28.0 and before): the line and the reports
+# sets its decoding threads) left counters for 4 of the 16 threads (1.26.0 and before): the line and the reports
 # missed the other threads' spectra, and a run whose MS2 none of the 4 tagged exited 13 (windows-x64, 2026-12-19).
 #
 # The parameter order: -out_spectra .mzML writes a spectrum's parameters in the order in which the process first met
