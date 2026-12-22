@@ -1,13 +1,30 @@
 # Changelog
 
-## Unreleased
+## 1.28.0 (2026-12-21)
 
 ### Changed
 
-- **Lower memory use during mzPeak export.** With OpenMS builds that provide
-  `MzPeakFile::storeStreaming()`, FASTag feeds selected spectra to the writer
-  in input order without collecting all their peaks in memory. Older builds
-  continue to use `store()`.
+- **Lower memory use during mzPeak export.** FASTag uses OpenMS develop at
+  `3f5f455274` to stream selected spectra to the mzPeak writer in input order.
+  Median peak memory fell 26.9% and 34.7% on two RAW inputs. Median wall time
+  rose 5.1% and 5.5%, respectively. Tag tables and uncompressed archive
+  members matched the previous export path at the same OpenMS pin. Compared
+  with 1.27.0, the cluster export case differed only in the OpenMS version
+  string in `mzpeak_index.json`. (#437, #438)
+- **Experimental SILAC detection.** With `FASTAG_LABEL_FORMAT=5` and
+  `-label_out`, FASTag validates settings before processing input, applies
+  consistent resolution and Pro6 separation rules to Arg6 evidence, and can
+  recover heavy-only Arg10 when high-resolution fragment and precursor
+  isotope evidence agree. On eight fresh acquisitions from one study,
+  label recovery rose from 23/28 to 26/28. Six verified light-only controls
+  produced no SILAC calls. (#435)
+
+### Documentation and CI
+
+- Corrected the reported glyco identification shares for PXD003531. (#436)
+- Windows mzPeak regression failures now include the FASTag command logs. (#434)
+- Updated the score and node baselines to 1.27.0. CI temporarily compares
+  scoring outputs during the OpenMS transition. (#433, #439)
 
 ## 1.27.0 (2026-12-20)
 
