@@ -40,7 +40,7 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
         for name in ['build-linux-x64', 'build-linux-arm64', 'build-macos']:
             assert "needs.version.outputs.code != 'false'" in workflow['jobs'][name]['if']
     else:
-        assert workflow['jobs']['windows-x64-test']['needs'] == ['version', 'windows-x64']
+        assert workflow['jobs']['windows-x64-test']['needs'] == ['version', 'windows-x64', 'openms-build']
         assert "needs.version.outputs.code != 'false'" in workflow['jobs']['windows-x64']['if']
 
     changes = next(step for step in workflow['jobs']['version']['steps'] if step.get('id') == 'changes')
