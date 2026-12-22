@@ -11,7 +11,10 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     assert inputs['openms_ref']['type'] == 'string', filename
 
     build = workflow['jobs']['openms-build']
-    assert build['if'] == "github.ref == 'refs/heads/main' && inputs.openms_only", filename
+    if filename.endswith('/ci.yml'):
+        assert build['if'] == "github.ref == 'refs/heads/main' && inputs.openms_only", filename
+    else:
+        assert build['if'] == "(github.event_name == 'pull_request' && needs.version.outputs.code != 'false') || (github.ref == 'refs/heads/main' && inputs.openms_only)", filename
     assert build['needs'] == ['version'], filename
     assert 'inputs.openms_ref' in build['env']['OPENMS_REF'], filename
     names = [step.get('name', '') for step in build['steps']]

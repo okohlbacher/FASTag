@@ -1693,15 +1693,12 @@ jobs:
           path: rc-part-windows.json
           if-no-files-found: error
 
-  # ------------------------------------------------------------ tests
-  # ctest in a job of its own, beside windows-x64 (which goes on to bundle
-  # and build the app meanwhile). It compiles FASTag and its tests from
-  # the same tree and toolchain, and keeps the name windows-x64 that
-  # tested-tree.sh looks for in an earlier run on a v* tag. release-assets
-  # and release-complete need it.
+  # A main-only dependency build or a PR's OpenMS producer for the test job:
+  # the exact OpenMS steps through staging, with no FASTag build, test, bundle
+  # or release work after them. First-pin publication stays on main.
   openms-build:
     name: windows-x64 OpenMS
-    if: github.ref == 'refs/heads/main' && inputs.openms_only
+    if: (github.event_name == 'pull_request' && needs.version.outputs.code != 'false') || (github.ref == 'refs/heads/main' && inputs.openms_only)
     runs-on: windows-2022
     needs: [version]
     env:

@@ -1012,8 +1012,9 @@ replaced. A source build remains the fallback for a missing or changed dependenc
 
 Copy the four digest lines into that pin file in the repin PR. PR CI then downloads the verified installs;
 main reuses the same archives after merge, rather than building OpenMS a second and third time. Linux
-`test` needs both Linux build jobs and `windows-x64-test` needs `windows-x64`, as `test-macos` already
-needed `build-macos`, so a cold test job never compiles OpenMS in parallel with its build job.
+`test` needs both Linux build jobs and `windows-x64-test` needs `windows-x64` on main and the OpenMS-only
+job on a PR, as `test-macos` already needed `build-macos`, so a cold test job never compiles OpenMS in
+parallel with its build job. First-pin publication remains restricted to the main-only dispatch.
 
 Repin for a FASTag correctness fix, a required feature, security or build compatibility, or a measured
 FASTag performance benefit. Batch small upstream performance changes when none of these needs is urgent.
