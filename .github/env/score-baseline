@@ -31,3 +31,4 @@ asset=FASTag-1.28.0-linux-x64.tar.gz
 sha256=6483056205fce397ae0735506b051bb07f80972f1db6dc2f35782eb019d45591
 # Release candidate run 50894704656, OpenMS develop 3f5f455274.
 openms_identity=5c328271a3b39bd0208207142eb2f95d5573eca2ea9f535f6b7533f493821832
+scope_drop=OpenMS develop repin to 191469db77 after OpenMS#11311; remove when the first release with this pin becomes the baseline.
