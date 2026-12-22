@@ -158,6 +158,36 @@ SYN="$TMP/synthetic.mzML"
 run "$TMP/s1" -in "$SYN" -out "$TMP/s1.tsv" "${TIGHT[@]}" -threads 1 -qc_out "$TMP/sqc1.tsv"
 run "$TMP/s4" -in "$SYN" -out "$TMP/s4.tsv" "${TIGHT[@]}" -threads 4 -qc_out "$TMP/sqc4.tsv"
 cmp -s "$TMP/sqc1.tsv" "$TMP/sqc4.tsv" || fail "(c) synthetic: QC differs between 1 and 4 threads"
+# The monitor on the same run as an mzPeak archive: the stream keeps the MS1 peaks the monitor asks for
+# (the archive states no TIC, and the reference ion needs the m/z), so the MS1 rows are those of the mzML.
+SYNP="$TMP/synthetic.mzpeak"
+"$HELPER" --write-mzpeak "$SYNP" > "$TMP/synp.log" 2>&1; rc=$?
+if [ "$rc" = 0 ]; then
+  run "$TMP/sm" -in "$SYN" -out "$TMP/sm.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/smqc.tsv" \
+    -qc_monitor -qc_ms1_ref 445.120025
+  for threads in 1 4; do
+    run "$TMP/sp$threads" -in "$SYNP" -out "$TMP/sp$threads.tsv" "${TIGHT[@]}" -threads "$threads" \
+      -qc_out "$TMP/spqc$threads.tsv" -qc_monitor -qc_ms1_ref 445.120025
+  done
+  cmp -s "$TMP/spqc1.tsv" "$TMP/spqc4.tsv" || fail "mzPeak monitor differs between 1 and 4 threads"
+  ms1_rows() { awk -F'\t' '$1 == "monitor" && $2 ~ /^(ms1_|tic_|dip_)/' "$1"; }
+  monv() { awk -F'\t' -v k="$2" '$1 == "monitor" && $2 == k { print $3; f = 1 } END { if (!f) print "MISSING" }' "$1"; }
+  ms1_rows "$TMP/smqc.tsv" > "$TMP/sm.ms1"
+  ms1_rows "$TMP/spqc1.tsv" > "$TMP/sp.ms1"
+  [ -s "$TMP/sm.ms1" ] || fail "no MS1 monitor rows on the synthetic run"
+  cmp -s "$TMP/sm.ms1" "$TMP/sp.ms1" || fail "mzPeak MS1 monitor rows differ from the mzML's: $(diff "$TMP/sm.ms1" "$TMP/sp.ms1" | head -5)"
+  [ "$(monv "$TMP/spqc1.tsv" ms1_timed)" -gt 0 ] || fail "mzPeak monitor: no timed MS1"
+  [ "$(monv "$TMP/spqc1.tsv" ms1_tic_recomputed)" = "$(monv "$TMP/spqc1.tsv" ms1_timed)" ] \
+    || fail "mzPeak monitor: not every MS1 TIC came from its peaks"
+  # Without the reference ion and without -out the stream still serves the monitor.
+  run "$TMP/spo" -in "$SYNP" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/spo.tsv"
+  [ "$(monv "$TMP/spo.tsv" ms1_tic_recomputed)" = "$(monv "$TMP/spqc1.tsv" ms1_timed)" ] \
+    || fail "mzPeak QC-only: MS1 TIC missing"
+elif [ "$rc" = 77 ]; then
+  echo "mzPeak monitor: skipped (this OpenMS writes no mzPeak)" >&2
+else
+  fail "cannot write the synthetic mzPeak run: $(cat "$TMP/synp.log")"
+fi
 Q="$TMP/sqc1.tsv"
 in_clusters=
 "$HELPER" --expect > "$TMP/expect.txt"
