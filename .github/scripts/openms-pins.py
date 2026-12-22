@@ -209,6 +209,12 @@ def main():
     keys, refs = keys_of(head)
     if len(set(refs.values())) != 1 or not re.fullmatch(r"[0-9a-f]{40}", next(iter(refs.values()))):
         fail("OPENMS_REF must be one commit SHA in ci.yml and windows.yml (lockstep): %s" % refs)
+    for wpath in WORKFLOWS:
+        ref = refs["ci.yml"]
+        for value in re.findall(rb"^\s+OPENMS_REF:\s*(.+?)\s*$", head.read(wpath), re.M):
+            value = value.decode()
+            if value != ref and value != "${{ inputs.openms_ref || '%s' }}" % ref:
+                fail("job-level OPENMS_REF differs from the workflow pin %s: %s in %s" % (ref, value, wpath))
     old, old_pins = set(), {}
     if a.base:
         try:

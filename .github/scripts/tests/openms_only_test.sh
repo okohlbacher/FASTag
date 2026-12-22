@@ -24,6 +24,7 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     assert "needs.version.outputs.promote != 'true'" in build['if'], filename
     names = [step.get('name', '') for step in build['steps']]
     assert 'Require a full OpenMS commit' in names, filename
+    assert 'Export the conda environment (the test job installs this list)' in names, filename
     assert 'Verify the OpenMS install' in names, filename
     assert 'Stage the OpenMS install for the deps release (main pushes)' in names, filename
     assert 'Configure FASTag' not in names, filename
@@ -55,7 +56,7 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms.sh').read(), filename
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms-windows.sh').read(), filename
     assert '__DATE__' in open('.github/scripts/build-openms-windows.sh').read(), filename
-    assert 'std::string(__DATE__) + ", " + std::string(__TIME__)' in open('.github/scripts/build-openms-windows.sh').read(), filename
+    assert 'static const std::string result = std::string(__DATE__) + ", " + __TIME__;' in open('.github/scripts/build-openms-windows.sh').read(), filename
     text = yaml.dump(next(step for step in workflow['jobs']['version']['steps'] if step.get('name') == 'Validate dependency-only inputs'))
     assert '&& \'true\'' in text, filename
     assert '|| \'\'' in text, filename

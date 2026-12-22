@@ -7,8 +7,8 @@ set -euo pipefail
 # VersionInfo.cpp embeds __DATE__ and __TIME__. SOURCE_DATE_EPOCH does not
 # cover MSVC, so replace that expression with a deterministic string literal.
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
-grep -q 'std::string(__DATE__) + ", " + std::string(__TIME__)' openms-src/src/openms/source/CONCEPT/VersionInfo.cpp
-sed -i 's/std::string(__DATE__) + ", " + std::string(__TIME__)/"Jan_01_1970, 00:00:00"/' openms-src/src/openms/source/CONCEPT/VersionInfo.cpp
+grep -q 'static const std::string result = std::string(__DATE__) + ", " + __TIME__;' openms-src/src/openms/source/CONCEPT/VersionInfo.cpp
+sed -i 's/static const std::string result = std::string(__DATE__) + ", " + __TIME__;/static const std::string result = "Jan_01_1970, 00:00:00";/' openms-src/src/openms/source/CONCEPT/VersionInfo.cpp
 # libOpenMS turns MSVC's unused-parameter/-variable warnings into errors, and
 # LPWrapper.cpp includes the HiGHS headers OpenMS fetches, which have unused
 # parameters (C4100 in Highs.h). Warnings only: they stay warnings here.

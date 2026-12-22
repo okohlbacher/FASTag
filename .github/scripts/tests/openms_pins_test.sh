@@ -34,7 +34,7 @@ run --warn; [ $? = 0 ] && grep -q '::warning title=OpenMS install not pinned (wi
 run --warn --base "$BASE"; [ $? = 1 ] && ok "--warn with --base: refused" || bad "--warn with --base: refused"
 reset
 
-for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done
+for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; sed -i.bak "s/inputs.openms_ref || '[0-9a-f]\{40\}'/inputs.openms_ref || '1111111111111111111111111111111111111111'/" .github/workflows/$f.yml; done
 run --base "$BASE"; rc=$?
 [ $rc = 0 ] && [ "$(grep -c '::warning title=OpenMS install not pinned yet' "$W/out")" -ge 4 ] \
   && ok "a pin bump: new keys warn, pass" || bad "a pin bump: new keys warn, pass (rc $rc)"
@@ -48,13 +48,13 @@ reset
 # A bump that pins its new keys at once without a dependency release: those digests cannot be main's.
 mkdir -p "$W/bin" "$W/f"; cp "$ROOT/.github/scripts/tests/stub-gh" "$W/bin/gh"; chmod +x "$W/bin/gh"
 export PATH="$W/bin:$PATH" GH_FIXTURES="$W/f" GITHUB_REPOSITORY=o/r GH_TOKEN=x
-for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done
+for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; sed -i.bak "s/inputs.openms_ref || '[0-9a-f]\{40\}'/inputs.openms_ref || '1111111111111111111111111111111111111111'/" .github/workflows/$f.yml; done
 python3 .github/scripts/openms-pins.py | sed -n 's/^  | [^|]* | [^|]* | \(.*\) |$/\1/p' | while read -r k; do echo "$(printf '%064d' 1)  $k" >> "$P"; done
 run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install pinned too early' "$W/out" \
   && ok "a bump that pins its new keys without a dependency release: fails" || bad "a bump that pins its new keys without a dependency release: fails"
 reset
 # The same new pins are allowed when the main-built dependency prerelease already has every new install.
-for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done
+for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; sed -i.bak "s/inputs.openms_ref || '[0-9a-f]\{40\}'/inputs.openms_ref || '1111111111111111111111111111111111111111'/" .github/workflows/$f.yml; done
 python3 .github/scripts/openms-pins.py | sed -n 's/^  | [^|]* | [^|]* | \(.*\) |$/\1/p' | while read -r k; do echo "$(printf '%064d' 1)  $k" >> "$P"; done
 mkdir -p "$W/repro/openms-install/lib"; echo lib > "$W/repro/openms-install/lib/libOpenMS.so"
 python3 .github/scripts/det-tar.py create "$W/repro/openms-install" "$W/repro.tar.gz" > /dev/null
@@ -87,7 +87,7 @@ reset
 
 # A key that is new but had a (stale) line in the base: changing its digest
 # in the same change is still too early.
-setref() { for f in ci windows; do sed -i.bak "s/^  OPENMS_REF: [0-9a-f]\{40\}\$/  OPENMS_REF: $1/" .github/workflows/$f.yml; done; }
+setref() { for f in ci windows; do sed -i.bak "s/^  OPENMS_REF: [0-9a-f]\{40\}\$/  OPENMS_REF: $1/" .github/workflows/$f.yml; sed -i.bak "s/inputs.openms_ref || '[0-9a-f]\{40\}'/inputs.openms_ref || '$1'/" .github/workflows/$f.yml; done; }
 setref 3333333333333333333333333333333333333333
 nk=$(python3 .github/scripts/openms-pins.py | sed -n 's/^  | windows-x64 | [^|]* | \(.*\) |$/\1/p')
 setref 4444444444444444444444444444444444444444
@@ -114,6 +114,7 @@ run --base "$BASE"; rc=$?
 rm -f .gitattributes; reset
 
 sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 2222222222222222222222222222222222222222/' .github/workflows/windows.yml
+sed -i.bak "s/inputs.openms_ref || '[0-9a-f]\{40\}'/inputs.openms_ref || '2222222222222222222222222222222222222222'/" .github/workflows/windows.yml
 run --base "$BASE"; [ $? = 1 ] && grep -q 'lockstep' "$W/out" \
   && ok "OPENMS_REF differs between ci.yml and windows.yml: fails" || bad "OPENMS_REF lockstep"
 reset; rm -f .github/workflows/*.bak
