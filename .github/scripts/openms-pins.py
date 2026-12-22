@@ -22,11 +22,13 @@ error: update this script with the workflow.
   (no --base)  every key must be pinned, else exit 1.
   --base REV   a pull request: keys that are new against REV (this change moves
                OPENMS_REF, .github/env/openms.yml, a recipe, ...) cannot be
-               pinned before main has built them, so a missing pin there is a
-               warning with what to do after the merge; a missing pin for a key
-               REV already had is an error (the follow-up was forgotten), and so
-               is a pin this change adds or alters for a key that is new in it
-               (main cannot have built that install yet).
+               pinned before main has built them, unless the dependency
+               prerelease already has each archive and openms-prebuilt.sh
+               verifies its tree digest. A missing pin there is a warning with
+               what to do after the merge; a missing pin for a key REV already
+               had is an error (the follow-up was forgotten), and so is an
+               unverified pin this change adds or alters for a key that is new
+               in it (main cannot have built that install yet).
   --warn       a main push, where the pins of a new key are made: a missing
                pin is a warning, not an error (the strict form, no option,
                runs in job version of a tag, a release candidate dispatch and
@@ -41,8 +43,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -223,6 +227,31 @@ def main():
             (missing_new if new else missing_old).append((label, key))
         elif new and old_pins.get(key) != pins[key]:
             early.append((label, key))
+    if early:
+        verified = True
+        for label, key in early:
+            with tempfile.TemporaryDirectory() as td:
+                env = os.environ.copy()
+                env.update({
+                    "KEY": key,
+                    "OPENMS_REF": refs["ci.yml"],
+                    "PIN_FILE": os.path.join(a.root, PIN_FILE),
+                    "GITHUB_OUTPUT": os.path.join(td, "out"),
+                    "RUNNER_TEMP": td,
+                })
+                try:
+                    result = subprocess.run(["bash", os.path.join(a.root, ".github/scripts/openms-prebuilt.sh"), "fetch"],
+                                            env=env, capture_output=True, check=False, text=True)
+                    with open(env["GITHUB_OUTPUT"]) as f:
+                        if "got=true" not in f.read():
+                            verified = False
+                            print("first-pin archive verification failed for %s: %s%s" % (key, result.stdout, result.stderr))
+                finally:
+                    shutil.rmtree("openms-install", ignore_errors=True)
+        if verified:
+            print("first-pin dependency %s contains and verifies every new install" % ("deps-openms-" + refs["ci.yml"][:8]))
+            early = []
+
     print("OPENMS_REF %s; %d OpenMS cache key(s):" % (refs["ci.yml"], len(keys)))
     for l in lines:
         print("  " + l)

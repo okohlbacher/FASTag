@@ -4,8 +4,8 @@
 # sha256 is part of the OpenMS cache key and the prebuilt asset's name (see
 # build-openms.sh). Runs in the conda env (bash -el) after msvc-dev-cmd.
 set -euo pipefail
-# VersionInfo.cpp embeds __DATE__ and __TIME__. Use the same reproducible
-# default epoch as the POSIX OpenMS recipe.
+# VersionInfo.cpp embeds __DATE__ and __TIME__. SOURCE_DATE_EPOCH does not
+# cover MSVC, so pin those macros explicitly to deterministic string literals.
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 # libOpenMS turns MSVC's unused-parameter/-variable warnings into errors, and
 # LPWrapper.cpp includes the HiGHS headers OpenMS fetches, which have unused
@@ -27,6 +27,8 @@ CLDIR=$(dirname "$(which cl)"); export PATH="$CLDIR:$PATH"
 cmake -S openms-src -B openms-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
+  "-DCMAKE_C_FLAGS=/D__DATE__=\"Jan_01_1970\" /D__TIME__=\"00:00:00\"" \
+  "-DCMAKE_CXX_FLAGS=/D__DATE__=\"Jan_01_1970\" /D__TIME__=\"00:00:00\"" \
   -DCMAKE_INSTALL_PREFIX="$WS/openms-install" \
   -DCMAKE_PREFIX_PATH="$CLIB" \
   -DLIBXML2_INCLUDE_DIR="$CLIB/include/libxml2" \

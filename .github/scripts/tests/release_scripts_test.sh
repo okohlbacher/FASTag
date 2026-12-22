@@ -921,7 +921,7 @@ grep -qx stage=false "$F/out" && [ ! -e "$F/ws/openms-prebuilt/k1.tar.gz" ] \
   && ok "first pin: ordinary staging refuses unpinned bytes" || bad "first pin: ordinary staging" "$F/log"
 fixtures; mkdir -p "$F/ws"; cp -R "$OM/src/openms-install" "$F/ws/"; : > "$F/pins"; PBAU=1 pbx stage
 grep -qx stage=true "$F/out" && [ -s "$F/ws/openms-prebuilt/k1.tar.gz" ] \
-  && [ "$(cat "$F/ws/openms-prebuilt/digests.sha256")" = "$DG  k1" ] \
+  && [ "$(cat "$F/ws/openms-prebuilt/digests-k1.sha256")" = "$DG  k1" ] \
   && ok "first pin: the dependency dispatch stages bytes and a digest for review" || bad "first pin: dependency staging" "$F/log"
 fixtures; mkdir -p "$F/ws/prebuilt"; cp "$OM/k1.tar.gz" "$F/ws/prebuilt/"; : > "$F/pins"; pbx upload prebuilt
 ! grep -qE '^release (create|upload)' "$F/calls" && ok "first pin: ordinary upload refuses unpinned bytes" || bad "first pin: ordinary upload" "$F/calls"

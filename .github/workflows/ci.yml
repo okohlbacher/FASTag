@@ -351,6 +351,17 @@ jobs:
           for f in docs-only.sh; do
             git show "$BASE:.github/scripts/$f" > "$RUNNER_TEMP/base-scripts/$f" 2>/dev/null || { rm -f "$RUNNER_TEMP/base-scripts/$f"; echo "no $f at ${BASE:0:12}: every check runs"; }
           done
+      - name: Validate dependency-only inputs
+        if: inputs.openms_only || inputs.openms_ref != ''
+        env:
+          REF: ${{ inputs.openms_ref }}
+          OTHER_MODES: ${{ inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to || inputs.force_rebuild || inputs.tap_dry_run }}
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::openms_only runs on main only"; exit 1; }
+          [ "$OPENMS_ONLY" = true ] || { echo "::error::openms_ref requires openms_only=true"; exit 1; }
+          [ -z "$OTHER_MODES" ] || { echo "::error::openms_only is incompatible with GUI and release modes"; exit 1; }
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::openms_ref must be a full 40-hex commit"; exit 1; }
       - name: Documentation-only change?
         id: changes
         env:
@@ -781,6 +792,7 @@ jobs:
       # test reuse requires the earlier run's test identity to be this one.
       - &s08i
         name: Record the OpenMS identity
+        if: ${{ !env.OPENMS_DEPENDENCY_PRODUCER || inputs.openms_only }}
         id: openms-id
         shell: bash -el {0}
         env:
@@ -789,6 +801,7 @@ jobs:
         run: bash .github/scripts/openms-identity.sh record "$LEG" "${FASTAG_BUILD_TARGET:+build}" "$(${CXX:-c++} --version | head -1)"
       - &s08u
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !env.OPENMS_DEPENDENCY_PRODUCER || inputs.openms_only }}
         with:
           name: openms-identity-${{ matrix.name }}-${{ env.FASTAG_BUILD_TARGET && 'build' || 'test' }}
           path: openms-identity/
@@ -839,7 +852,7 @@ jobs:
       - &s07s
         name: Stage the OpenMS install for the deps release (main pushes)
         id: openms-stage
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.ref == 'refs/heads/main' && inputs.openms_only)
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && !env.OPENMS_DEPENDENCY_PRODUCER) || (github.ref == 'refs/heads/main' && inputs.openms_only && env.OPENMS_DEPENDENCY_PRODUCER)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2645,11 +2658,12 @@ jobs:
   # with no FASTag build, test, bundle or release work after them.
   openms-build:
     name: ${{ matrix.name }} OpenMS
-    if: github.ref == 'refs/heads/main' && inputs.openms_only
+    if: (needs.version.outputs.code != 'false' || (github.ref == 'refs/heads/main' && inputs.openms_only)) && needs.version.outputs.promote != 'true'
     runs-on: ${{ matrix.runner }}
     needs: [version]
     env:
       OPENMS_REF: ${{ inputs.openms_ref || '191469db779830d6ec31cf2193b81c5e85c60687' }}
+      OPENMS_DEPENDENCY_PRODUCER: true
       FASTAG_BUILD_TARGET: FASTag
     permissions:
       contents: read
@@ -3101,6 +3115,7 @@ jobs:
       - name: Every OpenMS cache key pinned
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \

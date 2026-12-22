@@ -23,7 +23,7 @@
 #          openms-prebuilt/KEY.tar.gz for job deps-openms (stage=true). Unpinned
 #          or different: the pin line to add, stage=false. With
 #          PREBUILT_ALLOW_UNPINNED=1, an unpinned install is staged with
-#          digests.sha256 for review; bytes alone never authorize its use.
+#          digests-<key>.sha256 for review; bytes alone never authorize its use.
 #   saved  (main pushes, after "Save OpenMS") the cache entry KEY must exist
 #          in main's scope, non-empty, within SAVED_WAIT seconds (default
 #          1200: the other job of the leg may be uploading the same key). A
@@ -173,7 +173,7 @@ stage)
     echo "$REL has $KEY.tar.gz"; echo "stage=false" >> "$OUT"; exit 0
   fi
   mkdir -p openms-prebuilt
-  printf '%s  %s\n' "$dg" "$KEY" > openms-prebuilt/digests.sha256
+  printf '%s  %s\n' "$dg" "$KEY" > "openms-prebuilt/digests-$KEY.sha256"
   [ -n "$pin" ] || echo "::notice title=Unverified OpenMS dependency::review and pin $dg  $KEY before CI uses this install"
   "$PY" "$DET" create openms-install "openms-prebuilt/$KEY.tar.gz" || exit 1
   echo "stage=true" >> "$OUT"

@@ -45,11 +45,42 @@ run --base "$BASE"; [ $? = 0 ] && grep -q '::warning' "$W/out" \
   && ok "openms.yml changed: every key moves (warning)" || bad "openms.yml changed: every key moves"
 reset
 
-# A bump that pins its new keys at once: those digests cannot be main's.
+# A bump that pins its new keys at once without a dependency release: those digests cannot be main's.
+mkdir -p "$W/bin" "$W/f"; cp "$ROOT/.github/scripts/tests/stub-gh" "$W/bin/gh"; chmod +x "$W/bin/gh"
+export PATH="$W/bin:$PATH" GH_FIXTURES="$W/f" GITHUB_REPOSITORY=o/r GH_TOKEN=x
 for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done
 python3 .github/scripts/openms-pins.py | sed -n 's/^  | [^|]* | [^|]* | \(.*\) |$/\1/p' | while read -r k; do echo "$(printf '%064d' 1)  $k" >> "$P"; done
 run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install pinned too early' "$W/out" \
-  && ok "a bump that pins its new keys: fails" || bad "a bump that pins its new keys: fails"
+  && ok "a bump that pins its new keys without a dependency release: fails" || bad "a bump that pins its new keys without a dependency release: fails"
+reset
+# The same new pins are allowed when the main-built dependency prerelease already has every new install.
+for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done
+python3 .github/scripts/openms-pins.py | sed -n 's/^  | [^|]* | [^|]* | \(.*\) |$/\1/p' | while read -r k; do echo "$(printf '%064d' 1)  $k" >> "$P"; done
+mkdir -p "$W/repro/openms-install/lib"; echo lib > "$W/repro/openms-install/lib/libOpenMS.so"
+python3 .github/scripts/det-tar.py create "$W/repro/openms-install" "$W/repro.tar.gz" > /dev/null
+DG=$(python3 .github/scripts/det-tar.py digest "$W/repro/openms-install")
+for k in $(python3 .github/scripts/openms-pins.py | sed -n 's/^  | [^|]* | [^|]* | \(.*\) |$/\1/p'); do
+  mkdir -p "$GH_FIXTURES/release-assets/deps-openms-11111111"
+  cp "$W/repro.tar.gz" "$GH_FIXTURES/release-assets/deps-openms-11111111/$k.tar.gz"
+  sed -i.bak "s/^[0-9a-f]\{64\}  $k/$DG  $k/" "$P"
+done
+python3 - <<'PY'
+import json, re, subprocess
+out = subprocess.check_output(['python3', '.github/scripts/openms-pins.py'], text=True)
+keys = re.findall(r'\| ([^|]+) \|$', out, re.M)
+assets = [{'id': i + 1, 'name': k + '.tar.gz', 'size': 1, 'state': 'uploaded'} for i, k in enumerate(keys)]
+json.dump({'id': 77, 'prerelease': True, 'draft': False, 'tag_name': 'deps-openms-11111111'}, open('/tmp/openms-pins-release.json', 'w'))
+json.dump(assets, open('/tmp/openms-pins-assets.json', 'w'))
+json.dump([{'id': 77, 'tag_name': 'deps-openms-11111111', 'draft': False, 'prerelease': True, 'assets': assets}], open('/tmp/openms-pins-release-state.json', 'w'))
+PY
+cp /tmp/openms-pins-release.json "$GH_FIXTURES/repos_o_r_releases_tags_deps-openms-11111111.json"
+cp /tmp/openms-pins-assets.json "$GH_FIXTURES/repos_o_r_releases_77_assets_per_page_100.json"
+cp /tmp/openms-pins-release-state.json "$GH_FIXTURES/releases.state.json"
+run --base "$BASE"; [ $? = 0 ] && grep -q 'contains and verifies every new install' "$W/out" \
+  && ok "a first pin with every dependency asset already published: passes" || bad "a first pin with every dependency asset already published: passes"
+sed -i.bak "s/$DG/0000000000000000000000000000000000000000000000000000000000000000/g" "$P"
+run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install pinned too early' "$W/out" \
+  && ok "a first pin whose archive digest differs from the pin: fails" || bad "a first pin whose archive digest differs from the pin: fails"
 reset
 
 # A key that is new but had a (stale) line in the base: changing its digest

@@ -12,11 +12,16 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
 
     build = workflow['jobs']['openms-build']
     if filename.endswith('/ci.yml'):
-        assert build['if'] == "github.ref == 'refs/heads/main' && inputs.openms_only", filename
+        assert build['if'] == "(needs.version.outputs.code != 'false' || (github.ref == 'refs/heads/main' && inputs.openms_only)) && needs.version.outputs.promote != 'true'", filename
     else:
-        assert build['if'] == "needs.version.outputs.code != 'false'", filename
+        assert build['if'] == "(needs.version.outputs.code != 'false' || (github.ref == 'refs/heads/main' && inputs.openms_only)) && needs.version.outputs.promote != 'true'", filename
     assert build['needs'] == ['version'], filename
     assert 'inputs.openms_ref' in build['env']['OPENMS_REF'], filename
+    assert build['env']['OPENMS_DEPENDENCY_PRODUCER'], filename
+    text = yaml.dump(build)
+    assert '${{ !env.OPENMS_DEPENDENCY_PRODUCER || inputs.openms_only }}' in text, filename
+    assert '&& env.OPENMS_DEPENDENCY_PRODUCER' in text, filename
+    assert "needs.version.outputs.promote != 'true'" in build['if'], filename
     names = [step.get('name', '') for step in build['steps']]
     assert 'Require a full OpenMS commit' in names, filename
     assert 'Verify the OpenMS install' in names, filename
@@ -48,6 +53,8 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     assert '[ "$OPENMS_ONLY" = true ] && code=false' in changes['run'], filename
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms.sh').read(), filename
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms-windows.sh').read(), filename
+    assert '__DATE__' in open('.github/scripts/build-openms-windows.sh').read(), filename
+    assert any(step.get('name') == 'Validate dependency-only inputs' for step in workflow['jobs']['version']['steps']), filename
 
 print('openms_only_test: trusted main-only dependency builds, pinned consumers, serial build/test jobs')
 PY

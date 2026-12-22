@@ -1004,16 +1004,19 @@ gh workflow run windows.yml --ref main -f openms_only=true -f openms_ref=<full-4
 ```
 
 These runs use the trusted build recipe from main. They skip FASTag and release jobs, build and verify
-OpenMS on every platform, and publish the installs and `digests.sha256` to `deps-openms-<commit,8>`.
-`PREBUILT_ALLOW_UNPINNED=1` is set only by these jobs and their uploaders. The public bytes are not an
-authorization: ordinary staging and uploading still refuse unpinned installs, and CI uses an archive only
-after its digest is pinned in `.github/env/openms-prebuilt.sha256`. Existing complete assets are never
-replaced. A source build remains the fallback for a missing or changed dependency archive.
+OpenMS on every platform, and publish the installs to `deps-openms-<commit,8>` with per-key digest files
+in their workflow artifacts. `PREBUILT_ALLOW_UNPINNED=1` is set only by these jobs and their uploaders.
+The public bytes are not an authorization: ordinary staging and uploading still refuse unpinned installs,
+and CI uses an archive only after its digest is pinned in `.github/env/openms-prebuilt.sha256`. First-pin
+acceptance calls `openms-prebuilt.sh fetch` for each new key, so a missing asset or a digest mismatch fails
+before the pin job can pass. Existing complete assets are never replaced. A source build remains the
+fallback for a missing or changed dependency archive.
 
 Copy the four digest lines into that pin file in the repin PR. PR CI then downloads the verified installs;
 main reuses the same archives after merge, rather than building OpenMS a second and third time. Both
-recipes set `SOURCE_DATE_EPOCH` (default 0), because OpenMS `VersionInfo.cpp` otherwise embeds `__DATE__`
-and `__TIME__` and every cold build gets a different tree digest. Linux
+recipes set `SOURCE_DATE_EPOCH` (default 0) for GCC and Clang and pin the macros explicitly for MSVC,
+because OpenMS `VersionInfo.cpp` otherwise embeds `__DATE__` and `__TIME__` and every cold build gets a
+different tree digest. Linux
 `test` needs both Linux build jobs and `windows-x64-test` needs the OpenMS producer job, as `test-macos` already
 needed `build-macos`, so a cold test job never compiles OpenMS in parallel with its build job. The Windows
 bundle also consumes that producer on main and is the only job skipped on a PR. First-pin publication remains
@@ -1042,13 +1045,10 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
   That ref still holds the pin after the head moves, unless a force-push drops it; then the checkout by SHA fails
   loudly instead of building other code. A local or cluster build does the same (BUILDING.md, "OpenMS at the
   pinned commit").
-- **Cache and prebuilt installs.** The OpenMS cache key holds `OPENMS_REF`; a new pin builds OpenMS from source
-  once per leg (about an hour). Until the new installs are pinned in `.github/env/openms-prebuilt.sha256`, every
-  job discards the restored cache and builds OpenMS itself, and source builds are not bit-identical: a release
-  candidate then fails "The shipped CLIs were built against the tested OpenMS" (1.18.0). After the first main push
-  on a new pin, pin per leg the tree digest of the install main's cache holds: the `tree=` of the job whose step
-  "Save OpenMS" says "Cache saved" (the build job's "OpenMS install not pinned" notice is that digest only when
-  its own save won). Later cold caches then take the prebuilt install.
+- **Cache and prebuilt installs.** The OpenMS cache key holds `OPENMS_REF`. The recipes pin build-time date
+  macros for reproducible installs. The main-only dependency dispatch builds once and supplies the archive;
+  PR CI and main then reuse it. If no archive is available or its digest differs, the job builds from source,
+  as before. The pin file remains the trust anchor.
 - **The pin check.** On every pull request, ci.yml's job `OpenMS pins` (`.github/scripts/openms-pins.py`) computes
   each OpenMS cache key the way the workflows do (each step "OpenMS cache key", ci.yml's build legs, `hashFiles`
   over CRLF line endings for Windows unless `.gitattributes` keeps the file LF) and looks for its line in
@@ -1057,7 +1057,8 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
   it. It fails when:
   - a key the base already had is still unpinned, so a forgotten follow-up shows on the next pull request instead
     of in a release candidate;
-  - the pull request adds a pin for a key that is new in it (that digest cannot be main's);
+  - the pull request adds or changes a pin for a key that is new in it, unless the dependency prerelease already
+    has that archive and `openms-prebuilt.sh fetch` verifies its tree digest;
   - a key has two lines (openms-prebuilt.sh takes the first);
   - `OPENMS_REF` differs between ci.yml and windows.yml. Tests: `.github/scripts/tests/openms_pins_test.sh`.
 
@@ -1067,9 +1068,9 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
   stops the run there (1.18.0 failed at its candidate instead). On a main push, where the new pins are made,
   job `OpenMS pins` runs the same check with `--warn`: warnings only. So after a pin move, cut no tag and
   dispatch no candidate until the follow-up pull request with the pins has merged.
-- **Filling the pins after the first main run.** The pull request that moves the key merges with warnings. Then,
-  once main's push runs of ci.yml (linux-x64, linux-arm64, macos-arm64) and windows.yml (windows-x64) have built
-  OpenMS:
+- **Legacy fallback: filling pins after the first main run.** If the dependency dispatch was not used, the pull
+  request that moves the key merges with warnings. Then, once main's push runs of ci.yml (linux-x64,
+  linux-arm64, macos-arm64) and windows.yml (windows-x64) have built OpenMS:
   1. For each leg, open main's push run and find the job whose step "Save OpenMS" logged `Cache saved with key:
      <key>`. Where two jobs of a leg built OpenMS (a test and a build job), only one save wins; the other logs
      "Unable to reserve cache ... another job may be creating this cache". Never take the digest of the loser.
