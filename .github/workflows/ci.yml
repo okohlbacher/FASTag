@@ -649,11 +649,9 @@ jobs:
       # (URL#md5 per package), which the leg's test job installs as it is.
       # Build steps only (the test job lists its steps below).
       - name: Export the conda environment (the test job installs this list)
-        if: inputs.openms_only || matrix.name == 'windows-x64'
         shell: bash -el {0}
         run: bash .github/scripts/conda-explicit.sh export "$RUNNER_TEMP/conda-explicit/conda-explicit.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.openms_only || matrix.name == 'windows-x64'
         with:
           name: conda-explicit-${{ matrix.name }}
           path: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
@@ -2689,18 +2687,7 @@ jobs:
         shell: bash
         run: |
           [[ "$OPENMS_REF" =~ ^[0-9a-f]{40}$ ]]
-      - name: Export the conda environment (the test job installs this list)
-        if: inputs.openms_only || matrix.name == 'windows-x64'
-        shell: bash -el {0}
-        run: bash .github/scripts/conda-explicit.sh export "$RUNNER_TEMP/conda-explicit/conda-explicit.txt"
       - *s03k
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.openms_only || matrix.name == 'windows-x64'
-        with:
-          name: conda-explicit-${{ matrix.name }}
-          path: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
-          retention-days: 30
-          if-no-files-found: error
       - *s03
       - *s03c
       - *s03b

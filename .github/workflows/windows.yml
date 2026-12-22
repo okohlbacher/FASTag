@@ -573,11 +573,9 @@ jobs:
       # conda solve per run"): the solved environment as an explicit list,
       # which the ctest job (windows-x64) installs as it is. Build job only.
       - name: Export the conda environment (the test job installs this list)
-        if: inputs.openms_only || matrix.name == 'windows-x64'
         shell: bash -el {0}
         run: bash fastag/.github/scripts/conda-explicit.sh export "$RUNNER_TEMP/conda-explicit/conda-explicit.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.openms_only || matrix.name == 'windows-x64'
         with:
           name: conda-explicit-windows-x64
           path: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
@@ -1739,17 +1737,6 @@ jobs:
           environment-file: fastag/.github/env/openms.yml
           init-shell: bash
           cache-environment: true
-      - name: Export the conda environment (the test job installs this list)
-        if: inputs.openms_only || matrix.name == 'windows-x64'
-        shell: bash -el {0}
-        run: bash fastag/.github/scripts/conda-explicit.sh export "$RUNNER_TEMP/conda-explicit/conda-explicit.txt"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: inputs.openms_only || matrix.name == 'windows-x64'
-        with:
-          name: conda-explicit-windows-x64
-          path: ${{ runner.temp }}/conda-explicit/conda-explicit.txt
-          retention-days: 30
-          if-no-files-found: error
       - name: Require a full OpenMS commit
         shell: bash
         run: |

@@ -23,7 +23,7 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     assert '&& env.OPENMS_DEPENDENCY_PRODUCER' in text, filename
     names = [step.get('name', '') for step in build['steps']]
     assert 'Require a full OpenMS commit' in names, filename
-    assert 'Export the conda environment (the test job installs this list)' in names, filename
+    assert 'Export the conda environment (the test job installs this list)' not in names, filename
     assert 'Verify the OpenMS install' in names, filename
     assert 'Stage the OpenMS install for the deps release (main pushes)' in names, filename
     assert 'Configure FASTag' not in names, filename
