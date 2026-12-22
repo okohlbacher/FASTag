@@ -8,7 +8,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 S="$HERE/.."
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-mkdir -p "$W/bin"; cp "$HERE/stub-gh" "$W/bin/gh"; chmod +x "$W/bin/gh"
+mkdir -p "$W/bin"; cp "$HERE/stub-gh" "$W/bin/gh"; cp "$HERE/stub-curl" "$W/bin/curl"; chmod +x "$W/bin/gh" "$W/bin/curl"
 export PATH="$W/bin:$PATH"
 # Retry pauses off in the tests (the scripts retry API reads; the cases count tries, not seconds).
 export RELEASE_API_SLEEP=0 RECHECK_SLEEP=0 PREBUILT_API_SLEEP=0
@@ -521,10 +521,23 @@ st '[{"id": 50, "tag_name": "v1.2.3", "draft": false, "body": "", "assets": []}]
 env GH_REPO=$R bash "$S/release-draft.sh" is-draft 50 2> /dev/null && bad "R3: is-draft on a published release" || ok "R3: release-draft is-draft: a published release is not"
 
 # ------------------------------------------------------------------ fetch-artifact.sh
-fa() { env GH_REPO=$R FETCH_SLEEP=0 bash "$S/fetch-artifact.sh" "$@" > "$F/log" 2>&1; }
+fa() { env GH_REPO=$R GH_TOKEN=x FETCH_SLEEP=0 bash "$S/fetch-artifact.sh" "$@" > "$F/log" 2>&1; }
 fixtures; mkdir -p "$F/artifacts/801/A1"; echo x > "$F/artifacts/801/A1/x.txt"; arts 801 A1 B
 fa 801 A1 "$F/d" 1 30 && [ "$(cat "$F/d/x.txt")" = x ] && grep -q 'zip sha256:[0-9a-f]\{64\}$' "$F/log" \
   && ok "S10: fetch-artifact: by id, checked against the artifact's digest, unpacked" || bad "S10: fetch-artifact by id" "$F/log"
+fixtures; mkdir -p "$F/artifacts/801/A1"; echo resumed > "$F/artifacts/801/A1/x.txt"; arts 801 A1
+echo 11 > "$F/curl.short"
+fa 801 A1 "$F/d" 20 30 && [ "$(cat "$F/d/x.txt")" = resumed ] \
+  && [ "$(sed -n '1p' "$F/curl-offsets")" = 0 ] && [ "$(sed -n '2p' "$F/curl-offsets")" = 11 ] \
+  && [ "$(sed -n '3p' "$F/curl-offsets")" = 22 ] && [ "$(wc -l < "$F/curl-offsets")" -gt 3 ] \
+  && ok "S10: fetch-artifact: short transfers resume the partial zip at its next byte" || bad "S10: fetch-artifact resumes" "$F/log"
+rm -f "$F/curl.short"
+fixtures; mkdir -p "$F/artifacts/801/A1"; echo complete > "$F/artifacts/801/A1/x.txt"; arts 801 A1
+: > "$F/curl.finish-with-error"
+fa 801 A1 "$F/d" 3 30 && [ "$(cat "$F/d/x.txt")" = complete ] \
+  && [ "$(wc -l < "$F/curl-offsets")" -eq 1 ] \
+  && ok "S10: fetch-artifact: a complete cached zip is checked without another range request" || bad "S10: fetch-artifact cached zip" "$F/log"
+rm -f "$F/curl.finish-with-error"
 # Review finding 16: the listing's digest (sha256 of the zip) is kept and checked before anything is unpacked.
 echo "{\"artifacts\": [{\"id\": 8011, \"name\": \"A1\", \"expired\": false, \"digest\": \"sha256:$(printf '%064d' 0)\"}]}" \
   > "$F/repos_o_r_actions_runs_801_artifacts_per_page_100.json"
