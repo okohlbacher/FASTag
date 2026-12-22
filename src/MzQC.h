@@ -179,6 +179,7 @@ namespace FASTag::MzQC
     /// peak statistics (Collector::peakStats(), for the half-TIC table); null: left out.
     const RunQC::Collector::IonCurrent* ion = nullptr;
     const std::vector<RunQC::Collector::PeakStats>* peak_stats = nullptr;
+    bool full_report = false;  ///< Include the FASTag extension table in QC-only mode.
   };
 
   /// The statistics of the phase-2 distribution metrics (stated in the file's description).

@@ -62,6 +62,53 @@ cmp -s "$TMP/off/tags.tsv" "$TMP/on/tags.tsv" || fail "(a) the tag TSV differs w
 tags.tsv" ] || fail "(a) a run without -qc_out wrote $(ls "$TMP/off" | tr '\n' ' ')"
 [ -s "$TMP/on/qc.tsv" ] || fail "(a) no QC file"
 
+# Monitor rows are opt-in. Confirm thread independence, old rows and tags.
+for threads in 1 4; do
+  run "$TMP/monitor.log" -in "$IN" -out "$TMP/monitor.tsv" "${LOOSE[@]}" -threads "$threads" \
+    -qc_out "$TMP/monitor$threads.tsv" -qc_monitor -qc_ms1_ref 445.120025 -qc_dips_out "$TMP/dips$threads.tsv"
+  cmp "$TMP/monitor.tsv" "$TMP/on/tags.tsv" || fail "monitor changed tag output"
+  grep '^monitor' "$TMP/monitor$threads.tsv" > "$TMP/windows$threads" || fail "missing monitor rows"
+  grep -v '^monitor' "$TMP/monitor$threads.tsv" > "$TMP/old.tsv"
+  cmp "$TMP/old.tsv" "$TMP/on/qc.tsv" || fail "monitor changed QC rows"
+done
+# QC-only must never create a tag table, even as a temporary destination.
+mkdir "$TMP/only"
+run "$TMP/only.log" -in "$IN" -qc_out "$TMP/only/run.mzQC" "${LOOSE[@]}" -threads 2
+[ "$(ls -A "$TMP/only")" = run.mzQC ] || fail "unexpected QC-only output"
+run "$TMP/count.log" -in "$IN" -qc_out "$TMP/count.tsv" "${LOOSE[@]}" -threads 2
+[ "$(qcv "$TMP/count.tsv" tag_count)" -gt 0 ] || fail "missing tag count without -out"
+grep -q '^monitor' "$TMP/count.tsv" || fail "missing monitor without -out"
+if "$BIN" -in "$IN" >"$TMP/nooutput.log" 2>&1; then
+  fail "accepted run without any output"
+fi
+if command -v python3 >/dev/null; then
+  python3 - "$TMP/only/run.mzQC" "$TMP/monitor1.tsv" <<'PYQC' || fail "incomplete QC-only report"
+import csv, json, sys
+metrics = json.load(open(sys.argv[1]))["mzQC"]["runQualities"][0]["qualityMetrics"]
+by_id = {m["accession"]: m["value"] for m in metrics}
+assert any(k.startswith("MS:") for k in by_id)
+table = by_id["FASTAG:0000001"]
+values = dict(zip(table["FASTAG:0000003"], table["FASTAG:0000004"]))
+assert int(values["tag_count"]) > 0
+with open(sys.argv[2]) as stream:
+    for row in csv.reader(stream, delimiter="\t"):
+        if row[0] in ("qc", "monitor"):
+            assert values[row[1]] == row[2], row
+PYQC
+fi
+cmp "$TMP/dips1.tsv" "$TMP/dips4.tsv" || fail "thread-dependent dip events"
+grep -q '^start_s' "$TMP/dips1.tsv" || fail "missing dip header"
+if "$BIN" -in "$IN" -out "$TMP/alias.tsv" -qc_monitor -qc_out "$TMP/a.tsv" -qc_dips_out "$TMP/a.tsv" >"$TMP/alias.log" 2>&1; then
+  fail "accepted colliding dip and QC files"
+fi
+cmp "$TMP/windows1" "$TMP/windows4" || fail "thread-dependent monitor rows"
+if "$BIN" -in "$IN" -out "$TMP/bad.tsv" -qc_monitor -qc_out "$TMP/bad.mzQC" >"$TMP/bad.log" 2>&1; then
+  fail "accepted monitor with mzQC"
+fi
+
+if "$BIN" -in "$IN" -out "$TMP/invalid.tsv" -qc_monitor -qc_out "$TMP/invalidqc.tsv" -qc_dip_refs "$TMP/on/qc.tsv" >"$TMP/invalid.log" 2>&1; then
+  fail "accepted non-event QC TSV as dip reference"
+fi
 # ---- (g) format -------------------------------------------------------------------
 awk -F'\t' 'NF != 5 { bad = 1 } END { exit bad }' "$TMP/on/qc.tsv" || fail "(g) a line without five fields"
 first=$(awk -F'\t' 'NR == 2 { print $1 }' "$TMP/on/qc.tsv")

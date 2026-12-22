@@ -207,6 +207,9 @@ namespace FASTag::RunQC
     }
     if (s.getDriftTimeUnit() == DriftTimeUnit::VSSC && s.getDriftTime() != IMTypes::DRIFTTIME_NOT_SET)
       f.im = static_cast<float>(s.getDriftTime());
+    if (s.getDriftTimeUnit() == DriftTimeUnit::FAIMS_COMPENSATION_VOLTAGE &&
+        s.getDriftTime() != IMTypes::DRIFTTIME_NOT_SET)
+      f.faims_cv = static_cast<float>(s.getDriftTime());
     const auto& wins = s.getInstrumentSettings().getScanWindows();
     for (const auto& w : wins)
       if (std::isfinite(w.begin) && (std::isnan(f.scan_low) || w.begin < f.scan_low))

@@ -1199,6 +1199,11 @@ namespace FASTag
     const std::string_view xml = meta();
     const std::size_t n = xml.size();
 
+    double tic = 0;
+    if (ms_level == 1 && to_number(cvg(xml, "accession=\"MS:1000285\"", 0, spectrum_params_end(xml)), tic) &&
+        std::isfinite(tic) && tic >= 0)
+      spec.setMetaValue("total ion current", tic);
+
     double rt = 0;
     if (to_number(cvg(xml, SCAN_TIME, 0, n), rt))
     {

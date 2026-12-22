@@ -54,8 +54,7 @@ namespace FASTag
     has reached it, so the takers should move forward through the run, as
     FASTag's monotonic chunks do. At most @p window untaken spectra are held.
 
-    MS1 spectra come with their metadata and no peaks: nothing in FASTag
-    reads an MS1's peaks. Profile MS2 are centroided by take(), on the
+    MS1 peaks are discarded unless required by the QC monitor. Profile MS2 are centroided by take(), on the
     calling thread (centroidProfileMs2()), as start()'s policy says.
   */
   class MzPeakStream : public OpenMS::Interfaces::IMSDataConsumer
@@ -96,10 +95,12 @@ namespace FASTag
 
       @param[in] mask per index, whether the spectrum will be taken (empty = all)
       @param[in] keep_copy indices of spectra to keep a copy of (centroided as @p picking says)
+      @param[in] monitor retain missing-TIC MS1 data for QC
+      @param[in] calibrate retain MS1 peaks for reference-ion measurements
       @param[in] picking what take() and the copies do with profile MS2
     */
     void start(std::vector<char> mask, std::set<std::size_t> keep_copy = {},
-               Centroid::Policy picking = Centroid::Policy{true});
+               Centroid::Policy picking = Centroid::Policy{true}, bool monitor = false, bool calibrate = false);
 
     /**
       @brief Spectrum @p i, waiting until it is read. Each wanted index once.
@@ -157,7 +158,7 @@ namespace FASTag
     /**
       @brief Takes over the next spectrum in file order (IMSDataConsumer; reader thread).
 
-      MS1 peaks are cleared; a wanted spectrum is moved into the window,
+      Unneeded MS1 peaks are cleared; a wanted spectrum is moved into the window,
       waiting while the window is full.
 
       @param[in,out] s the spectrum; moved from when wanted
@@ -191,6 +192,7 @@ namespace FASTag
     std::unordered_map<std::size_t, OpenMS::MSSpectrum> slots_;
     std::vector<char> mask_;
     std::set<std::size_t> keep_copy_;
+    bool monitor_ = false, calibrate_ = false;
     Centroid::Policy picking_{true};  ///< set by start(), before the first spectrum
     std::map<std::size_t, OpenMS::MSSpectrum> copies_;
     std::atomic<std::size_t> picked_{0}, pick_failed_{0};

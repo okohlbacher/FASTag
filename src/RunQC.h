@@ -189,6 +189,7 @@ namespace FASTag::RunQC
     double precursor_mz = 0;           ///< first precursor's m/z, 0 = none
     double rt = 0;                     ///< retention time (s)
     float im = std::numeric_limits<float>::quiet_NaN();          ///< 1/K0 (V s/cm2), NaN = none
+    float faims_cv = std::numeric_limits<float>::quiet_NaN(); ///< FAIMS compensation voltage, when present
     float scan_low = std::numeric_limits<float>::quiet_NaN();    ///< lowest scan window m/z, NaN = none
     float stated_resolution = std::numeric_limits<float>::quiet_NaN();  ///< as the file states it, NaN = none
     // The mzQC run QC (src/MzQC.h, phase 2); unused by the TSV.

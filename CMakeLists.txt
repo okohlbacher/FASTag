@@ -99,7 +99,7 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
 # ---- 1.16 QC: core sources ----
-set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
+set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/QCMonitor.cpp src/MzQC.cpp src/MzQCRead.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
 set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
@@ -552,6 +552,9 @@ if(FASTAG_BUILD_TESTS)
   # the CLI test runs the binary on a synthetic run run_qc_test writes and on
   # the vendored fixture (counts, resolution, charges, reporters, redundancy,
   # tag yield against the census, thread independence, other outputs unchanged).
+  add_executable(qc_monitor_test test/qc_monitor_test.cpp)
+  target_link_libraries(qc_monitor_test PRIVATE fastag_core)
+  add_test(NAME qc_monitor_test COMMAND qc_monitor_test)
   add_executable(run_qc_test test/run_qc_test.cpp)
   target_link_libraries(run_qc_test PRIVATE fastag_core)
   add_test(NAME run_qc_test COMMAND run_qc_test)

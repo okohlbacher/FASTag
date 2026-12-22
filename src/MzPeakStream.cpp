@@ -4,6 +4,7 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "MzPeakStream.h"
+#include "ScanTic.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/FORMAT/MzPeakFile.h>
@@ -126,13 +127,15 @@ namespace FASTag
     return expected_;
   }
 
-  void MzPeakStream::start(std::vector<char> mask, std::set<std::size_t> keep_copy, Centroid::Policy picking)
+  void MzPeakStream::start(std::vector<char> mask, std::set<std::size_t> keep_copy, Centroid::Policy picking, bool monitor, bool calibrate)
   {
     {
       std::lock_guard<std::mutex> lock(mutex_);
       mask_ = std::move(mask);
       keep_copy_ = std::move(keep_copy);
       picking_ = picking;
+      monitor_ = monitor;
+      calibrate_ = calibrate;
       slots_.reserve(window_);
       started_ = true;
     }
@@ -142,8 +145,9 @@ namespace FASTag
   void MzPeakStream::consumeSpectrum(SpectrumType& s)
   {
     const std::size_t i = next_++;
-    // MS1 peaks are never read; holding them would only cost memory.
-    if (s.getMSLevel() != 2)
+    const bool need_ms1 = monitor_ && s.getMSLevel() == 1 &&
+                          (calibrate_ || !std::isfinite(RunQC::embeddedTic(s)));
+    if (s.getMSLevel() != 2 && !need_ms1)
     {
       s.clear(false);
       s.shrink_to_fit();
