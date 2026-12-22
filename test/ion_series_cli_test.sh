@@ -59,6 +59,56 @@ fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-ionseries-test.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# ---- hang diagnostics ----
+# This test timed out at CTest's limit in 2 of 11 parallel suite runs on a Mac Studio (22 December 2026),
+# after its T25 line, in a stretch that otherwise takes ~2 s; it never did when run alone. watched runs a
+# command and, when it is still going after FASTAG_TEST_WATCH_S seconds (default 120; 0: off), writes the
+# command line and a stack of every thread to the test's stderr, once. The command is not stopped: CTest's
+# timeout still decides. Stacks come from sample (macOS), or gdb or eu-stack (Linux) when installed.
+WATCH_S=${FASTAG_TEST_WATCH_S:-120}
+exec 9>&2  # the test's own stderr: a run's 2> goes to its file
+stackdump() {
+  local pid=$1
+  echo "ion_series_cli_test: HANG? pid $pid still running after ${WATCH_S} s at $(date '+%H:%M:%S'):"
+  ps -o pid=,etime=,command= -p "$pid"
+  if command -v sample > /dev/null 2>&1; then
+    sample "$pid" 3 -file "$TMP/stack.$pid.txt" > /dev/null 2>&1
+    sed -n '/^Call graph:/,/^Total number in stack/p' "$TMP/stack.$pid.txt" | head -400
+  elif command -v gdb > /dev/null 2>&1; then
+    gdb -p "$pid" -batch -ex 'thread apply all bt' 2>&1 | head -400
+  elif command -v eu-stack > /dev/null 2>&1; then
+    eu-stack -p "$pid" 2>&1 | head -400
+  else
+    echo "(no sample, gdb or eu-stack: no stack)"
+  fi
+  echo "ion_series_cli_test: end of stack for pid $pid"
+}
+watched() {
+  "$@" &
+  local pid=$! dog= rc
+  if [ "$WATCH_S" -gt 0 ]; then
+    # The watcher holds no file of the run's (its own sleep neither), so a run's output closes when the run ends.
+    ( exec < /dev/null > /dev/null 2>&1
+      i=0
+      while [ "$i" -lt "$WATCH_S" ]; do
+        sleep 1 9>&-
+        kill -0 "$pid" 2> /dev/null || exit 0
+        i=$((i + 1))
+      done
+      stackdump "$pid" >&9 2>&1 ) &
+    dog=$!
+  fi
+  wait "$pid"
+  rc=$?
+  if [ -n "$dog" ]; then
+    kill "$dog" 2> /dev/null
+    wait "$dog" 2> /dev/null
+  fi
+  return "$rc"
+}
+# step <text>: a progress line, so that a timeout names the step it stopped in.
+step() { echo "ion_series_cli_test: ... $*"; }
 GATE_RE='^[0-9]+ MS2 spectra, [0-9]+ tags'
 CID='accession="MS:1000133" name="collision-induced dissociation"'
 ETD='accession="MS:1000598" name="electron transfer dissociation"'
@@ -101,7 +151,7 @@ awk -v cid="$CID" "$OUT_FN"'
 # warning line(s) under $TMP/<name>.*
 run() {
   local name=$1 in=$2 th=$3; shift 3
-  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
+  watched "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
     || { cat "$TMP/$name.err" >&2; fail "FASTag on $name exited non-zero"; }
   grep '^Electron activation' "$TMP/$name.err" > "$TMP/$name.warn" || true
   grep -v 'took .* (wall)' "$TMP/$name.out" > "$TMP/$name.stdout"
@@ -177,7 +227,7 @@ done
 # line phase B adds.
 runb() {
   local name=$1 in=$2 th=$3; shift 3
-  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
+  watched "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
     || { cat "$TMP/$name.err" >&2; fail "FASTag on $name exited non-zero"; }
   grep -v 'took .* (wall)' "$TMP/$name.out" > "$TMP/$name.stdout"
   grep -E '^(Electron activation|Hybrid activation|Collisional activation|Ion series)' "$TMP/$name.err" > "$TMP/$name.lines" || true
@@ -360,6 +410,7 @@ if [ -n "$GEN" ] && [ -n "$DB" ]; then
 fi
 
 # ---- cz on collisional spectra: the WARN ----
+step "cz on the CID source"
 runb cz_cid "$SRC" 2 -ion_series cz
 [ "$(lastcol "$TMP/cz_cid.tsv")" = ion_series ] || fail "cz always writes the ion_series column"
 [ "$(grep -c '^Collisional activation' "$TMP/cz_cid.err")" -eq 1 ] || fail "cz on CID: no collisional WARN"
@@ -370,11 +421,13 @@ grep -q "^Collisional activation: $N of $N MS2 spectra" "$TMP/cz_cid.err" || fai
 if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ] && [ -n "$DB" ] && [ -n "$GEN" ]; then
   mkdir -p "$TMP/prot"
   awk '/^>/ { if (s != "") print s; print; s = ""; next } { s = s $0 } END { if (s != "") print s }' "$DB" > "$TMP/prot/562.fasta"
-  "$BUILDTAXDB" "$TMP/prot" "$TMP/toy.taxdb" 7 > "$TMP/buildtaxdb.log" 2>&1 || { cat "$TMP/buildtaxdb.log" >&2; fail "buildtaxdb"; }
+  step "buildtaxdb (toy index)"
+  watched "$BUILDTAXDB" "$TMP/prot" "$TMP/toy.taxdb" 7 > "$TMP/buildtaxdb.log" 2>&1 || { cat "$TMP/buildtaxdb.log" >&2; fail "buildtaxdb"; }
   TAX=(-species_out auto -taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
   # -keep_subsumed_tags: -species counts every row, so the -out rows are the
   # c/z rows it leaves out only when -out holds every row.
   SP=(-tag_length 5 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm -keep_subsumed_tags "${TAX[@]}")
+  step "-species_out on the synthetic b/y and c/z runs"
   runb sp_by "$TMP/syn_cid.mzML" 2 "${SP[@]}"
   runb sp_cz "$TMP/syn_etd.mzML" 2 -ion_series cz "${SP[@]}"
   grep -q 'left out of -species' "$TMP/sp_by.err" && fail "by excludes rows from -species_out"
@@ -388,6 +441,7 @@ if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ] && [ -n "$DB" ] && [ -n "$GEN" ]; th
   # 0 and the exclusion count is the c/z row count; the b/y run counts tags.
   if grep -q -- '-species_orientation' <<< "$("$BIN" --helphelp 2>&1)"; then
     orient() { grep '^Species orientation (both): ' "$1" | sed -E 's/[^0-9]+/ /g; s/^ //; s/ $//'; }
+    step "-species_orientation both"
     runb spb_by "$TMP/syn_cid.mzML" 2 "${SP[@]}" -species_orientation both
     runb spb_cz "$TMP/syn_etd.mzML" 2 -ion_series cz "${SP[@]}" -species_orientation both
     grep -q "^Ion series: $rows tag rows read as c/z-dot ions were left out of -species" "$TMP/spb_cz.err" \
@@ -402,6 +456,7 @@ if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ] && [ -n "$DB" ] && [ -n "$GEN" ]; th
 fi
 
 # ---- -stream refuses -ion_series away from by ----
+step "-stream refusals"
 # -stream reads its spectra from stdin, -in or not: every run here has stdin from /dev/null. With the
 # test's own stdin, an accepted run waited for input as long as that stayed open (CTest timeouts).
 if "$BIN" -in "$SRC" -out "$TMP/st.tsv" -stream -ion_series auto < /dev/null > "$TMP/st.out" 2> "$TMP/st.err"; then
@@ -418,6 +473,7 @@ grep -q 'ion_series' "$TMP/st.out" "$TMP/st.err" || fail "the -stream refusal do
   || { cat "$TMP/st_ax.err" >&2; fail "-stream -ion_series ax -ion_series_photo ax: not two pointing errors before the stream"; }
 
 # ---- OnDisc (-out_spectra) and threads ----
+step "-out_spectra (OnDisc) and -census_out at 1/3/8 threads"
 runb od_auto "$TMP/etd_all.mzML" 2 -ion_series auto -out_spectra "$TMP/od_auto.spectra.mzML"
 cmp -s "$TMP/auto_etd.tsv" "$TMP/od_auto.tsv" || fail "auto: OnDisc and the fast reader tag differently"
 grep '^Ion series' "$TMP/auto_etd.err" > "$TMP/side.a"
@@ -442,6 +498,7 @@ awk "$OUT_FN"'
   { out($0) }' "$TMP/etd_all.mzML" > "$TMP/etd_noz.mzML"
 [ "$(wc -c < "$TMP/etd_noz.mzML")" -eq "$(wc -c < "$SRC")" ] || fail "etd_noz is not byte-length equal to the source"
 [ "$(grep -c 'MS:1000041' "$TMP/etd_noz.mzML")" -eq 0 ] || fail "etd_noz still has charge states"
+step "-unknown_charge enumerate at 1/3/8 threads"
 for th in 1 3 8; do
   runb "inf_t$th" "$TMP/etd_noz.mzML" "$th" -ion_series auto -unknown_charge enumerate -census_out "$TMP/inf_t$th.census.tsv"
 done
