@@ -5,8 +5,10 @@
 # build-openms.sh). Runs in the conda env (bash -el) after msvc-dev-cmd.
 set -euo pipefail
 # VersionInfo.cpp embeds __DATE__ and __TIME__. SOURCE_DATE_EPOCH does not
-# cover MSVC, so pin those macros explicitly to deterministic string literals.
+# cover MSVC, so replace that expression with a deterministic string literal.
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
+grep -q 'std::string(__DATE__) + ", " + std::string(__TIME__)' openms-src/src/openms/source/CONCEPT/VersionInfo.cpp
+sed -i 's/std::string(__DATE__) + ", " + std::string(__TIME__)/"Jan_01_1970, 00:00:00"/' openms-src/src/openms/source/CONCEPT/VersionInfo.cpp
 # libOpenMS turns MSVC's unused-parameter/-variable warnings into errors, and
 # LPWrapper.cpp includes the HiGHS headers OpenMS fetches, which have unused
 # parameters (C4100 in Highs.h). Warnings only: they stay warnings here.
@@ -27,8 +29,6 @@ CLDIR=$(dirname "$(which cl)"); export PATH="$CLDIR:$PATH"
 cmake -S openms-src -B openms-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
-  "-DCMAKE_C_FLAGS=/D__DATE__=\"Jan_01_1970\" /D__TIME__=\"00:00:00\"" \
-  "-DCMAKE_CXX_FLAGS=/D__DATE__=\"Jan_01_1970\" /D__TIME__=\"00:00:00\"" \
   -DCMAKE_INSTALL_PREFIX="$WS/openms-install" \
   -DCMAKE_PREFIX_PATH="$CLIB" \
   -DLIBXML2_INCLUDE_DIR="$CLIB/include/libxml2" \

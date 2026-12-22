@@ -41,9 +41,10 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
             assert job_name in {'openms-build', 'deps-openms', 'build-linux-x64', 'build-linux-arm64', 'build-macos', 'windows-x64'}, (filename, job_name)
 
     if filename.endswith('/ci.yml'):
-        assert workflow['jobs']['test']['needs'] == ['version', 'build-linux-x64', 'build-linux-arm64']
+        assert workflow['jobs']['test']['needs'] == ['version', 'openms-build']
+        assert workflow['jobs']['test-macos']['needs'] == ['version', 'openms-build']
         for name in ['build-linux-x64', 'build-linux-arm64', 'build-macos']:
-            assert "needs.version.outputs.code != 'false'" in workflow['jobs'][name]['if']
+            assert workflow['jobs'][name]['needs'] == ['version', 'openms-build']
     else:
         assert workflow['jobs']['windows-x64-test']['needs'] == ['version', 'openms-build']
         assert workflow['jobs']['windows-x64']['needs'] == ['version', 'openms-build']
@@ -54,6 +55,7 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms.sh').read(), filename
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms-windows.sh').read(), filename
     assert '__DATE__' in open('.github/scripts/build-openms-windows.sh').read(), filename
+    assert 'std::string(__DATE__) + ", " + std::string(__TIME__)' in open('.github/scripts/build-openms-windows.sh').read(), filename
     text = yaml.dump(next(step for step in workflow['jobs']['version']['steps'] if step.get('name') == 'Validate dependency-only inputs'))
     assert '&& \'true\'' in text, filename
     assert '|| \'\'' in text, filename

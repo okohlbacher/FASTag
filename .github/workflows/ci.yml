@@ -589,7 +589,7 @@ jobs:
     name: ${{ matrix.name }} build
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version]
+    needs: [version, openms-build]
     env:
       ASSET_VERSION: ${{ needs.version.outputs.version }}
       FASTAG_BUILD_TARGET: FASTag
@@ -2611,7 +2611,7 @@ jobs:
     name: ${{ matrix.name }} build
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version]
+    needs: [version, openms-build]
     env:
       ASSET_VERSION: ${{ needs.version.outputs.version }}
       FASTAG_BUILD_TARGET: FASTag
@@ -2632,7 +2632,7 @@ jobs:
     name: ${{ matrix.name }} build
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version]
+    needs: [version, openms-build]
     outputs:
       signed: ${{ steps.mac-signing.outputs.enabled }}
     env:
@@ -2710,7 +2710,7 @@ jobs:
     name: ${{ matrix.name }}
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version, build-linux-x64, build-linux-arm64]
+    needs: [version, openms-build]
     permissions:
       contents: read
       # read: the Test step's reuse lookup on a v* tag (.github/scripts/tested-tree.sh)
@@ -3021,7 +3021,7 @@ jobs:
     name: ${{ matrix.name }}
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version, build-macos]
+    needs: [version, openms-build]
     permissions:
       contents: read
       actions: read

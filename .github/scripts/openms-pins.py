@@ -229,25 +229,29 @@ def main():
             early.append((label, key))
     if early:
         verified = True
+        root = os.path.abspath(a.root)
         for label, key in early:
             with tempfile.TemporaryDirectory() as td:
                 env = os.environ.copy()
                 env.update({
                     "KEY": key,
                     "OPENMS_REF": refs["ci.yml"],
-                    "PIN_FILE": os.path.join(a.root, PIN_FILE),
+                    "PIN_FILE": os.path.join(root, PIN_FILE),
                     "GITHUB_OUTPUT": os.path.join(td, "out"),
                     "RUNNER_TEMP": td,
                 })
                 try:
-                    result = subprocess.run(["bash", os.path.join(a.root, ".github/scripts/openms-prebuilt.sh"), "fetch"],
-                                            env=env, capture_output=True, check=False, text=True)
-                    with open(env["GITHUB_OUTPUT"]) as f:
-                        if "got=true" not in f.read():
+                    result = subprocess.run(["bash", os.path.join(root, ".github/scripts/openms-prebuilt.sh"), "fetch"],
+                                            env=env, capture_output=True, check=False, text=True, cwd=td)
+                    content = ""
+                    if os.path.exists(env["GITHUB_OUTPUT"]):
+                        with open(env["GITHUB_OUTPUT"]) as f:
+                            content = f.read()
+                    if "got=true" not in content:
                             verified = False
                             print("first-pin archive verification failed for %s: %s%s" % (key, result.stdout, result.stderr))
                 finally:
-                    shutil.rmtree("openms-install", ignore_errors=True)
+                    shutil.rmtree(os.path.join(td, "openms-install"), ignore_errors=True)
         if verified:
             print("first-pin dependency %s contains and verifies every new install" % ("deps-openms-" + refs["ci.yml"][:8]))
             early = []

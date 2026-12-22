@@ -76,8 +76,10 @@ PY
 cp /tmp/openms-pins-release.json "$GH_FIXTURES/repos_o_r_releases_tags_deps-openms-11111111.json"
 cp /tmp/openms-pins-assets.json "$GH_FIXTURES/repos_o_r_releases_77_assets_per_page_100.json"
 cp /tmp/openms-pins-release-state.json "$GH_FIXTURES/releases.state.json"
+mkdir -p openms-install; echo keep > openms-install/existing
 run --base "$BASE"; [ $? = 0 ] && grep -q 'contains and verifies every new install' "$W/out" \
   && ok "a first pin with every dependency asset already published: passes" || bad "a first pin with every dependency asset already published: passes"
+[ -f openms-install/existing ] && ok "first-pin verification leaves an existing local install alone" || bad "first-pin verification deleted the local install"
 sed -i.bak "s/$DG/0000000000000000000000000000000000000000000000000000000000000000/g" "$P"
 run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install pinned too early' "$W/out" \
   && ok "a first pin whose archive digest differs from the pin: fails" || bad "a first pin whose archive digest differs from the pin: fails"

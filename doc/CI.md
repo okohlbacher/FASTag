@@ -1014,13 +1014,11 @@ fallback for a missing or changed dependency archive.
 
 Copy the four digest lines into that pin file in the repin PR. PR CI then downloads the verified installs;
 main reuses the same archives after merge, rather than building OpenMS a second and third time. Both
-recipes set `SOURCE_DATE_EPOCH` (default 0) for GCC and Clang and pin the macros explicitly for MSVC,
-because OpenMS `VersionInfo.cpp` otherwise embeds `__DATE__` and `__TIME__` and every cold build gets a
-different tree digest. Linux
-`test` needs both Linux build jobs and `windows-x64-test` needs the OpenMS producer job, as `test-macos` already
-needed `build-macos`, so a cold test job never compiles OpenMS in parallel with its build job. The Windows
-bundle also consumes that producer on main and is the only job skipped on a PR. First-pin publication remains
-restricted to the main-only dispatch.
+recipes set `SOURCE_DATE_EPOCH` (default 0) for GCC and Clang and patch the expression in `VersionInfo.cpp` for
+MSVC, because OpenMS otherwise embeds `__DATE__` and `__TIME__` and every cold build gets a different tree digest. Linux
+`test`, `test-macos` and `windows-x64-test` consume the OpenMS producer, while the platform bundles consume it
+independently. A packaging failure therefore does not hide the other platform's correctness tests. The Windows
+bundle is the only job skipped on a PR. First-pin publication remains restricted to the main-only dispatch.
 
 Repin for a FASTag correctness fix, a required feature, security or build compatibility, or a measured
 FASTag performance benefit. Batch small upstream performance changes when none of these needs is urgent.
