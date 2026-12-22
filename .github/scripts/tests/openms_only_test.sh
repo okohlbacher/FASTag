@@ -54,7 +54,9 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms.sh').read(), filename
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms-windows.sh').read(), filename
     assert '__DATE__' in open('.github/scripts/build-openms-windows.sh').read(), filename
-    assert any(step.get('name') == 'Validate dependency-only inputs' for step in workflow['jobs']['version']['steps']), filename
+    text = yaml.dump(next(step for step in workflow['jobs']['version']['steps'] if step.get('name') == 'Validate dependency-only inputs'))
+    assert '&& \'true\'' in text, filename
+    assert '|| \'\'' in text, filename
 
 print('openms_only_test: trusted main-only dependency builds, pinned consumers, serial build/test jobs')
 PY

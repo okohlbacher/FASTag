@@ -355,7 +355,7 @@ jobs:
         if: inputs.openms_only || inputs.openms_ref != ''
         env:
           REF: ${{ inputs.openms_ref }}
-          OTHER_MODES: ${{ inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to || inputs.force_rebuild || inputs.tap_dry_run }}
+          OTHER_MODES: ${{ (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to || inputs.force_rebuild || inputs.tap_dry_run) && 'true' || '' }}
         run: |
           set -euo pipefail
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::openms_only runs on main only"; exit 1; }
