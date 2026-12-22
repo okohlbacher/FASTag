@@ -26,9 +26,8 @@
 # Moving it: a deliberate output change moves version past the change (as the
 # node gate's pinned release, tools/gate_job.sh), with asset, sha256 and
 # openms_identity of the new release.
-version=1.27.0
-asset=FASTag-1.27.0-linux-x64.tar.gz
-sha256=56630f0e45b592e555c5d277723f4bb3a564546ac8d66944efaa1ca1b498afaa
-# Release candidate run 50650180899, OpenMS develop a37ab80b6c.
-openms_identity=d73e45dfcc12008c870035e42a57515ddf4b72829c0cef48929344b606eb0916
-scope_drop=OpenMS develop repin to 3f5f455274 in #437; remove when the first release with this pin becomes the baseline.
+version=1.28.0
+asset=FASTag-1.28.0-linux-x64.tar.gz
+sha256=6483056205fce397ae0735506b051bb07f80972f1db6dc2f35782eb019d45591
+# Release candidate run 50894704656, OpenMS develop 3f5f455274.
+openms_identity=5c328271a3b39bd0208207142eb2f95d5573eca2ea9f535f6b7533f493821832

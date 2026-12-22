@@ -1251,7 +1251,7 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
 - **The pin.** `.github/env/score-baseline` names the release (`version`, `asset`: its linux-x64 portable tarball),
   the tarball's `sha256` (the release candidate manifest's) and `openms_identity`: the OpenMS identity of the job
   that built it (`.github/scripts/openms-identity.sh`; artifact `openms-identity-linux-x64-build` of the candidate
-  run). Now: 1.27.0, candidate run 50650180899 (OpenMS develop a37ab80b6c).
+  run). Previously: 1.27.0, candidate run 50650180899 (OpenMS develop a37ab80b6c).
   This release adds the mzPeak spectrum_type column and updates some delta annotations.
   Previously: 1.26.0, candidate run 50469464248 (2026-12-19, OpenMS cabcbfec42), which carries #413's output change
   (`-out_spectra .mzML` from mzPeak in the archive's parameter order); before it 1.25.0, run 50208164128, from
