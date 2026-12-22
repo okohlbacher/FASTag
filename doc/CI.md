@@ -1014,9 +1014,10 @@ Copy the four digest lines into that pin file in the repin PR. PR CI then downlo
 main reuses the same archives after merge, rather than building OpenMS a second and third time. Both
 recipes set `SOURCE_DATE_EPOCH` (default 0), because OpenMS `VersionInfo.cpp` otherwise embeds `__DATE__`
 and `__TIME__` and every cold build gets a different tree digest. Linux
-`test` needs both Linux build jobs and `windows-x64-test` needs `windows-x64` on main and the OpenMS-only
-job on a PR, as `test-macos` already needed `build-macos`, so a cold test job never compiles OpenMS in
-parallel with its build job. First-pin publication remains restricted to the main-only dispatch.
+`test` needs both Linux build jobs and `windows-x64-test` needs the OpenMS producer job, as `test-macos` already
+needed `build-macos`, so a cold test job never compiles OpenMS in parallel with its build job. The Windows
+bundle also consumes that producer on main and is the only job skipped on a PR. First-pin publication remains
+restricted to the main-only dispatch.
 
 Repin for a FASTag correctness fix, a required feature, security or build compatibility, or a measured
 FASTag performance benefit. Batch small upstream performance changes when none of these needs is urgent.

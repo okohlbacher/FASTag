@@ -447,7 +447,7 @@ jobs:
     # for a flake proof (ctest_repeat).
     if: github.event_name != 'pull_request' && inputs.ctest_repeat == '' && (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: windows-2022
-    needs: [version]
+    needs: [version, openms-build]
     # read only: job release-assets attaches the assets, after job
     # installed-app checked them.
     permissions:
@@ -1698,7 +1698,7 @@ jobs:
   # or release work after them. First-pin publication stays on main.
   openms-build:
     name: windows-x64 OpenMS
-    if: (github.event_name == 'pull_request' && needs.version.outputs.code != 'false') || (github.ref == 'refs/heads/main' && inputs.openms_only)
+    if: needs.version.outputs.code != 'false'
     runs-on: windows-2022
     needs: [version]
     env:
@@ -1744,7 +1744,7 @@ jobs:
     name: windows-x64
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: windows-2022
-    needs: [version, windows-x64, openms-build]
+    needs: [version, openms-build]
     permissions:
       contents: read
       # read: the Test step's reuse lookup on a v* tag (fastag/.github/scripts/tested-tree.sh)

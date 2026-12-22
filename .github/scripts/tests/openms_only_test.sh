@@ -14,7 +14,7 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     if filename.endswith('/ci.yml'):
         assert build['if'] == "github.ref == 'refs/heads/main' && inputs.openms_only", filename
     else:
-        assert build['if'] == "(github.event_name == 'pull_request' && needs.version.outputs.code != 'false') || (github.ref == 'refs/heads/main' && inputs.openms_only)", filename
+        assert build['if'] == "needs.version.outputs.code != 'false'", filename
     assert build['needs'] == ['version'], filename
     assert 'inputs.openms_ref' in build['env']['OPENMS_REF'], filename
     names = [step.get('name', '') for step in build['steps']]
@@ -40,7 +40,8 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
         for name in ['build-linux-x64', 'build-linux-arm64', 'build-macos']:
             assert "needs.version.outputs.code != 'false'" in workflow['jobs'][name]['if']
     else:
-        assert workflow['jobs']['windows-x64-test']['needs'] == ['version', 'windows-x64', 'openms-build']
+        assert workflow['jobs']['windows-x64-test']['needs'] == ['version', 'openms-build']
+        assert workflow['jobs']['windows-x64']['needs'] == ['version', 'openms-build']
         assert "needs.version.outputs.code != 'false'" in workflow['jobs']['windows-x64']['if']
 
     changes = next(step for step in workflow['jobs']['version']['steps'] if step.get('id') == 'changes')
