@@ -999,9 +999,9 @@ items:
   - {id: CLI-X-09, title: "A refused or failed run leaves no output", tests: ["case:^cli\\.e\\.", "case:^cli\\.in\\.mzml-(gz-truncated|bz2)$"]}
   - {id: CLI-X-10, title: "Paths with spaces and non-ASCII characters", tests: ["case:^cli\\.in\\.odd-name"]}
   - {id: CLI-X-11, title: "Byte identity against the released baseline (gate)", tests: ["ctest:baseline_identity_test", "ctest:score_identity_test"]}
-  # #178: the gate pins 1.27.0 (1.25.0 until 2026-12-19, 1.22.0 until 2026-12-18, 1.21.3 until 2026-12-09, 1.18.1 until 2026-12-07, 1.16.6 until 2026-12-03); tools/baseline_compat.sh keeps 1.11.0 usable at the
+  # #178: the gate pins 1.28.0 (1.25.0 until 2026-12-19, 1.22.0 until 2026-12-18, 1.21.3 until 2026-12-09, 1.18.1 until 2026-12-07, 1.16.6 until 2026-12-03); tools/baseline_compat.sh keeps 1.11.0 usable at the
   # legacy defaults. Per-test decisions: doc/TEST-SPEC.md 4.6 "Comparisons with a baseline release".
-  - {id: CLI-X-24, title: "The tests that compare with a baseline release pass against the pinned one (1.27.0) and, at the legacy defaults, against 1.11.0 (#178)", tests: ["ctest:baseline_identity_test", "ctest:recon_ids_test", "ctest:shortlist_cli_test", "ctest:charge_cli_test_defaults", "ctest:species_orientation_cli_test", "ctest:species_call_cli_test", "ctest:ion_series_cli_test", "ctest:complement_cli_test", "ctest:profile_cli_test"]}
+  - {id: CLI-X-24, title: "The tests that compare with a baseline release pass against the pinned one (1.28.0) and, at the legacy defaults, against 1.11.0 (#178)", tests: ["ctest:baseline_identity_test", "ctest:recon_ids_test", "ctest:shortlist_cli_test", "ctest:charge_cli_test_defaults", "ctest:species_orientation_cli_test", "ctest:species_call_cli_test", "ctest:ion_series_cli_test", "ctest:complement_cli_test", "ctest:profile_cli_test"]}
   - {id: CLI-X-25, title: "Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale", tests: ["ctest:shell_locale_test", "ctest:mgf_cli_test"]}
   # mzPeak input: one metadata pass for the acquisition check and the ion-trap screen, peaks only for screened candidates,
   # the stream started at the open (1.23.0).

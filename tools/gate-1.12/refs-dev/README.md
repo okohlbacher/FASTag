@@ -1,7 +1,10 @@
-The current references were generated on data by the FASTag 1.27.0 Linux x64 release
+The current references were generated on data by the FASTag 1.28.0 Linux x64 release
+using the 1.28.0 node gate references and OpenMS develop 3f5f455274.
+
+The previous references were generated on data by the FASTag 1.27.0 Linux x64 release
 using the 1.27.0 node gate references and OpenMS develop a37ab80b6c.
 
-# refs-dev: the 1.26.0 references of tools/gate_new_cases.sh
+# refs-dev: supplemental references of tools/gate_new_cases.sh
 
 Since 2026-12-19 (the node gate followed CI's score pin to 1.26.0; 1.25.0 from 2026-12-18, PR #404, 1.22.0 from
 2026-12-09, 1.21.3 from 2026-12-07) these are the references of the pinned release, not development references:
