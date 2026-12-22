@@ -589,7 +589,7 @@ jobs:
     name: ${{ matrix.name }} build
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version, openms-build]
+    needs: [version]
     env:
       ASSET_VERSION: ${{ needs.version.outputs.version }}
       FASTAG_BUILD_TARGET: FASTag
@@ -2613,7 +2613,7 @@ jobs:
     name: ${{ matrix.name }} build
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version, openms-build]
+    needs: [version]
     env:
       ASSET_VERSION: ${{ needs.version.outputs.version }}
       FASTAG_BUILD_TARGET: FASTag
@@ -2634,7 +2634,7 @@ jobs:
     name: ${{ matrix.name }} build
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version, openms-build]
+    needs: [version]
     outputs:
       signed: ${{ steps.mac-signing.outputs.enabled }}
     env:
@@ -2660,7 +2660,7 @@ jobs:
   # with no FASTag build, test, bundle or release work after them.
   openms-build:
     name: ${{ matrix.name }} OpenMS
-    if: (needs.version.outputs.code != 'false' || (github.ref == 'refs/heads/main' && inputs.openms_only)) && needs.version.outputs.promote != 'true'
+    if: github.ref == 'refs/heads/main' && inputs.openms_only
     runs-on: ${{ matrix.runner }}
     needs: [version]
     env:
@@ -2723,7 +2723,7 @@ jobs:
     name: ${{ matrix.name }}
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version, openms-build]
+    needs: [version]
     permissions:
       contents: read
       # read: the Test step's reuse lookup on a v* tag (.github/scripts/tested-tree.sh)
@@ -3034,7 +3034,7 @@ jobs:
     name: ${{ matrix.name }}
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version, openms-build]
+    needs: [version, build-macos]
     permissions:
       contents: read
       actions: read

@@ -12,16 +12,15 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
 
     build = workflow['jobs']['openms-build']
     if filename.endswith('/ci.yml'):
-        assert build['if'] == "(needs.version.outputs.code != 'false' || (github.ref == 'refs/heads/main' && inputs.openms_only)) && needs.version.outputs.promote != 'true'", filename
+        assert build['if'] == "github.ref == 'refs/heads/main' && inputs.openms_only", filename
     else:
-        assert build['if'] == "(needs.version.outputs.code != 'false' || (github.ref == 'refs/heads/main' && inputs.openms_only)) && needs.version.outputs.promote != 'true'", filename
+        assert build['if'] == "github.ref == 'refs/heads/main' && inputs.openms_only", filename
     assert build['needs'] == ['version'], filename
     assert 'inputs.openms_ref' in build['env']['OPENMS_REF'], filename
     assert build['env']['OPENMS_DEPENDENCY_PRODUCER'], filename
     text = yaml.dump(build)
     assert '${{ !env.OPENMS_DEPENDENCY_PRODUCER || inputs.openms_only }}' in text, filename
     assert '&& env.OPENMS_DEPENDENCY_PRODUCER' in text, filename
-    assert "needs.version.outputs.promote != 'true'" in build['if'], filename
     names = [step.get('name', '') for step in build['steps']]
     assert 'Require a full OpenMS commit' in names, filename
     assert 'Export the conda environment (the test job installs this list)' in names, filename
@@ -42,13 +41,13 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
             assert job_name in {'openms-build', 'deps-openms', 'build-linux-x64', 'build-linux-arm64', 'build-macos', 'windows-x64'}, (filename, job_name)
 
     if filename.endswith('/ci.yml'):
-        assert workflow['jobs']['test']['needs'] == ['version', 'openms-build']
-        assert workflow['jobs']['test-macos']['needs'] == ['version', 'openms-build']
+        assert workflow['jobs']['test']['needs'] == ['version']
+        assert workflow['jobs']['test-macos']['needs'] == ['version', 'build-macos']
         for name in ['build-linux-x64', 'build-linux-arm64', 'build-macos']:
-            assert workflow['jobs'][name]['needs'] == ['version', 'openms-build']
+            assert workflow['jobs'][name]['needs'] == ['version']
     else:
-        assert workflow['jobs']['windows-x64-test']['needs'] == ['version', 'openms-build']
-        assert workflow['jobs']['windows-x64']['needs'] == ['version', 'openms-build']
+        assert workflow['jobs']['windows-x64-test']['needs'] == ['version']
+        assert workflow['jobs']['windows-x64']['needs'] == ['version']
         assert "needs.version.outputs.code != 'false'" in workflow['jobs']['windows-x64']['if']
 
     changes = next(step for step in workflow['jobs']['version']['steps'] if step.get('id') == 'changes')
