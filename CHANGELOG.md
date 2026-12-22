@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **QC monitoring.** `-qc_monitor` appends a `monitor` section to the QC TSV:
+  tagging and MS2 intensity per retention-time window, MS1 acquisition gaps,
+  MS1 TIC dips, and the mass error of an MS1 and an MS2 reference ion
+  (`-qc_ms1_ref`, `-qc_ms2_ref`). `-qc_dips_out` writes the filtered TIC
+  events with the tag yield beside each (`-qc_dip_min_s`, `-qc_dip_trim_pct`),
+  and `-qc_dip_refs` marks sustained events that recur in other runs of the
+  same method. The row `tic_drop_alert` is 1 for two or more retained drops or
+  one of at least 120 s. The thresholds are exploratory. Tags and the existing
+  QC rows are unchanged. See doc/QC-MONITOR.md.
+- **QC without a tag table.** `-qc_out` without `-out` counts tags
+  (`tag_count`) without writing them and runs the full monitor. An `.mzQC`
+  name then also carries every report row as the table `FASTAG:0000001`, with
+  its vocabulary embedded. Before, a run without `-out` was refused.
+
+### Changed
+
+- mzML input: the total ion current an MS1 spectrum states (MS:1000285) is
+  read for the monitor. mzPeak input: a monitored run reads the archive as a
+  stream at every thread count, and keeps the MS1 peaks the monitor needs.
+
 ## 1.28.0 (2026-12-21)
 
 ### Changed
