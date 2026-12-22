@@ -12,6 +12,9 @@
 # and Thermo (bridge, built by the SDK; DOTNET_ROOT for its build-time runs).
 # mzPeak ON (the vendored library); Arrow shared, from conda.
 set -euo pipefail
+# VersionInfo.cpp embeds __DATE__ and __TIME__. A fixed default epoch makes
+# source-built installs reproducible across runners and repeated cold builds.
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-0}"
 export DOTNET_ROOT="$RUNNER_TEMP/dotnet-sdk" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 OSX_MIN=()
 if [ "$RUNNER_OS" = macOS ]; then

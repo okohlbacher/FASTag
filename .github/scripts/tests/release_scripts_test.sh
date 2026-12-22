@@ -892,7 +892,7 @@ pstate() {  # asset-state asset-size [prerelease]
 pbx() {  # mode: run openms-prebuilt.sh in $F/ws
   : > "$F/out"
   (cd "$F/ws" && env GITHUB_REPOSITORY=$R GH_TOKEN=x OPENMS_REF=70cebcd14442cecd6bcd9794fb6786d3342cacc6 KEY=k1 PIN_FILE="$F/pins" \
-     GITHUB_OUTPUT="$F/out" GITHUB_SHA=c1 RUNNER_TEMP="$F" bash "$S/openms-prebuilt.sh" "$@" > "$F/log" 2>&1)
+     PREBUILT_ALLOW_UNPINNED="${PBAU:-0}" GITHUB_OUTPUT="$F/out" GITHUB_SHA=c1 RUNNER_TEMP="$F" bash "$S/openms-prebuilt.sh" "$@" > "$F/log" 2>&1)
 }
 pf() {  # expect case-name [pin-digest] [asset-state] [asset-size] [prerelease]
   fixtures; mkdir -p "$F/release-assets/$REL8" "$F/ws"; cp "$OM/k1.tar.gz" "$F/release-assets/$REL8/k1.tar.gz"
@@ -916,6 +916,21 @@ pc() {  # expect case-name pin: a restored install checked against its pin
 pc true "a restored install with the pinned digest is kept" "$DG"
 pc false "a restored install with another digest is discarded" 1111111111111111111111111111111111111111111111111111111111111111
 pc false "a restored install without a pin is discarded" ""
+fixtures; mkdir -p "$F/ws"; cp -R "$OM/src/openms-install" "$F/ws/"; : > "$F/pins"; pbx stage
+grep -qx stage=false "$F/out" && [ ! -e "$F/ws/openms-prebuilt/k1.tar.gz" ] \
+  && ok "first pin: ordinary staging refuses unpinned bytes" || bad "first pin: ordinary staging" "$F/log"
+fixtures; mkdir -p "$F/ws"; cp -R "$OM/src/openms-install" "$F/ws/"; : > "$F/pins"; PBAU=1 pbx stage
+grep -qx stage=true "$F/out" && [ -s "$F/ws/openms-prebuilt/k1.tar.gz" ] \
+  && [ "$(cat "$F/ws/openms-prebuilt/digests-k1.sha256")" = "$DG  k1" ] \
+  && ok "first pin: the dependency dispatch stages bytes and a digest for review" || bad "first pin: dependency staging" "$F/log"
+fixtures; mkdir -p "$F/ws/prebuilt"; cp "$OM/k1.tar.gz" "$F/ws/prebuilt/"; : > "$F/pins"; pbx upload prebuilt
+! grep -qE '^release (create|upload)' "$F/calls" && ok "first pin: ordinary upload refuses unpinned bytes" || bad "first pin: ordinary upload" "$F/calls"
+fixtures; mkdir -p "$F/ws/prebuilt"; cp "$OM/k1.tar.gz" "$F/ws/prebuilt/"; : > "$F/pins"; PBAU=1 pbx upload prebuilt
+[ "$(jq -r '.[0] | "\(.tag_name) \(.prerelease) \(.draft) \(.assets[0].name) \(.assets[0].state)"' "$F/releases.state.json")" = "$REL8 true false k1.tar.gz uploaded" ] \
+  && ok "first pin: the dependency dispatch creates the prerelease and uploads the unverified archive" || bad "first pin: dependency upload" "$F/log"
+fixtures; mkdir -p "$F/ws"; PBAU=bad pbx check
+[ $? != 0 ] && grep -q 'PREBUILT_ALLOW_UNPINNED must be 0 or 1' "$F/log" \
+  && ok "first pin: a malformed unverified-publication opt-in is refused" || bad "first pin: malformed opt-in" "$F/log"
 fixtures; mkdir -p "$F/ws/prebuilt"; cp "$OM/k1.tar.gz" "$F/ws/prebuilt/"; echo "$DG  k1" > "$F/pins"; pstate starter 0
 pbx upload prebuilt
 [ "$(jq -r '.[0].assets | map(select(.name == "k1.tar.gz")) | "\(length) \(.[0].state) \(.[0].size)"' "$F/releases.state.json")" = "1 uploaded $SZ" ] \
