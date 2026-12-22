@@ -7,7 +7,7 @@ set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 S="$HERE/.."
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
-mkdir -p "$W/bin"; cp "$HERE/stub-gh" "$W/bin/stub-gh"; chmod +x "$W/bin/stub-gh"
+mkdir -p "$W/bin"; cp "$HERE/stub-gh" "$W/bin/stub-gh"; cp "$HERE/stub-curl" "$W/bin/curl"; chmod +x "$W/bin/stub-gh" "$W/bin/curl"
 # gh: pr merge, comments and the token's user are recorded here; the rest is stub-gh. A merge is refused as gh
 # refuses it with the owner's (admin) token: when the PR's merge state is blocked (gh's own check; on unknown it
 # sends the merge, and main's rules do not bind admins), and for the next N tries in $F/merge.refuse (a check
