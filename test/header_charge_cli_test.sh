@@ -193,7 +193,7 @@ done
 # ---- refusals and warnings ----------------------------------------------------
 "$BIN" -in "$TMP/right.mgf" -out "$TMP/r1.tsv" -check_header_charge maybe > "$TMP/r1.log" 2>&1 \
   && fail "an unknown -check_header_charge value was accepted"
-"$BIN" -in "$TMP/right.mgf" -out "$TMP/r2.tsv" -stream -check_header_charge warn > "$TMP/r2.log" 2>&1 \
+"$BIN" -in "$TMP/right.mgf" -out "$TMP/r2.tsv" -stream -check_header_charge warn < /dev/null > "$TMP/r2.log" 2>&1 \
   && fail "-stream with -check_header_charge was accepted"
 "$BIN" -in "$TMP/right.mgf" -dump_spectrum index=0 -check_header_charge both > "$TMP/r3.log" 2>&1 \
   && fail "-dump_spectrum with -check_header_charge both was accepted"

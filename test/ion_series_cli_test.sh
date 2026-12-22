@@ -402,16 +402,18 @@ if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ] && [ -n "$DB" ] && [ -n "$GEN" ]; th
 fi
 
 # ---- -stream refuses -ion_series away from by ----
-if "$BIN" -in "$SRC" -out "$TMP/st.tsv" -stream -ion_series auto > "$TMP/st.out" 2> "$TMP/st.err"; then
+# -stream reads its spectra from stdin, -in or not: every run here has stdin from /dev/null. With the
+# test's own stdin, an accepted run waited for input as long as that stayed open (CTest timeouts).
+if "$BIN" -in "$SRC" -out "$TMP/st.tsv" -stream -ion_series auto < /dev/null > "$TMP/st.out" 2> "$TMP/st.err"; then
   fail "-stream accepted -ion_series auto"
 fi
 grep -q 'ion_series' "$TMP/st.out" "$TMP/st.err" || fail "the -stream refusal does not name -ion_series"
-"$BIN" -in "$SRC" -out "$TMP/st_by.tsv" -stream -ion_series by -fragment_tolerance 0.3 -fragment_tolerance_unit Da > /dev/null 2>&1 \
+"$BIN" -in "$SRC" -out "$TMP/st_by.tsv" -stream -ion_series by -fragment_tolerance 0.3 -fragment_tolerance_unit Da < /dev/null > /dev/null 2>&1 \
   || fail "-stream refuses -ion_series by (the default)"
 
 # ---- a/x: removed in 1.14, refused since 1.21 ----
 "$BIN" -in "$SRC" -out "$TMP/st_ax.tsv" -stream -ion_series ax -ion_series_photo ax -fragment_tolerance 0.3 \
-  -fragment_tolerance_unit Da > "$TMP/st_ax.out" 2> "$TMP/st_ax.err"
+  -fragment_tolerance_unit Da < /dev/null > "$TMP/st_ax.out" 2> "$TMP/st_ax.err"
 [ $? = 6 ] && [ ! -s "$TMP/st_ax.out" ] && [ "$(grep -c 'was removed in 1.21' "$TMP/st_ax.err")" = 2 ] \
   || { cat "$TMP/st_ax.err" >&2; fail "-stream -ion_series ax -ion_series_photo ax: not two pointing errors before the stream"; }
 
