@@ -267,7 +267,7 @@ systems.
 
 **Building from source** needs OpenMS 3.7 (develop), a C++23 compiler with OpenMP and
 CMake ≥ 3.28. FASTag builds against OpenMS develop at
-[`3f5f455274`](https://github.com/OpenMS/OpenMS/commit/3f5f455274200750f0bd0124e2190eef4115c0d1),
+[`191469db77`](https://github.com/OpenMS/OpenMS/commit/191469db779830d6ec31cf2193b81c5e85c60687),
 compiled from source with the libraries listed in
 [`.github/env/openms.yml`](.github/env/openms.yml). [BUILDING.md](BUILDING.md) gives the
 steps: environment, OpenMS, FASTag, tests and the desktop app.
