@@ -45,6 +45,8 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
 
     changes = next(step for step in workflow['jobs']['version']['steps'] if step.get('id') == 'changes')
     assert '[ "$OPENMS_ONLY" = true ] && code=false' in changes['run'], filename
+    assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms.sh').read(), filename
+    assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms-windows.sh').read(), filename
 
 print('openms_only_test: trusted main-only dependency builds, pinned consumers, serial build/test jobs')
 PY

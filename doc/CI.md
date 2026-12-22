@@ -1011,7 +1011,9 @@ after its digest is pinned in `.github/env/openms-prebuilt.sha256`. Existing com
 replaced. A source build remains the fallback for a missing or changed dependency archive.
 
 Copy the four digest lines into that pin file in the repin PR. PR CI then downloads the verified installs;
-main reuses the same archives after merge, rather than building OpenMS a second and third time. Linux
+main reuses the same archives after merge, rather than building OpenMS a second and third time. Both
+recipes set `SOURCE_DATE_EPOCH` (default 0), because OpenMS `VersionInfo.cpp` otherwise embeds `__DATE__`
+and `__TIME__` and every cold build gets a different tree digest. Linux
 `test` needs both Linux build jobs and `windows-x64-test` needs `windows-x64` on main and the OpenMS-only
 job on a PR, as `test-macos` already needed `build-macos`, so a cold test job never compiles OpenMS in
 parallel with its build job. First-pin publication remains restricted to the main-only dispatch.
