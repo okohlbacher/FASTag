@@ -18,19 +18,23 @@
 #          staging folder (det-tar.py extract: nothing outside openms-install/)
 #          and keeps it only if its digest is the pin. Anything else: got=false
 #          and a warning, and the job builds OpenMS from source.
-#   stage  (main pushes) when the pin is this install's digest and the
-#          release lacks KEY.tar.gz: writes openms-prebuilt/KEY.tar.gz for
-#          job deps-openms (stage=true). Unpinned or different: the pin line
-#          to add, stage=false.
+#   stage  (main pushes, or the main-only dependency dispatch) when the pin is
+#          this install's digest and the release lacks KEY.tar.gz: writes
+#          openms-prebuilt/KEY.tar.gz for job deps-openms (stage=true). Unpinned
+#          or different: the pin line to add, stage=false. With
+#          PREBUILT_ALLOW_UNPINNED=1, an unpinned install is staged with
+#          digests.sha256 for review; bytes alone never authorize its use.
 #   saved  (main pushes, after "Save OpenMS") the cache entry KEY must exist
 #          in main's scope, non-empty, within SAVED_WAIT seconds (default
 #          1200: the other job of the leg may be uploading the same key). A
 #          save that failed (actions/cache only warns: a missing zstd or
 #          zstdmt, a full cache, a network error) is an error here, not a
 #          green main run that leaves every later job building OpenMS.
-#   upload (job deps-openms, main pushes) attaches DIR/<key>.tar.gz for each
-#          pinned key the release lacks, creating the release as a prerelease
-#          (never Latest) when there is none. An asset counts only when its
+#   upload (job deps-openms, main pushes or the main-only dependency dispatch)
+#          attaches DIR/<key>.tar.gz for each pinned key the release lacks,
+#          creating the release as a prerelease (never Latest) when there is
+#          none. PREBUILT_ALLOW_UNPINNED=1 permits the first, not-yet-pinned
+#          archives; only that dispatch sets it. An asset counts only when its
 #          state is "uploaded" and its size non-zero; a broken one (an
 #          interrupted upload leaves a "starter" asset) is deleted and the
 #          file uploaded again. A complete asset is never replaced: a
@@ -46,6 +50,8 @@ PIN_FILE="${PIN_FILE:-$(dirname "$0")/../env/openms-prebuilt.sha256}"
 DET="$(dirname "$0")/det-tar.py"
 REPO="$GITHUB_REPOSITORY"
 REL="deps-openms-${OPENMS_REF:0:8}"
+ALLOW=${PREBUILT_ALLOW_UNPINNED:-0}
+[[ "$ALLOW" =~ ^[01]$ ]] || { echo "::error::PREBUILT_ALLOW_UNPINNED must be 0 or 1"; exit 1; }
 PY=
 for p in python3 python; do
   "$p" -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null && { PY=$p; break; }
@@ -155,11 +161,11 @@ fetch)
   ;;
 stage)
   dg=$("$PY" "$DET" digest openms-install) || { echo "::error::no digest of openms-install"; exit 1; }
-  if [ -z "$pin" ]; then
+  if [ -z "$pin" ] && [ "$ALLOW" != 1 ]; then
     echo "::notice title=OpenMS install not pinned::add to $(basename "$PIN_FILE"): $dg  $KEY"
     echo "stage=false" >> "$OUT"; exit 0
   fi
-  if [ "$pin" != "$dg" ]; then
+  if [ -n "$pin" ] && [ "$pin" != "$dg" ]; then
     echo "::warning::this OpenMS install ($dg) is not the pinned one ($pin) for $KEY: not staged"
     echo "stage=false" >> "$OUT"; exit 0
   fi
@@ -167,6 +173,8 @@ stage)
     echo "$REL has $KEY.tar.gz"; echo "stage=false" >> "$OUT"; exit 0
   fi
   mkdir -p openms-prebuilt
+  printf '%s  %s\n' "$dg" "$KEY" > openms-prebuilt/digests.sha256
+  [ -n "$pin" ] || echo "::notice title=Unverified OpenMS dependency::review and pin $dg  $KEY before CI uses this install"
   "$PY" "$DET" create openms-install "openms-prebuilt/$KEY.tar.gz" || exit 1
   echo "stage=true" >> "$OUT"
   ;;
@@ -174,6 +182,14 @@ upload)
   shopt -s nullglob
   files=("${2:?usage: upload DIR}"/*.tar.gz)
   [ ${#files[@]} -gt 0 ] || { echo "nothing staged: the deps release has every pinned install"; exit 0; }
+  if [ "$ALLOW" != 1 ]; then
+    pinned=0
+    for f in "${files[@]}"; do
+      k=$(basename "$f" .tar.gz)
+      [ -n "$(pin_of "$k")" ] && { pinned=1; break; }
+    done
+    [ "$pinned" = 1 ] || { echo "nothing pinned: no dependency release is created or changed"; exit 0; }
+  fi
   [[ "$REL" =~ ^deps-openms-[0-9a-f]{8}$ ]] || { echo "::error::odd deps release name $REL"; exit 1; }
   rc=0; ghr "repos/$REPO/releases/tags/$REL" > /dev/null || rc=$?
   [ "$rc" = 0 ] || [ "$rc" = 4 ] || unknown "the release $REL could not be read (not creating it)"
@@ -188,7 +204,7 @@ upload)
   [ "$st" = "true false $REL" ] || { echo "::error::$REL is not a published prerelease ($st)"; exit 1; }
   for f in "${files[@]}"; do
     n=$(basename "$f"); k=${n%.tar.gz}
-    [ -n "$(pin_of "$k")" ] || { echo "::warning::$n is not pinned: not uploaded"; continue; }
+    [ -n "$(pin_of "$k")" ] || [ "$ALLOW" = 1 ] || { echo "::warning::$n is not pinned: not uploaded"; continue; }
     read -r state aid <<< "$(asset "$n")"
     [ "$state" != unknown ] || unknown "the assets of $REL could not be listed"
     if [ "$state" = ok ]; then echo "$REL has $n"; continue; fi

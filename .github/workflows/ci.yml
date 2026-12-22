@@ -86,6 +86,14 @@ on:
         type: choice
         options: [default, github, studio]
         default: default
+      openms_only:
+        description: 'Main only: build and stage OpenMS for a new dependency pin, skipping FASTag and release jobs'
+        type: boolean
+        default: false
+      openms_ref:
+        description: 'With openms_only: full 40-hex OpenMS commit to build with the trusted recipe from main'
+        type: string
+        default: ''
 
 # cancel-in-progress is ON, after turning it off caused something worse.
 #
@@ -156,6 +164,7 @@ env:
   # develop until the commit is there.
   # windows.yml carries the same two values and must move in lockstep.
   OPENMS_REF: 191469db779830d6ec31cf2193b81c5e85c60687
+  OPENMS_ONLY: ${{ inputs.openms_only || false }}
   # The OpenMS pull request that holds OPENMS_REF ("" once the pin is a
   # develop commit): the checkout's fallback fetches that ref.
   OPENMS_PR: ""
@@ -369,6 +378,7 @@ jobs:
             [ -f "$RUNNER_TEMP/base-scripts/docs-only.sh" ] && code=$(bash "$RUNNER_TEMP/base-scripts/docs-only.sh" "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')
             [ "$code" = false ] || code=true
           fi
+          [ "$OPENMS_ONLY" = true ] && code=false
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" = true ] || echo "### Documentation only: build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
       - id: v
@@ -824,19 +834,20 @@ jobs:
           lookup-only: true
           fail-on-cache-miss: true
 
-      # Main pushes only: the install this job has (from the cache or just
-      # built) becomes the deps release's asset when that lacks it and its
-      # digest is the pinned one, so a later miss downloads it instead of
-      # building (job deps-openms uploads; openms-prebuilt.sh stage).
-      - name: Stage the OpenMS install for the deps release (main pushes)
+      # Main pushes stage only pinned installs. The main-only dependency dispatch
+      # may stage the first unpinned install for review; CI still needs its pin.
+      - &s07s
+        name: Stage the OpenMS install for the deps release (main pushes)
         id: openms-stage
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.ref == 'refs/heads/main' && inputs.openms_only)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.openms-key.outputs.key }}
+          PREBUILT_ALLOW_UNPINNED: ${{ inputs.openms_only && '1' || '0' }}
         run: bash .github/scripts/openms-prebuilt.sh stage
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - &s07t
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.openms-stage.outputs.stage == 'true'
         with:
           name: openms-prebuilt-${{ matrix.name }}
@@ -2630,14 +2641,62 @@ jobs:
   # than inside them: the build jobs go on to bundle, sign and package (and
   # the GUI jobs wait only for them) while the tests run. Each test job
   # compiles FASTag and its tests itself from the same tree and toolchain.
-  # The job keeps the leg's name (linux-x64, ...): tested-tree.sh, on a v*
-  # tag, looks for an earlier run whose job of that name passed its "Test"
+  # A main-only dependency build: the exact OpenMS steps through staging,
+  # with no FASTag build, test, bundle or release work after them.
+  openms-build:
+    name: ${{ matrix.name }} OpenMS
+    if: github.ref == 'refs/heads/main' && inputs.openms_only
+    runs-on: ${{ matrix.runner }}
+    needs: [version]
+    env:
+      OPENMS_REF: ${{ inputs.openms_ref || '191469db779830d6ec31cf2193b81c5e85c60687' }}
+      FASTAG_BUILD_TARGET: FASTag
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.version.outputs.legs) }}
+    steps:
+      - *s01
+      - name: Install the toolchain and dependencies
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
+        with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
+          environment-file: .github/env/openms.yml
+          create-args: ${{ matrix.compilers }} ${{ matrix.extra }}
+          init-shell: bash
+          cache-environment: ${{ runner.environment == 'github-hosted' }}
+      - name: Require a full OpenMS commit
+        shell: bash
+        run: |
+          [[ "$OPENMS_REF" =~ ^[0-9a-f]{40}$ ]]
+      - *s03k
+      - *s03
+      - *s03c
+      - *s03b
+      - *s04
+      - *s05
+      - *s06
+      - *s08
+      - *s08i
+      - *s08u
+      - *s07
+      - *s07v
+      - *s07r
+      - *s07s
+      - *s07t
+
+  # The test job keeps the leg's name (linux-x64, ...): tested-tree.sh, on a
+  # v* tag, looks for an earlier run whose job of that name passed its "Test"
   # step. release-complete needs these jobs.
   test:
     name: ${{ matrix.name }}
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
-    needs: [version]
+    needs: [version, build-linux-x64, build-linux-arm64]
     permissions:
       contents: read
       # read: the Test step's reuse lookup on a v* tag (.github/scripts/tested-tree.sh)
@@ -3047,6 +3106,7 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
             || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
           bash .github/scripts/tests/openms_pins_test.sh
+          bash .github/scripts/tests/openms_only_test.sh
           # And every .NET archive the workflows install has its SHA-512.
           bash .github/scripts/dotnet-fetch.sh --check
           # And every setup-micromamba step installs the pinned micromamba.
@@ -4483,12 +4543,14 @@ jobs:
   # The OpenMS installs the build jobs staged, as immutable assets of the
   # deps release deps-openms-<OPENMS_REF, 8> (created here as a PRERELEASE,
   # never Latest, at this commit; existing assets are never replaced). Only
-  # main pushes (of code): no tag, pull request or dispatch ever writes it.
+  # main pushes (of code) and the main-only dependency dispatch, never a tag or pull request.
   deps-openms:
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.code != 'false' }}
-    needs: [version, build-linux-x64, build-linux-arm64, build-macos]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'push' && needs.version.outputs.code != 'false') || inputs.openms_only) }}
+    needs: [version, build-linux-x64, build-linux-arm64, build-macos, openms-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      OPENMS_REF: ${{ inputs.openms_ref || '191469db779830d6ec31cf2193b81c5e85c60687' }}
     permissions:
       contents: write
       actions: read
@@ -4503,9 +4565,10 @@ jobs:
           pattern: openms-prebuilt-*
           path: prebuilt
           merge-multiple: true
-      - name: Upload the pinned installs the deps release lacks
+      - name: Upload the installs the deps release lacks
         env:
           GH_TOKEN: ${{ github.token }}
+          PREBUILT_ALLOW_UNPINNED: ${{ inputs.openms_only && '1' || '0' }}
         run: bash .github/scripts/openms-prebuilt.sh upload prebuilt
 
   # ------------------------------------------------- Rust dependency cache

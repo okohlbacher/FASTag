@@ -86,6 +86,14 @@ if [ "$1" = release ] && [ "$2" = upload ]; then  # gh release upload TAG FILE -
     'map(if .tag_name == $t then .assets += [{id: $a, name: $n, size: $s, state: "uploaded"}] else . end)'
   exit 0
 fi
+if [ "$1" = release ] && [ "$2" = create ]; then
+  tag=$3; shift 3
+  id=$(( $(jq '[.[].id] | max // 100' "$state") + 1 ))
+  put --arg t "$tag" --argjson id "$id" '. + [{id: $id, tag_name: $t, draft: false, prerelease: true, assets: []}]'
+  jq --arg t "$tag" '.[] | select(.tag_name == $t)' "$state" > "$F/repos_o_r_releases_tags_$tag.json"
+  echo "https://github.com/o/r/releases/tag/$tag"
+  exit 0
+fi
 [ "$1" = api ] || { echo "stub-gh: unsupported: $*" >&2; exit 2; }
 shift
 method=GET; ep=""; q=""; input=""; fields=(); pag=0
@@ -189,6 +197,9 @@ case "$method $ep" in
       jq --argjson id "$id" '.[] | select(.id == $id) | .assets' "$state" | out
     fi
     exit;;
+  "GET repos/"*/releases/tags/*)
+    [ -f "$f" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
+    serve "$f"; exit;;
   "GET repos/"*/releases/[0-9]*)
     id=${ep##*/}
     jq --argjson id "$id" '.[] | select(.id == $id)' "$state" | out; exit;;

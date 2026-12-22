@@ -994,6 +994,32 @@ owner-only signing, a conda lock.
 
 # CI: the OpenMS pin
 
+## One cold build per new pin
+
+Build a new OpenMS commit once on main before opening the repin PR:
+
+```bash
+gh workflow run ci.yml --ref main -f openms_only=true -f openms_ref=<full-40-hex-commit>
+gh workflow run windows.yml --ref main -f openms_only=true -f openms_ref=<full-40-hex-commit>
+```
+
+These runs use the trusted build recipe from main. They skip FASTag and release jobs, build and verify
+OpenMS on every platform, and publish the installs and `digests.sha256` to `deps-openms-<commit,8>`.
+`PREBUILT_ALLOW_UNPINNED=1` is set only by these jobs and their uploaders. The public bytes are not an
+authorization: ordinary staging and uploading still refuse unpinned installs, and CI uses an archive only
+after its digest is pinned in `.github/env/openms-prebuilt.sha256`. Existing complete assets are never
+replaced. A source build remains the fallback for a missing or changed dependency archive.
+
+Copy the four digest lines into that pin file in the repin PR. PR CI then downloads the verified installs;
+main reuses the same archives after merge, rather than building OpenMS a second and third time. Linux
+`test` needs both Linux build jobs and `windows-x64-test` needs `windows-x64`, as `test-macos` already
+needed `build-macos`, so a cold test job never compiles OpenMS in parallel with its build job.
+
+Repin for a FASTag correctness fix, a required feature, security or build compatibility, or a measured
+FASTag performance benefit. Batch small upstream performance changes when none of these needs is urgent.
+
+The following history records the pin itself.
+
 FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.yml` (the two move in lockstep).
 It is `191469db779830d6ec31cf2193b81c5e85c60687` on OpenMS develop, which includes the mzPeak reader changes
 from OpenMS/OpenMS#11233 and the bounded forward-reader cache from OpenMS/OpenMS#11311. FASTag 1.23.1 through 1.26.1 used `cabcbfec42` from that pull request. Before it,
