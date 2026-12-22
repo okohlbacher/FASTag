@@ -955,6 +955,9 @@ namespace FASTag::MzQC
                        "): the metrics with a PSI-MS term. Tag yield, MS2 redundancy, the counts per analyser "
                        "class, the resolution, the isobaric kit call and the tag-end K/R share (tag_end_kr_share) "
                        "are in the TSV report (-qc_out <name>.tsv).";
+    const bool full = std::any_of(runs.begin(), runs.end(), [](const Run& r) { return r.full_report; });
+    if (full) desc = "Run QC by FASTag " + version +
+        ". FASTAG:0000001 contains the full FASTag report. Columns 2 through 6 are section, key, value, n and description.";
     bool phase2_desc = false;
     w.key("runQualities");
     w.open('[');
@@ -1105,6 +1108,26 @@ namespace FASTag::MzQC
         phase2(w, run, subsampled);
         phase2_desc = true;
       }
+      if (run.full_report)
+      {
+        metricOpen(w, {"FASTAG:0000001", "FASTag run report", "Full run, QC and monitoring rows as text."});
+        w.key("value");
+        w.open('{');
+        using Row = Digest::Row;
+        const auto column = [&](const char* id, std::string Row::*field) {
+          w.key(id);
+          w.open('[');
+          for (const auto& row : rows) w.str(nullptr, row.*field);
+          w.close(']');
+        };
+        column("FASTAG:0000002", &Row::section);
+        column("FASTAG:0000003", &Row::key);
+        column("FASTAG:0000004", &Row::value);
+        column("FASTAG:0000005", &Row::n);
+        column("FASTAG:0000006", &Row::description);
+        w.close('}');
+        w.close('}');
+      }
       w.close(']');
       w.close('}');
     }
@@ -1141,6 +1164,24 @@ namespace FASTag::MzQC
     w.str("uri", PSI_MS_URI);
     w.str("version", PSI_MS_VERSION);
     w.close('}');
+    if (full)
+    {
+      // Self-contained local terms, never assigned a PSI-MS accession.
+      std::string obo = "format-version: 1.2\ndata-version: 1.0\nontology: fastag\n\n"
+                        "[Term]\nid: FASTAG:0000001\nname: FASTag run report\n"
+                        "def: \"Full run, QC and monitoring rows as text.\" []\nis_a: MS:4000005 ! table\n";
+      for (int j = 2; j <= 6; ++j) obo += "relationship: has_column FASTAG:000000" + std::to_string(j) + "\n";
+      int j = 2;
+      for (const char* name : {"section", "key", "value", "n", "description"})
+        obo += "\n[Term]\nid: FASTAG:000000" + std::to_string(j++) + "\nname: FASTag " + name +
+               "\nrelationship: has_value_type xsd:string\n";
+      w.key(nullptr);
+      w.open('{');
+      w.str("name", "FASTag QC vocabulary");
+      w.str("uri", "data:text/plain;charset=utf-8," + encodePath(obo));
+      w.str("version", "1.0");
+      w.close('}');
+    }
     w.close(']');
     w.close('}');
     w.close('}');

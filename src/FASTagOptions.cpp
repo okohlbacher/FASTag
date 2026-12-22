@@ -39,7 +39,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // No setValidFormats_ on the two spectrum files: main_ decides by type
   // and refuses an unsupported one with its own message.
   registerInputFile_("in", "<file>", "", "Input spectra (mzML, mzpeak, MGF; mzML and MGF also gzip-compressed, .mzML.gz and .mgf.gz, streamed through zlib, never held whole; Thermo .raw or a Bruker timsTOF .d directory or .d.zip in a build with that vendor's support)", /*required=*/false);
-  registerOutputFile_("out", "<file>", "", "Tag list (tab-separated)", /*required=*/false);
+  registerOutputFile_("out", "<file>", "", "Tag list (tab-separated). Omit with -qc_out to count tags without writing them.", /*required=*/false);
   setValidFormats_("out", ListUtils::create<std::string>("tsv"));
 
   // 1.21 (C8): the app workflows' settings for the command line (data/cli/presets.tsv).
@@ -808,8 +808,20 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "analyzer class (ITMS/FTMS/TOF), resolution stated by the file or measured as m/z / FWHM on "
                       "profile spectra, precursor charge histogram, isobaric reporter kits (TMT, iTRAQ: present, "
                       "absent, not assessable), tag yield (E <= 0.01) and MS2 redundancy. A name ending in "
-                      ".mzQC writes the metrics with a PSI-MS term as mzQC 1.0.0 instead", false);
+                      ".mzQC writes mzQC 1.0.0. Omit -out for full monitoring and tag counts without a tag file. "
+                      "This also includes the FASTag extension table in mzQC.", false);
   setValidFormats_("qc_out", ListUtils::create<std::string>("tsv,mzqc"));
+  registerInputFileList_("qc_dip_refs", "<files>", StringList(),
+                         "Independent event TSVs from the same instrument and method, including runs without events. "
+                         "With -qc_monitor, discount recurrent sustained transitions from severity scores.", false, true);
+  setValidFormats_("qc_dip_refs", ListUtils::create<std::string>("tsv"));
+  registerOutputFile_("qc_dips_out", "<file>", "", "With -qc_monitor, write filtered TIC events and tag evidence to TSV.", false);
+  setValidFormats_("qc_dips_out", ListUtils::create<std::string>("tsv"));
+  registerDoubleOption_("qc_dip_min_s", "<seconds>", 2.0, "Minimum duration of a confirmed TIC dip.", false);
+  registerDoubleOption_("qc_dip_trim_pct", "<percent>", 5.0, "Exclude this percentage of MS1 time at each end (0 to below 50).", false);
+  registerFlag_("qc_monitor", "Append retention-time windows, TIC dips, acquisition gaps and reference-ion mass errors to a full -qc_out TSV.");
+  registerDoubleOption_("qc_ms1_ref", "<mz>", 0.0, "MS1 reference m/z for -qc_monitor (0 disables, use a known calibrant).", false);
+  registerDoubleOption_("qc_ms2_ref", "<mz>", 147.112804, "MS2 reference m/z for -qc_monitor (default lysine y1, 0 disables).", false);
   // 1.20.1 (G14, owner Q28): the parameters in force, as an INI (opt-in).
   registerOutputFile_("params_out", "<file>", "",
                       "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): "

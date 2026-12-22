@@ -10,6 +10,7 @@
 #ifdef FASTAG_HAVE_MZPEAK_STORE_STREAMING
 #include "SpectrumPull.h"
 #endif
+#include "QCMonitor.h"
 #include "Presets.h"
 #include "RemovedOptions.h"
 #include "Terminus.h"
@@ -715,6 +716,25 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   const bool dump_mode = !getFlag_("stream") && !getStringOption_("dump_spectrum").empty();
   // -data_paths: a GUI mode like the two above (JSON on the sealed stdout).
   const bool data_paths_mode = !getFlag_("stream") && getFlag_("data_paths");
+  const std::string out = getStringOption_("out");
+  const std::string qc_out = getStringOption_("qc_out");
+  const bool qc_only = out.empty() && !qc_out.empty() && !getFlag_("stream") &&
+                       !probe_mode && !dump_mode && !data_paths_mode && !qc_read_mode && !qc_merge_mode;
+  const bool monitor_on = qc_only || getFlag_("qc_monitor");
+  const double ms1_ref = qc_only && !optionGiven_("qc_ms1_ref") ? 445.120025 : getDoubleOption_("qc_ms1_ref");
+  if (qc_only)
+  {
+    for (const char* key : {"out_spectra", "recon_out", "recon_id_out", "delta_out", "delta_spectra_out",
+                            "delta_counts_out", "glyco_out", "digest_out", "label_out", "massgap_out", "species_out",
+                            "check_header_out", "shortlist_out", "fasta_out", "search_config_out", "alkylation_out",
+                            "census_out", "census_summary_out", "census_sorted_out", "params_out",
+                            "fasta", "entrapment_fasta"})
+      if (!rawOption_(key).empty())
+      {
+        OPENMS_LOG_ERROR << "Add -out to use -" << key << " alongside -qc_out." << std::endl;
+        return ILLEGAL_PARAMETERS;
+      }
+  }
 
   if (getIntOption_("threads") == 0)
   {
@@ -956,16 +976,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // run of x.mzML.gz is named and labelled as one of x.mzML (USI run, the
   // reports' input row). Paths that must find the file keep `in`.
   const std::string in_name = FASTag::Gzip::plainName(in);
-  const std::string out = getStringOption_("out");
   const bool stream_mode = getFlag_("stream");
   if (dump_mode && in.empty())
   {
     OPENMS_LOG_ERROR << "-dump_spectrum needs -in, the file holding the spectrum." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
-  if (!stream_mode && !dump_mode && (in.empty() || out.empty()))
+  if (!stream_mode && !dump_mode && (in.empty() || (!qc_only && out.empty())))
   {
-    OPENMS_LOG_ERROR << "The parameters 'in' and 'out' are required (or use -stream)." << std::endl;
+    OPENMS_LOG_ERROR << "Provide -in and at least one of -out or -qc_out (or use -stream)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   if (stream_mode)
@@ -1026,6 +1045,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         {"census_triage_evalue", nullptr},
         // ---- 1.16 QC: -stream refusals ----
         {"qc_out", nullptr},
+        {"qc_dips_out", nullptr},
+        {"qc_dip_refs", nullptr},
+        {"qc_monitor", nullptr},
         {"census_ids_exact", nullptr},     // 1.16 item 4
         {"census_score", nullptr},
         {"census_sorted_out", nullptr},
@@ -1373,7 +1395,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // -subsume_tags (on by default): rows lying wholly in another row of their
   // spectrum are left out of -out (FASTag::subsumedTags); -terminus: the
   // series and terminus columns (src/Terminus.h).
-  const bool subsume_on = !getFlag_("keep_subsumed_tags");
+  const bool subsume_on = !qc_only && !getFlag_("keep_subsumed_tags");
   const bool terminus_on = column_("terminus");
   const std::string delta_out = getStringOption_("delta_out");
   const std::string delta_spectra_out = getStringOption_("delta_spectra_out");
@@ -2089,7 +2111,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     };
     const bool glyco_flag = glycoOn_();
     const bool qc_psm_read =
-        !getStringOption_("qc_out").empty() && !FASTag::MzQC::isMzQCPath(getStringOption_("qc_out"));
+        qc_only || (!qc_out.empty() && !FASTag::MzQC::isMzQCPath(qc_out));
     // -taxdb and -species_out together switch species detection on, so
     // either one alone does nothing.
     const IgnoredOption ignored[] = {
@@ -3063,6 +3085,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       mzpeak_random = read_threads > MZPEAK_READ_AHEAD_ABOVE && !subsampling && FASTag::mzPeakRandomAccessSupported();
     }
   }
+  // The QC monitor reads the MS1 of an mzPeak run from the stream: the by-index reader gives them without peaks.
+  if (monitor_on) mzpeak_random = false;
   if (mzpeak_in && mzpeak_random)
   {
 #ifdef FASTAG_HAVE_MZPEAK_RANDOM_ACCESS
@@ -3116,7 +3140,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       // index, metadata map and spectrum extras, which are not read again.
       std::shared_ptr<void> names_read = mzpeak_names_in_order ? FASTag::meetMzPeakNamesInFileOrder(in) : nullptr;
       mzs = std::make_unique<FASTag::MzPeakStream>(
-          in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096, read_ahead);
+          in, mzpeak_decode_threads, static_cast<size_t>(read_threads) * CHUNK + 4096, read_ahead,
+          monitor_on, ms1_ref > 0 || qc_only);
       draw_run_samples(mzs->size());
       names_read.reset();
       mzs->start(sample_mask, probe_idx, pick_mzpeak);
@@ -3182,6 +3207,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       o.emplace_back("census_summary_out", censusPath_("census_summary_out", out, ".census_summary.tsv"));
     }
     // ---- 1.16 QC: output paths ----
+    o.emplace_back("qc_dips_out", getStringOption_("qc_dips_out"));
     o.emplace_back("qc_out", getStringOption_("qc_out"));
     o.emplace_back("params_out", getStringOption_("params_out"));  // 1.20.1 (G14)
     return o;
@@ -4444,6 +4470,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     // ---- 1.12 D: guarded inputs ----
     guard.input("species_call_params", species_call_params_path);
     // 1.20.1 (G1): -qc_out could overwrite the lab table it reads.
+    for (const auto& ref : getStringList_("qc_dip_refs")) guard.input("qc_dip_refs", ref);
     guard.input("qc_psm_calibration", getStringOption_("qc_psm_calibration"));
     // A named proteome (bundled:<name>) is read as much as a given one.
     if (!alk_db.empty()) guard.input("alkylation_proteome", alk_db);
@@ -4545,8 +4572,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // 1.16.6: every output goes to a temporary file beside it, renamed onto
   // its name when the run has succeeded (FASTag::Outputs, OutputGuard.h);
   // -out, the tag table, is renamed last.
-  const std::string tsv_path = FASTag::Outputs::stage(out, /*last=*/true);
-  std::ofstream tsv(tsv_path.c_str());
+  const std::string tsv_path = qc_only ? std::string() : FASTag::Outputs::stage(out, /*last=*/true);
+  std::ofstream tsv;
+  if (!qc_only) tsv.open(tsv_path.c_str());
   if (!tsv)
   {
     OPENMS_LOG_ERROR << "Cannot open output file " << out << " for writing." << std::endl;
@@ -4556,7 +4584,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // end of the run (close, commit) does not wait for all of it (Linux).
   FASTag::Outputs::WriteBehind tsv_behind(tsv_path != out ? tsv_path : std::string());
   const bool want_proforma = column_("proforma");
-  tsv << tagHeader_(want_proforma, p.per_residue_conf, !usi_prefix.empty(), hyp_on, ion_column, terminus_on,
+  if (!qc_only) tsv << tagHeader_(want_proforma, p.per_residue_conf, !usi_prefix.empty(), hyp_on, ion_column, terminus_on,
                     fasta_proteins > 0);
   // -terminus: the run's termini (its terminal modifications, residues and
   // precursor isotope offsets).
@@ -4621,12 +4649,40 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
 
   // -qc_out (1.16, src/RunQC.h): collected in the tagging loop from every
   // spectrum read; resolution from a sample of profile spectra afterwards.
-  const std::string qc_out = getStringOption_("qc_out");
   const bool qc_on = !qc_out.empty();
   // -qc_out (phase 2; a TSV name too since qc_version 5, 1.18): also the
   // injection time of every scan and the peak counts, TIC and S/N of every MS2
   // (src/MzQC.h; the TSV's run-level rows).
   const bool qc_mzqc = qc_on && FASTag::MzQC::isMzQCPath(qc_out);
+  const double ms2_ref = getDoubleOption_("qc_ms2_ref");
+  std::unique_ptr<FASTag::RunQC::Monitor> monitor;
+  const std::string dip_path = getStringOption_("qc_dips_out");
+  const double dip_min = getDoubleOption_("qc_dip_min_s");
+  const double dip_trim = getDoubleOption_("qc_dip_trim_pct");
+  if ((!monitor_on && (!dip_path.empty() || !getStringList_("qc_dip_refs").empty() || dip_min != 2 || dip_trim != 5)) ||
+      !std::isfinite(dip_min) || dip_min < 0 || !std::isfinite(dip_trim) || dip_trim < 0 || dip_trim >= 50)
+  {
+    OPENMS_LOG_ERROR << "Dip options require -qc_monitor, nonnegative -qc_dip_min_s and -qc_dip_trim_pct in [0,50)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  if (monitor_on)
+  {
+    if (!qc_on || (qc_mzqc && !qc_only) || subsampling || !std::isfinite(ms1_ref) || !std::isfinite(ms2_ref) ||
+        ms1_ref < 0 || ms2_ref < 0)
+    {
+      OPENMS_LOG_ERROR << "QC monitoring requires a full run and finite nonnegative reference masses. For mzQC monitoring omit -out." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    monitor = std::make_unique<FASTag::RunQC::Monitor>(n_total, ms1_ref, ms2_ref);
+    for (const auto& ref : getStringList_("qc_dip_refs"))
+    {
+      if (!monitor->addReference(ref))
+      {
+        OPENMS_LOG_ERROR << "Invalid, duplicate or unreadable -qc_dip_refs event TSV: " << ref << std::endl;
+        return ILLEGAL_PARAMETERS;
+      }
+    }
+  }
   const unsigned qc_fields = (qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u) |
                              (qc_on ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
   std::unique_ptr<FASTag::RunQC::Collector> qc;
@@ -5415,7 +5471,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         cres_blk.push_back(blk);
       }
       if (!row_entrap) res.any_target = true;
-      if (written)
+      if (qc_only) ++pt.reported;
+      else if (written)
       {
         if (entrap_on) res.meta.emplace_back(t.evalue, row_entrap);
         ++pt.reported;
@@ -6060,7 +6117,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       b.acc.f.census_rows[i].clear();
     }
     if (!b.keep[i]) return;
-    put_rows(tsv, tsv_pending, b.rows[i]);
+    if (!qc_only) put_rows(tsv, tsv_pending, b.rows[i]);
     if (rows_bound) rows_waiting.fetch_sub(b.rows[i].size(), std::memory_order_relaxed);
     if (recon_on && !b.recon_rows[i].empty()) { put_rows(rtsv, rtsv_pending, b.recon_rows[i]); b.recon_rows[i].clear(); }
     if (recon_ids_on)
@@ -6117,7 +6174,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   };
   auto end_block = [&]()
   {
-    drain(tsv, tsv_pending);
+    if (!qc_only) drain(tsv, tsv_pending);
     if (recon_on) drain(rtsv, rtsv_pending);
     if (census_on) drain(ctsv, ctsv_pending);
   };
@@ -6452,16 +6509,40 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       if (qc)  // -qc_out (1.16): metadata of every spectrum read, the MS2 as read
       {
         qc->scan(tid, static_cast<size_t>(i), spec);
-        if (spec.getMSLevel() == 2) qc->ms2(tid, static_cast<size_t>(i), spec, result.qc_best_e, result.qc_best_tag);
-        else if (!mzs)
+        if (spec.getMSLevel() == 2)
         {
+          qc->ms2(tid, static_cast<size_t>(i), spec, result.qc_best_e, result.qc_best_tag);
+          if (monitor) monitor->observe(i, spec, result.qc_best_e <= FASTag::RunQC::TAG_EVALUE);
+        }
+        else if (mzs)
+        {
+          if (qc_only)
+          {
+            qc->peaks(i, spec);
+            if (spec.getMSLevel() == 1) monitor->observe(i, spec);
+          }
+          else if (monitor && spec.getMSLevel() == 1) monitor->observeMzPeakMs1(i, spec);
+        }
+        else
+        {
+          if (monitor && ms1_ref == 0 && spec.getMSLevel() == 1) monitor->observe(i, spec);
           // qc_version 4: the MS1 (and MSn) peaks for the ion current. The
           // fast mzML reader and the Thermo reader give them without peaks
           // here, so they are read again with them; the tagging pass itself is
           // unchanged.
           try
           {
-            if (spec.empty() && freader)
+            if (monitor && ms1_ref > 0 && spec.getMSLevel() == 1)
+            {
+              auto record = [&](const MSSpectrum& full) {
+                qc->peaks(i, full);
+                monitor->observe(i, full);
+              };
+              if (spec.empty() && freader) record(freader->getSpectrumAnyLevel(i));
+              else if (spec.empty() && vreader) record(vreader->getSpectrum(i));
+              else record(spec);
+            }
+            else if (spec.empty() && freader)
             {
               // 1.18: the intensities alone (the m/z array is not decoded), bit for bit as before.
               std::vector<float>& buf = per_thread[tid].qc_intensities;
@@ -6585,7 +6666,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       os.close();
       FASTag::Outputs::drop(path);
     };
-    drop(tsv, out);
+    if (!qc_only) drop(tsv, out);
     if (recon_on) drop(rtsv, recon_out);
     if (glyco_on) drop(gtsv, glyco_out);
     if (census_on)
@@ -7001,7 +7082,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     // 1.13 (#24): on a shipped proteome, say when the tags were too short to place.
     if (alk_shipped.entries > 0) FASTag::Alkylation::markTagsTooShort(alk_call, max_len, recon_min_len);
   }
-  tsv.close();  // flushes; a failed write anywhere leaves the stream failed
+  if (!qc_only) tsv.close();  // flushes; a failed write anywhere leaves the stream failed
   if (tsv.fail())
   {
     OPENMS_LOG_ERROR << "Failed writing " << out << " (disk full?)." << std::endl;
@@ -7316,7 +7397,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     if (mzs)
     {
       qc->setProfileUnavailable("mzpeak_input");
-      qc->setMs1PeaksUnavailable("mzpeak_input");
+      if (!qc_only) qc->setMs1PeaksUnavailable("mzpeak_input");
     }
     else if (bruker_in) qc->setMs1PeaksUnavailable("bruker_input");  // its reader loads the MS2 frames only
     else
@@ -7420,6 +7501,25 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
     t_step = step_("qc_label", t_step);
     for (FD::Row& r : qc->rows(subsampling)) rows.push_back(std::move(r));
+    if (qc_only)
+      rows.push_back({"qc", "tag_count", std::to_string(n_tags), std::to_string(n_ms2),
+                      "Tags generated before output-only subsumption"});
+    if (monitor)
+    {
+      FASTag::PartFile dips(dip_path);
+      std::ofstream events;
+      if (!dip_path.empty() && !dips.open(events, std::ios::out | std::ios::binary))
+      {
+        OPENMS_LOG_ERROR << "Cannot open " << dip_path << ": " << dips.error() << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
+      monitor->append(qc->facts(), qc->peakStats(), rows, dip_path.empty() ? nullptr : &events, dip_min, dip_trim);
+      if (!dip_path.empty() && (events.close(), events.fail() || !dips.commit()))
+      {
+        OPENMS_LOG_ERROR << "Cannot write " << dip_path << ": " << dips.error() << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
+    }
     t_step = step_("qc_rows", t_step);
     FASTag::PartFile qc_part(qc_out);
     if (qc_mzqc)
@@ -7436,6 +7536,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
                                : MQ::Format::MZML;
       // The representation every spectrum states, from a full read of an mzML only.
       if (run.format == MQ::Format::MZML && !subsampling) run.representation = MQ::representationOf(qc->facts());
+      run.full_report = qc_only;
       run.rows = rows;
       run.facts = &qc->facts();
       run.ms2 = &qc->ms2Extras();
