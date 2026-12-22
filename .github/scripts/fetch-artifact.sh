@@ -4,14 +4,13 @@
 # Downloads one workflow artifact BY ID, bounded: the name must resolve to
 # exactly one unexpired artifact of the run (two of one name, e.g. from
 # re-run attempts, fail rather than pick one), whose zip is then fetched
-# through the artifacts API, checked against the artifact's digest (the
-# listing's "digest", sha256 of the zip that upload-artifact recorded; an
-# artifact without one fails) and only then unpacked. Each attempt
-# gets a time limit and a fresh, empty directory, and the next attempt starts
-# over. The v1.16.4 Windows release-assets job sat 53 minutes in a stalled
-# actions/download-artifact; its rerun took a minute. Exits non-zero after the
-# last failed attempt; on success <dir> holds the artifact's files and
-# nothing of an earlier attempt.
+# through the artifacts API with HTTP resume, checked against the artifact's
+# digest (the listing's "digest", sha256 of the zip that upload-artifact
+# recorded; an artifact without one fails) and only then unpacked. A timed-out
+# attempt keeps its partial zip for the next attempt; a complete zip with a
+# wrong digest is discarded before retrying. Exits non-zero after the last
+# failed attempt; on success <dir> holds the artifact's files and nothing of
+# an earlier attempt.
 #
 # FETCH_BUDGET (seconds, default: attempts x limit + back-off) caps all
 # attempts together, so the retries fit inside the calling job's timeout:
@@ -60,15 +59,26 @@ resolve() {
 # shellcheck disable=SC2329  # runs in the bounded child (declare -f)
 sha256_of() { { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; } < "$1" | cut -d' ' -f1; }
 # shellcheck disable=SC2329  # runs in the bounded child (declare -f)
-fetch() {  # the zip of artifact $AID, checked against its digest $DIGEST, unpacked into $DIR
-  gh api "repos/$REPO/actions/artifacts/$AID/zip" > "$DIR.zip" || return 1
+fetch() {  # the zip of artifact $AID, resumed in $DIR.zip, checked against $DIGEST, unpacked into $DIR
+  if [ ! -f "$DIR.zip" ] || [ "sha256:$(sha256_of "$DIR.zip")" != "$DIGEST" ]; then
+    curl -fL --retry 0 -C - -o "$DIR.zip" \
+      -H "Authorization: Bearer ${GH_TOKEN:?GH_TOKEN is required}" \
+      -H 'Accept: application/vnd.github+json' \
+      "https://api.github.com/repos/$REPO/actions/artifacts/$AID/zip" || return 1
+  fi
   local got; got="sha256:$(sha256_of "$DIR.zip")"
-  [ "$got" = "$DIGEST" ] || { echo "::warning::artifact $NAME ($AID) of run $RUN: the zip has $got, the artifact's digest is $DIGEST"; return 1; }
+  if [ "$got" != "$DIGEST" ]; then
+    echo "::warning::artifact $NAME ($AID) of run $RUN: the zip has $got, the artifact's digest is $DIGEST"
+    rm -f "$DIR.zip"
+    return 1
+  fi
+  rm -rf "$DIR"; mkdir -p "$DIR"
   if [ -n "$PY" ]; then "$PY" -m zipfile -e "$DIR.zip" "$DIR"; else unzip -q -o "$DIR.zip" -d "$DIR"; fi
 }
 AID=
 DIGEST=
 export REPO RUN NAME DIR PY
+rm -rf "$DIR" "$DIR.zip"; mkdir -p "$DIR"
 for ((i = 1; i <= ATTEMPTS; i++)); do
   if [ -z "$AID" ]; then
     # Inside the budget too: a stalled listing is cut off like a download.
@@ -83,7 +93,6 @@ for ((i = 1; i <= ATTEMPTS; i++)); do
   left=$(( END - $(date +%s) ))
   [ "$left" -gt 5 ] || { echo "::warning::artifact $NAME of run $RUN: no time left for attempt $i"; break; }
   lim=$LIMIT; [ "$left" -lt "$lim" ] && lim=$left
-  rm -rf "$DIR" "$DIR.zip"; mkdir -p "$DIR"
   start=$(date +%s)
   export AID DIGEST
   if [ -n "$AID" ] && bounded "$lim" bash -c "$(declare -f sha256_of fetch); fetch" && rm -f "$DIR.zip"; then

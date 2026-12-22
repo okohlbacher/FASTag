@@ -551,9 +551,9 @@ GitHub assigned no runner to it in attempts 1 and 2 (each cancelled after
 (`needs.version.outputs.macos_runner == 'studio'`: the label of
 `macos_legs_test`), else on `macos-15` (`MACOS_RUNNER=github`,
 `macos_runner=github`, a run that is not the owner's). A self-hosted job
-waits for its runner instead of being cancelled; the job's 45 minutes count
-from its start (the download may take up to 22 of them: fetch-artifact.sh's
-budget of 4 x (300 + 30) s).
+waits for its runner instead of being cancelled; the job's 90 minutes count
+from its start (resumed downloads may take up to 62 of them: fetch-artifact.sh's
+budget of 4 x (900 + 30) s).
 
 The hosted runner was a clean machine; the Studio has the Command Line
 Tools, the account's signing identities, older FASTag installs and a second
@@ -1542,9 +1542,11 @@ it cannot post anywhere, the job is red (GitHub's failed-run mail is then the la
 **One automatic rerun of a download failure.** On 1.21.3 promote-assets failed after one artifact (FASTag-linux-
 x64-portable, 361 MB) stalled 900 s and then 590 s (run 47779196988); a manual `gh run rerun --failed` 40 min later
 passed in 110 s. Two parts:
-- fetch-artifact.sh gets shorter, more tries on the tag path: ci.yml promote-assets 4 x 300 s per artifact (in
-  parallel, budget 1500 s; the largest, 830 MB, takes about 80 s), the promoted smoke jobs 4 x 300 s, windows.yml
-  4 x 240 s (its 686 MB installer took 8 s). A stall now costs 5 minutes, not 15.
+- fetch-artifact.sh resumes partial ZIPs across attempts and checks a complete cached ZIP without another
+  request. On the tag path: ci.yml promote-assets 4 x 300 s per artifact (in
+  parallel, budget 1500 s; the largest, 830 MB, takes about 80 s), the promoted smoke jobs 4 x 300 s except
+  promoted macOS 4 x 900 s (its 655 MB ZIP exhausted four fresh 300 s downloads on both 1.28.0 attempts 1 and 2),
+  windows.yml 4 x 240 s (its 686 MB installer took 8 s). A stall now costs 5 minutes on the shorter paths, not 15.
 - promote-assets is four steps: "Download the candidate's manifest", "Check the manifest" (digest, metadata, and the
   artifact names it lists, before any becomes a path), "Download the candidate's files", "Check every byte".
 - If the first attempt of a ci.yml tag run ends failure only in artifact downloads (job/step pairs: promote-assets'

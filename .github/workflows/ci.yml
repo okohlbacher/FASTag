@@ -4937,14 +4937,14 @@ jobs:
   # on 1.23.2's tag run `hdiutil attach` of the CLI image never returned
   # (49640078303 attempt 1). An attach gets two tries of 3 minutes, a stuck
   # image is detached by force, and the always() step detaches leftover
-  # images by device. 45 minutes: the download may take up to 22
-  # (fetch-artifact.sh's budget, 4 x (300 + 30) s).
+  # images by device. 90 minutes: resumed downloads may take up to 62 minutes
+  # (fetch-artifact.sh's budget, 4 x (900 + 30) s).
   promoted-smoke-macos:
     name: promoted macOS images
     if: needs.version.outputs.promote == 'true'
     needs: [version, promote-assets]
     runs-on: ${{ needs.version.outputs.macos_runner == 'studio' && fromJSON(needs.version.outputs.macos_legs_test)[0].runner || 'macos-15' }}
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: read
@@ -4981,7 +4981,7 @@ jobs:
           acct=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')
           { echo "CR_HOMES=$acct:$HOME"; echo "HOME=$C/home"; echo "TMPDIR=$C/tmp/"; } >> "$GITHUB_ENV"
           # What this job runs, from where: nothing taken silently from an image.
-          for t in gh jq python3 xcrun hdiutil spctl ditto xattr codesign perl uuidgen dscl; do
+          for t in gh jq python3 curl xcrun hdiutil spctl ditto xattr codesign perl uuidgen dscl; do
             p=$(command -v "$t") || { echo "::error::$t is not on this runner's PATH"; exit 1; }; echo "$t: $p"
           done
           echo "stapler: $(xcrun --find stapler)"
@@ -4990,7 +4990,7 @@ jobs:
       - name: Fetch the promoted images
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-macos-arm64 "$RUNNER_TEMP/d" 4 300
+        run: bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-macos-arm64 "$RUNNER_TEMP/d" 4 900
       - name: The promoted disk images, as a download
         shell: bash
         run: |
