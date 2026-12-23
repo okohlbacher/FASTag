@@ -470,45 +470,24 @@ fixtures; printf '{"id": 906, "head_sha": "%s", "event": "push", "head_repositor
   "dddddddddddddddddddddddddddddddddddddddd" "$R" > "$F/repos_o_r_actions_runs_906.json"; arts 906 FASTag-linux-x64-portable
 ftc CLI_RUN_ID=906
 [ "$(cat "$F/rc")" = 0 ] && grep -qx 'run=906' "$F/fout" && ok "U: fetch_test_cli: without CLI_SHA a trusted producer's pinned run is taken (unchanged)" || bad "U: fetch_test_cli pinned no sha" "$F/log"
-# c2: a run of the commit without the artifact is a promoted release only when it is a tag's push run; a pull
-# request's run (or a branch push) is an error at once, never a wait for a "release" named after the branch.
+# c2: a run of the commit without the artifact is an error at once, whatever its event: never a wait for a release
+# (a tag's push run once promoted one; ci.yml no longer runs on tags).
 ftc2() {  # event head_branch CLI_RUN_BRANCH
   fixtures; printf '{"workflow_runs": [{"id": 901, "head_sha": "%s", "event": "%s", "head_repository": {"full_name": "%s"}}]}' "$CS" "$1" "$R" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
   echo '{"status": "completed", "conclusion": "success"}' > "$F/runview_901.json"; arts 901 other-artifact
   printf '{"id": 901, "event": "%s", "head_branch": "%s"}' "$1" "$2" > "$F/repos_o_r_actions_runs_901.json"
   echo '{"isDraft": false}' > "$F/releaseview_$(tr / _ <<< "$3").json"
-  : > "$F/fout"; env CLI_SHA="$CS" CLI_RUN_BRANCH="$3" RELEASE_WAIT=1 FETCH_CLI_RELEASE_POLL=0 FETCH_CLI_POLL=0 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 \
+  : > "$F/fout"; env CLI_SHA="$CS" CLI_RUN_BRANCH="$3" FETCH_CLI_POLL=0 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 \
     GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1; echo $? > "$F/rc"
 }
-ftc2 pull_request feature/x feature/x
-[ "$(cat "$F/rc")" != 0 ] && grep -q 'is not a tag.s push run' "$F/log" && ! grep -q 'release view' "$F/calls" \
-  && ok "U: fetch_test_cli: a pull request's run without the artifact is an error, never a promoted-release wait" || bad "U: fetch_test_cli PR no artifact" "$F/log"
-ftc2 push main main
-[ "$(cat "$F/rc")" != 0 ] && grep -q 'is not a tag.s push run' "$F/log" && ok "U: fetch_test_cli: a branch push run without the artifact is an error" || bad "U: fetch_test_cli branch push" "$F/log"
-ftc2 push v1.2.3 v1.2.3
-[ "$(cat "$F/rc")" = 0 ] && grep -qx 'run=release v1.2.3' "$F/fout" && ok "U: fetch_test_cli: a tag's push run without the artifact still waits for (here: finds) the published release" || bad "U: fetch_test_cli tag promoted" "$F/log"
-ftc2 push v1.2.4 v1.2.3
-[ "$(cat "$F/rc")" != 0 ] && grep -q 'is not a tag.s push run' "$F/log" && ok "U: fetch_test_cli: a push run of another tag is refused" || bad "U: fetch_test_cli other tag" "$F/log"
-ftc2 push v1.2.3 v1.2.3; touch "$F/repos_o_r_actions_runs_901.fail"
-env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" \
-  bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
-[ $? != 0 ] && grep -q 'not known whether it is a tag.s run' "$F/log" && ok "U: fetch_test_cli: the run's event unreadable: unknown, an error" || bad "U: fetch_test_cli event unknown" "$F/log"
-ftc2 push v1.2.3 v1.2.3; touch "$F/repos_o_r_actions_runs_901.empty"
-env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 FETCH_CLI_SLEEP=0 OWNER=o CLI_FIND_ONLY=1 GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" \
-  bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
-[ $? != 0 ] && grep -q 'not known whether it is a tag.s run' "$F/log" && ok "U: fetch_test_cli: an empty 200 run answer is unknown, not 'not a tag run'" || bad "U: fetch_test_cli event empty" "$F/log"
+for c in "pull_request feature/x feature/x" "push main main" "push v1.2.3 v1.2.3"; do
+  ftc2 $c
+  [ "$(cat "$F/rc")" != 0 ] && grep -q 'run 901 of .* has no FASTag-linux-x64-portable' "$F/log" && ! grep -q 'release view' "$F/calls" && ! grep -q '^run=' "$F/fout" \
+    && ok "U: fetch_test_cli: a run without the artifact is an error, no release instead ($c)" || bad "U: fetch_test_cli no artifact ($c)" "$F/log"
+done
 fixtures; touch "$F/repos_o_r_actions_runs_906.empty"; arts 906 FASTag-linux-x64-portable
 ftc CLI_RUN_ID=906 CLI_SHA="$CS"
 [ "$(cat "$F/rc")" != 0 ] && grep -q 'ci.yml run 906: unknown' "$F/log" && ok "U: fetch_test_cli: an empty 200 pinned-run answer is unknown, not 'not a green run'" || bad "U: fetch_test_cli pinned empty" "$F/log"
-# A promoted release still a draft when RELEASE_WAIT runs out: an error naming it, no download of the tag.
-fixtures; printf '{"workflow_runs": [{"id": 901, "head_sha": "%s", "event": "push", "head_repository": {"full_name": "%s"}}]}' "$CS" "$R" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"
-echo '{"status": "completed", "conclusion": "success"}' > "$F/runview_901.json"; arts 901 other-artifact
-echo '{"id": 901, "event": "push", "head_branch": "v1.2.3"}' > "$F/repos_o_r_actions_runs_901.json"
-echo '{"isDraft": true}' > "$F/releaseview_v1.2.3.json"
-: > "$F/fout"; env CLI_SHA="$CS" CLI_RUN_BRANCH=v1.2.3 RELEASE_WAIT=1 FETCH_CLI_RELEASE_POLL=0 FETCH_CLI_POLL=0 FETCH_CLI_SLEEP=0 OWNER=o \
-  GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$F/fout" bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
-[ $? != 0 ] && grep -q 'is not published after 1 minutes (RELEASE_WAIT; last answer: a draft' "$F/log" && ! grep -q '^release download' "$F/calls" \
-  && ok "U: fetch_test_cli: a promoted release still a draft at the end of the wait fails naming it (no download)" || bad "U: fetch_test_cli release wait" "$F/log"
 # A completed run without a conclusion yet is not "failed (null)".
 fixtures; fwait fail "a completed run without a conclusion is polled, not 'failed'" completed null CLI_RUN_WAIT=0
 grep -q 'did not finish within 0 minutes' "$F/log" && ! grep -q 'failed (null)' "$F/log" && ok "U: fetch_test_cli wait: 'completed null' is no verdict" || bad "U: completed null" "$F/log"

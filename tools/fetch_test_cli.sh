@@ -11,9 +11,8 @@
 # CLI_SHA     a commit, for example a release tag's or a pull request's head.
 #             The ci.yml run of that commit is used, after waiting for it to
 #             finish (a tag's release build runs alongside). windows-gui uses
-#             its windows.yml run. A tag whose run promoted an earlier release
-#             candidate uploads no build artifacts: then the release itself is
-#             used, once it is published (RELEASE_WAIT minutes, default 240).
+#             its windows.yml run. A run without the platform's artifact is
+#             an error.
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
 # CLI_SHA_EVENT  with CLI_SHA: workflow_dispatch takes that commit's release
@@ -26,8 +25,7 @@
 # CLI_FIND_ONLY  non-empty: wait for and name the build (run=), download
 #             nothing.
 # CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
-#             finished green, and a promoted release only if it is already
-#             published; never poll (a job on the single studio runner).
+#             finished green; never poll (a job on the single studio runner).
 # CLI_RUN_WAIT  with CLI_SHA: minutes to wait for the run to end, or with
 #             CLI_WAIT=artifact for its artifact (default 280; for a release
 #             candidate, CLI_SHA_EVENT=workflow_dispatch: 60 for ci.yml, whose
@@ -190,8 +188,7 @@ esac
 # wait_run <run id>: wait, at most CLI_RUN_WAIT minutes, for the run to end; rc 0 when it ended green. Once `gh run
 # watch`, which has no bound of its own: only the job's timeout (330 minutes) ended a wait on a run stuck in a queue
 # (the studio offline, busy), with no message naming the cause. The default (280; 60 for a candidate) leaves room in such a job for the
-# lookup above (up to 30 minutes); the error says what to do. (A promoted release's own wait, RELEASE_WAIT, comes
-# after it and is bounded separately.) A failed status query is asked again,
+# lookup above (up to 30 minutes); the error says what to do. A failed status query is asked again,
 # up to 15 times in a row.
 # run_wait_limit: CLI_RUN_WAIT as a number of minutes (base 10: "08" is 8), or an error. A release candidate's
 # default is about twice its run, a cold cache included: 60 for ci.yml, 150 for windows.yml (280 let the GUI gate
@@ -429,8 +426,7 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
     # Unknown (the GitHub API kept failing) is an error here, never "no run": no older run, no release instead.
     [ "$frc" != 2 ] || exit 1
   fi
-  # (CLI_WAIT=artifact has just seen the artifact: never a promoted release. A release candidate,
-  # CLI_SHA_EVENT=workflow_dispatch, is a full build: never one either.)
+  # (CLI_WAIT=artifact has just seen the artifact.)
   art=0
   if [ -z "$PINNED_RUN" ] && [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && [ "${CLI_WAIT:-run}" != artifact ]; then
     has_art "$run" || art=$?
@@ -439,44 +435,9 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
       echo "::error::$WF run $run of ${CLI_SHA:0:10} is a release candidate without $ART" >&2; exit 1
     fi
   fi
+  # A run of the commit without the artifact built nothing to test: an error, never another build instead.
   if [ "$art" = 1 ]; then
-    # A promoted release candidate: the tag's run built nothing. Use the
-    # release once it is published. Only a tag's push run promotes: any other
-    # run without ART (a pull request's run, a branch push) is an error, not
-    # a wait for a release named after a branch (#323 review). The run's own
-    # event and ref decide; unreadable is unknown.
-    ev=$(run_read "$run" 'if (.event | type) != "string" then error("no run in the answer") else "\(.event) \(.head_branch)" end') \
-      && [ -n "$ev" ] || { echo "::error::$WF run $run of ${CLI_SHA:0:10}: unknown (GitHub API: $(tail -1 "$FTC_ERR")): not known whether it is a tag's run; re-run this job" >&2; exit 1; }
-    case "$ev" in
-      "push ${CLI_RUN_BRANCH:-}") [[ "${CLI_RUN_BRANCH:-}" == v[0-9]* ]] ;;
-      *) false ;;
-    esac || { echo "::error::$WF run $run of ${CLI_SHA:0:10} has no $ART and is not a tag's push run ('$ev', CLI_RUN_BRANCH '${CLI_RUN_BRANCH:-}'): no promoted release to wait for" >&2; exit 1; }
-    echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
-    # CLI_NO_WAIT: the release must be published already (job cli-ready
-    # waited for it on Linux); one look, never hours on the studio.
-    pub=""; last=""; errs=0
-    for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo $(( ${RELEASE_WAIT:-240} * 2 )))"); do
-      # An API error is "not known yet" while waiting (15 in a row end it); the last answer is named if the wait
-      # runs out.
-      if d=$(gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2> "$FTC_ERR") && [[ "$d" =~ ^(true|false)$ ]]; then
-        errs=0
-        [ "$d" = false ] && { pub=1; break; }
-        last="a draft ($d)"
-      else
-        errs=$((errs + 1)); last="unknown (GitHub API: $(tail -1 "$FTC_ERR")${d:+; answer $d})"
-        [ "$errs" -lt 15 ] || { echo "::error::the release ${CLI_RUN_BRANCH} could not be read 15 times in a row: $last" >&2; exit 1; }
-      fi
-      [ -n "${CLI_NO_WAIT:-}" ] || sleep "${FETCH_CLI_RELEASE_POLL:-30}"
-    done
-    if [ -n "${CLI_NO_WAIT:-}" ] && [ -z "$pub" ]; then
-      echo "::error::the release ${CLI_RUN_BRANCH} is not published (CLI_NO_WAIT: no draft, no waiting; re-run this job once it is; last answer: $last)" >&2
-      exit 1
-    fi
-    # The wait ran out: an error naming the last answer, never a download of whatever the tag holds.
-    [ -n "$pub" ] || { echo "::error::the release ${CLI_RUN_BRANCH} is not published after ${RELEASE_WAIT:-240} minutes (RELEASE_WAIT; last answer: $last)" >&2; exit 1; }
-    RELEASE_TAG=$CLI_RUN_BRANCH
-    run=""
-    unset CLI_SHA
+    echo "::error::$WF run $run of ${CLI_SHA:0:10} has no $ART" >&2; exit 1
   fi
   # CLI_FIND_ONLY: only wait for and name the build (gui-matrix.yml job
   # cli-ready, on Linux, so that the macOS job never waits on the only
