@@ -1040,6 +1040,34 @@ export const PARAM_UI: Record<string, ParamUi> = {
     hidden: 'output of the command-line QC merge mode',
     help: { text: 'When combining mzQC files: a table with one row per metric and one column per run, then the summary across the runs.' }
   },
+  qc_monitor: {
+    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    help: { text: 'Add retention-time windows, dips of the MS1 total ion current, acquisition gaps and reference-ion mass errors to the QC report.' }
+  },
+  qc_ms1_ref: {
+    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    help: { text: 'QC monitor: the m/z of an MS1 ion expected in the run, for its mass error. 0 leaves it out.' }
+  },
+  qc_ms2_ref: {
+    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    help: { text: 'QC monitor: the m/z of an MS2 ion expected in the run, for its mass error (by default the y1 ion of lysine). 0 leaves it out.' }
+  },
+  qc_dips_out: {
+    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    help: { text: 'QC monitor: a table with one line per dip of the MS1 total ion current, with the tag yield beside it.' }
+  },
+  qc_dip_min_s: {
+    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    help: { text: 'QC monitor: the shortest dip that counts, in seconds.' }
+  },
+  qc_dip_trim_pct: {
+    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    help: { text: 'QC monitor: the share of the run left out at its start and end, in percent.' }
+  },
+  qc_dip_refs: {
+    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    help: { text: 'QC monitor: dip tables of other runs with the same instrument and method. A long dip that recurs in them is not counted as an alert.' }
+  },
   probe_input: {
     hidden: 'metadata probe for programs; prints JSON lines and exits',
     help: {
