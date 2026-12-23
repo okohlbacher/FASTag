@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # ok/bad never fail: A && ok || bad is the intent
 # post-release.sh against written API responses (stub-gh) and a stub curl:
-# the tap check, the website citation (edit, PR, live), the weekly Software
+# the tap check, the website citation (edit, push, live), the weekly Software
 # Heritage rule and the report. Each case states what must be decided.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -137,28 +137,18 @@ bash "$S/post-release.sh" pages-edit "$W/r.html" "$V" "$SWHID" 2026 > /dev/null 
 fixtures; echo '{"draft": true}' > "$(fx repos/o/r/releases/tags/$TAG)"; run published
 grep -qx published=false "$F/out" && ok "published: a visible draft (200, draft true): false" || bad "published: visible draft" "$F/log"
 fixtures; printf '{"sha": "blob1", "content": "%s"}' "$(page 1.3.0 "$OLD" | b64)" > "$(fx "repos/o/r/contents/index.html?ref=gh-pages")"
-run pages RELEASE_TOKEN=pat; chk pages skip "the page cites a newer version (rehearsal of an old release): never backwards"
-[ ! -e "$F/refs" ] && [ ! -e "$F/prs" ] && ok "pages: no branch, no PR for an older release" || bad "pages: rolled back" "$F/log"
-fixtures; touch "$F/$(key repos/o/r/git/ref/heads/pages/$V).fail"; run pages RELEASE_TOKEN=pat; chk pages fail "branch lookup API error: fail, no suffixed branch"
-[ ! -e "$F/refs" ] && ok "pages: nothing created on an unknown branch state" || bad "pages: created on unknown" "$F/refs"
+run pages; chk pages skip "the page cites a newer version: never backwards"
+[ ! -e "$F/put.json" ] && ok "pages: nothing written for an older release" || bad "pages: rolled back" "$F/log"
 fixtures; printf '{"sha": "blob1", "content": "%s"}' "$(page "$V" "$SWHID" | b64)" > "$(fx "repos/o/r/contents/index.html?ref=gh-pages")"; page "$V" "$SWHID" > "$F/live.html"
-run pages RELEASE_TOKEN=pat; chk pages ok "already cited: no branch, no PR"
-[ ! -e "$F/refs" ] && [ ! -e "$F/prs" ] && ok "pages: idempotent (no branch, no PR)" || bad "pages: wrote although current"
-fixtures; ( sleep 1; page "$V" "$SWHID" > "$F/live.html" ) & run pages RELEASE_TOKEN=pat PAGES_WAIT_S=10; wait; chk pages ok "edit, PR, merge, then live"
-grep -q "ref=refs/heads/pages/$V -f sha=ghp1 token=pat" "$F/refs" && ok "pages: branch pages/1.2.3 from gh-pages with the PAT" || bad "pages: branch" "$F/refs"
-jq -r .content "$F/put.json" | base64 -d 2>/dev/null | grep -q "Version $V, 2026" && jq -e '.branch == "pages/1.2.3" and .sha == "blob1"' "$F/put.json" > /dev/null \
-  && grep -q token=pat "$F/put.json.token" && ok "pages: index.html committed to the branch (blob sha checked)" || bad "pages: put" "$F/put.json"
-grep -q -- "--base gh-pages --head pages/$V" "$F/prs" && grep -q "pr merge 42 -R o/r --merge --match-head-commit cccc1111 token=pat" "$F/merges" \
-  && ok "pages: PR into gh-pages, merged with --match-head-commit" || bad "pages: pr" "$F/prs"
-fixtures; echo '{"object": {"sha": "x"}}' > "$(fx repos/o/r/git/ref/heads/pages/$V)"; page "$V" "$SWHID" > "$F/live.html"; run pages RELEASE_TOKEN=pat
-grep -q "ref=refs/heads/pages/$V-9 " "$F/refs" && ok "pages: an existing pages/1.2.3 is not reused (pages/1.2.3-<run>)" || bad "pages: branch exists" "$F/refs"
-fixtures; run pages RELEASE_TOKEN=; chk pages manual "no RELEASE_TOKEN: branch pushed with GITHUB_TOKEN, PR commands reported"
-grep -q "token=gt" "$F/refs" && [ ! -e "$F/prs" ] && grep -q "gh pr create -R o/r --base gh-pages --head pages/$V" "$F/res/pages" && grep -q "match-head-commit cccc1111" "$F/res/pages" \
-  && ok "pages: manual: exact commands" || bad "pages: manual" "$F/res/pages"
-fixtures; run pages RELEASE_TOKEN=pat; chk pages fail "merged but the live page never shows it: fail"
-fixtures; echo "{\"object\": {\"type\": \"commit\", \"sha\": \"$SWHID\"}}" > "$(fx repos/o/r/git/ref/tags/$TAG)"; run pages RELEASE_TOKEN=pat
+run pages; chk pages ok "already cited: nothing written"
+[ ! -e "$F/put.json" ] && ok "pages: idempotent" || bad "pages: wrote although current"
+fixtures; ( sleep 1; page "$V" "$SWHID" > "$F/live.html" ) & run pages PAGES_WAIT_S=10; wait; chk pages ok "edit, push, then live"
+jq -r .content "$F/put.json" | base64 -d 2>/dev/null | grep -q "Version $V, 2026" && jq -e '.branch == "gh-pages" and .sha == "blob1"' "$F/put.json" > /dev/null \
+  && grep -q token=gt "$F/put.json.token" && ok "pages: index.html committed to gh-pages with GITHUB_TOKEN (blob sha checked)" || bad "pages: put" "$F/put.json"
+[ ! -e "$F/refs" ] && [ ! -e "$F/prs" ] && ok "pages: no branch, no pull request" || bad "pages: made a branch or a PR" "$F/log"
+fixtures; run pages; chk pages fail "pushed but the live page never shows it: fail"
+fixtures; echo "{\"object\": {\"type\": \"commit\", \"sha\": \"$SWHID\"}}" > "$(fx repos/o/r/git/ref/tags/$TAG)"; run pages
 chk pages fail "a lightweight tag has no release id: fail"
-fixtures; touch "$F/prcreate.fail"; run pages RELEASE_TOKEN=pat; chk pages fail "PR creation refused: fail"
 
 # swh
 fixtures; run swh; chk swh ok "last save request 17 days ago: save requested"

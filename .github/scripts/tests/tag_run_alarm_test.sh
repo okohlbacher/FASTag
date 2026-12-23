@@ -4,8 +4,7 @@
 # responses (stub-gh): a red tag run is reported on the merged release PR or
 # an issue, mentioning the owner, with its failed jobs and steps; a ci.yml
 # tag run whose first attempt failed only in artifact downloads is re-run
-# once. And the relay release-label-relay.yml's step, run as it is in the workflow
-# file: which dispatch of release-finish.yml a label starts.
+# once.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 S="$HERE/.."
@@ -217,43 +216,6 @@ PY
   while read -r st rest; do [ "$st" = ok ] && ok "$rest" || bad "$rest"; done < "$W/pairs"
   [ "$(grep -c . "$W/pairs")" -eq 5 ] && ok "the step checker reported all 5 pairs" || bad "the step checker reported $(grep -c . "$W/pairs") of 5"
 else bad "no PyYAML: cannot check the download steps"; fi
-
-# ------------------------------------------- release-label-relay.yml (relay)
-if python3 -c 'import yaml' 2>/dev/null; then
-  python3 - "$ROOT/.github/workflows/release-label-relay.yml" > "$W/relay.sh" <<'PY'
-import sys, yaml
-wf = yaml.safe_load(open(sys.argv[1]))
-print(wf["jobs"]["relay"]["steps"][0]["run"])
-PY
-  PRS5='[{"number": 5, "base": {"ref": "main"}, "head": {"ref": "release/1.2.3"}}]'
-  relay() {  # expect-exit case BRANCH
-    world; local want=$1 name=$2
-    env GITHUB_STEP_SUMMARY="$F/sum" GH_TOKEN=t REPO=o/r PRS="$PRS5" BRANCH="$3" bash "$W/relay.sh" > "$F/log" 2>&1
-    local rc=$?
-    [ "$rc" = "$want" ] && ok "relay: $name" || bad "relay: $name (rc $rc)" "$F/log"
-  }
-  relay 0 "release/1.2.3 starts release-finish on main, not a dry run" release/1.2.3
-  [ "$(cat "$F/dispatches")" = "workflow run release-finish.yml -R o/r --ref main -f version=1.2.3 -f dry_run=false -f pr=5" ] \
-    && ok "relay: the exact dispatch" || bad "relay: dispatch" "$F/dispatches"
-  world; env GITHUB_STEP_SUMMARY="$F/sum" GH_TOKEN=t REPO=o/r PRS='[]' BRANCH=release/1.2.3 bash "$W/relay.sh" > "$F/log" 2>&1 \
-    && grep -q -- "-f dry_run=false -f pr=$" "$F/dispatches" && ok "relay: no PR in the run's payload: release-finish looks it up" || bad "relay: empty PR" "$F/log"
-  world; env GITHUB_STEP_SUMMARY="$F/sum" GH_TOKEN=t REPO=o/r BRANCH=release/1.2.3 \
-    PRS='[{"number": 7, "base": {"ref": "maint"}, "head": {"ref": "release/1.2.3"}}, {"number": 5, "base": {"ref": "main"}, "head": {"ref": "release/1.2.3"}}]' \
-    bash "$W/relay.sh" > "$F/log" 2>&1 && grep -q -- "-f pr=5$" "$F/dispatches" && ok "relay: the PR into main, not the one into another base" || bad "relay: PR pick" "$F/log"
-  world; env GITHUB_STEP_SUMMARY="$F/sum" GH_TOKEN=t REPO=o/r BRANCH=release/1.2.3 PRS='[{"number": "5 -f x", "base": {"ref": "main"}, "head": {"ref": "release/1.2.3"}}]' \
-    bash "$W/relay.sh" > "$F/log" 2>&1 && bad "relay: odd PR must fail" "$F/log" || { [ ! -e "$F/dispatches" ] && ok "relay: an odd PR number starts nothing" || bad "relay: odd PR dispatched"; }
-  relay 0 "release/rehearsal-1.2.3 starts a dry run" release/rehearsal-1.2.3
-  grep -q -- "-f version=1.2.3 -f dry_run=true -f pr=$" "$F/dispatches" && ok "relay: rehearsal is a dry run" || bad "relay: rehearsal" "$F/dispatches"
-  for b in release/1.2 'release/1.2.3;id' 'release/1.2.3 -f dry_run=false' release/rehearsal-x release/1.2.3-rc1; do
-    relay 1 "'$b' is refused" "$b"
-    [ ! -e "$F/dispatches" ] && ok "relay: nothing started for '$b'" || bad "relay: dispatched '$b'" "$F/dispatches"
-  done
-  world; touch "$F/dispatch.fail"; mkdir -p "$W/fastsleep"; printf '#!/bin/sh\nexit 0\n' > "$W/fastsleep/sleep"; chmod +x "$W/fastsleep/sleep"
-  env GITHUB_STEP_SUMMARY="$F/sum" GH_TOKEN=t REPO=o/r PRS="$PRS5" BRANCH=release/1.2.3 PATH="$W/fastsleep:$PATH" bash "$W/relay.sh" > "$F/log" 2>&1 \
-    && bad "relay: a failing dispatch must fail" "$F/log" || { [ "$(wc -l < "$F/dispatches")" -eq 3 ] && ok "relay: three tries, then red" || bad "relay: tries" "$F/dispatches"; }
-else
-  bad "no PyYAML: cannot run the relay's step (studio_runner_test installs it)"
-fi
 
 echo "tag_run_alarm_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

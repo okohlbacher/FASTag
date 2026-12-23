@@ -3193,6 +3193,7 @@ jobs:
           bash .github/scripts/tests/ctest_rerun_test.sh
           bash .github/scripts/tests/gui_gate_test.sh
           bash .github/scripts/tests/dmg_test.sh
+          bash .github/scripts/tests/release_goal_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |

@@ -22,12 +22,10 @@
 #   swh:1:rel:<the annotated tag object's sha> (the Software Heritage release
 #   id; deterministic, resolves after SWH's next visit), as the releases since
 #   1.19.0 did by hand. Already so, or the page cites a newer version (a
-#   rehearsal of an old release): nothing to change. Otherwise a branch
-#   pages/VERSION from gh-pages with the edit, a PR into gh-pages, merged with
-#   --match-head-commit, all with RELEASE_TOKEN (GITHUB_TOKEN may not open
-#   pull requests here). Without RELEASE_TOKEN: the branch is pushed with
-#   GITHUB_TOKEN and the commands to open and merge the PR are reported
-#   (manual). Then the live page must show both within PAGES_WAIT_S (600).
+#   release run again): nothing to change. Otherwise the edit is committed
+#   straight to gh-pages with GITHUB_TOKEN (the branch is not protected: no
+#   branch, no pull request). Then the live page must show both within
+#   PAGES_WAIT_S (600).
 # swh: GET the origin's save requests; any request (accepted, rejected or
 #   pending) younger than 7 days, or a history that cannot be read -> skip
 #   (SWH answered every save with HTTP 400 and an empty body from 2026-12-04
@@ -165,29 +163,14 @@ pages)
   elif [ $rc != 0 ]; then
     result pages fail "$(cat "$T/e")"; exit 0
   else
-    base=$(api "repos/$R/git/ref/heads/gh-pages" .object.sha) || { result pages fail "cannot read gh-pages"; exit 0; }
-    br=pages/$V
-    api "repos/$R/git/ref/heads/$br" .object.sha > /dev/null 2>&1; rc=$?
-    case $rc in 4) ;; 0) br="pages/$V-${GITHUB_RUN_ID:-$$}" ;; *) result pages fail "cannot tell whether branch $br exists (API error)"; exit 0 ;; esac
-    tok=${RELEASE_TOKEN:-$GH_TOKEN}
-    GH_TOKEN=$tok gh api -X POST "repos/$R/git/refs" -f "ref=refs/heads/$br" -f "sha=$base" > /dev/null 2> "$T/e" \
-      || { result pages fail "cannot create branch $br: $(tail -1 "$T/e")"; exit 0; }
+    # Straight onto gh-pages (not a protected branch): no branch, no pull request.
     blob=$(jq -r .sha <<< "$idx")
     b64=$(base64 < "$T/new.html" | tr -d '\n')
-    jq -n --arg m "Website: cite $V (swh:1:rel:$swh)" --arg c "$b64" --arg s "$blob" --arg b "$br" \
-      '{message: $m, content: $c, sha: $s, branch: $b}' > "$T/put.json"
-    head=$(GH_TOKEN=$tok gh api -X PUT "repos/$R/contents/index.html" --input "$T/put.json" --jq .commit.sha 2> "$T/e") \
-      || { result pages fail "cannot commit index.html to $br: $(tail -1 "$T/e")"; exit 0; }
-    if [ -z "${RELEASE_TOKEN:-}" ]; then
-      result pages manual "branch $br ($what) pushed; RELEASE_TOKEN is not set, so open and merge it by hand: gh pr create -R $R --base gh-pages --head $br --title 'Website: cite $V' --body 'post-release.yml' && gh pr merge -R $R $br --merge --match-head-commit $head"
-      exit 0
-    fi
-    prn=$(GH_TOKEN=$tok gh pr create -R "$R" --base gh-pages --head "$br" --title "Website: cite $V" \
-      --body "post-release.yml: the citation of $TAG (Version $V, swh:1:rel:$swh, the annotated tag object)." 2> "$T/e" | sed -n 's#.*/pull/\([0-9]*\).*#\1#p')
-    [[ "$prn" =~ ^[0-9]+$ ]] || { result pages fail "cannot open the PR from $br: $(tail -1 "$T/e")"; exit 0; }
-    GH_TOKEN=$tok gh pr merge "$prn" -R "$R" --merge --match-head-commit "$head" > "$T/e" 2>&1 \
-      || { result pages fail "cannot merge #$prn: $(tail -1 "$T/e")"; exit 0; }
-    changed="PR #$prn merged; "
+    jq -n --arg m "Website: cite $V (swh:1:rel:$swh)" --arg c "$b64" --arg s "$blob" \
+      '{message: $m, content: $c, sha: $s, branch: "gh-pages"}' > "$T/put.json"
+    head=$(gh api -X PUT "repos/$R/contents/index.html" --input "$T/put.json" --jq .commit.sha 2> "$T/e") \
+      || { result pages fail "cannot commit index.html to gh-pages: $(tail -1 "$T/e")"; exit 0; }
+    changed="gh-pages ${head:0:8}; "
   fi
   WAIT=${PAGES_WAIT_S:-600}; POLL=${PAGES_POLL_S:-30}; waited=0
   while :; do
