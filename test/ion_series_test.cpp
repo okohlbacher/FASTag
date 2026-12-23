@@ -80,11 +80,8 @@ namespace
 #endif
   /// (d): ulps of the E-value allowed. Exact on glibc and Apple's arm64 libm;
   /// MSVC's C runtime puts one row 1 ulp away (windows.yml run 42455067821:
-  /// case 1 rank 2, LVE/1, dE/E 2.2e-16, tag, charge and p_complement equal),
-  /// and so does macOS x86_64 (ci.yml run 43742223145, macos-x64 leg: case 1
-  /// rank 2, GFN/2, dE/E 1.5e-16, tag, charge and p_complement equal; the
-  /// same source is exact on macOS arm64 and on glibc x86-64 and aarch64).
-#if defined(_MSC_VER) || (defined(__APPLE__) && defined(__x86_64__))
+  /// case 1 rank 2, LVE/1, dE/E 2.2e-16, tag, charge and p_complement equal).
+#if defined(_MSC_VER)
   constexpr std::int64_t E_ULPS = 4;
 #else
   constexpr std::int64_t E_ULPS = 0;

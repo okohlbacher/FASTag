@@ -29,6 +29,7 @@
 
 #include <OpenMS/FORMAT/FASTAFile.h>
 
+#include "Platform.h"
 #include "ReplaceFile.h"
 #include "Sha256.h"
 #include "TaxIndex.h"
@@ -117,13 +118,12 @@ namespace
       for (int attempt = 0; attempt < 8 && tmp.empty(); ++attempt)
       {
         fs::path t = out;
+        t += ".buildtaxdb-" + std::to_string(FASTag::processId()) + "-" + std::to_string(rd());
 #ifdef _WIN32
-        t += ".buildtaxdb-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(rd());
         HANDLE h = CreateFileW(t.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h == INVALID_HANDLE_VALUE) continue;
         CloseHandle(h);
 #else
-        t += ".buildtaxdb-" + std::to_string(getpid()) + "-" + std::to_string(rd());
         const int fd = ::open(t.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
         if (fd < 0) continue;
         ::close(fd);

@@ -7,9 +7,11 @@
 #include "FileIdentity.h"
 #include "GzipInput.h"
 #include "MzMLDirectDecoder.h"
+#include "Platform.h"
 #include "RunQC.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
+#include <OpenMS/DATASTRUCTURES/StringUtils.h>
 #include <OpenMS/FORMAT/HANDLERS/MzMLSpectrumDecoder.h>
 #include <OpenMS/IONMOBILITY/IMTypes.h>
 #include <OpenMS/METADATA/Acquisition.h>
@@ -19,7 +21,6 @@
 #include <OpenMS/METADATA/ScanWindow.h>
 
 #include <algorithm>
-#include <cerrno>
 #include <cmath>
 #include <charconv>
 #include <cstring>
@@ -27,7 +28,6 @@
 #include <limits>
 #include <memory>
 #include <new>
-#include <locale.h>
 #include <set>
 #include <string>
 #include <string_view>
@@ -36,24 +36,6 @@
 
 #ifdef _OPENMP
 #include <omp.h>
-#endif
-
-#if defined(__APPLE__)
-#include <xlocale.h>
-#endif
-
-#ifdef _WIN32
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  include <windows.h>
-#else
-#  include <cerrno>
-#  include <fcntl.h>
-#  include <unistd.h>
 #endif
 
 using namespace OpenMS;
@@ -246,52 +228,23 @@ namespace FASTag
       return out;
     }
 
-    // The C-locale strtod, spelled per platform rather than through macros
-    // that would leak into everything included after them.
-#if defined(_WIN32)
-    using c_locale_t = _locale_t;
-    inline c_locale_t make_c_locale() { return _create_locale(LC_NUMERIC, "C"); }
-    inline double strtod_c(const char* s, char** end, c_locale_t loc)
-    {
-      return _strtod_l(s, end, loc);
-    }
-#else
-    using c_locale_t = locale_t;
-    inline c_locale_t make_c_locale() { return newlocale(LC_NUMERIC_MASK, "C", nullptr); }
-    inline double strtod_c(const char* s, char** end, c_locale_t loc)
-    {
-      return strtod_l(s, end, loc);
-    }
-#endif
-
-    /// The "C" locale, once: mzML numbers always use '.' as the decimal
-    /// point, and a locale-sensitive strtod would read 465.2078 as 465
-    /// wherever the process locale says otherwise (de_DE and friends).
-    c_locale_t c_locale()
-    {
-      static c_locale_t loc = make_c_locale();
-      return loc;
-    }
+    /// XML whitespace.
+    bool is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 
     /// Strict: the whole view must be the number, or it is treated as absent
-    /// rather than guessed at.
+    /// rather than guessed at. Leading white space is XML's, not the number's.
     ///
-    /// Integers go through from_chars, which is exact and available
-    /// everywhere. Doubles do NOT: libc++ deletes the floating-point
-    /// overload, so Apple clang rejects it outright. strtod_l is used
-    /// instead -- correctly rounded, like from_chars, which a hand-rolled
-    /// mantissa-and-exponent parser would not be, and a 1-ULP difference in
-    /// a precursor m/z can move a tag across the tolerance.
+    /// The number itself is read by OpenMS: correctly rounded and independent
+    /// of the locale on every platform (a 1-ULP difference in a precursor m/z
+    /// can move a tag across the tolerance). Not std::from_chars: libc++, so
+    /// Apple's clang, has no overload for floating-point types.
     bool to_number(std::string_view s, double& out)
     {
-      if (s.empty() || s.size() >= 64) return false;
-      char buf[64];
-      std::memcpy(buf, s.data(), s.size());
-      buf[s.size()] = '\0';
-      char* endp = nullptr;
-      errno = 0;
-      const double v = strtod_c(buf, &endp, c_locale());
-      if (endp != buf + s.size() || errno == ERANGE) return false;
+      const char* begin = s.data();
+      const char* const end = begin + s.size();
+      while (begin != end && is_space(*begin)) ++begin;
+      double v = 0;
+      if (begin == end || !StringUtils::extractDouble(begin, end, v) || begin != end) return false;
       out = v;
       return true;
     }
@@ -313,9 +266,6 @@ namespace FASTag
 
     /// A tag name ends at whitespace or '>': <spectrum is not <spectrumList.
     bool is_name_end(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '>'; }
-    /// XML whitespace.
-    bool is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
-
     /// "no offset here", for the scan's per-piece bookkeeping below.  At file
     /// scope, not inside scanSpectrumOffsets: MSVC refuses to construct a
     /// vector of a function-local struct whose member initialisers name a
@@ -328,9 +278,8 @@ namespace FASTag
       void operator()(char* p) const { ::operator delete[](p, std::align_val_t{PAGE}); }
     };
 
-    /// A file read at explicit offsets: one call per read (pread, or
-    /// ReadFile with an offset), where a stream needs a seek and a read and
-    /// copies through its own buffer.
+    /// The input read at explicit offsets: a file (RawFile), or the
+    /// decompressed content of a gzip file.
     class PositionedFile
     {
     public:
@@ -349,19 +298,7 @@ namespace FASTag
           gz_ = std::make_unique<Gzip::Cursor>(gz);
           return true;
         }
-#ifdef _WIN32
-        // Shared as std::ifstream shares; CreateFileA, as it opens a narrow path: under FASTag's
-        // UTF-8 code page manifest both take UTF-8. No FILE_FLAG_RANDOM_ACCESS: the scan reads
-        // pieces in ascending order and the readers walk forward through blocks of spectra, so
-        // the cache manager's sequential read-ahead (on for the std::ifstream this replaces)
-        // helps; switching it off is unmeasured on Windows, cold or over SMB.
-        h_ = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                         FILE_ATTRIBUTE_NORMAL, nullptr);
-        return h_ != INVALID_HANDLE_VALUE;
-#else
-        fd_ = ::open(path.c_str(), O_RDONLY);
-        return fd_ >= 0;
-#endif
+        return file_.open(path);
       }
 
       /// Exactly @p n bytes at @p offset into @p dst; false on an error or
@@ -374,43 +311,14 @@ namespace FASTag
           error_ = gz_->error();
           return false;
         }
-        // At most 1 GiB per call: ReadFile takes a DWORD, and Darwin's pread
-        // fails with EINVAL above INT_MAX bytes (Linux shortens the read).
-        constexpr std::size_t MAX_CALL = std::size_t{1} << 30;
         while (n > 0)
         {
-#ifdef _WIN32
-          OVERLAPPED ov{};
-          ov.Offset = static_cast<DWORD>(offset & 0xffffffffu);
-          ov.OffsetHigh = static_cast<DWORD>(offset >> 32);
-          const DWORD want = static_cast<DWORD>(std::min(n, MAX_CALL));
-          DWORD got = 0;
-          if (!ReadFile(h_, dst, want, &got, &ov))
+          const std::int64_t got = file_.readAt(offset, dst, n);
+          if (got <= 0)
           {
-            const DWORD e = GetLastError();
-            error_ = e == ERROR_HANDLE_EOF ? std::string("a short read (end of file)")
-                                           : "a read error (Windows error " + std::to_string(e) + ")";
+            error_ = got == 0 ? std::string("a short read (end of file)") : "a read error (" + file_.error() + ")";
             return false;
           }
-          if (got == 0)
-          {
-            error_ = "a short read (end of file)";
-            return false;
-          }
-#else
-          const ssize_t got = ::pread(fd_, dst, std::min(n, MAX_CALL), static_cast<off_t>(offset));
-          if (got < 0 && errno == EINTR) continue;
-          if (got < 0)
-          {
-            error_ = std::string("a read error (") + std::strerror(errno) + ")";
-            return false;
-          }
-          if (got == 0)
-          {
-            error_ = "a short read (end of file)";
-            return false;
-          }
-#endif
           dst += got;
           offset += static_cast<std::uint64_t>(got);
           n -= static_cast<std::size_t>(got);
@@ -424,12 +332,7 @@ namespace FASTag
       /// The file the handle reads (src/FileIdentity.h); not known() for a gzip file's content.
       FileIdentity identity() const
       {
-        if (gz_) return {};
-#ifdef _WIN32
-        return FileIdentity::ofHandle(h_);
-#else
-        return FileIdentity::ofDescriptor(fd_);
-#endif
+        return gz_ ? FileIdentity{} : file_.identity();
       }
 
       /// A gzip file read while its pass runs: count this handle's waits in @p pace.
@@ -442,19 +345,9 @@ namespace FASTag
       void close_()
       {
         gz_.reset();
-#ifdef _WIN32
-        if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
-        h_ = INVALID_HANDLE_VALUE;
-#else
-        if (fd_ >= 0) ::close(fd_);
-        fd_ = -1;
-#endif
+        file_.close();
       }
-#ifdef _WIN32
-      HANDLE h_ = INVALID_HANDLE_VALUE;
-#else
-      int fd_ = -1;
-#endif
+      RawFile file_;
       std::unique_ptr<Gzip::Cursor> gz_;  ///< the decompressed content of a gzip file, instead of the file
       std::string error_;
     };

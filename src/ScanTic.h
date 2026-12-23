@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
+#include <OpenMS/DATASTRUCTURES/StringUtils.h>
 #include <OpenMS/KERNEL/MSSpectrum.h>
 #include <cmath>
-#include <cstdlib>
 #include <limits>
 #include <string>
 
@@ -17,11 +17,10 @@ namespace FASTag::RunQC
     double x = missing;
     if (v.valueType() == OpenMS::DataValue::STRING_VALUE)
     {
-      // strtod, not from_chars: libc++ deletes the floating-point overload.
       const std::string text = v.toString();
-      char* end = nullptr;
-      x = std::strtod(text.c_str(), &end);
-      if (text.empty() || end != text.c_str() + text.size()) return missing;
+      const char* begin = text.data();
+      const char* const end = begin + text.size();
+      if (!OpenMS::StringUtils::extractDouble(begin, end, x) || begin != end) return missing;
     }
     else if (v.valueType() == OpenMS::DataValue::DOUBLE_VALUE || v.valueType() == OpenMS::DataValue::INT_VALUE)
       x = static_cast<double>(v);

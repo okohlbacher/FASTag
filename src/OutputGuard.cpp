@@ -6,6 +6,8 @@
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #include "OutputGuard.h"
+
+#include "Platform.h"
 #include "ReplaceFile.h"
 
 #include <algorithm>
@@ -114,15 +116,6 @@ namespace FASTag
       std::error_code e;
       const auto st = fs::status(target, e);
       return !e && fs::exists(st) && !fs::is_regular_file(st);
-    }
-
-    unsigned long processId()
-    {
-#ifdef _WIN32
-      return static_cast<unsigned long>(GetCurrentProcessId());
-#else
-      return static_cast<unsigned long>(getpid());
-#endif
     }
 
     std::string randomTag()

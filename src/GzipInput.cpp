@@ -4,27 +4,13 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "GzipInput.h"
+#include "Platform.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/FORMAT/FileNameUtils.h>
 #include <OpenMS/FORMAT/FileTypes.h>
 
 #include <zlib.h>
-
-#ifdef _WIN32
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  ifndef WIN32_LEAN_AND_MEAN
-#    define WIN32_LEAN_AND_MEAN
-#  endif
-#  include <windows.h>
-#else
-#  include <cerrno>
-#  include <fcntl.h>
-#  include <sys/stat.h>
-#  include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <atomic>
@@ -208,87 +194,6 @@ namespace FASTag::Gzip
   {
     /// deflate's window: the most a back-reference reaches.
     constexpr std::size_t WINDOW = std::size_t{1} << 15;
-
-    /// A file read at explicit offsets (pread, or ReadFile with an offset), by
-    /// the index pass and by each cursor through a handle of its own.
-    class RawFile
-    {
-    public:
-      RawFile() = default;
-      RawFile(const RawFile&) = delete;
-      RawFile& operator=(const RawFile&) = delete;
-      ~RawFile()
-      {
-#ifdef _WIN32
-        if (h_ != INVALID_HANDLE_VALUE) CloseHandle(h_);
-#else
-        if (fd_ >= 0) ::close(fd_);
-#endif
-      }
-
-      bool open(const std::string& path)
-      {
-#ifdef _WIN32
-        // CreateFileA, as std::ifstream opens a narrow path: under FASTag's UTF-8 code page manifest both take UTF-8.
-        h_ = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                         FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h_ == INVALID_HANDLE_VALUE) return false;
-        LARGE_INTEGER sz{};
-        if (!GetFileSizeEx(h_, &sz)) return false;
-        size_ = static_cast<std::uint64_t>(sz.QuadPart);
-        return true;
-#else
-        fd_ = ::open(path.c_str(), O_RDONLY);
-        if (fd_ < 0) return false;
-        struct stat st{};
-        if (::fstat(fd_, &st) != 0 || S_ISDIR(st.st_mode)) return false;
-        size_ = static_cast<std::uint64_t>(st.st_size);
-        return true;
-#endif
-      }
-
-      std::uint64_t size() const { return size_; }
-
-      /// The file the handle reads (src/FileIdentity.h).
-      FileIdentity identity() const
-      {
-#ifdef _WIN32
-        return FileIdentity::ofHandle(h_);
-#else
-        return FileIdentity::ofDescriptor(fd_);
-#endif
-      }
-
-      /// Up to @p n bytes at @p offset; the number read (0 at the end), or -1 on an error.
-      long long readAt(std::uint64_t offset, unsigned char* dst, std::size_t n)
-      {
-        n = std::min<std::size_t>(n, std::size_t{1} << 30);
-#ifdef _WIN32
-        OVERLAPPED ov{};
-        ov.Offset = static_cast<DWORD>(offset & 0xffffffffu);
-        ov.OffsetHigh = static_cast<DWORD>(offset >> 32);
-        DWORD got = 0;
-        if (!ReadFile(h_, dst, static_cast<DWORD>(n), &got, &ov))
-          return GetLastError() == ERROR_HANDLE_EOF ? 0 : -1;
-        return static_cast<long long>(got);
-#else
-        while (true)
-        {
-          const ssize_t got = ::pread(fd_, dst, n, static_cast<off_t>(offset));
-          if (got < 0 && errno == EINTR) continue;
-          return got < 0 ? -1 : static_cast<long long>(got);
-        }
-#endif
-      }
-
-    private:
-#ifdef _WIN32
-      HANDLE h_ = INVALID_HANDLE_VALUE;
-#else
-      int fd_ = -1;
-#endif
-      std::uint64_t size_ = 0;
-    };
 
     [[noreturn]] void gzipError(const std::string& path, const std::string& why)
     {
@@ -565,8 +470,8 @@ namespace FASTag::Gzip
     ix->path_ = path;
     ix->span_ = std::max<std::uint64_t>(1, first_span);
     File f;
-    if (!f.open(path)) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
-    ix->file_size_ = f.size();
+    if (!f.open(path) || f.size() < 0) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
+    ix->file_size_ = static_cast<std::uint64_t>(f.size());
     ix->identity_ = f.identity();
     ix->pass_(f, consumer, nullptr);
     return ix;
@@ -580,8 +485,8 @@ namespace FASTag::Gzip
     ix->span_ = std::max<std::uint64_t>(1, first_span);
     ix->live_ = std::make_unique<Live>();
     Live& lv = *ix->live_;
-    if (!lv.file.open(path)) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
-    ix->file_size_ = lv.file.size();
+    if (!lv.file.open(path) || lv.file.size() < 0) throw Exception::FileNotReadable(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path);
+    ix->file_size_ = static_cast<std::uint64_t>(lv.file.size());
     ix->identity_ = lv.file.identity();
     lv.sink = std::move(sink);
     lv.finished = std::move(finished);
@@ -843,7 +748,7 @@ namespace FASTag::Gzip
         if (!file.open(ix->path())) return fail("the gzip file could not be opened");
         // Another file renamed onto the path, or this one written to, since the pass opened it:
         // the access points would decompress it at the first file's offsets.
-        if (file.size() != ix->compressedSize() ||
+        if (static_cast<std::uint64_t>(file.size()) != ix->compressedSize() ||
             (ix->identity().known && !file.identity().sameAs(ix->identity())))
           return fail("the gzip file changed after it was indexed");
         opened = true;
