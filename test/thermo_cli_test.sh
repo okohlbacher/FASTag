@@ -14,7 +14,8 @@
 #     (1.24; a build without the reader exits 6, "this build cannot read");
 #     a build whose reader finds no .NET runtime (DOTNET_ROOT names an empty
 #     folder) or no managed files (OpenMS's share and the bridge library's
-#     folder without them; skipped where OpenMS uses a compiled-in share)
+#     folder without them; skipped where OpenMS uses a compiled-in share or the
+#     bridge library loads from its own folder whatever the library path says)
 #     exits 6 with "this build cannot read Thermo .raw files: ...", for
 #     -probe_input and for a run alike; a stale DOTNET_ROOT_<ARCH> beside a
 #     good DOTNET_ROOT is accepted (the bridge takes DOTNET_ROOT first), and
@@ -135,7 +136,8 @@ fi
 # share is a copy without openms_thermo_bridge/ (OPENMS_DATA_PATH; OpenMS
 # prefers a compiled-in share that exists, so then the case is skipped), and
 # the bridge library is loaded from a copy in $W/lib (LD_ or DYLD_LIBRARY_PATH),
-# so the managed/ folder beside the original is not seen.
+# so the managed/ folder beside the original is not seen. Where the copy does not load (an RPATH, see below)
+# the case is skipped.
 SHARE="${OPENMS_DATA_PATH:-}"
 case "$(uname -s)" in
   Darwin) LIBVAR=DYLD_LIBRARY_PATH
@@ -156,8 +158,24 @@ else
   mkdir -p "$W/share" "$W/lib"
   for e in "$SHARE"/*; do [ "$(basename "$e")" = openms_thermo_bridge ] || ln -s "$e" "$W/share/"; done
   cp "$BRIDGE" "$W/lib/"
-  missing "no managed files" OPENMS_DATA_PATH="$W/share" "$LIBVAR=$W/lib${!LIBVAR:+:${!LIBVAR}}"
-  has "no managed files: says so" "the Thermo reader's managed files (ThermoWrapperManaged.dll" "$W/mp.err"
+  # The copy only hides the original's managed/ folder if it is the library that loads. A DT_RPATH (Linux; unlike
+  # DT_RUNPATH it is searched before LD_LIBRARY_PATH) or an absolute install name (macOS) keeps loading the
+  # original, whose folder can hold openms_thermo_bridge/managed/ too (an OpenMS install tree): then the reader
+  # finds the files and nothing is missing to test.
+  case "$LIBVAR" in
+    DYLD_LIBRARY_PATH)
+      loaded=$(env "$LIBVAR=$W/lib${!LIBVAR:+:${!LIBVAR}}" DYLD_PRINT_LIBRARIES=1 "$BIN" --version 2>&1 >/dev/null \
+               | grep -o '/.*libopenms_thermo_bridge[^ ]*' | head -1) ;;
+    *)
+      loaded=$(env "$LIBVAR=$W/lib${!LIBVAR:+:${!LIBVAR}}" ldd "$BIN" 2>/dev/null | awk '/libopenms_thermo_bridge/ {print $3; exit}') ;;
+  esac
+  copy="$W/lib/$(basename "$BRIDGE")"
+  if [ -z "$loaded" ] || [ "$(cd "$(dirname "$loaded")" && pwd -P)/$(basename "$loaded")" != "$(cd "$W/lib" && pwd -P)/$(basename "$copy")" ]; then
+    echo "  skip no managed files: the bridge library still loads from ${loaded:-an unknown place} (not the copy in $LIBVAR)"
+  else
+    missing "no managed files" OPENMS_DATA_PATH="$W/share" "$LIBVAR=$W/lib${!LIBVAR:+:${!LIBVAR}}"
+    has "no managed files: says so" "the Thermo reader's managed files (ThermoWrapperManaged.dll" "$W/mp.err"
+  fi
 fi
 
 RAW="${FASTAG_THERMO_RAW:-}"
