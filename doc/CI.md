@@ -930,7 +930,7 @@ untested fallback. Since then:
   rerun POST is read back and reported as unknown, never as refused),
   `tools/release-preflight.sh` (a candidate's tree from the API, not the
   local clone). Kept as they are, because they fail toward the safe side:
-  `tested-tree.sh` (runs the tests), `release-commit.sh` and `docs-only.sh`
+  `tested-tree.sh` (runs the tests) and `docs-only.sh`
   (full CI), the alarm's issue fallback (a duplicate beats a missed alarm),
   the archive request (never fails a release). Both version jobs have
   `timeout-minutes: 30`; gui-matrix's 120-minute jobs that wait for a pull
@@ -1095,7 +1095,7 @@ in ci.yml on every build leg (linux-x64, linux-arm64, macos-arm64; `dist/FASTag/
 environment, the first two runs from `/tmp`, the rest under `env -i` with `PATH=/usr/bin:/bin`), in windows.yml in
 job `windows-x64 build` (`dist/FASTag/FASTag.bat`, the build's DLL directories removed from PATH). ci.yml's step
 runs in every run that builds, pull requests included; it does not run where job `version` skips the build jobs
-(`code=false`: documentation only, a release pull request at its version-bump commit) or a tag or `promote_to` run
+(`code=false`: documentation only) or a tag or `promote_to` run
 promotes a candidate (the candidate's run checked those bundles). `windows-x64 build` does not run on a pull
 request ("Windows ctest and the Linux replay on pull requests"): a change to its step is proven by a dispatch of
 windows.yml on the branch, else by main's push run.
@@ -1125,7 +1125,7 @@ The step fails unless the bundle:
 - **Required checks on main** (branch protection; admins may override, `enforce_admins` off;
   not strict, no review rule): one always-reporting gate job per workflow, on pull requests only:
   `merge gate (linux-x64)` (ci.yml: job `release version` succeeded, and the linux-x64 build and its test passed, or
-  `code=false` skipped them: documentation only, the release pull request), `merge gate (windows-x64)` (windows.yml:
+  `code=false` skipped them: documentation only), `merge gate (windows-x64)` (windows.yml:
   `release version` succeeded, and the ctest job passed, or was skipped because it decided `code=false`) and
   `merge gate (gui)` (gui-matrix.yml: `plan` succeeded, and gui-linux and gui-replay-linux passed when it chose
   them and were skipped when it did not; gui-windows-backend passed when `plan` said `code=true` and was skipped
@@ -1135,7 +1135,7 @@ The step fails unless the bundle:
   by gui-matrix.yml on every pull request with code, labelled or not: a job cannot need a job of another
   workflow, and a lookup of ci.yml's run by head commit cannot tell two pull requests of one commit apart. ci.yml
   runs its copy on pushes, tags and dispatches only. `plan`'s `code` is false exactly where ci.yml's job version
-  says `code=false` (the release pull request at a version-bump commit, documentation only).
+  says `code=false` (documentation only).
   `.github/scripts/tests/gui_gate_test.sh` keeps the two jobs' steps equal and runs the gate's verdict with every
   result. Each gate
   compares a skip with its planner's decision, so a chosen job that never ran fails it. Why gates and not the jobs
@@ -1146,46 +1146,16 @@ The step fails unless the bundle:
   repos/okohlbacher/FASTag/branches/main/protection`). A labelled (`gui-full-test`) run (mode full) runs no Linux
   replay (gui-replay on macOS replaces it); a labelled documentation-only pull request runs nothing (plan reads
   `docs-only.sh` too).
-- **No heavy CI on the release pull request, only at a version-bump commit.** A pull request from a `release/*`
-  branch of this repository into main skips its build and test jobs only when its head commit is a version-bump
-  commit (`.github/scripts/release-commit.sh`): exactly one parent, on main; only the version-bump files
-  (CMakeLists.txt, gui/package.json, gui/package-lock.json, gui/src-tauri/{Cargo.toml,Cargo.lock,tauri.conf.json},
-  gui/src/params.generated.json, CITATION.cff, codemeta.json, CHANGELOG.md), each modified, all nine version
-  files changed (CHANGELOG.md may be); CMakeLists.txt's
-  `project(FASTag VERSION OLD ...)` becomes NEW, and every other changed line (CHANGELOG.md is free text) is one of
-  the known release fields of its file (fields, not values: CITATION version/date-released, codemeta's version,
-  dates and two release URLs, the package's own version in package.json, package-lock.json after `"name":
-  "fastag-gui"`, tauri.conf.json, Cargo.toml and Cargo.lock after `name = "fastag"`, the default of the parameter
-  `version` in params.generated.json), paired in order with the same line carrying NEW or another date (the added
-  line must itself be that field). A
-  `removedIn` that moves with the version, a dependency that happens to have the release's version, a moved line,
-  a fix on the release branch, a branch pushed at a code commit: every check runs, like any pull request; so does
-  an API error. The planners ask the **base's** copy of the script (step `relpr` of ci.yml's and windows.yml's job
-  version and gui-matrix's job plan, before any repository code runs there and the only step with the token; never
-  the pull request's copy). Why: check runs attach to the commit, not the branch. On 2026-12-07 a rehearsal branch
-  `release/rehearsal-1.21.3` pushed at #295's code commit made #295's three merge gates green without a build. On
-  the skip path each merge gate also runs the base's `release-commit.sh` in check mode and fails unless the head is
-  a version-bump commit. What remains: a `pull_request` workflow runs the pull request's own copy of its YAML, gates
-  included, so a pull request that edits the workflows can make any required check pass; that is GitHub's model for
-  every required check of this kind (a ruleset's required workflow from a protected ref would close it; owner's
-  decision). Review workflow changes as code. Since the follow-up to #295: step rc of job version (the token with
-  contents: write, in windows.yml also the signing secrets) never runs on a pull request (its outputs default to no
-  release: publish and promote false), so no step with the token follows the pull request's own scripts there; and
-  every planner runs `docs-only.sh` (gui-matrix also `gui-paths.sh`) from the base's copies (step "The base's path
-  checks", before any repository code), so a pull request cannot call its own change documentation. Pinned in
-  `release_commit_test.sh`.
-  The release pull request then runs no build or test job: ci.yml's and windows.yml's job `release version` sets `code=false` (as for
-  a documentation-only change; the job summary says "Release pull request"), and gui-matrix's job `plan` sets mode
-  `none`, with or without the `gui-full-test` label (a new event no longer cancels the running run there, so the
-  label leaves no cancelled run; GitHub still replaces a pending run when a third event comes). The branch name
-  is matched case-sensitively (`release/`), as the dispatcher's `origin/release/VERSION`. Cheap jobs stay (`release version`, `OpenMS pins`,
-  gui-matrix `plan`). The release branch's candidates (ci.yml and windows.yml dispatched with `gui_dry_run` and
-  `gui_full_payload`, gui-matrix.yml with `candidate=true`; the GUI replay runs on macOS there, not on Linux) are its
-  CI and its merge gate: merge only when
-  `tools/release-preflight.sh --candidates VERSION release/VERSION` passes, with `gh pr merge --merge
-  --match-head-commit <candidate commit>`. The required checks pass there (skipped on purpose). A fork's
-  branch named `release/*` runs everything. ui.yml (Playwright on the e2e build, GitHub-hosted, no studio) still
-  runs when the bump touches `gui/`.
+- **The version bump rides in an ordinary pull request.** `tools/bump-version.sh X.Y.Z` writes the nine version
+  files and heads CHANGELOG.md; it goes into the last pull request of the release's milestone
+  ([RELEASING.md](RELEASING.md)), which runs every check like any pull request. There is no skip for a
+  `release/*` head any more (the release-commit.sh rule and its re-check in the merge gates are gone since
+  2026-12-23). What remains of the pull request model: a `pull_request` workflow runs the pull request's own copy
+  of its YAML, gates included, so a pull request that edits the workflows can make any required check pass (a
+  ruleset's required workflow from a protected ref would close it; owner's decision). Review workflow changes as
+  code. Step rc of job version (the token with contents: write, in windows.yml also the signing secrets) never
+  runs on a pull request, and every planner runs `docs-only.sh` (gui-matrix also `gui-paths.sh`) from the base's
+  copies (step "The base's path checks"), so a pull request cannot call its own change documentation.
 - **The release pull request hears from its candidates.** `.github/workflows/release-notify.yml` runs on
   `workflow_run` (completed) of build (ci.yml), windows and gui-matrix. For a dispatch on a `release/*` branch whose
   "release candidate" (ci.yml, windows.yml) or "gui release gate" (gui-matrix.yml) job ran, it comments on the
@@ -1587,8 +1557,7 @@ tried again, the decisions bounded, the head or base moved, the PR closed, the l
 else meanwhile, merged by hand meanwhile with and without the label; gh's merge meets the merge state of its moment)
 and `post_release_test.sh`
 (tap match, wait, mismatch, newer; page edit, push, idempotence, live check; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
-that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads), `release_commit_test.sh`
-(version-bump commit or not; every skip path asks it, every merge gate re-checks it with the base's copy) and `studio_runner_test.sh` (no `pull_request_target` anywhere;
+that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads) and `studio_runner_test.sh` (no `pull_request_target` anywhere;
 the tag-run job's exact triggers, conditions, steps and permissions; the secrets each release workflow may name:
 none in release-notify.yml, `RELEASE_TOKEN` only in release-finish's job apply, and in
 post-release's one job, in Environment `release`, only the optional, low-privilege

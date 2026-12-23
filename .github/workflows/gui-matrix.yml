@@ -145,7 +145,6 @@ jobs:
       macos: ${{ steps.p.outputs.macos }}
       linux: ${{ steps.p.outputs.linux }}
       windows: ${{ steps.p.outputs.windows }}
-      release_pr: ${{ steps.p.outputs.release_pr }}
       code: ${{ steps.p.outputs.code }}
       screens_linux: ${{ steps.p.outputs.screens_linux }}
       screens_macos: ${{ steps.p.outputs.screens_macos }}
@@ -157,27 +156,6 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
-      # A release pull request runs no GUI job only at a version-bump
-      # commit, decided by the BASE's release-commit.sh (never the pull
-      # request's own copy), in a step of its own before any repository code
-      # runs here. No script at the base, or an error: planned like any PR.
-      - name: Release pull request at a version-bump commit?
-        id: relpr
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.ref == 'main' && startsWith(github.head_ref, 'release/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -uo pipefail
-          r=false
-          # Exactly main (the expression's == ignores case): no other base's script runs.
-          if [ "$BASE_REF" != main ]; then echo "base '$BASE_REF' is not main: every check runs"
-          elif git fetch -q --no-tags --depth=1 origin "$BASE" && git show "$BASE:.github/scripts/release-commit.sh" > "$RUNNER_TEMP/release-commit.sh"; then
-            r=$(bash "$RUNNER_TEMP/release-commit.sh" "$HEAD_SHA" | sed -n 's/^release=//p')
-          else echo "::notice::no release-commit.sh at the base ${BASE:0:12}: every check runs"; fi
-          echo "release=${r:-false}" >> "$GITHUB_OUTPUT"
       # The path checks come from the base revision (never the pull request's
       # own copies, which could call any change documentation): docs-only.sh and gui-paths.sh,
       # copied into $RUNNER_TEMP/base-scripts before any repository code runs.
@@ -211,16 +189,14 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           HEAD_REF: ${{ github.head_ref }}
           BASE_REF: ${{ github.base_ref }}
-          RELEASE_COMMIT: ${{ steps.relpr.outputs.release }}
           SCREENS: ${{ inputs.screenshots || false }}
           CANDIDATE: ${{ inputs.candidate || false }}
         run: |
           set -euo pipefail
           # code: a pull request's job gui-windows-backend runs (true), or the
           # pull request skips it as ci.yml skips its build and test (false:
-          # the release pull request at a version-bump commit, or
           # documentation only); not a pull request: false.
-          run=false mode='none' release_pr=false code=false
+          run=false mode='none' code=false
           case "$EVENT" in
             workflow_dispatch)
               # The manual's screenshots: their two jobs only (mode screens).
@@ -230,21 +206,9 @@ jobs:
                 mode='screens'
               else run=true; fi ;;
             pull_request)
-              # The release pull request (head release/* of this repository into
-              # main, at a version-bump commit: step relpr):
-              # nothing, labelled or not. Its candidate run (dispatch,
-              # candidate=true) is the superset that gates the release. A
-              # release/* head that is no version-bump commit is planned like
-              # any pull request (check runs attach to the commit).
-              # Case-sensitive, as the release dispatcher's origin/release/VERSION
-              # (the expressions' startsWith ignores case; it only decides
-              # cancel-in-progress above).
-              if [ "$HEAD_REPO" = "$REPO" ] && [ "$BASE_REF" = main ] && [[ "$HEAD_REF" == release/* ]] && [ "$RELEASE_COMMIT" = true ]; then
-                release_pr=true
-                echo "release pull request: the GUI release gate (candidate=true) on $HEAD_REF is its matrix" >> "$GITHUB_STEP_SUMMARY"
               # Documentation only (ci.yml builds nothing): nothing, labelled
               # or not (a labelled run would wait for a CLI never built).
-              elif [ -f "$RUNNER_TEMP/base-scripts/docs-only.sh" ] && [ "$(bash "$RUNNER_TEMP/base-scripts/docs-only.sh" "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')" = false ]; then
+              if [ -f "$RUNNER_TEMP/base-scripts/docs-only.sh" ] && [ "$(bash "$RUNNER_TEMP/base-scripts/docs-only.sh" "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')" = false ]; then
                 echo "documentation only: nothing to test" >> "$GITHUB_STEP_SUMMARY"
               elif [ "$LABELLED" = true ]; then run=true; code=true
               else
@@ -256,7 +220,7 @@ jobs:
               fi ;;
           esac
           [ "$run" = false ] || mode='full'
-          { echo "mode=$mode"; echo "release_pr=$release_pr"; echo "code=$code"; } >> "$GITHUB_OUTPUT"
+          { echo "mode=$mode"; echo "code=$code"; } >> "$GITHUB_OUTPUT"
           for p in linux macos; do
             on=false
             if [ "$mode" = screens ] && { [ "$PLATFORMS" = all ] || [ "$PLATFORMS" = "$p" ]; }; then on=true; fi
@@ -959,22 +923,6 @@ jobs:
     permissions:
       contents: read
     steps:
-      # On the release skip path only: the base's release-commit.sh (never the
-      # pull request's own copy) confirms the head is a version-bump commit,
-      # so a release/* branch pushed at a code commit cannot pass this gate
-      # (check runs attach to the commit; doc/CI.md "Release pull requests").
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: needs.plan.outputs.release_pr == 'true'
-        with:
-          ref: ${{ github.event.pull_request.base.sha }}
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: The release pull request's head is a version-bump commit
-        if: needs.plan.outputs.release_pr == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: bash .github/scripts/release-commit.sh "$HEAD_SHA" check
       - env:
           PLAN: ${{ needs.plan.result }}
           LINUX: ${{ needs.plan.outputs.linux }}
