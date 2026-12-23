@@ -213,7 +213,12 @@ for name in sorted(os.listdir(wfdir)):
         check(mr is None, "%s: no macos_runner input" % name)
     for jid, job in (wf.get("jobs") or {}).items():
         if name in STUDIO:
-            check("uses" not in job, "%s/%s: not a reusable-workflow job (the hook's workflow check sees only the caller)" % (name, jid))
+            # The hook's workflow check sees only the caller. The one exception: ci.yml's release run calls
+            # this repository's own windows.yml (GitHub-hosted jobs only) and gui-matrix.yml (a Studio workflow
+            # itself), from this commit; nothing else may be called from a Studio workflow.
+            check("uses" not in job or (name == "ci.yml" and (jid, job["uses"]) in (
+                      ("windows", "./.github/workflows/windows.yml"), ("gui-matrix", "./.github/workflows/gui-matrix.yml"))),
+                  "%s/%s: not a reusable-workflow job, but for ci.yml's release run calling this repository's windows.yml and gui-matrix.yml" % (name, jid))
         ro = json.dumps(job.get("runs-on", ""))
         matrix = json.dumps((job.get("strategy") or {}).get("matrix", ""))
         reaches = "studio" in ro or "macos_legs" in matrix
@@ -264,8 +269,8 @@ pj = json.dumps(ps).lower()
 for x in ("secrets.", "keychain", "security ", "notarytool", "certificate", "playwright", "tauri build", "npm ", "--sign", "codesign -s", "sudo"):
     check(x not in pj, "ci.yml: promoted-smoke-macos has no '%s'" % x)
 psteps = ps["steps"]
-check([st.get("name") for st in psteps if "GH_TOKEN" in json.dumps(st)] == ["Fetch the promoted images"],
-      "ci.yml: promoted-smoke-macos has the token only in its download step")
+check([st.get("name") for st in psteps if "GH_TOKEN" in json.dumps(st)] == ["Fetch the promoted images", "Fetch this run's images (the release run)"],
+      "ci.yml: promoted-smoke-macos has the token only in its two download steps")
 runs = "\n".join(st.get("run") or "" for st in psteps)
 check(all(o == "--verify" for o in re.findall(r"\bcodesign\s+(-\S*)", runs))
       and runs.count("codesign --verify ") == 2,

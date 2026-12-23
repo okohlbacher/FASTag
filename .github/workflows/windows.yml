@@ -40,6 +40,15 @@ on:
   pull_request:
   # See ci.yml's identical input. It matters more here: the Windows desktop
   # app has never been built in CI, so a tag would be its first run ever.
+  # The release run (ci.yml with the input release; doc/CI.md "The release
+  # run") calls this workflow for the Windows half: build, test, installed
+  # app, and the installer and zip attached to the draft that run made.
+  workflow_call:
+    inputs:
+      release:
+        description: 'The draft release of the calling release run (vX.Y.Z, or ci-release-test-<run> in a rehearsal)'
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       gui_dry_run:
@@ -123,7 +132,8 @@ concurrency:
   # first gui_dry_run on 2026-09-08: cancelled at 2m17s by a push that landed
   # 13 seconds earlier. A dispatch is user-initiated and bounded, so giving it
   # a unique group cannot reintroduce the head-of-line wedge described above.
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id) || '' }}
+  # A literal name: called from ci.yml (the release run), github.workflow is the caller's, and the two groups must differ.
+  group: windows-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -160,7 +170,7 @@ env:
   TAXDB_FTZ_SHA256: 32f6d926ab9ea751e17c8a1baf80b17be9f27a1ff624326234378c7bf3f52aac
   # 'true' where the zip and the installer carry the pinned k-mer index: a v*
   # tag, a release_tag upload, and a gui_dry_run with gui_full_payload.
-  FULL_PAYLOAD: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.release_tag != '' || (inputs.promote_to != '' && inputs.force_rebuild) || (inputs.gui_dry_run && inputs.gui_full_payload) }}
+  FULL_PAYLOAD: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.release_tag != '' || inputs.release != '' || (inputs.promote_to != '' && inputs.force_rebuild) || (inputs.gui_dry_run && inputs.gui_full_payload) }}
   # A release CANDIDATE (ci.yml's RC_CANDIDATE): a full-payload dry run whose
   # installer and zip a v* tag of the same tree attaches instead of building
   # them again (job version, promote-assets).
@@ -228,7 +238,7 @@ jobs:
           echo "::error::ctest_repeat runs alone: no other dispatch input may be set"
           exit 1
       - name: Every OpenMS install pinned (releases)
-        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != '' || inputs.release_tag != ''
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != '' || inputs.release_tag != '' || inputs.release != ''
         run: |
           set -euo pipefail
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
@@ -350,13 +360,19 @@ jobs:
           PROMOTE_TO: ${{ inputs.promote_to }}
           PAIR: ${{ inputs.pair }}
           RELEASE_TAG: ${{ inputs.release_tag }}
+          CALLED_RELEASE: ${{ inputs.release }}
           FORCE: ${{ inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name) }}
           DRY: ${{ inputs.gui_dry_run }}
           FULL: ${{ inputs.gui_full_payload }}
           FORCE_INPUT: ${{ inputs.force_rebuild }}
         run: |
           set -euo pipefail
-          if [ -n "$PROMOTE_TO" ]; then
+          if [ -n "$CALLED_RELEASE" ]; then
+            # The release run: its draft (made by ci.yml's job version), built and tested here, never published here.
+            [[ "$CALLED_RELEASE" =~ ^(v[0-9]+\.[0-9]+\.[0-9]+|ci-release-test-[0-9]+)$ ]] \
+              || { echo "::error::odd release '$CALLED_RELEASE'"; exit 1; }
+            REL=$CALLED_RELEASE; PUBLISH=false; FORCE=true; export RELEASE_DRAFT_ONLY=1
+          elif [ -n "$PROMOTE_TO" ]; then
             [[ "$PROMOTE_TO" =~ ^ci-promotion-test-[A-Za-z0-9._-]+$ ]] \
               || { echo "::error::promote_to must be a ci-promotion-test-* draft, not '$PROMOTE_TO'"; exit 1; }
             [[ "$PAIR" =~ ^[A-Za-z0-9._-]{1,64}$ ]] \

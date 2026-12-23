@@ -29,6 +29,22 @@ on:
   # .dmg comes back as a workflow artifact instead.
   workflow_dispatch:
     inputs:
+      # THE RELEASE RUN (doc/RELEASING.md; doc/CI.md "The release run"): on
+      # main, with the version the tree already carries. One run builds, signs
+      # and notarizes every file, tests those files (windows.yml and
+      # gui-matrix.yml are called jobs of this run), fills a draft, checks its
+      # inventory, and only then makes the annotated tag and publishes. A red
+      # run leaves a draft and no tag: fix on main and run again.
+      release:
+        description: 'Release run: build, test and publish version X.Y.Z from main (the tag is made last)'
+        type: string
+        default: ''
+      # With release: everything but the tag, the publication and the tap,
+      # into the draft ci-release-test-<run id>; on any branch.
+      release_rehearsal:
+        description: 'With release: a rehearsal (draft ci-release-test-<run>, no tag, nothing published)'
+        type: boolean
+        default: false
       gui_dry_run:
         description: 'Build the macOS and Linux desktop apps without cutting a tag'
         type: boolean
@@ -288,7 +304,7 @@ jobs:
       # are made, only warn there (doc/CI.md, "CI: the OpenMS pin"). 1.18.0
       # failed at its candidate for want of this.
       - name: Every OpenMS install pinned (releases)
-        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != ''
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != '' || inputs.release != ''
         run: |
           set -euo pipefail
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
@@ -322,7 +338,7 @@ jobs:
         if: inputs.openms_only || inputs.openms_ref != ''
         env:
           REF: ${{ inputs.openms_ref }}
-          OTHER_MODES: ${{ (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to || inputs.force_rebuild || inputs.tap_dry_run) && 'true' || '' }}
+          OTHER_MODES: ${{ (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to || inputs.force_rebuild || inputs.tap_dry_run || inputs.release) && 'true' || '' }}
         run: |
           set -euo pipefail
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::openms_only runs on main only"; exit 1; }
@@ -347,7 +363,7 @@ jobs:
           [ "$code" = true ] || echo "### Documentation only: build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
       - id: v
         env:
-          TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          TAG: ${{ inputs.release != '' && format('v{0}', inputs.release) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name || '') }}
         run: |
           set -euo pipefail
           v=$(tools/release_assets.sh version "$TAG")
@@ -505,9 +521,32 @@ jobs:
           DRY: ${{ inputs.gui_dry_run }}
           FULL: ${{ inputs.gui_full_payload }}
           FORCE_INPUT: ${{ inputs.force_rebuild }}
+          RELEASE_INPUT: ${{ inputs.release }}
+          REHEARSAL: ${{ inputs.release_rehearsal }}
         run: |
           set -euo pipefail
-          if [ -n "$PROMOTE_TO" ]; then
+          RELEASE_INPUT=${RELEASE_INPUT:-}
+          if [ -n "$RELEASE_INPUT" ]; then
+            # The release run: every file is built and tested in this run; the tag is made last (release-complete).
+            [[ "$RELEASE_INPUT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::release must be X.Y.Z, not '$RELEASE_INPUT'"; exit 1; }
+            [ -z "$PROMOTE_TO" ] && [ "$DRY" != true ] && [ "$FULL" != true ] && [ "$FORCE_INPUT" != true ] \
+              || { echo "::error::release does not combine with gui_dry_run, gui_full_payload, promote_to or force_rebuild"; exit 1; }
+            if [ "${REHEARSAL:-}" = true ]; then
+              REL=ci-release-test-$GITHUB_RUN_ID; PUBLISH=false
+            else
+              [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::a release runs on main, not $GITHUB_REF (a rehearsal: release_rehearsal)"; exit 1; }
+              # The release is defined: a milestone with a goal, its content finished (doc/RELEASING.md).
+              bash tools/release-goal.sh "$RELEASE_INPUT"
+              # No tag yet, or (a run again after a failed publication) this commit's.
+              if t=$(gh api "repos/$GITHUB_REPOSITORY/commits/v$RELEASE_INPUT" --jq .sha 2> "$RUNNER_TEMP/tag.err"); then
+                [ "$t" = "$GITHUB_SHA" ] || { echo "::error::the tag v$RELEASE_INPUT exists on ${t:0:12}, not on this commit: the version is taken"; exit 1; }
+              elif ! grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.err"; then
+                echo "::error::cannot tell whether the tag v$RELEASE_INPUT exists (GitHub API: $(tail -1 "$RUNNER_TEMP/tag.err"))"; exit 1
+              fi
+              REL=v$RELEASE_INPUT; PUBLISH=true
+            fi
+            FORCE=true
+          elif [ -n "$PROMOTE_TO" ]; then
             [[ "$PROMOTE_TO" =~ ^ci-promotion-test-[A-Za-z0-9._-]+$ ]] \
               || { echo "::error::promote_to must be a ci-promotion-test-* draft, not '$PROMOTE_TO'"; exit 1; }
             [[ "$PAIR" =~ ^[A-Za-z0-9._-]{1,64}$ ]] \
@@ -526,8 +565,11 @@ jobs:
           # here (no candidate) must not qualify the release jobs downstream, whose conditions say !cancelled().
           if [ "$FORCE" = true ]; then
             { echo "promote=false"; echo "run_id="; echo "run_attempt="; echo "manifest_sha256="; } >> "$GITHUB_OUTPUT"
-            echo "::warning title=Forced rebuild::$REL: force_rebuild or RELEASE_FORCE_REBUILD=$GITHUB_REF_NAME is set: no promotion, every release file is built and tested here"
-            echo "### $REL: forced rebuild (no promotion)" >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$RELEASE_INPUT" ]; then echo "### $REL: the release run of $RELEASE_INPUT (every file is built and tested here)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning title=Forced rebuild::$REL: force_rebuild or RELEASE_FORCE_REBUILD=$GITHUB_REF_NAME is set: no promotion, every release file is built and tested here"
+              echo "### $REL: forced rebuild (no promotion)" >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             bash .github/scripts/release-candidate.sh "$RUNNER_TEMP/rc"
             if [ -n "$PROMOTE_TO" ] && ! grep -qx 'promote=true' "$GITHUB_OUTPUT"; then
@@ -4957,8 +4999,9 @@ jobs:
   # (fetch-artifact.sh's budget, 4 x (900 + 30) s).
   promoted-smoke-macos:
     name: promoted macOS images
-    if: needs.version.outputs.promote == 'true'
-    needs: [version, promote-assets]
+    # A promoted tag, or the release run (the same clean room on this run's own signed images).
+    if: ${{ !cancelled() && (needs.version.outputs.promote == 'true' || (inputs.release != '' && needs.build-macos.result == 'success')) }}
+    needs: [version, promote-assets, build-macos]
     runs-on: ${{ needs.version.outputs.macos_runner == 'studio' && fromJSON(needs.version.outputs.macos_legs_test)[0].runner || 'macos-15' }}
     timeout-minutes: 90
     permissions:
@@ -5004,9 +5047,22 @@ jobs:
           python3 -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version; print("python3:", sys.version.split()[0])'
           echo "### promoted macOS images on $RUNNER_NAME ($RUNNER_ENVIRONMENT): clean room $C, HOME and TMPDIR empty" >> "$GITHUB_STEP_SUMMARY"
       - name: Fetch the promoted images
+        if: inputs.release == ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-macos-arm64 "$RUNNER_TEMP/d" 4 900
+      # The release run: the two signed, notarized images build-macos made in this run.
+      - name: Fetch this run's images (the release run)
+        if: inputs.release != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-gui-macos-arm64-dmg "$RUNNER_TEMP/d-gui" 4 900
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-macos-arm64-cli-dmg "$RUNNER_TEMP/d-cli" 4 900
+          mkdir -p "$RUNNER_TEMP/d"
+          mv "$RUNNER_TEMP/d-gui/FASTag-$V-gui-macos-arm64.dmg" "$RUNNER_TEMP/d-cli/FASTag-$V-macos-arm64.dmg" "$RUNNER_TEMP/d/"
       - name: The promoted disk images, as a download
         shell: bash
         run: |
@@ -5152,10 +5208,41 @@ jobs:
   # latest attempt; this release id, commit, run and attempt). It holds no
   # lock while it waits: release-complete, which takes the release's lock,
   # starts only once the receipt is here.
+  # ------------------------------------------------- the release run's halves
+  # The release run (input release; doc/CI.md "The release run") calls
+  # windows.yml and gui-matrix.yml as jobs of this run: no second run to find,
+  # wait for or pair. windows: build, ctest, the installed app, and the
+  # installer and zip on this run's draft. gui-matrix: candidate mode on this
+  # run's own builds (the CLI of build-linux-x64 and build-macos, the
+  # installer of windows), with its release gate.
+  windows:
+    if: ${{ !cancelled() && inputs.release != '' && needs.version.result == 'success' && needs.version.outputs.release != '' }}
+    needs: [version]
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/windows.yml
+    with:
+      release: ${{ needs.version.outputs.release }}
+    secrets: inherit
+
+  gui-matrix:
+    if: ${{ !cancelled() && inputs.release != '' && needs.build-linux-x64.result == 'success' && needs.build-macos.result == 'success' && needs.windows.result == 'success' }}
+    needs: [version, build-linux-x64, build-macos, windows]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/gui-matrix.yml
+    with:
+      candidate: true
+      same_run: true
+      macos_runner: ${{ inputs.macos_runner }}
+    secrets: inherit
+
   windows-gates:
     name: windows.yml release gates
-    if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
-    needs: [version]
+    if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' && (inputs.release == '' || needs.windows.result == 'success') }}
+    needs: [version, windows]
     runs-on: ubuntu-24.04
     # The wait covers windows.yml's longest path when it builds (a tag or a
     # promote_to dry run rebuilt by RELEASE_FORCE_REBUILD or force_rebuild):
@@ -5182,7 +5269,15 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
+      # The release run: windows.yml was a called job of this run; its receipt is this run's artifact.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: inputs.release != ''
+        timeout-minutes: 10
+        with:
+          name: release-gates-${{ needs.version.outputs.release }}
+          path: gates
       - name: Wait for windows.yml's release gates
+        if: inputs.release == ''
         env:
           GH_TOKEN: ${{ github.token }}
           REL: ${{ needs.version.outputs.release }}
@@ -5212,7 +5307,7 @@ jobs:
   # runs publish nothing and skip it.
   gui-gates:
     name: GUI release gate
-    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.version.result == 'success' }}
+    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.version.result == 'success' && inputs.release == '' }}
     needs: [version]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
@@ -5253,7 +5348,7 @@ jobs:
     concurrency:
       group: release-${{ needs.version.outputs.release || github.run_id }}
       cancel-in-progress: false
-    needs: [version, windows-gates, gui-gates, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, taxonomy-asset, release-notes,
+    needs: [version, windows, gui-matrix, windows-gates, gui-gates, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, taxonomy-asset, release-notes,
             gui-linux, gui-linux-arm64, gui-linux-smoke-deb, gui-linux-arm64-smoke-deb,
             gui-linux-release, gui-linux-arm64-release, macos-release, gui-cli-consistency, gui, gui-windows, tauri-driver,
             promote-assets, promoted-smoke-deb, promoted-smoke-macos, gui-linux-appimage, gui-linux-arm64-appimage,
@@ -5308,10 +5403,16 @@ jobs:
             gui-cli-consistency=${{ needs.gui-cli-consistency.result }}
             gui=${{ needs.gui.result }} gui-windows=${{ needs.gui-windows.result }} tauri-driver=${{ needs.tauri-driver.result }}
           NOTES: release-notes=${{ needs.release-notes.result }} gui-gates=${{ needs.gui-gates.result }}
+          # The release run (and its rehearsal): the Windows half and the GUI matrix were called jobs of this run.
+          ONE_RUN: >-
+            release-notes=${{ needs.release-notes.result }} windows=${{ needs.windows.result }} gui-matrix=${{ needs.gui-matrix.result }}
+            promoted-smoke-macos=${{ needs.promoted-smoke-macos.result }}
+          RELEASE_INPUT: ${{ inputs.release }}
         run: |
           set -u
           list=$REBUILD; [ "$PROMOTED" = true ] && list=$PROMOTION
-          [ "$PUBLISH" = true ] && list="$list $NOTES"
+          if [ -n "$RELEASE_INPUT" ]; then list="$list $ONE_RUN"
+          elif [ "$PUBLISH" = true ]; then list="$list $NOTES"; fi
           echo "$list"
           for r in $list; do
             [ "${r#*=}" = success ] || { echo "::error::${r%%=*} was ${r#*=}: not publishing"; exit 1; }
@@ -5352,8 +5453,11 @@ jobs:
           MSHA: ${{ needs.version.outputs.manifest_sha256 }}
           WRUN: ${{ needs.windows-gates.outputs.run }}
           WATT: ${{ needs.windows-gates.outputs.attempt }}
+          RELEASE_INPUT: ${{ inputs.release }}
         run: |
           set -euo pipefail
+          # The release run: the Windows part is this run's too; it is counted through its receipt below.
+          [ -z "$RELEASE_INPUT" ] || rm -f expect/parts/rel-part-windows.json
           # The Windows receipt downloaded here is the one windows-gates accepted (the run and attempt the final
           # recheck asks about), and names this release id.
           jq -e --argjson run "$WRUN" --argjson att "$WATT" --argjson rid "$ID" \
@@ -5418,19 +5522,37 @@ jobs:
           GRUN: ${{ needs.gui-gates.outputs.run }}
           GATT: ${{ needs.gui-gates.outputs.attempt }}
           PUBLISH: ${{ needs.version.outputs.publish }}
+          RELEASE_INPUT: ${{ inputs.release }}
         run: |
           set -euo pipefail
-          bash .github/scripts/wait-release-gates.sh recheck windows.yml "$WRUN" "$WATT"
-          # The GUI release gate's run still stands (a tag push; gui-gates passed above).
-          if [ "$PUBLISH" = true ]; then
-            bash .github/scripts/wait-release-gates.sh recheck gui-matrix.yml "$GRUN" "$GATT" "gui release gate"
+          # Another run's gates are read again; the release run's own are this job's needs.
+          if [ -z "$RELEASE_INPUT" ]; then
+            bash .github/scripts/wait-release-gates.sh recheck windows.yml "$WRUN" "$WATT"
+            # The GUI release gate's run still stands (a tag push; gui-gates passed above).
+            if [ "$PUBLISH" = true ]; then
+              bash .github/scripts/wait-release-gates.sh recheck gui-matrix.yml "$GRUN" "$GATT" "gui release gate"
+            fi
           fi
           bash .github/scripts/release-draft.sh is-draft "$ID"
           norm() { jq -S '[.assets[] | {id, name, size, digest}] | sort_by(.id)' "$1"; }
           gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/final.json"
           [ "$(norm "$RUNNER_TEMP/release.json")" = "$(norm "$RUNNER_TEMP/final.json")" ] \
             || { echo "::error::the draft changed after the inventory: not publishing"; diff <(norm "$RUNNER_TEMP/release.json") <(norm "$RUNNER_TEMP/final.json") || true; exit 1; }
-          [ "$PUBLISH" = true ] || { echo "not a tag push: the checks passed, the release stays a draft"; exit 0; }
+          [ "$PUBLISH" = true ] || { echo "not a release: the checks passed, the release stays a draft"; exit 0; }
+          if [ -n "$RELEASE_INPUT" ]; then
+            # The tag, last: an annotated tag on this run's commit, made only now that every file passed and the
+            # draft holds exactly those files. Made with GITHUB_TOKEN, so it starts no workflow.
+            if t=$(gh api "repos/$GH_REPO/commits/$REL" --jq .sha 2> "$RUNNER_TEMP/tag.err"); then
+              [ "$t" = "$GITHUB_SHA" ] || { echo "::error::the tag $REL appeared on ${t:0:12} during this run: not publishing"; exit 1; }
+              echo "the tag $REL is already on this commit (an earlier attempt made it)"
+            elif grep -qE 'HTTP (404|422)' "$RUNNER_TEMP/tag.err"; then
+              obj=$(gh api -X POST "repos/$GH_REPO/git/tags" -f tag="$REL" -f message="FASTag ${REL#v}" -f object="$GITHUB_SHA" -f type=commit --jq .sha)
+              gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$REL" -f sha="$obj" > /dev/null
+              echo "tagged $REL (tag object $obj) on $GITHUB_SHA"
+            else
+              echo "::error::cannot tell whether the tag $REL exists (GitHub API: $(tail -1 "$RUNNER_TEMP/tag.err")): not publishing"; exit 1
+            fi
+          fi
           # tag_name too: a draft made through the API can carry a placeholder tag
           # (untagged-...), which publishing alone keeps (v1.16.5).
           # An error answer is not "not published": the PATCH may have been applied (a 502 after the write).
@@ -5524,3 +5646,27 @@ jobs:
             echo "::error title=Homebrew tap dispatch failed::could not dispatch update-casks.yml in okohlbacher/homebrew-fastag (expired HOMEBREW_TAP_TOKEN, or missing Actions: Read and write on the tap?). Publish by hand: gh workflow run update-casks.yml -R okohlbacher/homebrew-fastag -f tag=$TAG"
             exit 1
           fi
+
+  # The release run, after publication: post-release.yml (tap check, website
+  # citation, Software Heritage; it is started here because a tag and a
+  # release made with GITHUB_TOKEN start no workflow) and the milestone closed.
+  release-done:
+    if: ${{ !cancelled() && inputs.release != '' && needs.release-complete.result == 'success' && needs.version.outputs.publish == 'true' }}
+    needs: [version, release-complete, homebrew-tap]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REL: ${{ needs.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: Start post-release.yml
+        run: gh workflow run post-release.yml -R "$GITHUB_REPOSITORY" --ref main -f "tag=$REL"
+      - name: Close the milestone
+        run: bash tools/release-goal.sh "$REL" --close

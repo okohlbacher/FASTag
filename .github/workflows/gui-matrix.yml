@@ -41,6 +41,20 @@ on:
     # unlabeled: removing the label cancels a matrix in flight (same group).
     # opened: mode pr (below) checks a new pull request's paths at once.
     types: [opened, labeled, unlabeled, synchronize, reopened]
+  # The release run (ci.yml with the input release; doc/CI.md "The release
+  # run") calls this workflow as its GUI gate: candidate mode on that run's
+  # own builds (same_run: tools/fetch_test_cli.sh takes this run's artifacts).
+  workflow_call:
+    inputs:
+      candidate:
+        type: boolean
+        default: true
+      same_run:
+        type: boolean
+        default: true
+      macos_runner:
+        type: string
+        default: default
   workflow_dispatch:
     inputs:
       platforms:
@@ -92,7 +106,7 @@ concurrency:
   # release pull request (job plan only, below) a new event does not cancel
   # the running run, so the gui-full-test label leaves no cancelled run
   # there (GitHub still keeps only the newest pending one).
-  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.candidate && 'candidate' || inputs.platforms || 'all' }}${{ inputs.screenshots && '-screens' || '' }}
+  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.candidate && 'candidate' || inputs.platforms || 'all' }}${{ inputs.screenshots && '-screens' || '' }}${{ inputs.same_run && format('-run-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository) }}
 
 permissions:
@@ -109,6 +123,8 @@ env:
   CLI_SHA: ${{ inputs.candidate && github.sha || github.event.pull_request.head.sha || '' }}
   CLI_RUN_BRANCH: ${{ inputs.candidate && github.ref_name || github.head_ref || '' }}
   CLI_SHA_EVENT: ${{ inputs.candidate && 'workflow_dispatch' || '' }}
+  # The release run: this run's own artifacts (tools/fetch_test_cli.sh).
+  CLI_SAME_RUN: ${{ inputs.same_run && '1' || '' }}
   TAXDB_TAG: taxonomy-k7-20260901
   TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
   GH_TOKEN: ${{ github.token }}
@@ -118,7 +134,7 @@ jobs:
   # tools/macos-fallback.sh (re-dispatching a run whose macOS job found no
   # runner, with the same inputs).
   dispatch-inputs:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.same_run
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

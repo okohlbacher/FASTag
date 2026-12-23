@@ -42,6 +42,8 @@
 #             run is checked again as below, and must be finished green; with
 #             CLI_SHA it must be a run of exactly that commit (as cli-ready
 #             found it), not any trusted producer's.
+# CLI_SAME_RUN  non-empty: the artifact of this very run (GITHUB_RUN_ID), the
+#             release run's own builds; nothing is looked up or waited for.
 # TAXDB_TAG / TAXDB_SHA256  the taxonomy index copied beside a CLI that
 #             carries none (Species, Characterize).
 #
@@ -357,6 +359,16 @@ got=""
 # CLI_RUN_ID: the build job cli-ready found (and waited for) on Linux, checked
 # again here, so that the studio job tests the run named in cli-ready's log.
 PINNED_RUN=""
+# CLI_SAME_RUN: the release run (ci.yml with the input release, doc/CI.md):
+# gui-matrix.yml is a called job of the run that built the files, and its
+# calling job needs the build jobs, so the artifacts are this run's own. No
+# lookup, no wait, no other run.
+if [ -n "${CLI_SAME_RUN:-}" ]; then
+  [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]] && [ -n "$ART" ] \
+    || { echo "::error::CLI_SAME_RUN needs GITHUB_RUN_ID and a platform with a build artifact (not $PLAT)" >&2; exit 1; }
+  SRC=ci; CLI_RUN_ID=""; unset CLI_SHA
+  PINNED_RUN=$GITHUB_RUN_ID
+fi
 case "${CLI_RUN_ID:-}" in
   "") ;;
   "release "*)
