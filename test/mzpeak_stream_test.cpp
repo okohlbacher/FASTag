@@ -34,6 +34,7 @@
 #include "SpectrumPull.h"
 #include "RunQC.h"
 #include "SpectrumSampler.h"
+#include "ScanTic.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/FORMAT/MzMLFile.h>
@@ -241,6 +242,13 @@ int main()
     std::vector<MSSpectrum> spectra(exp.begin(), exp.end());
     spectra.insert(spectra.begin() + static_cast<long>(spectra.size() / 2), profileMs2());
     for (MSSpectrum& s : spectra) s.getFloatDataArrays().clear();
+    MSSpectrum survey;
+    survey.setMSLevel(1);
+    survey.setRT(4322.);
+    survey.setNativeID("scan=999999");
+    survey.setType(SpectrumSettings::SpectrumType::CENTROID);
+    survey.push_back(Peak1D(500., 42.f));
+    spectra.push_back(survey);
     exp.setSpectra(std::move(spectra));
     MzPeakFile().store(archive, exp);
     MzPeakFile().load(archive, ref);
@@ -302,6 +310,23 @@ int main()
     check(stream.copy(3).empty() && stream.copy(3).getNativeID().empty(), "no copy outside the probe set");
   }
 
+  // The QC path keeps the peak array when the archive lacks a usable TIC.
+  {
+    FASTag::MzPeakStream stream(archive, 2, 5, 0, /*monitor=*/true);
+    check(stream.size() == n, "QC stream size");
+    stream.start({}, {}, FASTag::Centroid::Policy{true});
+    for (Size i = 0; i < n; ++i)
+    {
+      const auto scan = stream.take(i, picker);
+      if (i == n-1)
+      {
+        const double tic = FASTag::RunQC::embeddedTic(scan);
+        check(scan.getMSLevel() == 1 && (std::isfinite(tic) ? tic == 42 :
+              scan.size() == 1 && scan[0].getIntensity() == 42), "MS1 TIC or fallback peaks");
+      }
+    }
+    stream.finish();
+  }
   // B. readMzPeakSpectra: a subset, in order.
   {
     const std::vector<std::size_t> idx = {1, 4, profile_at, n - 2};

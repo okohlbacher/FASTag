@@ -69,6 +69,53 @@ cmp -s "$TMP/off/tags.tsv" "$TMP/on/tags.tsv" || fail "(a) the tag TSV differs w
 tags.tsv" ] || fail "(a) a run without -qc_out wrote $(ls "$TMP/off" | tr '\n' ' ')"
 [ -s "$TMP/on/qc.tsv" ] || fail "(a) no QC file"
 
+# Monitor rows are opt-in. Confirm thread independence, old rows and tags.
+for threads in 1 4; do
+  run "$TMP/monitor.log" -in "$IN" -out "$TMP/monitor.tsv" "${LOOSE[@]}" -threads "$threads" \
+    -qc_out "$TMP/monitor$threads.tsv" -qc_monitor -qc_ms1_ref 445.120025 -qc_dips_out "$TMP/dips$threads.tsv"
+  cmp "$TMP/monitor.tsv" "$TMP/on/tags.tsv" || fail "monitor changed tag output"
+  grep '^monitor' "$TMP/monitor$threads.tsv" > "$TMP/windows$threads" || fail "missing monitor rows"
+  grep -v '^monitor' "$TMP/monitor$threads.tsv" > "$TMP/old.tsv"
+  cmp "$TMP/old.tsv" "$TMP/on/qc.tsv" || fail "monitor changed QC rows"
+done
+# QC-only must never create a tag table, even as a temporary destination.
+mkdir "$TMP/only"
+run "$TMP/only.log" -in "$IN" -qc_out "$TMP/only/run.mzQC" "${LOOSE[@]}" -threads 2
+[ "$(ls -A "$TMP/only")" = run.mzQC ] || fail "unexpected QC-only output"
+run "$TMP/count.log" -in "$IN" -qc_out "$TMP/count.tsv" "${LOOSE[@]}" -threads 2
+[ "$(qcv "$TMP/count.tsv" tag_count)" -gt 0 ] || fail "missing tag count without -out"
+grep -q '^monitor' "$TMP/count.tsv" || fail "missing monitor without -out"
+if "$BIN" -in "$IN" >"$TMP/nooutput.log" 2>&1; then
+  fail "accepted run without any output"
+fi
+if command -v python3 >/dev/null; then
+  python3 - "$TMP/only/run.mzQC" "$TMP/monitor1.tsv" <<'PYQC' || fail "incomplete QC-only report"
+import csv, json, sys
+metrics = json.load(open(sys.argv[1]))["mzQC"]["runQualities"][0]["qualityMetrics"]
+by_id = {m["accession"]: m["value"] for m in metrics}
+assert any(k.startswith("MS:") for k in by_id)
+table = by_id["FASTAG:0000001"]
+values = dict(zip(table["FASTAG:0000003"], table["FASTAG:0000004"]))
+assert int(values["tag_count"]) > 0
+with open(sys.argv[2]) as stream:
+    for row in csv.reader(stream, delimiter="\t"):
+        if row[0] in ("qc", "monitor"):
+            assert values[row[1]] == row[2], row
+PYQC
+fi
+cmp "$TMP/dips1.tsv" "$TMP/dips4.tsv" || fail "thread-dependent dip events"
+grep -q '^start_s' "$TMP/dips1.tsv" || fail "missing dip header"
+if "$BIN" -in "$IN" -out "$TMP/alias.tsv" -qc_monitor -qc_out "$TMP/a.tsv" -qc_dips_out "$TMP/a.tsv" >"$TMP/alias.log" 2>&1; then
+  fail "accepted colliding dip and QC files"
+fi
+cmp "$TMP/windows1" "$TMP/windows4" || fail "thread-dependent monitor rows"
+if "$BIN" -in "$IN" -out "$TMP/bad.tsv" -qc_monitor -qc_out "$TMP/bad.mzQC" >"$TMP/bad.log" 2>&1; then
+  fail "accepted monitor with mzQC"
+fi
+
+if "$BIN" -in "$IN" -out "$TMP/invalid.tsv" -qc_monitor -qc_out "$TMP/invalidqc.tsv" -qc_dip_refs "$TMP/on/qc.tsv" >"$TMP/invalid.log" 2>&1; then
+  fail "accepted non-event QC TSV as dip reference"
+fi
 # ---- (g) format -------------------------------------------------------------------
 awk -F'\t' 'NF != 5 { bad = 1 } END { exit bad }' "$TMP/on/qc.tsv" || fail "(g) a line without five fields"
 first=$(awk -F'\t' 'NR == 2 { print $1 }' "$TMP/on/qc.tsv")
@@ -111,6 +158,46 @@ SYN="$TMP/synthetic.mzML"
 run "$TMP/s1" -in "$SYN" -out "$TMP/s1.tsv" "${TIGHT[@]}" -threads 1 -qc_out "$TMP/sqc1.tsv"
 run "$TMP/s4" -in "$SYN" -out "$TMP/s4.tsv" "${TIGHT[@]}" -threads 4 -qc_out "$TMP/sqc4.tsv"
 cmp -s "$TMP/sqc1.tsv" "$TMP/sqc4.tsv" || fail "(c) synthetic: QC differs between 1 and 4 threads"
+# The monitor on the same run as an mzPeak archive: the stream keeps the MS1 peaks the monitor asks for
+# (the archive states no TIC, and the reference ion needs the m/z), so the MS1 rows are those of the mzML.
+SYNP="$TMP/synthetic.mzpeak"
+"$HELPER" --write-mzpeak "$SYNP" > "$TMP/synp.log" 2>&1; rc=$?
+if [ "$rc" = 0 ]; then
+  run "$TMP/sm" -in "$SYN" -out "$TMP/sm.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/smqc.tsv" \
+    -qc_monitor -qc_ms1_ref 445.120025
+  for threads in 1 4; do
+    run "$TMP/sp$threads" -in "$SYNP" -out "$TMP/sp$threads.tsv" "${TIGHT[@]}" -threads "$threads" \
+      -qc_out "$TMP/spqc$threads.tsv" -qc_monitor -qc_ms1_ref 445.120025
+  done
+  cmp -s "$TMP/spqc1.tsv" "$TMP/spqc4.tsv" || fail "mzPeak monitor differs between 1 and 4 threads"
+  ms1_rows() { awk -F'\t' '$1 == "monitor" && $2 ~ /^(ms1_|tic_|dip_)/' "$1"; }
+  monv() { awk -F'\t' -v k="$2" '$1 == "monitor" && $2 == k { print $3; f = 1 } END { if (!f) print "MISSING" }' "$1"; }
+  ms1_rows "$TMP/smqc.tsv" > "$TMP/sm.ms1"
+  ms1_rows "$TMP/spqc1.tsv" > "$TMP/sp.ms1"
+  [ -s "$TMP/sm.ms1" ] || fail "no MS1 monitor rows on the synthetic run"
+  cmp -s "$TMP/sm.ms1" "$TMP/sp.ms1" || fail "mzPeak MS1 monitor rows differ from the mzML's: $(diff "$TMP/sm.ms1" "$TMP/sp.ms1" | head -5)"
+  [ "$(monv "$TMP/spqc1.tsv" ms1_timed)" -gt 0 ] || fail "mzPeak monitor: no timed MS1"
+  [ "$(monv "$TMP/spqc1.tsv" ms1_tic_recomputed)" = "$(monv "$TMP/spqc1.tsv" ms1_timed)" ] \
+    || fail "mzPeak monitor: not every MS1 TIC came from its peaks"
+  # Without the reference ion and without -out the stream still serves the monitor.
+  run "$TMP/spo" -in "$SYNP" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/spo.tsv"
+  [ "$(monv "$TMP/spo.tsv" ms1_tic_recomputed)" = "$(monv "$TMP/spqc1.tsv" ms1_timed)" ] \
+    || fail "mzPeak QC-only: MS1 TIC missing"
+  # An MS3 (SPS-MS3): QC-only sums its peaks from the archive as from the mzML.
+  RUN_QC_TEST_MS3=1 "$HELPER" --write-mzml "$TMP/ms3.mzML" && RUN_QC_TEST_MS3=1 "$HELPER" --write-mzpeak "$TMP/ms3.mzpeak" \
+    || fail "cannot write the synthetic MS3 run"
+  for f in mzML mzpeak; do
+    run "$TMP/ms3$f" -in "$TMP/ms3.$f" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/ms3$f.tsv"
+    awk -F'\t' '$2 == "tic_area" || $2 == "base_peak_intensity_max"' "$TMP/ms3$f.tsv" > "$TMP/ms3$f.ic"
+  done
+  [ "$(wc -l < "$TMP/ms3mzML.ic")" -eq 2 ] && ! grep -q 'n/a' "$TMP/ms3mzML.ic" || fail "MS3 run: no ion current rows"
+  cmp -s "$TMP/ms3mzML.ic" "$TMP/ms3mzpeak.ic" \
+    || fail "QC-only: the MS3 ion current differs between mzML and mzPeak: $(diff "$TMP/ms3mzML.ic" "$TMP/ms3mzpeak.ic")"
+elif [ "$rc" = 77 ]; then
+  echo "mzPeak monitor: skipped (this OpenMS writes no mzPeak)" >&2
+else
+  fail "cannot write the synthetic mzPeak run: $(cat "$TMP/synp.log")"
+fi
 Q="$TMP/sqc1.tsv"
 in_clusters=
 "$HELPER" --expect > "$TMP/expect.txt"

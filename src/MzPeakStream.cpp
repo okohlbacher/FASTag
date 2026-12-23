@@ -4,6 +4,7 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "MzPeakStream.h"
+#include "ScanTic.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/FORMAT/MzPeakFile.h>
@@ -76,11 +77,14 @@ namespace FASTag
     /// readMzPeakSpectra()'s callers ask for MS2), so the MS1 spectra come without them: they keep their place in the
     /// run, and OpenMS does not decode or copy their peaks (it still reads the Parquet row groups they share with
     /// MS2). MS3 and above are still decoded and dropped (few and small).
-    MzPeakFile peakReader()
+    /// @p ms1_peaks: the QC monitor reads the MS1 peaks too (TIC fallback, reference ion).
+    MzPeakFile peakReader(bool ms1_peaks = false)
     {
       MzPeakFile f;
 #ifdef FASTAG_HAVE_SKIP_PEAKS_MS_LEVELS
-      f.getOptions().setSkipPeaksMSLevels({1});
+      if (!ms1_peaks) f.getOptions().setSkipPeaksMSLevels({1});
+#else
+      static_cast<void>(ms1_peaks);
 #endif
       return f;
     }
@@ -181,10 +185,13 @@ namespace FASTag
     for (std::size_t o = 0; o < BLOCK; ++o) state[o].store(0, std::memory_order_relaxed);
   }
 
-  MzPeakStream::MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead)
+  MzPeakStream::MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead,
+                             bool monitor, bool calibrate)
     : path_(path), window_(std::max<std::size_t>(1, window)), read_ahead_(read_ahead),
       resume_(window_ - std::clamp<std::size_t>(window_ / 8, 1, 256))
   {
+    monitor_ = monitor;
+    calibrate_ = monitor && calibrate;
     threads_ = std::max(1, threads);
     reader_ = std::thread([this] { run_(); });
   }
@@ -219,7 +226,7 @@ namespace FASTag
     try
     {
       countOpen();
-      peakReader().transform(path_, this);
+      peakReader(monitor_).transform(path_, this);
     }
     catch (const Aborted&)
     {
@@ -502,8 +509,10 @@ namespace FASTag
       throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path_,
                                   "mzPeak run announced " + std::to_string(expected_) + " spectra but held more");
     read_.store(next_, std::memory_order_relaxed);
-    // MS1 peaks are never read (OpenMS skips them where it can, peakReader()); holding them would only cost memory.
-    if (s.getMSLevel() != 2)
+    // Other peaks than the MS2's are read only for the QC monitor (peakReader()), and held only where it needs them:
+    // of an MS1 without a usable TIC, or with calibrate_ of every level (QC-only sums the MS3's ion current too).
+    const bool need_peaks = monitor_ && (calibrate_ || (s.getMSLevel() == 1 && !std::isfinite(RunQC::embeddedTic(s))));
+    if (s.getMSLevel() != 2 && !need_peaks)
     {
       s.clear(false);
       s.shrink_to_fit();

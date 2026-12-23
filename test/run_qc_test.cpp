@@ -22,6 +22,7 @@
 //
 // With arguments it is the fixture writer of run_qc_cli_test.sh:
 //   run_qc_test --write-mzml <path>   writes the synthetic run (see writeRun)
+//   run_qc_test --write-mzpeak <path> the same run as an mzPeak archive (exit 77: this OpenMS writes none)
 //   run_qc_test --expect              prints its known facts as "key value"
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
@@ -33,6 +34,7 @@
 #include <OpenMS/CONCEPT/Constants.h>
 #include <OpenMS/DATASTRUCTURES/DateTime.h>
 #include <OpenMS/FORMAT/MzMLFile.h>
+#include <OpenMS/FORMAT/MzPeakFile.h>
 #include <OpenMS/KERNEL/MSExperiment.h>
 #include <OpenMS/KERNEL/MSSpectrum.h>
 #include <OpenMS/METADATA/Acquisition.h>
@@ -42,6 +44,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <map>
@@ -147,7 +150,7 @@ namespace
     the analyser is the run's Orbitrap); 10 ITMS CID MS2 (charge 2) whose
     scan starts above the reporters.
   */
-  void writeRun(const std::string& path)
+  void writeRun(const std::string& path, bool mzpeak = false)
   {
     std::mt19937 rng(7);
     PeakMap exp;
@@ -217,8 +220,16 @@ namespace
       ms2(pep, 2, true, false, rt);
       rt += 100.0;
     }
+    if (std::getenv("RUN_QC_TEST_MS3"))  // one MS3 (SPS-MS3 runs), its base peak the run's
+    {
+      ms2(IT_PEPTIDES[0], 2, true, false, rt);
+      MSSpectrum& s = exp[exp.size() - 1];
+      s.setMSLevel(3);
+      s.emplace_back(1990.0, 9e8);
+    }
     exp.sortSpectra(false);
-    MzMLFile().store(path, exp);
+    if (mzpeak) MzPeakFile().store(path, exp);
+    else MzMLFile().store(path, exp);
   }
 
   void printExpect()
@@ -1040,6 +1051,12 @@ int main(int argc, char** argv)
   if (argc == 3 && std::strcmp(argv[1], "--write-mzml") == 0)
   {
     writeRun(argv[2]);
+    return 0;
+  }
+  if (argc == 3 && std::strcmp(argv[1], "--write-mzpeak") == 0)
+  {
+    if (!MzPeakFile::isSupported()) return 77;
+    writeRun(argv[2], /*mzpeak=*/true);
     return 0;
   }
   if (argc == 2 && std::strcmp(argv[1], "--expect") == 0)

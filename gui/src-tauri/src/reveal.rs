@@ -393,7 +393,8 @@ mod tests {
         for o in crate::outputs::output_options() {
             // 1.18: the outputs of the command-line mode -qc_merge, which tags nothing: a run of the app never
             // writes them, so Results has nothing of theirs to reveal (hidden in the GUI, paramUi.ts).
-            if o == "qc_merge_out" || o == "qc_merge_tsv" {
+            // qc_dips_out: the QC monitor is command-line only (hidden, paramUi.ts).
+            if o == "qc_merge_out" || o == "qc_merge_tsv" || o == "qc_dips_out" {
                 continue;
             }
             assert!(r.slot(o).is_some(), "{o} has no field in ResolvedOutputs");

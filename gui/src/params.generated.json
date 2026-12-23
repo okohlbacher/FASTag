@@ -650,7 +650,7 @@
       "name": "out",
       "type": "output-file",
       "default": "",
-      "description": "Tag list (tab-separated)",
+      "description": "Tag list (tab-separated). Omit with -qc_out to count tags without writing them.",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -743,6 +743,42 @@
       "toppAdvanced": true
     },
     {
+      "name": "qc_dip_min_s",
+      "type": "double",
+      "default": "2.0",
+      "description": "Minimum duration of a confirmed TIC dip.",
+      "required": false,
+      "toppAdvanced": false
+    },
+    {
+      "name": "qc_dip_refs",
+      "type": "string-list",
+      "default": [],
+      "description": "Independent event TSVs from the same instrument and method, including runs without events. With -qc_monitor, discount recurrent sustained transitions from severity scores.",
+      "required": false,
+      "toppAdvanced": true,
+      "itemType": "input-file"
+    },
+    {
+      "name": "qc_dip_trim_pct",
+      "type": "double",
+      "default": "5.0",
+      "description": "Exclude this percentage of MS1 time at each end (0 to below 50).",
+      "required": false,
+      "toppAdvanced": false
+    },
+    {
+      "name": "qc_dips_out",
+      "type": "output-file",
+      "default": "",
+      "description": "With -qc_monitor, write filtered TIC events and tag evidence to TSV.",
+      "required": false,
+      "toppAdvanced": false,
+      "formats": [
+        "tsv"
+      ]
+    },
+    {
       "name": "qc_merge",
       "type": "string-list",
       "default": [],
@@ -774,10 +810,34 @@
       ]
     },
     {
+      "name": "qc_monitor",
+      "type": "bool",
+      "default": "false",
+      "description": "Append retention-time windows, TIC dips, acquisition gaps and reference-ion mass errors to a full -qc_out TSV.",
+      "required": false,
+      "toppAdvanced": false
+    },
+    {
+      "name": "qc_ms1_ref",
+      "type": "double",
+      "default": "0.0",
+      "description": "MS1 reference m/z for -qc_monitor (0 disables, use a known calibrant).",
+      "required": false,
+      "toppAdvanced": false
+    },
+    {
+      "name": "qc_ms2_ref",
+      "type": "double",
+      "default": "147.112804000000011",
+      "description": "MS2 reference m/z for -qc_monitor (default lysine y1, 0 disables).",
+      "required": false,
+      "toppAdvanced": false
+    },
+    {
       "name": "qc_out",
       "type": "output-file",
       "default": "",
-      "description": "Write a run QC report (section, key, value, n, description): spectra per MS level and analyzer class (ITMS/FTMS/TOF), resolution stated by the file or measured as m/z / FWHM on profile spectra, precursor charge histogram, isobaric reporter kits (TMT, iTRAQ: present, absent, not assessable), tag yield (E <= 0.01) and MS2 redundancy. A name ending in .mzQC writes the metrics with a PSI-MS term as mzQC 1.0.0 instead",
+      "description": "Write a run QC report (section, key, value, n, description): spectra per MS level and analyzer class (ITMS/FTMS/TOF), resolution stated by the file or measured as m/z / FWHM on profile spectra, precursor charge histogram, isobaric reporter kits (TMT, iTRAQ: present, absent, not assessable), tag yield (E <= 0.01) and MS2 redundancy. A name ending in .mzQC writes mzQC 1.0.0. Omit -out for full monitoring and tag counts without a tag file. This also includes the FASTag extension table in mzQC.",
       "required": false,
       "toppAdvanced": false,
       "formats": [

@@ -167,8 +167,7 @@ namespace FASTag
     after it, the reader reads on only once the takers have brought what it
     held down below @p window.
 
-    MS1 spectra come with their metadata and no peaks: nothing in FASTag
-    reads an MS1's peaks. Profile MS2 are centroided by take(), on the
+    MS1 peaks are discarded unless required by the QC monitor. Profile MS2 are centroided by take(), on the
     calling thread (centroidProfileMs2()), as start()'s policy says.
   */
   class MzPeakStream : public OpenMS::Interfaces::IMSDataConsumer, public MzPeakInput
@@ -181,8 +180,11 @@ namespace FASTag
       @param[in] window the most untaken spectra held at once (at least 1)
       @param[in] read_ahead before the first take(), the reader may hold more than @p window spectra while the
                  spectra it holds come to less than this many bytes (estimated; 0: never more than @p window)
+      @param[in] monitor QC monitor: decode MS1 peaks and keep those of an MS1 without a usable embedded TIC
+      @param[in] calibrate with @p monitor: keep the peaks of every spectrum (reference-ion measurements, QC-only ion current)
     */
-    MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead = 0);
+    MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead = 0,
+                 bool monitor = false, bool calibrate = false);
     /// @brief Stops the reader (if it still runs) and waits for it.
     ~MzPeakStream() override;
     MzPeakStream(const MzPeakStream&) = delete;
@@ -319,7 +321,7 @@ namespace FASTag
     /**
       @brief Takes over the next spectrum in file order (IMSDataConsumer; reader thread).
 
-      MS1 peaks are cleared; a wanted spectrum is moved into the window,
+      Unneeded MS1 peaks are cleared; a wanted spectrum is moved into the window,
       waiting while the window is full (and, before the first take(), the
       read-ahead budget spent).
 
@@ -438,6 +440,7 @@ namespace FASTag
     std::vector<std::unique_ptr<Block>> shells_;
     std::vector<char> mask_;
     std::set<std::size_t> keep_copy_;
+    bool monitor_ = false, calibrate_ = false;  ///< set by the constructor, before the reader starts
     Centroid::Policy picking_{true};  ///< set by start(), before the first spectrum
     std::map<std::size_t, OpenMS::MSSpectrum> copies_;
     std::atomic<std::size_t> picked_{0}, pick_failed_{0};

@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 130 parameters: 108 in the form, in 28 groups (the Advanced headings), and 22 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 137 parameters: 108 in the form, in 28 groups (the Advanced headings), and 29 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -369,7 +369,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 130)
+## 4. Parameter-to-workflow mapping (all 137)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -508,9 +508,16 @@ under "Other analyses" there.
 | not in the form | `preset` | Preset | hidden: 1.21 option, not in the form: each workflow sends its preset's values itself (setup/tasks.ts) |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress_events` | Progress events | hidden: forced on; the GUI consumes the progress stream |  |
+| not in the form | `qc_dip_min_s` | Qc dip min s | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
+| not in the form | `qc_dip_refs` | Qc dip refs | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
+| not in the form | `qc_dip_trim_pct` | Qc dip trim pct | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
+| not in the form | `qc_dips_out` | Qc dips out | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
 | not in the form | `qc_merge` | Qc merge | hidden: command-line mode: combines mzQC files and tags nothing |  |
 | not in the form | `qc_merge_out` | Qc merge out | hidden: output of the command-line QC merge mode |  |
 | not in the form | `qc_merge_tsv` | Qc merge tsv | hidden: output of the command-line QC merge mode |  |
+| not in the form | `qc_monitor` | Qc monitor | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
+| not in the form | `qc_ms1_ref` | Qc ms1 ref | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
+| not in the form | `qc_ms2_ref` | Qc ms2 ref | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
 | not in the form | `qc_read` | Qc read | hidden: reader for the app; prints the run QC of an mzQC file and exits |  |
 | not in the form | `stream` | Stream | hidden: stdin/stdout resident mode; meaningless under a GUI |  |
 | not in the form | `test` | Test | hidden: TOPP boilerplate |  |
