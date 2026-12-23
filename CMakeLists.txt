@@ -160,7 +160,7 @@ set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
 # 1.24: gzip-compressed spectra input (.mzML.gz, .mgf.gz), streamed through zlib (access points).
 set(FASTAG_CORE_SOURCES_124 src/GzipInput.cpp src/GzipMzML.cpp)
 # 1.26: which file an input path names, pinned at the first open and checked at every later one.
-set(FASTAG_CORE_SOURCES_126 src/FileIdentity.cpp)
+set(FASTAG_CORE_SOURCES_126 src/FileIdentity.cpp src/Platform.cpp)
 # ---- SILAC from MS1 precursor pairs: core sources ----
 # Formats 3 and 4 (1.17-1.20) were removed in 1.21; the v6 candidate (FASTAG_LABEL_FORMAT=5, development only) reads it.
 set(FASTAG_CORE_SOURCES_SILAC3 src/SilacPairs.cpp)
@@ -1263,6 +1263,10 @@ if(FASTAG_BUILD_TESTS)
   # collates in byte order and cannot show it).
   add_test(NAME shell_locale_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/shell_locale_test.sh ${CMAKE_CURRENT_SOURCE_DIR})
+  # CLI-X-29: operating-system branches stay where they are listed; shared
+  # ones live in src/Platform.cpp.
+  add_test(NAME platform_code_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/platform_code_test.sh ${CMAKE_CURRENT_SOURCE_DIR})
   # Every option FASTagOptions.cpp registers has a row in README's
   # command-line table, and no row names an unregistered one. Skips (77)
   # without python3 (FASTAG_PYTHON names another).

@@ -6,6 +6,8 @@
 // $Authors: Oliver Kohlbacher $
 #include "ThermoInput.h"
 
+#include "Platform.h"
+
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/SYSTEM/File.h>
 #include <OpenMS/config.h>
@@ -66,11 +68,7 @@ namespace FASTag::Thermo
     {
       if (userSet(name)) return;
       // Overwrite: an empty value counts as not set (as for the runtime).
-#ifdef _WIN32
-      _putenv_s(name, value.c_str());
-#else
-      ::setenv(name, value.c_str(), 1);
-#endif
+      setEnv(name, value, /*overwrite=*/true);
     }
   }
 #endif
@@ -416,16 +414,12 @@ namespace FASTag::Thermo
     if (set != nullptr && *set != '\0') return;
     const std::string dir = File::getExecutablePath() + "dotnet";
     if (!File::isDirectory(dir)) return;
-#ifdef _WIN32
-    _putenv_s("DOTNET_ROOT", dir.c_str());
-#else
-    ::setenv("DOTNET_ROOT", dir.c_str(), 0);
-#endif
+    setEnv("DOTNET_ROOT", dir, /*overwrite=*/true);  // an empty value counts as not set
 #ifdef __linux__
     // The bundled runtime must not depend on the machine having libicu: the
     // reader parses no culture-specific text, so invariant globalization is
     // enough (a user's own setting still wins).
-    ::setenv("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "1", 0);
+    setEnv("DOTNET_SYSTEM_GLOBALIZATION_INVARIANT", "1", /*overwrite=*/false);
 #endif
 #endif
   }

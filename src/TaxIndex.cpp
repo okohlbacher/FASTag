@@ -4,6 +4,8 @@
 // $Authors: Oliver Kohlbacher $
 
 #include "TaxIndex.h"
+
+#include "Platform.h"
 #include "ReplaceFile.h"
 #include "Sha256.h"
 
@@ -1428,10 +1430,7 @@ namespace FASTag
       if (!GetFileInformationByHandle(h, &fi) || (fi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))
           || !ownedByMe(h) || !daclPrivate(h, acl))
       { f.bad = true; return; }
-      f.size = (uint64_t(fi.nFileSizeHigh) << 32) | fi.nFileSizeLow;
-      f.stamp = std::to_string(fi.dwVolumeSerialNumber) + " " + std::to_string((uint64_t(fi.nFileIndexHigh) << 32) | fi.nFileIndexLow)
-                + " " + std::to_string(f.size) + " "
-                + std::to_string((uint64_t(fi.ftLastWriteTime.dwHighDateTime) << 32) | fi.ftLastWriteTime.dwLowDateTime) + "\n";
+      const FileIdentity id = FileIdentity::ofHandle(h);
 #else
       const int fd = ::open(p.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
       if (fd < 0) { f.bad = errno != ENOENT; return; }
@@ -1439,15 +1438,12 @@ namespace FASTag
       struct stat st;
       if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 022) != 0)
       { f.bad = true; return; }
-      f.size = static_cast<uint64_t>(st.st_size);
-#  ifdef __APPLE__
-      const long long ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1000000000LL + st.st_mtimespec.tv_nsec;
-#  else
-      const long long ns = static_cast<long long>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec;
-#  endif
-      f.stamp = std::to_string(static_cast<unsigned long long>(st.st_dev)) + " " + std::to_string(static_cast<unsigned long long>(st.st_ino))
-                + " " + std::to_string(f.size) + " " + std::to_string(ns) + "\n";
+      const FileIdentity id = FileIdentity::ofDescriptor(fd);
 #endif
+      if (!id.known) { f.bad = true; return; }
+      f.size = id.size;
+      f.stamp = std::to_string(id.device) + " " + std::to_string(id.inode) + " " + std::to_string(id.size) + " "
+                + std::to_string(id.mtime_ns) + "\n";
     }
 
     fs::path stampPath(const fs::path& p) { fs::path s = p; s += ".ok"; return s; }
@@ -1472,11 +1468,7 @@ namespace FASTag
     fs::path tempBeside(const fs::path& p, const char* tag)
     {
       static std::atomic<unsigned> seq{0};
-#ifdef _WIN32
-      const unsigned long pid = GetCurrentProcessId();
-#else
-      const unsigned long pid = static_cast<unsigned long>(getpid());
-#endif
+      const unsigned long pid = processId();
       std::random_device rd;
       fs::path t = p;
       t += std::string(".") + tag + "-" + std::to_string(pid) + "-" + std::to_string(seq++) + "-" + std::to_string(rd());

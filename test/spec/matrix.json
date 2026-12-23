@@ -4865,6 +4865,13 @@
    ]
   },
   {
+   "id": "CLI-X-29",
+   "title": "Platform code does not spread: no source in src/ has more operating-system or compiler branches than test/platform_code_test.sh lists, and none parses numbers with a platform's own locale calls",
+   "tests": [
+    "ctest:platform_code_test"
+   ]
+  },
+  {
    "id": "CLI-X-12",
    "title": "Windows line endings and paths (the same contracts on windows-x64)",
    "tests": [

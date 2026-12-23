@@ -23,6 +23,8 @@
 - mzML input: the total ion current an MS1 spectrum states (MS:1000285) is
   read for the monitor. mzPeak input: a monitored run reads the archive as a
   stream at every thread count, and keeps the MS1 peaks the monitor needs.
+- An empty `DOTNET_ROOT` counts as not set on macOS and Linux too, so the .NET
+  runtime beside the executable is used for Thermo .raw input.
 
 ## 1.28.0 (2026-12-21)
 

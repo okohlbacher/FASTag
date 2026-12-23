@@ -7,6 +7,7 @@
 // --------------------------------------------------------------------------
 
 #include "FASTagTool.h"
+#include "Platform.h"
 #ifdef FASTAG_HAVE_MZPEAK_STORE_STREAMING
 #include "SpectrumPull.h"
 #endif
@@ -9227,13 +9228,7 @@ int main(int argc, const char** argv)
   //
   // Set only if the user has NOT: exporting it yourself still wins, in both
   // directions, so the check can be turned back on.
-#ifdef _WIN32
-  size_t sz = 0;
-  if (getenv_s(&sz, nullptr, 0, "OPENMS_DISABLE_UPDATE_CHECK") != 0 || sz == 0)
-    _putenv_s("OPENMS_DISABLE_UPDATE_CHECK", "ON");
-#else
-  ::setenv("OPENMS_DISABLE_UPDATE_CHECK", "ON", 0);
-#endif
+  FASTag::setEnv("OPENMS_DISABLE_UPDATE_CHECK", "ON", /*overwrite=*/false);
   // Thermo .raw: the .NET runtime the release bundles ship beside the
   // executable, unless the user's DOTNET_ROOT names another (1.15.2).
   FASTag::Thermo::useBundledRuntime();
