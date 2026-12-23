@@ -32,7 +32,8 @@ These rules come first. [CI.md](CI.md) describes the machinery; nothing there is
    milestone is closed then (`tools/release-goal.sh X.Y.Z --close`). A failed tap, page or archive step is
    repaired on its own; it is not a new release.
 9. **A release creates no pull requests.** The website citation is committed to `gh-pages` by the
-   post-release job. The version bump rides in the last ordinary pull request of the milestone. The score
+   post-release job. The version bump rides in the last ordinary pull request of the milestone
+   (`tools/bump-version.sh X.Y.Z`). The score
    baseline moves only for a deliberate output change or a moved OpenMS identity, in the next ordinary pull
    request that needs it.
 10. **Nothing left over authorizes the next release**: not a baseline move, not a pin, not documentation
