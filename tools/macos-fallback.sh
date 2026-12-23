@@ -119,8 +119,8 @@ fi
 for kv in ${OVR[@]+"${OVR[@]}"}; do IN=$(jq -c --arg k "${kv%%=*}" --arg v "${kv#*=}" '.[$k] = $v' <<< "$IN"); done
 IN=$(jq -c '.macos_runner = "studio"' <<< "$IN")
 if [ "$WF" = ci.yml ]; then
-  bad=$(jq -r '[to_entries[] | select((.key | IN("gui_dry_run","gui_full_payload","tap_dry_run","force_rebuild")) and .value == "true"
-                or (.key | IN("promote_to","pair")) and .value != "") | .key] | join(", ")' <<< "$IN")
+  bad=$(jq -r '[to_entries[] | select((.key | IN("gui_dry_run","gui_full_payload","tap_dry_run","release_rehearsal")) and .value == "true"
+                or .key == "release" and .value != "") | .key] | join(", ")' <<< "$IN")
   [ -z "$bad" ] || die "ci.yml with $bad is a release path, GitHub-hosted only: the studio refuses it (doc/CI.md)"
 fi
 [ "$EVENT" = pull_request ] && echo "note: the pull request's run tested its merge with main; the dispatch tests branch $BRANCH itself"

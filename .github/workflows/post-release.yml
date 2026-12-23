@@ -5,29 +5,15 @@ name: post-release
 # names the release with its assets' sha256, (2) the website cites the
 # version and the annotated tag's swh:1:rel id (committed to gh-pages
 # here) and the live page shows it, (3) a Software Heritage save at most once
-# per 7 days (never fails the job), (4) the outcome on the release PR and in
-# the job summary. The laptop's brew upgrade is not part of it.
+# per 7 days (never fails the job), (4) the outcome in the job summary, as an
+# issue when tap or website failed, (5) the milestone closed: the release is
+# done (doc/RELEASING.md). The laptop's brew upgrade is not part of it.
 #
-# Started by:
-# - workflow_run: the tag run of ci.yml ("build") completed (also red: a job
-#   after the publish, such as homebrew-tap, may fail; the release check
-#   below decides). ci.yml publishes with GITHUB_TOKEN, and a release
-#   published with GITHUB_TOKEN sends no release event, so this is the usual
-#   trigger;
-# - release: published (a release published by a person or a PAT);
-# - workflow_dispatch: tag (vX.Y.Z), for a rerun or a rehearsal on an old
-#   release (idempotent: nothing changes when tap and page are current).
-# Both automatic triggers can come for one release: one run per tag at a
-# time, never cancelled, and the second finds everything done.
-#
-# No pull request code runs here.
-
+# Started by the release run (ci.yml, job release-done), or by hand for a
+# rerun or a rehearsal on an old release (idempotent: nothing changes when
+# tap and page are current). A tag and a release made with GITHUB_TOKEN start
+# no workflow, so there is no other trigger.
 on:
-  workflow_run:
-    workflows: [build]
-    types: [completed]
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -38,37 +24,32 @@ permissions: {}
 
 jobs:
   post-release:
-    if: >-
-      (github.event_name == 'workflow_run'
-        && github.event.workflow_run.conclusion != 'cancelled'
-        && github.event.workflow_run.event == 'push'
-        && startsWith(github.event.workflow_run.head_branch, 'v')
-        && github.event.workflow_run.head_repository.full_name == github.repository)
-      || (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v'))
-      || github.event_name == 'workflow_dispatch'
     concurrency:
-      group: post-release-${{ github.event.workflow_run.head_branch || github.event.release.tag_name || inputs.tag }}
+      group: post-release-${{ inputs.tag }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release
     permissions:
       contents: write        # the citation commit on gh-pages
-      pull-requests: write   # the outcome on the release PR
+      issues: write          # the milestone; an issue when tap or website failed
       pages: read            # the page's URL
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ github.event.workflow_run.head_branch || github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ inputs.tag }}
       RESULTS: post-release-results
       RELEASE_OWNER: ${{ vars.RELEASE_OWNER || github.repository_owner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           # The default branch's scripts, at this run's commit when the run is on it
-          # (workflow_run, a dispatch on main).
+          # (a dispatch on main).
           ref: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            tools/release-goal.sh
+          sparse-checkout-cone-mode: false
       - name: Is the release published?
         id: rel
         run: bash .github/scripts/post-release.sh published "$TAG"
@@ -85,6 +66,10 @@ jobs:
           # page). Unset: anonymous requests, as before.
           SWH_TOKEN: ${{ secrets.SWH_TOKEN }}
         run: bash .github/scripts/post-release.sh swh "$TAG"
-      - name: Report on the release PR
+      - name: Report
         if: always() && steps.rel.outputs.published == 'true'
         run: bash .github/scripts/post-release.sh report "$TAG"
+      # Only now is the release done: published, tap and website verified.
+      - name: Close the milestone
+        if: steps.rel.outputs.published == 'true'
+        run: bash tools/release-goal.sh "$TAG" --close

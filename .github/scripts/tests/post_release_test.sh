@@ -16,7 +16,7 @@ case "$1 $2" in
   "pr merge") echo "$* token=$GH_TOKEN" >> "$F/merges"; exit 0;;
 esac
 case " $* " in
-  *" -X POST repos/"*"/comments "*) echo "$*" >> "$F/comments"; echo https://c; exit 0;;
+  *" -X POST repos/"*"/issues "*) echo "$*" >> "$F/comments"; echo https://c; exit 0;;
   *" -X POST repos/o/r/git/refs "*) echo "$* token=$GH_TOKEN" >> "$F/refs"; echo '{}'; exit 0;;
   *" -X PUT repos/o/r/contents/index.html "*)
     i=""; while [ $# -gt 0 ]; do [ "$1" = --input ] && i=$2; shift; done
@@ -87,7 +87,6 @@ fixtures() {  # a published 1.2.3 with digests; tap, page and live page at 1.2.2
   echo '{"object": {"sha": "ghp1"}}' > "$(fx repos/o/r/git/ref/heads/gh-pages)"
   echo '{"html_url": "https://o.github.io/r/"}' > "$(fx repos/o/r/pages)"
   page 1.2.2 $OLD > "$F/live.html"
-  echo '[{"number": 7}]' > "$(fx "repos/o/r/pulls?head=o:release/$V&state=all&per_page=10")"
   echo '[{"save_request_date": "2026-11-20T10:00:00.123456+00:00", "save_request_status": "accepted"},
          {"save_request_date": "2026-11-19T10:00:00+00:00", "save_request_status": "rejected"}]' > "$F/swh-list.json"
 }
@@ -185,15 +184,12 @@ fixtures; run swh; ! grep -q '^Authorization' "$F/headers" && [ "$(grep -cx 'Acc
 
 # report
 fixtures; echo "ok: t" > "$F/res/tap"; echo "ok: p" > "$F/res/pages"; echo "skip: s" > "$F/res/swh"; run report; rc=$?
-[ $rc = 0 ] && grep -q "repos/o/r/issues/7/comments" "$F/comments" && grep -q "post-release $TAG: done" "$F/comments" && ! grep -q '@owner' "$F/comments" \
-  && ok "report: success comment on the release PR, no mention" || bad "report: ok" "$F/log"
+[ $rc = 0 ] && [ ! -e "$F/comments" ] && ok "report: success is the summary only, no issue" || bad "report: ok" "$F/log"
 fixtures; echo "fail: t" > "$F/res/tap"; echo "ok: p" > "$F/res/pages"; run report; rc=$?
-[ $rc = 1 ] && grep -q "@owner post-release $TAG: FAILED: tap" "$F/comments" && ok "report: a tap failure fails the job and mentions the owner" || bad "report: fail" "$F/log"
+[ $rc = 1 ] && grep -q "repos/o/r/issues " "$F/comments" && grep -q "@owner post-release $TAG: FAILED: tap" "$F/comments" && ok "report: a tap failure fails the job and opens an issue mentioning the owner" || bad "report: fail" "$F/log"
 fixtures; echo "ok: t" > "$F/res/tap"; echo "manual: p" > "$F/res/pages"; echo "fail: s" > "$F/res/swh"; run report && ok "report: manual pages and swh never fail the job" || bad "report: manual" "$F/log"
 fixtures; echo "ok: t" > "$F/res/tap"; run report && bad "report: a phase that did not finish must fail" || ok "report: a missing pages result fails (not 'done')"
 grep -q "pages: fail: did not finish" "$F/comments" && ok "report: says the phase did not finish" || bad "report: missing phase text" "$F/comments"
-fixtures; echo '[]' > "$(fx "repos/o/r/pulls?head=o:release/$V&state=all&per_page=10")"; echo "ok: t" > "$F/res/tap"; echo "ok: p" > "$F/res/pages"
-run report && [ ! -e "$F/comments" ] && ok "report: no release PR: summary only" || bad "report: no pr" "$F/log"
 
 echo "post_release_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -9,13 +9,13 @@
 #   post-release.sh tap TAG        # the tap's casks name the release and its assets' sha256
 #   post-release.sh pages TAG      # the website cites TAG and its swh:1:rel id; live
 #   post-release.sh swh TAG        # a Software Heritage save, at most once per 7 days
-#   post-release.sh report TAG     # comment on the release PR; exit 1 if tap or pages failed
+#   post-release.sh report TAG     # the job summary; an issue and exit 1 if tap or pages failed
 #   post-release.sh pages-edit FILE VERSION SWHID YEAR   # the edit of index.html (stdout; exit 3: already current)
 #
 # tap: okohlbacher/homebrew-fastag (TAP) Casks/fastag.rb must name VERSION and
 #   the sha256 of FASTag-VERSION-gui-macos-arm64.dmg, Casks/fastag-cli.rb that
 #   of FASTag-VERSION-macos-arm64.dmg (the release assets' digests). The tag
-#   run dispatches the tap's update-casks.yml; this waits up to TAP_WAIT_S
+#   release run dispatches the tap's update-casks.yml; this waits up to TAP_WAIT_S
 #   (1200) for its commit. The right version with another sha256: fail at
 #   once. A newer version in the tap (a rehearsal of an old release): skip.
 # pages: the gh-pages index.html cites "Version VERSION, YEAR." and
@@ -248,14 +248,14 @@ report)
     case "$l" in fail:*) failed="$failed $p" ;; esac
   done
   url="${GITHUB_SERVER_URL:-https://github.com}/$R/actions/runs/${GITHUB_RUN_ID:-0}"
-  pr=$(api "repos/$R/pulls?head=${R%%/*}:release/$V&state=all&per_page=10" '.[0].number // empty') || pr=unknown
   at=""; [ -n "$failed" ] && at="${RELEASE_OWNER:+@$RELEASE_OWNER }"
   body="${at}post-release $TAG: $([ -n "$failed" ] && echo "FAILED:$failed" || echo "done")$lines"$'\n'"$url"
   { echo "### post-release $TAG"; echo "$lines"; } >> "$SUM"
-  if [[ "$pr" =~ ^[0-9]+$ ]]; then
-    gh api -X POST "repos/$R/issues/$pr/comments" -f "body=$body" --jq .html_url 2> "$T/e" || echo "::warning::cannot comment on #$pr: $(tail -1 "$T/e")"
-  elif [ "$pr" = unknown ]; then echo "::warning::could not look up the release PR (API error): the outcome is in the job summary only"
-  else echo "no release PR for release/$V: the outcome is in the job summary only"; fi
+  # A failure is an issue (there is no release pull request to comment on); success is the summary.
+  if [ -n "$failed" ]; then
+    gh api -X POST "repos/$R/issues" -f "title=post-release $TAG failed:$failed" -f "body=$body" --jq .html_url 2> "$T/e" \
+      || echo "::warning::cannot open an issue: $(tail -1 "$T/e")"
+  fi
   echo "$body"
   [ -z "$failed" ]
   ;;
