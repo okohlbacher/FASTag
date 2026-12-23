@@ -6,6 +6,8 @@
 // $Authors: Oliver Kohlbacher $
 #include "FileIdentity.h"
 
+#include <OpenMS/SYSTEM/PathUtils.h>
+
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -65,9 +67,9 @@ namespace FASTag
   {
     if (path.empty()) return {};
 #ifdef _WIN32
-    // Attributes only, every sharing mode: blocks no other open, rename or delete. CreateFileA, as the
-    // readers open the path: under FASTag's UTF-8 code page manifest it takes UTF-8.
-    HANDLE h = CreateFileA(path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    // Attributes only, every sharing mode: blocks no other open, rename or delete. The path is
+    // converted as the readers convert it (RawFile, src/Platform.cpp).
+    HANDLE h = CreateFileW(OpenMS::to_path(path).c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return {};
     const FileIdentity id = of_info(h);

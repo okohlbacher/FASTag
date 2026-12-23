@@ -25,8 +25,8 @@ namespace FASTag
     @brief A file opened for reading at explicit offsets.
 
     One call per read (pread, or ReadFile with an offset), where a stream needs
-    a seek and a read and copies through its own buffer. Several threads may
-    read one RawFile only when none of them needs error().
+    a seek and a read and copies through its own buffer. One RawFile is for
+    one thread: a failed read stores its error text.
   */
   class RawFile
   {
