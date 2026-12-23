@@ -146,9 +146,10 @@ at before you commit to a database search or de novo sequencing.</p>
   <li>Feed tags into a downstream tool: open-modification search, spectral clustering, de novo seeding.</li>
 </ul>
 
-<p><strong>Input:</strong> mzML, mzPeak or uncompressed MGF with MS/MS spectra of one precursor
+<p><strong>Input:</strong> mzML, mzPeak or MGF with MS/MS spectra of one precursor
 each — DDA, PRM, or the pseudo-DDA spectra that DIA tools such as DIAspeXtract or diaTracer
-derive. From 1.15.2 the command-line tool also reads Thermo <code>.raw</code> and Bruker timsTOF
+derive. From 1.24, mzML and MGF may also be gzip-compressed (<code>.mzML.gz</code>, <code>.mgf.gz</code>).
+From 1.15.2 the command-line tool also reads Thermo <code>.raw</code> and Bruker timsTOF
 DDA-PASEF (<code>.d</code>, <code>.d.zip</code>) directly, with no conversion. Raw DIA files,
 dia-PASEF included, are refused with a message; convert them to pseudo-DDA first.
 <strong>Output:</strong> a tab-separated table of ranked tags per spectrum, optionally the matching
