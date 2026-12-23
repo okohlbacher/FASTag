@@ -1064,28 +1064,8 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
   `openms-pins.py` without `--base` on a v* tag, a release candidate dispatch (`gui_dry_run` with
   `gui_full_payload`), a promotion dry run (`promote_to`) and windows.yml's `release_tag`, and any unpinned key
   stops the run there (1.18.0 failed at its candidate instead). On a main push, where the new pins are made,
-  job `OpenMS pins` runs the same check with `--warn`: warnings only. So after a pin move, cut no tag and
-  dispatch no candidate until the follow-up pull request with the pins has merged.
-- **Legacy fallback: filling pins after the first main run.** If the dependency dispatch was not used, the pull
-  request that moves the key merges with warnings. Then, once main's push runs of ci.yml (linux-x64,
-  linux-arm64, macos-arm64) and windows.yml (windows-x64) have built OpenMS:
-  1. For each leg, open main's push run and find the job whose step "Save OpenMS" logged `Cache saved with key:
-     <key>`. Where two jobs of a leg built OpenMS (a test and a build job), only one save wins; the other logs
-     "Unable to reserve cache ... another job may be creating this cache". Never take the digest of the loser.
-  2. In that job, step "Record the OpenMS identity" logged `tree=<64 hex>`. The pin line is `<tree>  <key>`
-     (two spaces). When the winner is the build job, its "OpenMS install not pinned" notice prints the same line.
-     For example: `gh run view <run> --job <job> --log | grep -E 'tree=|Cache saved|Unable to reserve'`.
-  3. Add the four lines in one pull request; its `OpenMS pins` job passes when every key is pinned. 1.18.0's
-     pins: commit 7b48404e (main run 46987422299) and, for Windows, main run 46987422230, job "windows-x64 build".
-     685e029019's: Linux from main run 47198530851 (jobs "linux-x64" and "linux-arm64"), Windows from 47198530917
-     ("windows-x64 build"), both at aa664c91; macOS from 47274146965 ("macos-arm64 build") at 72e0cf02, after the
-     Studio's OpenMS build was fixed (#231). efc0382897's: main run 48069301309 at 3615a32f (the merge of #342):
-     linux-x64 from job "linux-x64", linux-arm64 from "linux-arm64 build", macos-arm64 from "macos-arm64 build"
-     (relocatable: no absolute LC_RPATH); Windows from main run 48069301061, "windows-x64 build". cabcbfec42's: main
-     run 49392914633 at dc095008 (the merge of #359), jobs "linux-x64 build", "linux-arm64 build" and "macos-arm64
-     build"; Windows from main run 49392914861, "windows-x64 build". `gh run view
-     --log` needs a finished run; for a finished job of a running one, `gh api --allow-escape-sequences
-     repos/<owner>/<repo>/actions/jobs/<job>/logs` (a job still running answers BlobNotFound, 2026-12-08).
+  job `OpenMS pins` runs the same check with `--warn`: warnings only. The pins belong in the pull request that moves the
+  key ("One cold build per new pin"): one pull request per pin move.
   A main push fails when its own OpenMS cache save did not land (step "OpenMS cache saved": the key must be in
   main's cache within 20 minutes, then the runner's cache action must find it, lookup only): actions/cache only
   warns on a failed save, and a green main run without the cache entry leaves the pin step above nothing to
@@ -1281,13 +1261,9 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
   the tarball's `sha256` (the release candidate manifest's) and `openms_identity`: the OpenMS identity of the job
   that built it (`.github/scripts/openms-identity.sh`; artifact `openms-identity-linux-x64-build` of the candidate
   run). Now: 1.28.0, candidate run 50894704656 (OpenMS develop 3f5f455274), which streams mzPeak export.
-  Previously: 1.27.0, candidate run 50650180899 (OpenMS develop a37ab80b6c).
-  That release added the mzPeak spectrum_type column and updated some delta annotations.
-  Previously: 1.26.0, candidate run 50469464248 (2026-12-19, OpenMS cabcbfec42), which carries #413's output change
-  (`-out_spectra .mzML` from mzPeak in the archive's parameter order); before it 1.25.0, run 50208164128, from
-  2026-12-18, the first release that carries #400's output change, 1.22.0, run 48121006840, from 2026-12-09
-  (suspended for #400 from its merge on 2026-12-18), 1.21.3, run 47773697810, from 2026-12-07, and 1.20.1, run
-  47499510630, which needed the alkylation off-switch of `tools/baseline_compat.sh` for the 1.21.3 default.
+  The pin moves only for a deliberate output change or a moved OpenMS identity, in the next ordinary pull request
+  that needs it after the release that carries the change; it is never a reason to release
+  ([RELEASING.md](RELEASING.md)). Earlier pins: `git log -- .github/env/score-baseline`.
 - **The step.** "Score baseline (pinned release)", linux-x64 only (`.github/scripts/score-baseline.sh`), downloads
   the tarball, refuses a wrong digest or a `--version` that is not the pinned release, unpacks it and sets
   `FASTAG_SCORE_BASELINE_BIN`. The Test step then requires `score_identity_test` to pass, like the mzPeak and vendor
@@ -1445,31 +1421,17 @@ Two workflows take a release from green candidates to a verified release without
   than the push that made the release branch point at the PR's head (repository activity API). A push after the
   OK (a fix on the release branch) needs the label removed and added again; the finisher then says so on the PR.
   Ordinary PR merges keep the owner-OK rule.
-- **Cadence**: at most one release per day, cut in the morning; hotfixes immediately. (A rule, not code.)
+- **When and what**: [RELEASING.md](RELEASING.md): on the owner's order, at most weekly, with a stated goal and
+  content. Nothing in this file is a reason to release.
 - **Software Heritage**: save at most weekly; never fail a release on it.
 
 **release-finish.yml** (`.github/scripts/release-finish.sh decide|apply`):
 
 - Started by the green gui-matrix run of a `release/*` dispatch (the candidate's gate), or by a dispatch:
   `gh workflow run release-finish.yml -f version=X.Y.Z -f dry_run=false` (`dry_run` defaults to true: every check
-  and the decision, no merge, tag or comment; `-f tag=vX.Y.Z-rehearsal` evaluates another tag name, dry runs only).
-- **The label arrives through a relay, in two hops.** `release-label.yml` runs on `pull_request` (labeled) with no
-  permissions at all and only succeeds (an echo) when the label is release-approved, the PR open, from this
-  repository's `release/*` into main, and the sender `RELEASE_OWNER`. `release-label-relay.yml` runs on its
-  completion (`workflow_run`, always main's file) and, for a successful `pull_request` run on this repository's
-  `release/*` branch whose actor and triggering actor are `RELEASE_OWNER`, runs `gh workflow run release-finish.yml
-  --ref main -f version=X.Y.Z -f dry_run=false -f pr=N` with GITHUB_TOKEN (a dispatch is one of the two events such
-  a token may start; the labelled PR goes along, since a branch may have PRs into other bases). Only `actions:
-  write`, no checkout, no action, no secret; the branch must match `release/X.Y.Z`. `release/rehearsal-X.Y.Z`
-  dispatches a dry run of X.Y.Z (a rehearsal; give the rehearsal branch a commit of its own, such as a CHANGELOG
-  whitespace change, see "Release pull requests"). Why two hops: a `pull_request` workflow runs the PR's merge-ref
-  copy of its file, so a branch could rewrite a one-hop relay's conditions and keep its write token
-  (#295); the write now sits where no branch can change it. release-finish decides everything again (label by the
-  owner after the last push, candidates, tag); the relay only rings. Why not `pull_request_target`: GitHub restricts
-  it on public repositories by default; the label run ended in startup_failure (run 47773751350, 1.21.3), and the
-  owner keeps that Actions policy. GitHub runs no `pull_request` workflow on a PR with merge conflicts: label such a
-  PR and nothing happens; resolve the conflict or dispatch by hand. A failed hop shows as a red run (hop 1 as a
-  check on the PR).
+  and the decision, no merge, tag or comment).
+- A label added after the gate went green starts nothing (the two-hop label relay is gone since 2026-12-23):
+  dispatch release-finish by hand then.
 - Security: `workflow_run` runs with this repository's rights, so nothing here checks out or runs pull
   request code. The scripts come from the default branch, also on a dispatch from another ref (whose workflow
   file is that ref's, hence the Environment restricted to main below),
@@ -1534,9 +1496,9 @@ Two workflows take a release from green candidates to a verified release without
    opens (or comments on) the issue "cask check failed for X.Y.Z" in okohlbacher/homebrew-fastag, mentioning the
    owner; post-release does not see it.
 2. **Website**: gh-pages index.html cites "Version X.Y.Z, YEAR." and `swh:1:rel:<annotated tag object sha>` (as
-   by hand since 1.19.0). A page that cites a newer version is left alone (never backwards). If not, branch `pages/X.Y.Z`, a PR into gh-pages, merged with `--match-head-commit`,
-   all with `RELEASE_TOKEN` (this repository does not let GITHUB_TOKEN open PRs; without the token the branch is
-   pushed and the commands are reported). Then the live page must show both within 10 min.
+   by hand since 1.19.0). A page that cites a newer version is left alone (never backwards). If not, the edit is committed
+   straight to gh-pages with GITHUB_TOKEN (the branch is not protected: no branch, no pull request). Then the live
+   page must show both within 10 min.
 3. **Software Heritage**: a save request only if no request (any status) is younger than 7 days and the
    history is readable (SWH answered every save with HTTP 400, empty body, from 2026-12-04 on, after ~8 saves
    in 5 days). Never fails the job; says whether the swh:1:rel id resolves yet. ci.yml's per-tag save step is
@@ -1591,7 +1553,7 @@ passed in 110 s. Two parts:
   already, so both must be re-run together, by hand.
 
 **Every stage has a GitHub-side alarm** (no local watch is the mechanism): candidates and GUI gate:
-release-notify (job comment); the label: release-label and release-label-relay (red runs) and release-finish (a comment
+release-notify (job comment); the label: release-finish (a comment
 when it stops); finish: release-finish; tag runs: release-notify (job tag-run); publication: post-release's report.
 
 **Owner's one-time setup.**
@@ -1624,14 +1586,12 @@ ratio of retry to freshness time), a failed gate with a run going, held at the b
 tried again, the decisions bounded, the head or base moved, the PR closed, the label withdrawn or re-added by someone
 else meanwhile, merged by hand meanwhile with and without the label; gh's merge meets the merge state of its moment)
 and `post_release_test.sh`
-(tap match, wait, mismatch, newer; page edit, PR, idempotence, live check, no
-token; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
-that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads; the
-relay's step as written in release-label-relay.yml: which dispatch each branch name starts), `release_commit_test.sh`
-(version-bump commit or not; every skip path asks it, every merge gate re-checks it with the base's copy) and `studio_runner_test.sh` (no `pull_request_target` anywhere; both label hops' and
+(tap match, wait, mismatch, newer; page edit, push, idempotence, live check; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
+that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads), `release_commit_test.sh`
+(version-bump commit or not; every skip path asks it, every merge gate re-checks it with the base's copy) and `studio_runner_test.sh` (no `pull_request_target` anywhere;
 the tag-run job's exact triggers, conditions, steps and permissions; the secrets each release workflow may name:
-none in either label hop or in release-notify.yml, `RELEASE_TOKEN` only in release-finish's job apply, and in
-post-release's one job, in Environment `release`, `RELEASE_TOKEN` once and besides it only the optional, low-privilege
+none in release-notify.yml, `RELEASE_TOKEN` only in release-finish's job apply, and in
+post-release's one job, in Environment `release`, only the optional, low-privilege
 `SWH_TOKEN`, in the env of the Software Heritage step alone).
 
 # CI: One conda solve per run

@@ -46,7 +46,7 @@ held-out run; say in the pull request that the output is unchanged and how you c
 4. Add an entry to `CHANGELOG.md` under the next version, and update README (or the doc under
    `doc/`) when an option, an output or a default changes.
 5. CI (Linux and macOS, ctest included) must pass. The maintainer reviews and merges; releases
-   are cut by the maintainer.
+   are cut by the maintainer ([doc/RELEASING.md](doc/RELEASING.md)).
 
 ## Style
 

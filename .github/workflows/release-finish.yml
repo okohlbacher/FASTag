@@ -13,11 +13,8 @@ name: release-finish
 #   release/* (the candidate's gate; .github/scripts/release-finish.sh waits
 #   up to 45 min for ci.yml's and windows.yml's candidates still running);
 # - workflow_dispatch: version, dry_run (every check, no change; tag: a tag
-#   name to evaluate instead of vX.Y.Z, dry runs only). The label
-#   release-approved added by RELEASE_OWNER (the gate may already be green)
-#   arrives this way too: release-label.yml and release-label-relay.yml dispatch this workflow on main
-#   (pull_request_target is restricted on public repositories by default and
-#   ended in startup_failure, run 47773751350).
+#   name to evaluate instead of vX.Y.Z, dry runs only). A label added after
+#   the gate went green starts nothing: dispatch this workflow by hand then.
 #
 # The label itself starts a gui-matrix pull_request run on the head (on:
 # labeled), and until it ends the required check "merge gate (gui)" is
@@ -66,7 +63,7 @@ on:
         description: 'Dry run only: evaluate this tag name instead of vX.Y.Z (a rehearsal on a finished release)'
         default: ''
       pr:
-        description: 'The release PR (release-label-relay.yml passes the labelled one; empty: the newest PR of release/X.Y.Z)'
+        description: 'The release PR (empty: the newest PR of release/X.Y.Z)'
         default: ''
 
 permissions: {}
@@ -81,7 +78,7 @@ jobs:
         && github.event.workflow_run.head_repository.full_name == github.repository)
       || github.event_name == 'workflow_dispatch'
     # One decision per release and trigger at a time, never cancelled: a gate
-    # completion is never replaced by a dispatch (the label's relay) (a newer pending run
+    # completion is never replaced by a dispatch (a newer pending run
     # of the same group replaces an older pending one). apply re-checks
     # everything under its own lock, so parallel decisions cannot double-merge.
     concurrency:

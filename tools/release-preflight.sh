@@ -9,7 +9,9 @@
 #   ... --allow-red-main "REASON" ...                     # check (7) warns instead of failing; REASON is printed
 #   ... --allow-patch-with-changes "REASON" ...           # check (8) prints REASON instead of its warning
 #
-# Before: (1) REF is pushed (origin/release/VERSION or the branch REF names
+# Before: (0) the milestone VERSION has a goal (its description), at least one
+# finished item and no open one (tools/release-goal.sh, doc/RELEASING.md);
+# (1) REF is pushed (origin/release/VERSION or the branch REF names
 # points at it) and contains origin/main, so the release PR's merge commit has
 # REF's tree and the tag can promote the candidates instead of rebuilding
 # them; (2) the version in every release file (CMakeLists.txt, gui/package.json,
@@ -118,6 +120,10 @@ if [ "$MODE" = candidates ]; then
   [ "$fails" = 0 ] && echo "RESULT: both candidates and the GUI gate exist: the tag of this tree promotes them and may publish" || echo "RESULT: $fails failure(s)"
   [ "$fails" = 0 ]; exit
 fi
+
+# (0) the release is defined: a milestone with a goal, its content finished (doc/RELEASING.md)
+if out=$(bash "$(dirname "$0")/release-goal.sh" "$V" 2>&1); then ok "$(echo "$out" | tail -1 | sed 's/^ok *//')"
+else bad "release goal: $(echo "$out" | grep '^FAIL' | sed 's/^FAIL *//' | tr '\n' ' ')"; fi
 
 # (1) pushed, and contains main
 git fetch -q --prune origin 2>/dev/null || bad "git fetch origin failed: origin/main and the branches would be stale"

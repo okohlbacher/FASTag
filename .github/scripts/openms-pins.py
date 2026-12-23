@@ -265,8 +265,9 @@ def main():
     print("OPENMS_REF %s; %d OpenMS cache key(s):" % (refs["ci.yml"], len(keys)))
     for l in lines:
         print("  " + l)
-    how = ("after the first main push on it, pin each install main's cache holds: the tree= of the job whose "
-           "step \"Save OpenMS\" says \"Cache saved\" (doc/CI.md, \"CI: the OpenMS pin\")")
+    how = ("build the installs first and pin them in this same pull request: gh workflow run ci.yml --ref main "
+           "-f openms_only=true -f openms_ref=<commit>, the same for windows.yml, then copy the four digest lines "
+           "(doc/CI.md, \"One cold build per new pin\")")
     for label, key in missing_new:
         print("::warning title=OpenMS install not pinned yet (%s)::this change moves the OpenMS cache key to %s; %s"
               % (label, key, how))
@@ -275,7 +276,7 @@ def main():
               "and a release candidate fails; %s" % ("warning" if a.warn else "error", label, key, PIN_FILE, how))
     for label, key in early:
         print("::error title=OpenMS install pinned too early (%s)::this change adds a pin for %s, a key that is new in "
-              "it: main has not built that install yet, so the digest cannot be main's. Pin it after the merge; %s"
+              "it: no verified archive of that install exists yet; %s"
               % (label, key, how))
     summ = os.environ.get("GITHUB_STEP_SUMMARY")
     if summ:
