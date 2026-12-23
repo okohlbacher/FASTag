@@ -181,7 +181,7 @@ namespace FASTag
       @param[in] read_ahead before the first take(), the reader may hold more than @p window spectra while the
                  spectra it holds come to less than this many bytes (estimated; 0: never more than @p window)
       @param[in] monitor QC monitor: decode MS1 peaks and keep those of an MS1 without a usable embedded TIC
-      @param[in] calibrate with @p monitor: keep the peaks of every MS1 (reference-ion measurements)
+      @param[in] calibrate with @p monitor: keep the peaks of every spectrum (reference-ion measurements, QC-only ion current)
     */
     MzPeakStream(const std::string& path, int threads, std::size_t window, std::size_t read_ahead = 0,
                  bool monitor = false, bool calibrate = false);

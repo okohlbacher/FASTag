@@ -183,6 +183,16 @@ if [ "$rc" = 0 ]; then
   run "$TMP/spo" -in "$SYNP" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/spo.tsv"
   [ "$(monv "$TMP/spo.tsv" ms1_tic_recomputed)" = "$(monv "$TMP/spqc1.tsv" ms1_timed)" ] \
     || fail "mzPeak QC-only: MS1 TIC missing"
+  # An MS3 (SPS-MS3): QC-only sums its peaks from the archive as from the mzML.
+  RUN_QC_TEST_MS3=1 "$HELPER" --write-mzml "$TMP/ms3.mzML" && RUN_QC_TEST_MS3=1 "$HELPER" --write-mzpeak "$TMP/ms3.mzpeak" \
+    || fail "cannot write the synthetic MS3 run"
+  for f in mzML mzpeak; do
+    run "$TMP/ms3$f" -in "$TMP/ms3.$f" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/ms3$f.tsv"
+    awk -F'\t' '$2 == "tic_area" || $2 == "base_peak_intensity_max"' "$TMP/ms3$f.tsv" > "$TMP/ms3$f.ic"
+  done
+  [ "$(wc -l < "$TMP/ms3mzML.ic")" -eq 2 ] && ! grep -q 'n/a' "$TMP/ms3mzML.ic" || fail "MS3 run: no ion current rows"
+  cmp -s "$TMP/ms3mzML.ic" "$TMP/ms3mzpeak.ic" \
+    || fail "QC-only: the MS3 ion current differs between mzML and mzPeak: $(diff "$TMP/ms3mzML.ic" "$TMP/ms3mzpeak.ic")"
 elif [ "$rc" = 77 ]; then
   echo "mzPeak monitor: skipped (this OpenMS writes no mzPeak)" >&2
 else

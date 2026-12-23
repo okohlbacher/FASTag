@@ -509,10 +509,10 @@ namespace FASTag
       throw Exception::ParseError(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION, path_,
                                   "mzPeak run announced " + std::to_string(expected_) + " spectra but held more");
     read_.store(next_, std::memory_order_relaxed);
-    // MS1 peaks are read only for the QC monitor (peakReader()), and held only where it needs them.
-    const bool need_ms1 = monitor_ && s.getMSLevel() == 1 &&
-                          (calibrate_ || !std::isfinite(RunQC::embeddedTic(s)));
-    if (s.getMSLevel() != 2 && !need_ms1)
+    // Other peaks than the MS2's are read only for the QC monitor (peakReader()), and held only where it needs them:
+    // of an MS1 without a usable TIC, or with calibrate_ of every level (QC-only sums the MS3's ion current too).
+    const bool need_peaks = monitor_ && (calibrate_ || (s.getMSLevel() == 1 && !std::isfinite(RunQC::embeddedTic(s))));
+    if (s.getMSLevel() != 2 && !need_peaks)
     {
       s.clear(false);
       s.shrink_to_fit();

@@ -86,7 +86,7 @@ namespace FASTag::RunQC
   {
     observe(i, s);
     auto& scan = scans_.at(i);
-    if (std::isfinite(scan.tic) || s.empty()) return;
+    if (std::isfinite(scan.tic)) return;  // (an empty scan without a stated TIC sums to 0, as from mzML)
     double sum = 0;
     for (const auto& peak : s)
     {

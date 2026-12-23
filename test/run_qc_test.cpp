@@ -44,6 +44,7 @@
 #include <bit>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <map>
@@ -218,6 +219,13 @@ namespace
     {
       ms2(pep, 2, true, false, rt);
       rt += 100.0;
+    }
+    if (std::getenv("RUN_QC_TEST_MS3"))  // one MS3 (SPS-MS3 runs), its base peak the run's
+    {
+      ms2(IT_PEPTIDES[0], 2, true, false, rt);
+      MSSpectrum& s = exp[exp.size() - 1];
+      s.setMSLevel(3);
+      s.emplace_back(1990.0, 9e8);
     }
     exp.sortSpectra(false);
     if (mzpeak) MzPeakFile().store(path, exp);

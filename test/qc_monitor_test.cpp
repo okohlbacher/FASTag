@@ -194,7 +194,7 @@ int main()
         if (i%4) s.setMetaValue("total ion current", "12invalid");
         OpenMS::Peak1D peak;
         peak.setIntensity(low ? 1 : 100);
-        s.push_back(peak);
+        if (!low || i%4) s.push_back(peak);  // an empty scan counts as TIC 0, not as missing
         mixed.observeMzPeakMs1(i,s);
       }
     }
