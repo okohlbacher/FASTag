@@ -215,7 +215,7 @@ runb h_plain "$TMP/syn_split.mzML" 2
 runb h_ign "$TMP/syn_split.mzML" 2 -ion_series_hybrid both
 grep -q -- '-ion_series_hybrid is only read for -ion_series auto; it is ignored here' "$TMP/h_ign.err" || fail "no ignored-option WARN"
 cmp -s "$TMP/h_plain.tsv" "$TMP/h_ign.tsv" || fail "-ion_series_hybrid both under by changes the tags"
-"$BIN" -in "$SRC" -out "$TMP/s.tsv" -stream -ion_series_hybrid both > "$TMP/s.out" 2>&1 && fail "-stream accepted -ion_series_hybrid"
+"$BIN" -in "$SRC" -out "$TMP/s.tsv" -stream -ion_series_hybrid both < /dev/null > "$TMP/s.out" 2>&1 && fail "-stream accepted -ion_series_hybrid"
 grep -q -- '-stream cannot be combined with -ion_series_hybrid' "$TMP/s.out" || fail "-stream refusal message"
 
 # ---- threads and the OnDisc reader ----
