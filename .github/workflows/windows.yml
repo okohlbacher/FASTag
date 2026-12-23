@@ -102,6 +102,14 @@ on:
         description: 'With ctest_repeat: until-fail count'
         type: string
         default: '200'
+      openms_only:
+        description: 'Main only: build and stage OpenMS for a new dependency pin, skipping FASTag and release jobs'
+        type: boolean
+        default: false
+      openms_ref:
+        description: 'With openms_only: full 40-hex OpenMS commit to build with the trusted recipe from main'
+        type: string
+        default: ''
 
 # Read-only unless a job says otherwise (version and the uploaders read or
 # write the release draft).
@@ -124,6 +132,7 @@ env:
   # release contains -- and part of the cache key. Keep both values in
   # lockstep with ci.yml.
   OPENMS_REF: 191469db779830d6ec31cf2193b81c5e85c60687
+  OPENMS_ONLY: ${{ inputs.openms_only || false }}
   OPENMS_PR: ""
   # The .NET pins of ci.yml (vendor readers, 1.15.2): the SDK builds the Thermo
   # bridge's managed half (part of the OpenMS cache key), the runtime ships in
@@ -282,6 +291,17 @@ jobs:
           for f in docs-only.sh; do
             git show "$BASE:.github/scripts/$f" > "$RUNNER_TEMP/base-scripts/$f" 2>/dev/null || { rm -f "$RUNNER_TEMP/base-scripts/$f"; echo "no $f at ${BASE:0:12}: every check runs"; }
           done
+      - name: Validate dependency-only inputs
+        if: inputs.openms_only || inputs.openms_ref != ''
+        env:
+          REF: ${{ inputs.openms_ref }}
+          OTHER_MODES: ${{ (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to || inputs.release_tag || inputs.force_rebuild || inputs.ctest_repeat) && 'true' || '' }}
+        run: |
+          set -euo pipefail
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::openms_only runs on main only"; exit 1; }
+          [ "$OPENMS_ONLY" = true ] || { echo "::error::openms_ref requires openms_only=true"; exit 1; }
+          [ -z "$OTHER_MODES" ] || { echo "::error::openms_only is incompatible with GUI and release modes"; exit 1; }
+          [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::openms_ref must be a full 40-hex commit"; exit 1; }
       - name: Documentation-only change?
         id: changes
         env:
@@ -333,6 +353,7 @@ jobs:
             echo "code=$code" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          [ "$OPENMS_ONLY" = true ] && code=false
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" = true ] || echo "### Documentation only: build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
       - id: v
@@ -649,6 +670,7 @@ jobs:
       # of that name): its digest plus MSVC's version line, per role.
       - &w10i
         name: Record the OpenMS identity
+        if: ${{ !env.OPENMS_DEPENDENCY_PRODUCER || inputs.openms_only }}
         id: openms-id
         shell: bash -el {0}
         env:
@@ -656,6 +678,7 @@ jobs:
         run: bash fastag/.github/scripts/openms-identity.sh record windows-x64 "${FASTAG_BUILD_TARGET:+build}" "$(cl 2>&1 | head -1 | tr -d '\r')"
       - &w10u
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !env.OPENMS_DEPENDENCY_PRODUCER || inputs.openms_only }}
         with:
           name: openms-identity-windows-x64-${{ env.FASTAG_BUILD_TARGET && 'build' || 'test' }}
           path: openms-identity/
@@ -699,17 +722,20 @@ jobs:
           lookup-only: true
           fail-on-cache-miss: true
 
-      # Main pushes only: the pinned install becomes the deps release's asset
-      # when that lacks it (openms-prebuilt.sh stage; job deps-openms uploads).
-      - name: Stage the OpenMS install for the deps release (main pushes)
+      # Main pushes stage only pinned installs. The main-only dependency dispatch
+      # may stage the first unpinned install for review; CI still needs its pin.
+      - &w07s
+        name: Stage the OpenMS install for the deps release (main pushes)
         id: openms-stage
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main' && !env.OPENMS_DEPENDENCY_PRODUCER) || (github.ref == 'refs/heads/main' && inputs.openms_only && env.OPENMS_DEPENDENCY_PRODUCER)
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.openms-key.outputs.key }}
+          PREBUILT_ALLOW_UNPINNED: ${{ inputs.openms_only && '1' || '0' }}
         run: bash fastag/.github/scripts/openms-prebuilt.sh stage
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - &w07t
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.openms-stage.outputs.stage == 'true'
         with:
           name: openms-prebuilt-windows-x64
@@ -1680,12 +1706,54 @@ jobs:
           path: rc-part-windows.json
           if-no-files-found: error
 
-  # ------------------------------------------------------------ tests
-  # ctest in a job of its own, beside windows-x64 (which goes on to bundle
-  # and build the app meanwhile). It compiles FASTag and its tests from
-  # the same tree and toolchain, and keeps the name windows-x64 that
-  # tested-tree.sh looks for in an earlier run on a v* tag. release-assets
-  # and release-complete need it.
+  # A main-only dependency build or a PR's OpenMS producer for the test job:
+  # the exact OpenMS steps through staging, with no FASTag build, test, bundle
+  # or release work after them. First-pin publication stays on main.
+  openms-build:
+    name: windows-x64 OpenMS
+    if: github.ref == 'refs/heads/main' && inputs.openms_only
+    runs-on: windows-2022
+    needs: [version]
+    env:
+      OPENMS_REF: ${{ inputs.openms_ref || '191469db779830d6ec31cf2193b81c5e85c60687' }}
+      OPENMS_DEPENDENCY_PRODUCER: true
+      FASTAG_BUILD_TARGET: FASTag
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 240
+    steps:
+      - *w01
+      - *w03
+      - *w04
+      - *w05k
+      - *w05
+      - *w05c
+      - *w05b
+      - name: Install the dependencies
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
+        with:
+          micromamba-version: ${{ env.MICROMAMBA_VERSION }}
+          environment-file: fastag/.github/env/openms.yml
+          init-shell: bash
+          cache-environment: true
+      - name: Require a full OpenMS commit
+        shell: bash
+        run: |
+          [[ "$OPENMS_REF" =~ ^[0-9a-f]{40}$ ]]
+      - *w07
+      - *w08
+      - *w09
+      - *w09r
+      - *w10
+      - *w10i
+      - *w10u
+      - *w11
+      - *w11v
+      - *w11r
+      - *w07s
+      - *w07t
+
   windows-x64-test:
     name: windows-x64
     if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
@@ -2244,12 +2312,14 @@ jobs:
   # The OpenMS installs the build jobs staged, as immutable assets of the
   # deps release deps-openms-<OPENMS_REF, 8> (created here as a PRERELEASE,
   # never Latest, at this commit; existing assets are never replaced). Only
-  # main pushes (of code): no tag, pull request or dispatch ever writes it.
+  # main pushes (of code) and the main-only dependency dispatch, never a tag or pull request.
   deps-openms:
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.code != 'false' }}
-    needs: [version, windows-x64]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && ((github.event_name == 'push' && needs.version.outputs.code != 'false') || inputs.openms_only) }}
+    needs: [version, windows-x64, openms-build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      OPENMS_REF: ${{ inputs.openms_ref || '191469db779830d6ec31cf2193b81c5e85c60687' }}
     permissions:
       contents: write
       actions: read
@@ -2265,9 +2335,10 @@ jobs:
           pattern: openms-prebuilt-*
           path: prebuilt
           merge-multiple: true
-      - name: Upload the pinned installs the deps release lacks
+      - name: Upload the installs the deps release lacks
         env:
           GH_TOKEN: ${{ github.token }}
+          PREBUILT_ALLOW_UNPINNED: ${{ inputs.openms_only && '1' || '0' }}
         run: bash fastag/.github/scripts/openms-prebuilt.sh upload prebuilt
 
   # ------------------------------------------------- Rust dependency cache
