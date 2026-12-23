@@ -27,19 +27,13 @@
 #   - gui-replay waits for its ci.yml build on Linux, not on the studio;
 #   - no workflow runs on pull_request_target (none at all: restricted on
 #     public repositories, and the owner keeps that policy), workflow_run or
-#     issue_comment (base-repository context for outside input), except
-#     release-finish.yml (gui-matrix's workflow_run) and post-release.yml
-#     (build's workflow_run): GitHub-hosted, scripts only from the default
-#     branch, no event value inside run, the PAT only in release-finish's job
-#     apply and in post-release's one job (Environment release), whose only
-#     other secret is the optional SWH_TOKEN, in its Software Heritage step
-#     alone (doc/CI.md "Release finish and post-release"); and
-#     release-notify.yml (workflow_run: job comment for dispatches on
-#     release/*, no checkout, PR comments only; job tag-run for red v* push
-#     runs of ci.yml and windows.yml, the default branch's scripts, comments,
-#     issues and the one rerun; doc/CI.md "Release pull requests");
-#   - every release-candidate part records its runner (rc-manifest.py
-#     --runner, self-hosted with the runner's name).
+#     issue_comment (base-repository context for outside input);
+#     post-release.yml is dispatched only (by the release run), GitHub-hosted,
+#     scripts only from the default branch, no event value inside run, in
+#     Environment release, its only secret the optional SWH_TOKEN, in its
+#     Software Heritage step alone;
+#   - every release part records its runner (rc-manifest.py --runner,
+#     self-hosted with the runner's name).
 # Needs python3 with PyYAML (installed with pip --user when missing).
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -70,11 +64,6 @@ def load(name):
 
 STUDIO = {"ci.yml", "test-matrix.yml", "gui-matrix.yml"}
 OWN = "(vars.RELEASE_OWNER || github.repository_owner)"
-TAG_RUN_IF = ("github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v')"
-              " && github.event.workflow_run.head_repository.full_name == github.repository"
-              " && (github.event.workflow_run.path == '.github/workflows/ci.yml' || github.event.workflow_run.path == '.github/workflows/windows.yml')"
-              " && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out'"
-              " || github.event.workflow_run.conclusion == 'startup_failure' || github.event.workflow_run.conclusion == 'cancelled')")
 DECIDED = ("needs.version.outputs.macos_runner == 'studio'", "needs.plan.outputs.macos_runner == 'studio'",
            "github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && (vars.MACOS_RUNNER == '' || vars.MACOS_RUNNER == 'studio'))) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner")
 hook = open(os.path.join(root, "tools", "studio-runner", "job-started.sh")).read()
@@ -114,94 +103,33 @@ for name in sorted(os.listdir(wfdir)):
     events = set(on) if isinstance(on, dict) else set([on] if isinstance(on, str) else on)
     check("pull_request_target" not in events, "%s: no pull_request_target (restricted on public repositories)" % name)
     default_ref = "${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && github.sha || github.event.repository.default_branch }}"
-    if name == "release-notify.yml":
-        check(events == {"workflow_run"} and on["workflow_run"] == {"workflows": ["build", "windows", "gui-matrix"], "types": ["completed"]},
-              "%s: workflow_run completed of build, windows, gui-matrix only" % name)
-        check(set(wf["jobs"]) == {"comment", "tag-run"}, "%s: jobs comment and tag-run" % name)
-        for jn, j in wf["jobs"].items():
-            cond = str(j.get("if", "")); jt = json.dumps(j)
-            check("github.event.workflow_run.head_repository.full_name == github.repository" in cond, "%s: job %s takes only this repository's runs" % (name, jn))
-            check(all("${{" not in (st.get("run") or "") for st in j.get("steps") or []), "%s: job %s passes event values through env, never ${{ }} in run" % (name, jn))
-            check(str(j.get("runs-on", "")).startswith("ubuntu"), "%s: job %s is GitHub-hosted" % (name, jn))
-            check("secrets." not in jt, "%s: job %s names no secret" % (name, jn))
-            if jn == "comment":
-                # Only a dispatch's run on a release/* branch (collaborators
-                # only); no checkout; it may only read runs and comment.
-                check("github.event.workflow_run.event == 'workflow_dispatch'" in cond and "startsWith(github.event.workflow_run.head_branch, 'release/')" in cond,
-                      "%s: job %s runs only for a dispatch on release/*" % (name, jn))
-                check("actions/checkout" not in jt, "%s: job %s checks out nothing" % (name, jn))
-                check(j.get("permissions") == {"actions": "read", "pull-requests": "write"}, "%s: job %s may only read runs and comment" % (name, jn))
-            else:
-                # A red push run of a v* tag of ci.yml or windows.yml: report
-                # it, and re-run a download failure once.
-                for x in ("github.event.workflow_run.event == 'push'", "startsWith(github.event.workflow_run.head_branch, 'v')",
-                          "github.event.workflow_run.path == '.github/workflows/ci.yml' || github.event.workflow_run.path == '.github/workflows/windows.yml'"):
-                    check(x in cond, "%s: job %s requires %s" % (name, jn, x))
-                check(" ".join(cond.split()) == TAG_RUN_IF, "%s: job %s has the exact tag-run condition" % (name, jn))
-                steps = j.get("steps") or []
-                check(len(steps) == 2 and str(steps[0].get("uses", "")).startswith("actions/checkout@")
-                      and (steps[1].get("run") or "").strip() == "bash .github/scripts/tag-run-alarm.sh",
-                      "%s: job %s is the checkout and tag-run-alarm.sh, nothing else" % (name, jn))
-                check(j.get("permissions") == {"contents": "read", "actions": "write", "pull-requests": "write", "issues": "write"},
-                      "%s: job %s: contents read; actions, pull-requests, issues write" % (name, jn))
-                for st in j.get("steps") or []:
-                    u = st.get("uses", "")
-                    if u:
-                        w = st.get("with") or {}
-                        check(re.fullmatch(r"actions/checkout@[0-9a-f]{40}", u) is not None and w.get("ref") == default_ref
-                              and w.get("persist-credentials") is False and w.get("sparse-checkout") == ".github/scripts",
-                              "%s: job %s checks out only the default branch's scripts, no credentials" % (name, jn))
-        check(wf.get("permissions") == {}, "%s: no default permissions" % name)
-        continue
-    if name in ("release-finish.yml", "post-release.yml"):
-        # The release finisher and its follow-up (doc/CI.md "Release finish
-        # and post-release"): base-repository context on purpose, so they
-        # never check out or run pull request code.
-        want = {"release-finish.yml": ({"workflow_run", "workflow_dispatch"}, ["gui-matrix"]),
-                "post-release.yml": ({"workflow_run", "release", "workflow_dispatch"}, ["build"])}[name]
-        check(events == want[0], "%s: triggers %s" % (name, sorted(want[0])))
-        check(on["workflow_run"].get("workflows") == want[1] and on["workflow_run"].get("types") == ["completed"],
-              "%s: workflow_run only of %s" % (name, want[1]))
+    if name == "post-release.yml":
+        # What follows a release: started only by a dispatch (the release run's job release-done, or by hand),
+        # so it never checks out or runs pull request code.
+        check(events == {"workflow_dispatch"}, "%s: workflow_dispatch only" % name)
         check(wf.get("permissions") == {}, "%s: no default permissions" % name)
         for jn, j in wf["jobs"].items():
             jt = json.dumps(j)
             check(str(j.get("runs-on", "")).startswith("ubuntu"), "%s: job %s is GitHub-hosted" % (name, jn))
-            cond = str(j.get("if", ""))
-            if "if" in j and "needs" not in j:
-                check("github.event.workflow_run.head_repository.full_name == github.repository" in cond,
-                      "%s: job %s takes only this repository's runs" % (name, jn))
-                if name == "release-finish.yml":
-                    for x in ("github.event.workflow_run.event == 'workflow_dispatch'", "startsWith(github.event.workflow_run.head_branch, 'release/')"):
-                        check(x in cond, "%s: job %s requires %s" % (name, jn, x))
-                else:
-                    check("github.event.workflow_run.event == 'push'" in cond, "%s: job %s takes only push (tag) runs" % (name, jn))
             for st in j.get("steps") or []:
                 u = st.get("uses", "")
                 if u:
-                    check(u.startswith("actions/checkout@") and re.fullmatch(r"actions/checkout@[0-9a-f]{40}", u) is not None,
-                          "%s: job %s uses only a pinned actions/checkout" % (name, jn))
+                    check(re.fullmatch(r"actions/checkout@[0-9a-f]{40}", u) is not None, "%s: job %s uses only a pinned actions/checkout" % (name, jn))
                     w = st.get("with") or {}
-                    check(w.get("ref") == default_ref and w.get("persist-credentials") is False and w.get("sparse-checkout") == ".github/scripts",
+                    check(w.get("ref") == default_ref and w.get("persist-credentials") is False
+                          and w.get("sparse-checkout", "").split() == [".github/scripts", "tools/release-goal.sh"],
                           "%s: job %s checks out only the default branch's scripts, no credentials" % (name, jn))
-                check("${{" not in (st.get("run") or ""), "%s: job %s passes event values through env, never ${{ }} in run" % (name, jn))
-            if name == "release-finish.yml":
-                if jn == "apply":
-                    check(j.get("environment") == "release" and j.get("needs") == "decide"
-                          and "needs.decide.outputs.result == 'apply'" in cond, "%s: apply runs only after decide said apply, in Environment release" % name)
-                else:
-                    check("secrets." not in jt, "%s: job %s names no secret (only apply sees RELEASE_TOKEN)" % (name, jn))
-            else:
-                # No PAT (the citation is a GITHUB_TOKEN commit on gh-pages);
-                # only the optional SWH bearer token (low privilege: Software
-                # Heritage's rate limit), in the env of the step that asks it.
-                named = re.findall(r"secrets\.(\w*)", jt)
-                check(j.get("environment") == "release" and set(named) <= {"SWH_TOKEN"} and named.count("SWH_TOKEN") <= 1,
-                      "%s: job %s names no secret but, at most, SWH_TOKEN, in Environment release" % (name, jn))
-                sw = [st for st in j.get("steps") or [] if "secrets.SWH_TOKEN" in json.dumps(st)]
-                check(len(sw) == named.count("SWH_TOKEN") and all(st.get("env") == {"SWH_TOKEN": "${{ secrets.SWH_TOKEN }}"}
-                      and (st.get("run") or "").strip() == 'bash .github/scripts/post-release.sh swh "$TAG"' for st in sw),
-                      "%s: job %s gives SWH_TOKEN only to its Software Heritage step (post-release.sh swh)" % (name, jn))
-        continue
+                check("${{" not in (st.get("run") or ""), "%s: job %s passes input values through env, never ${{ }} in run" % (name, jn))
+            # No PAT (the citation is a GITHUB_TOKEN commit on gh-pages);
+            # only the optional SWH bearer token (low privilege: Software
+            # Heritage's rate limit), in the env of the step that asks it.
+            named = re.findall(r"secrets\.(\w*)", jt)
+            check(j.get("environment") == "release" and set(named) <= {"SWH_TOKEN"} and named.count("SWH_TOKEN") <= 1,
+                  "%s: job %s names no secret but, at most, SWH_TOKEN, in Environment release" % (name, jn))
+            sw = [st for st in j.get("steps") or [] if "secrets.SWH_TOKEN" in json.dumps(st)]
+            check(len(sw) == named.count("SWH_TOKEN") and all(st.get("env") == {"SWH_TOKEN": "${{ secrets.SWH_TOKEN }}"}
+                  and (st.get("run") or "").strip() == 'bash .github/scripts/post-release.sh swh "$TAG"' for st in sw),
+                  "%s: job %s gives SWH_TOKEN only to its Software Heritage step (post-release.sh swh)" % (name, jn))
     check(not events & {"pull_request_target", "workflow_run", "issue_comment"},
           "%s: no pull_request_target / workflow_run / issue_comment trigger" % name)
     inputs = ((on.get("workflow_dispatch") or {}).get("inputs") or {}) if isinstance(on, dict) else {}
@@ -213,7 +141,12 @@ for name in sorted(os.listdir(wfdir)):
         check(mr is None, "%s: no macos_runner input" % name)
     for jid, job in (wf.get("jobs") or {}).items():
         if name in STUDIO:
-            check("uses" not in job, "%s/%s: not a reusable-workflow job (the hook's workflow check sees only the caller)" % (name, jid))
+            # The hook's workflow check sees only the caller. The one exception: ci.yml's release run calls
+            # this repository's own windows.yml (GitHub-hosted jobs only) and gui-matrix.yml (a Studio workflow
+            # itself), from this commit; nothing else may be called from a Studio workflow.
+            check("uses" not in job or (name == "ci.yml" and (jid, job["uses"]) in (
+                      ("windows", "./.github/workflows/windows.yml"), ("gui-matrix", "./.github/workflows/gui-matrix.yml"))),
+                  "%s/%s: not a reusable-workflow job, but for ci.yml's release run calling this repository's windows.yml and gui-matrix.yml" % (name, jid))
         ro = json.dumps(job.get("runs-on", ""))
         matrix = json.dumps((job.get("strategy") or {}).get("matrix", ""))
         reaches = "studio" in ro or "macos_legs" in matrix
@@ -252,7 +185,7 @@ check(json.dumps(jobs["test-macos"]["strategy"]["matrix"]) == json.dumps({"inclu
 tm = json.dumps(jobs["test-macos"]).lower()
 for x in ("secrets.", "codesign", "notar", "keychain", "security ", "playwright", "webkit", "tauri", "certificate"):
     check(x not in tm, "ci.yml: test-macos (the test runner's only job) has no '%s'" % x)
-# The tag's smoke of the promoted images: the test runner by the same
+# The release run's smoke of its macOS images: the test runner by the same
 # decision and legs as test-macos, else macos-15; read access only, the token
 # only in its download step, codesign only verifies, nothing of signing or
 # keychains, a clean room (HOME, TMPDIR) removed by an always() step.
@@ -264,7 +197,7 @@ pj = json.dumps(ps).lower()
 for x in ("secrets.", "keychain", "security ", "notarytool", "certificate", "playwright", "tauri build", "npm ", "--sign", "codesign -s", "sudo"):
     check(x not in pj, "ci.yml: promoted-smoke-macos has no '%s'" % x)
 psteps = ps["steps"]
-check([st.get("name") for st in psteps if "GH_TOKEN" in json.dumps(st)] == ["Fetch the promoted images"],
+check([st.get("name") for st in psteps if "GH_TOKEN" in json.dumps(st)] == ["Fetch this run's images"],
       "ci.yml: promoted-smoke-macos has the token only in its download step")
 runs = "\n".join(st.get("run") or "" for st in psteps)
 check(all(o == "--verify" for o in re.findall(r"\bcodesign\s+(-\S*)", runs))
@@ -275,7 +208,7 @@ names = [st.get("name") for st in psteps]
 check(not re.search(r"hdiutil\s+(attach|mount)\b", runs) and runs.count('bash "$DMG" attach ') == 2 and runs.count('bash "$DMG" detach ') == 2
       and "dmg.sh devices" in psteps[-1]["run"] and ps["timeout-minutes"] >= 45,
       "ci.yml: promoted-smoke-macos attaches and detaches its images through dmg.sh, the last step detaches by device")
-check("The clean room" in names and names.index("The clean room") < names.index("Fetch the promoted images"),
+check("The clean room" in names and names.index("The clean room") < names.index("Fetch this run's images"),
       "ci.yml: promoted-smoke-macos makes its clean room before anything is fetched")
 cr = psteps[names.index("The clean room")]["run"]
 check('echo "HOME=$C/home"' in cr and 'echo "TMPDIR=$C/tmp/"' in cr, "ci.yml: the clean room gives the later steps an empty HOME and TMPDIR")

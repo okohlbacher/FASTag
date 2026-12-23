@@ -56,7 +56,7 @@ for filename in ['.github/workflows/ci.yml', '.github/workflows/windows.yml']:
     assert 'SOURCE_DATE_EPOCH' in open('.github/scripts/build-openms-windows.sh').read(), filename
     assert '__DATE__' in open('.github/scripts/build-openms-windows.sh').read(), filename
     assert 'static const std::string result = std::string(__DATE__) + ", " + __TIME__;' in open('.github/scripts/build-openms-windows.sh').read(), filename
-    text = yaml.dump(next(step for step in workflow['jobs']['version']['steps'] if step.get('name') == 'Validate dependency-only inputs'))
+    text = ' '.join(yaml.dump(next(step for step in workflow['jobs']['version']['steps'] if step.get('name') == 'Validate dependency-only inputs')).split())
     assert '&& \'true\'' in text, filename
     assert '|| \'\'' in text, filename
 

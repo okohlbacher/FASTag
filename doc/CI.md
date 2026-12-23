@@ -3,13 +3,13 @@
 FASTag's macOS jobs run on the owner's Mac Studio by default: a self-hosted
 runner named `mac-studio` with the labels `self-hosted, macOS, ARM64,
 studio`. That covers every macOS job
-of ci.yml (build with signing, notarization and the release candidate's
+of ci.yml (build with signing, notarization and the release run's
 macOS parts; ctest; cargo-warm), gui-matrix.yml (gui-replay, gui-webkit)
 and test-matrix.yml (an owner's dispatch). Linux and Windows stay
 GitHub-hosted. Since 2026-12-07 a second runner on the same Mac,
 `mac-studio-test` (labels `self-hosted, macOS, ARM64, studio-test`), runs
-ci.yml's macOS ctest job (`test-macos`) and, since the same day, a tag's
-smoke of the promoted macOS images (`promoted-smoke-macos`, in a clean room
+ci.yml's macOS ctest job (`test-macos`) and, since the same day, the release
+run's check of its macOS disk images (`promoted-smoke-macos`, in a clean room
 of its own), and nothing else ("Two runners", below).
 
 ## Switching
@@ -36,7 +36,7 @@ of its own), and nothing else ("Two runners", below).
 ## What makes it safe enough, and what remains
 
 1. **Who reaches it.** The workflows send a job there only for the owner's
-   own push (main, a v* tag), own pull request from this repository (the
+   own push to main, own pull request from this repository (the
    pull request's author too, so an owner's label or reopen on someone
    else's pull request does not bring its code here) or dispatch (actor and
    triggering actor are the owner). The runner checks the same
@@ -117,12 +117,8 @@ of its own), and nothing else ("Two runners", below).
    Check after a run, over ssh (the account's HOME): `security list-keychains`
    still shows `login.keychain-db` and `System.keychain`, and
    `ls ~/gh-runners/FASTag.noindex/_work/_temp/*.keychain-db` finds nothing.
-3. **Release scripts.** A release candidate may now contain studio builds:
-   `rc-manifest.py` records `self-hosted:mac-studio` and refuses any other
-   self-hosted runner (so also a release file from `mac-studio-test`, which
-   builds none); `release-candidate.sh` and `tested-tree.sh` accept
-   self-hosted jobs only with the label `studio` on the runner `mac-studio`
-   or the label `studio-test` on the runner `mac-studio-test` (the test job).
+3. **Release scripts.** A release's macOS files are studio builds (unless
+   the run's macOS jobs were GitHub-hosted).
    The macOS deployment target is checked however new the Studio's macOS is
    (`tools/macos_minos_check.py`, in "Assert the macOS deployment target" for
    the CLI bundle and in the dmg step for the shipped app): every Mach-O, the
@@ -153,7 +149,7 @@ of its own), and nothing else ("Two runners", below).
    not cached from the studio (`runner.environment == 'github-hosted'`). A
    cache miss of a pinned install fetches the pinned prebuilt OpenMS
    (`.github/env/openms-prebuilt.sha256`), so build and test jobs on the
-   studio use the same pinned install and the release candidate's check
+   studio use the same pinned install and the release run's check
    "The shipped CLIs were built against the tested OpenMS" holds. Cargo's
    cache key carries `ImageOS`, unset on the studio, so the studio's cargo
    caches and GitHub-hosted ones never mix.
@@ -168,14 +164,14 @@ of its own), and nothing else ("Two runners", below).
    unchanged. /Library/Frameworks on the studio is left as it is.
 5. **Two runners.** `mac-studio` (label `studio`) runs every macOS job but
    one, one after another: the builds with signing and notarization, the
-   release candidate's macOS parts, cargo-warm, gui-matrix's WebKit GUI
+   release run's macOS parts, cargo-warm, gui-matrix's WebKit GUI
    replay and test-matrix's owner dispatches. Signing stays there because
    the signing keychain lives in that runner's job HOME and Apple's
    intermediate in the account's login keychain; the GUI replay because two
    WebKit/Playwright sessions at once overload the WindowServer. The second
    runner `mac-studio-test` (label `studio-test`, folder
    `~/gh-runners/FASTag-test.noindex`) runs only ci.yml's `test-macos`
-   (ctest) and `promoted-smoke-macos` (a tag's check of the promoted images),
+   (ctest) and `promoted-smoke-macos` (the release run's check of its macOS images),
    beside whatever `mac-studio` runs: the workflows send nothing
    else there (`macos_legs_test` of job `version`), and its job-started hook
    refuses any other job (the runner's registered name in `.runner` decides
@@ -199,9 +195,7 @@ of its own), and nothing else ("Two runners", below).
    repository). A contributor's or a fork's green artifact of the same branch
    name is skipped, and the dispatched ref reaches the shell only as data.
    With `CLI_SHA`, a pinned run (`CLI_RUN_ID`) must be a run of that commit
-   too, and a run of it without the platform's artifact counts as a promoted
-   release only when it is the push run of the tag `CLI_RUN_BRANCH` names
-   (otherwise an error, not a wait for a release; 2026-12-08).
+   too.
 6. **Residual risk: one user account.** Jobs run as the Studio's user
    `oliver`, the account that also runs Hermes (with its WhatsApp gateway),
    Ollama and the Orca server. Every process of that account can read
@@ -255,7 +249,7 @@ both by absolute path (`/usr/bin/nscurl`, `/usr/bin/xcrun`: the preflight's
 replay has an xcrun shim in PATH that answers notarytool without Apple).
 It runs as the step "Apple reachable through NSURLSession (studio)" right
 after "Detect macOS signing readiness" in ci.yml's macOS build on the studio,
-so a candidate fails there at once with the cause named; as
+so a release run fails there at once with the cause named; as
 `tools/studio-preflight.sh netprobe` (also the first thing `start` does;
 `--skip-netprobe`); and as check (6) of `tools/release-preflight.sh`. When it
 fails: wait and re-run (it recovered by itself on 2026-12-05), or switch the
@@ -286,9 +280,8 @@ than the workflows now are):
 - `main` (push a branch at main's head,
   `git push origin <sha>:refs/heads/studio/main`, and dispatch that branch);
 - users other than the owner;
-- ci.yml release inputs (`gui_dry_run`, `gui_full_payload`, `tap_dry_run`,
-  `promote_to`, `force_rebuild`, `pair`); dispatch those by hand with
-  `-f macos_runner=studio`.
+- ci.yml's dry-run inputs (`gui_dry_run`, `gui_full_payload`, `tap_dry_run`) and a release or its rehearsal
+  (`release`, `release_rehearsal`); dispatch those by hand with `-f macos_runner=studio`.
 
 A pull request's run tested the merge with main. The dispatch tests the
 branch as it is now, and the tool says so when the two differ.
@@ -373,8 +366,8 @@ finished with nothing to fall back for, and the loop ends there.
     its always() cleanup removes it; a hard-killed job never gets that far),
     and log the names they removed, never contents. The runner itself also
     empties `_temp` when the next job starts; the hooks do not rely on it.
-  - Both: disk images mounted under the runner's `_work/` (the promoted
-    macOS smoke mounts the promoted images in its `RUNNER_TEMP`; a job killed
+  - Both: disk images mounted under the runner's `_work/` (the clean-room
+    check mounts the release's macOS images in its `RUNNER_TEMP`; a job killed
     hard never reaches its always() step) are detached and logged by mount
     point; no other mount is touched.
   - Job-started: the gate above (on `mac-studio-test` only ci.yml's
@@ -475,10 +468,10 @@ Set up like the first, in its own folder, as its own LaunchAgent, same user
   # config.sh rewrites .env and .path: write both back, then
   GITHUB_ACTIONS_RUNNER_SERVICE_TEMPLATE=$PWD/actions.runner.plist.template ./svc.sh install && ./svc.sh start
   ```
-- **Down or missing:** test-macos and a tag's promoted-smoke-macos wait in
+- **Down or missing:** test-macos and the release run's promoted-smoke-macos wait in
   the queue. `gh variable set MACOS_RUNNER --body github` moves every macOS
-  job back to GitHub, as for the first runner; set it before tagging when
-  the Studio is down. A smoke already waiting keeps the Studio (job
+  job back to GitHub, as for the first runner; set it before dispatching a
+  release when the Studio is down. A job already waiting keeps the Studio (job
   `version` decided its runner) until the Studio is back.
 - **One user, two runners: nothing may reach into the other runner's
   folder.** Both runners are the macOS user `oliver`, so each can read the
@@ -540,10 +533,13 @@ Set up like the first, in its own folder, as its own LaunchAgent, same user
   compiled-in paths: on the Studio itself (also in `promoted-smoke-macos`) it
   can read `mac-studio`'s `share/OpenMS` while that exists.
 
-### The promoted macOS smoke on mac-studio-test (owner 2026-12-07)
+### The clean-room check of the macOS images on mac-studio-test (owner 2026-12-07)
 
-A tag's `promoted-smoke-macos` ("promoted macOS images") checks the notarized
-disk images that promote-assets attached to the draft. Until 2026-12-07 it
+The release run's `promoted-smoke-macos` ("macOS images (clean room)") checks
+the run's own signed, notarized disk images, the ones `macos-release` attaches
+to the draft: it fetches the artifacts `FASTag-gui-macos-arm64-dmg` and
+`FASTag-macos-arm64-cli-dmg` of the same run (`fetch-artifact.sh`), which
+build-macos made. Until 2026-12-07 it
 ran on GitHub-hosted `macos-15`, and on the 1.21.4 tag run (47885946617)
 GitHub assigned no runner to it in attempts 1 and 2 (each cancelled after
 15 minutes; attempt 3 got one at once; no GitHub incident). Now it runs on
@@ -636,11 +632,6 @@ may be the sibling runner's (review finding), and restoring one under a
 live WebKit process could corrupt its database. syspolicyd's record of the
 Gatekeeper verdict for the app's code is the system's, out of reach without
 root, and harmless.
-
-**A rerun is by hand.** release-notify's one automatic rerun of a
-download-only failure (job tag-run) re-runs as the bot, which the Studio's
-hook refuses; a failed job that ran on a self-hosted runner therefore gets
-the alarm with `gh run rerun <run> --failed` for the owner.
 
 Commands on the Studio (`cd ~/gh-runners/FASTag.noindex`, or
 `FASTag-test.noindex` for the test runner):
@@ -740,7 +731,7 @@ the steps redirected into the run's `tmp/`. Steps and their results
 Not covered, because they need Apple or the real secrets: notarization,
 stapling (`xcrun notarytool`/`stapler` print "skipped"), the Developer ID
 signature itself and Gatekeeper's assessment of it, the taxonomy embed of a
-full-payload candidate, and the upload of anything. The preflight never
+release or full-payload build, and the upload of anything. The preflight never
 touches the runner's folder (it reads it), its keychains, Hermes or the
 other runners, and refuses to start while either FASTag runner has a job (the
 runners API, else the hook logs); a job that starts meanwhile is noted in
@@ -752,35 +743,30 @@ gui-matrix.yml, the OpenMS pin or recipe (`OPENMS_REF`, `.github/env/`,
 `.github/scripts/build-openms*.sh`, `macos-find-framework-last.cmake`) or
 the Studio runner's set-up (`tools/studio-runner/`, the runner's folder,
 its LaunchAgent) runs the Studio preflight on its head first and pastes its
-summary (`tools/studio-preflight.sh status ID`) into the pull request. The
-release session runs it on the release branch before dispatching the
-candidates. A runner change on the Studio itself (the hooks, `.env`,
+summary (`tools/studio-preflight.sh status ID`) into the pull request. Before
+a release it is run on main's head: the release preflight warns when that
+commit has none. A runner change on the Studio itself (the hooks, `.env`,
 `.path`, shims, the LaunchAgent) is made only while the runner is idle, and
 followed by a preflight.
 
 ## Release preflight (tools/release-preflight.sh)
 
-What failed release revisions late (1.18.0: four candidate rounds, an
-unpublished tag) is checked on the laptop in seconds, before candidates are
-dispatched:
+What failed releases late is checked on the laptop in about a minute, before the release run is dispatched:
 
 ```bash
-tools/release-preflight.sh 1.19.0 release/1.19.0              # before dispatching
-tools/release-preflight.sh --dispatch 1.19.0 release/1.19.0   # the checks, then both candidates and the GUI matrix
-tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging: candidates and the GUI gate
+tools/release-preflight.sh 1.29.0        # origin/main
 ```
 
-- the commit is pushed and contains `origin/main`, so the release pull
-  request's merge commit has the candidates' tree and the tag promotes them;
+- the milestone has a goal, at least one finished item and no open one (`tools/release-goal.sh`);
+- the commit is the tip of `origin/main` (the release run builds main);
 - the version in every release file (the files of cmake/version-guard.cmake,
   and params.generated.json's `-version`), CHANGELOG.md's first section
   `## VERSION (date)` (no `Unreleased` above it) and the citation metadata
   (`tools/check_citation_metadata.py`);
 - every OpenMS cache key pinned (`openms-pins.py` without `--base`, the
-  strict mode; 1.18.0's first candidate) and its prebuilt install
-  downloadable from `deps-openms-<8 hex>`;
-- the GUI oracle (`node --test gui/e2e-real/oracle.test.mjs`; 1.18.0's
-  third candidate);
+  strict mode) and its prebuilt install downloadable from
+  `deps-openms-<8 hex>`;
+- the GUI oracle (`node --test gui/e2e-real/oracle.test.mjs`);
 - the last Studio preflight of this commit passed (a warning when there is
   none);
 - the Studio reaches Apple through NSURLSession now
@@ -821,176 +807,27 @@ tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging: 
   changed default in a patch) is the case it would have caught. Stub tests:
   `.github/scripts/tests/semver_check_test.sh` (ci.yml "Release scripts").
 
-**Dispatch both candidates with the full payload.** `--dispatch` runs
-`gh workflow run ci.yml ... -f gui_dry_run=true -f gui_full_payload=true`
-and the same for windows.yml. Only a full-payload dispatch has a "release
-candidate" job, and only a candidate lets the tag promote instead of
-rebuilding. Every Windows tag from 1.16.9 to 1.18.1 rebuilt its installer
-(job "release version": no candidate of the tag's tree), because windows.yml
-was dispatched with `gui_dry_run` only (1.17.0, 1.18.x) or its candidate's
-tree was not the tag's (1.16.9). That costs the tag run about 19 of its 20
-minutes, and the publisher waits for it ("windows.yml release gates", 19.5
-minutes on v1.18.1). It is also how 1.18.0 failed: its Windows tag build
-used an OpenMS that no candidate had tested.
-`--candidates` confirms both before the tag. It looks up the runs of the
-commit by `head_sha` first (no recency window), then the 100 newest dispatch
-runs; a GitHub API error is reported as "could not be checked", not as "no
-candidate".
+# CI: API errors, timeouts and retries
 
-# CI: release waits fail fast, the tag fails closed
-
-Measured over 14 releases (2026-11-29 to 12-07), 14 % of the time went to
-waits that could never succeed, and both unpublished versions died on an
-untested fallback. Since then:
-
-- **The tag fails closed.** `.github/scripts/release-candidate.sh` (job
-  version of ci.yml and windows.yml, on a tag push and a `promote_to` dry
-  run) fails the run when no candidate of the tree is found, at once, with
-  the reason. An answer that is not known yet (a GitHub API error, or a
-  dispatch run of the tree still running) is asked again every 60 s for up
-  to 10 minutes (`RC_LOOKUP_WAIT`; the first pass always completes, one last
-  pass starts at the deadline), then fails naming it. There is no silent
-  rebuild: a rebuild is only `force_rebuild` (with `promote_to`) or the
-  repository variable `RELEASE_FORCE_REBUILD=<tag>` (then re-run both tag
-  runs), and it shows as a "Forced rebuild" warning. The runs looked at are
-  those of the tag's commit and of its parents (by `head_sha`, so a tag on
-  the release PR's merge commit finds the release branch's candidates) and
-  the 100 newest dispatch runs; each run's attempt and status are read from
-  the run itself, and again right before it is promoted (a re-run started
-  meanwhile supersedes it). An empty or odd 200 body counts as not known.
-  The step writes `release`/`publish` only after the lookup and the draft
-  succeeded (both workflows), so a failed lookup leaves every release job
-  skipped instead of starting jobs that fail on missing artifacts.
-- **The publisher's Windows wait is 90 minutes on a tag** (`windows-gates`,
-  `WAIT_S` 5400): a tag either promotes in both workflows or fails in job
-  version. A tag forced by `RELEASE_FORCE_REBUILD` and every `promote_to`
-  dry run (its windows.yml half has a `force_rebuild` input of its own) keep
-  348 minutes (20880 s); a promoted tag once waited 5.8 hours there for
-  nothing.
-- **A finished producer that cannot match is an error now.** In
-  `wait-release-gates.sh` (tag mode), the newest windows.yml push run of the
-  tag that completed green but whose release-complete ended without success,
-  or whose receipt names another release id, attempt or commit (v1.21.0: the
-  tag's other draft, 349 minutes), fails at once, naming the run, the
-  attempt and both release ids; one with no release-complete job or no
-  receipt at all fails on the second poll (a listing may lag). Every verdict,
-  and taking a receipt, needs the run read directly at the same attempt: a
-  re-run started since the list keeps the wait going.
-- **Re-running only ci.yml's tag run is safe** (since #264). Its job version
-  finds the same draft (by tag, or by name while the API lists it as
-  `untagged-...`), and the Windows receipt names windows.yml's own run and
-  attempt and that draft's id, never ci.yml's attempt, so windows-gates takes
-  it again (rehearsed: promote_to dry runs 47665607765 attempt 2, 2026-12-06,
-  and 47903055346 attempt 2, 2026-12-07: a full re-run of ci.yml alone, one
-  draft, same id). The receipt stays keyed to the draft id: it ties Windows'
-  own digest check to the draft that is published. Not covered by a ci.yml
-  re-run: a windows.yml tag run that failed (for example its version found no
-  draft because ci.yml's version had failed): windows-gates then fails at once
-  and says to re-run that run's failed jobs too.
-- **API errors are "not known", never "absent".** `wait-release-gates.sh`
-  asks again at the next poll; 5 polls in a row that cannot tell
-  (`GATES_UNKNOWN_MAX`: the run list, or the jobs, artifacts or receipt of
-  the run that counts; in gui mode of a run of the tag's tree) fail with
-  gh's error, unless another run that may still pass is running (a
-  promote_to pair, a newer gui-matrix run of the tree): then the deadline
-  bounds the wait. A readable poll resets the count. An empty or odd 200 body is
-  not known either. A run whose commit cannot be read is waited for and counts
-  as not known (it may be of the tag's tree). Job lists are read with every
-  page.
-- **The publish recheck has three answers** (`wait-release-gates.sh recheck`,
-  right before the PATCH). Stands: exit 0. No longer stands (a newer attempt
-  of the accepted run, its gate job not passed, the run completed red): exit
-  1; for a newer attempt the error says to re-run the job "windows.yml release
-  gates" (or "GUI release gate") or the whole run, never `--failed`, which
-  keeps that job's outputs naming the old attempt. Unknown (the run or its
-  jobs not readable after 5 tries, 10-40 s apart, or inconsistent: an attempt
-  below the gated one, a job without a conclusion, the run changing between
-  its two reads): exit 3, "unknown (GitHub API error ...)", then `gh run rerun
-  <run> --failed` once the API answers. Until 1.21.4 one HTTP 502 here read as
-  "gui release gate no longer passed". A failed publish PATCH is read back:
-  published with the tag counts (the answer was lost), anything else fails.
-  release-complete also checks that the Windows receipt it downloaded is the
-  accepted run and attempt.
-- **The same rule in the other release scripts** (2026-12-07 sweep of every
-  `|| x=0`, `|| x=""`, `|| true`, `2>/dev/null` after gh): `release-draft.sh`
-  (list and is-draft read 3 times; every page must be a release array, so an
-  empty 200 body can no longer make a second draft; is-draft must read
-  `true` or `false`), `release-upload.sh` (the asset list), `fetch-artifact.sh`
-  (its listing runs with pipefail and every page must be an artifact list: no
-  longer "0 artifacts" on a 502; since 2026-12-19 it also keeps the listing's
-  digest and refuses a zip whose sha256 differs, or an artifact without one,
-  before unpacking: review finding 16), `openms-prebuilt.sh` (404 = no prebuilt;
-  any other error fails the job instead of an hour's source build that a
-  candidate's identity check then rejects; the release is created only on a
-  404), `tools/fetch_test_cli.sh` (run lists and artifact pages validated; an
-  API error never selects an older run or the release; five failed lists in
-  a row are unknown; a promoted release still a draft at the end of
-  RELEASE_WAIT is an error, not a download; downloads bounded by
-  `FETCH_CLI_DL_TIMEOUT`, 300 s, three tries), `tag-run-alarm.sh` (an unclear
-  rerun POST is read back and reported as unknown, never as refused),
-  `tools/release-preflight.sh` (a candidate's tree from the API, not the
-  local clone). Kept as they are, because they fail toward the safe side:
-  `tested-tree.sh` (runs the tests) and `docs-only.sh`
-  (full CI), the alarm's issue fallback (a duplicate beats a missed alarm),
-  the archive request (never fails a release). Both version jobs have
-  `timeout-minutes: 30`; gui-matrix's 120-minute jobs that wait for a pull
+- **A GitHub API error is "not known", never "absent".** `release-draft.sh` (the list and is-draft are read 3
+  times; every page must be a release array, so an empty 200 body can never make a second draft; is-draft must
+  read `true` or `false`), `release-upload.sh` (the asset list), `fetch-artifact.sh` (every page must be an
+  artifact list: never "0 artifacts" on a 502; it keeps the listing's digest and refuses a zip whose sha256
+  differs, or an artifact without one, before unpacking), `openms-prebuilt.sh` (404 = no prebuilt; any other
+  error fails the job instead of an hour's source build; the deps release is created only on a 404),
+  `tools/fetch_test_cli.sh` (run lists and artifact pages validated; an API error never selects an older run or
+  the release; five failed lists in a row are unknown; downloads bounded by `FETCH_CLI_DL_TIMEOUT`, 300 s, three
+  tries). Kept as it is, because it fails toward the safe side: `docs-only.sh` (full CI). A failed publish PATCH
+  is read back: published with the tag counts (the answer was lost), anything else fails.
+- **Timeouts.** Both version jobs have `timeout-minutes: 30`; gui-matrix's 120-minute jobs that wait for a pull
   request's build use `CLI_RUN_WAIT: 75`.
 - **apt steps.** Each step that only installs Ubuntu packages has `timeout-minutes: 15`, and ci.yml's `gui` job
-  has 45. Such a step takes 25-125 s; a slow mirror once took 11.6 min and finished, a stalled one 47 min
-  (1.22.0 candidates). A step that hits the limit is a mirror flake: rerun the failed job once.
-- **codesign retries.** Every `codesign ... --timestamp` in ci.yml goes
-  through `.github/scripts/codesign-retry.sh`: 3 tries, 20 and 40 s apart
-  (Apple's timestamp server, 1.21.0). It prints no arguments; codesign's own
-  messages pass through as before (GitHub masks the identity secret). `notarize.sh` already submits up to 3
-  times and waits by submission ID.
-- **Tests.** `release_scripts_test.sh` (cases "U": every API-error answer
-  above, each failing against the scripts before the sweep; "A1", "A2": a mismatched green
-  receipt fails fast, an API error is asked again and then fails, a lookup
-  failure fails closed, force_rebuild still rebuilds through job version's
-  own step, a candidate found by `head_sha`) and `notarize_test.sh`
+  has 45. Such a step takes 25-125 s. A step that hits the limit is a mirror flake: rerun the failed job once.
+- **codesign retries.** Every `codesign ... --timestamp` in ci.yml goes through
+  `.github/scripts/codesign-retry.sh`: 3 tries, 20 and 40 s apart (Apple's timestamp server). It prints no
+  arguments. `notarize.sh` submits up to 3 times and waits by submission ID.
+- **Tests.** `release_scripts_test.sh` (cases "U": every API-error answer above) and `notarize_test.sh`
   ("codesign-retry").
-
-# CI: The GUI release gate
-
-Of the release gates considered, only the GUI gate was adopted: **a release is published only
-after a gui-matrix.yml run passed on the tested tree**. Not adopted: output identity against the previous release,
-owner-only signing, a conda lock.
-
-- **The candidate's GUI matrix.** Beside the ci.yml and windows.yml candidates, gui-matrix.yml is dispatched with
-  `candidate=true` on the release branch; `tools/release-preflight.sh --dispatch` dispatches all three. It runs
-  the full matrix on every platform against that commit's own candidate builds (`CLI_SHA` = the commit,
-  `CLI_SHA_EVENT=workflow_dispatch` in `tools/fetch_test_cli.sh`): gui-replay on macOS (the oracle, the
-  real-output replay and the e2e suite in Chromium and WebKit), gui-linux (the real app with the candidate's CLI,
-  the oracle), gui-windows (the candidate's installer) and the coverage report. Its last job, **gui release
-  gate**, passes only when all of them passed, and uploads the receipt `gui-release-gate` (tree, commit, the CLI's
-  commit, run, attempt).
-- **The publisher checks it.** On a tag push, ci.yml's job **GUI release gate** (`gui-gates`,
-  `.github/scripts/wait-release-gates.sh gui`) looks for a gui-matrix.yml dispatch run whose commit has the tag's
-  tree, whose latest attempt's "gui release gate" passed, and whose receipt names that tree, that commit as the
-  tested CLI, that run and that attempt. A run of the tree still going is waited for (60 minutes); none, or only
-  failed ones: the job fails, `release-complete` does not publish, and the release stays a draft. Right before
-  the publish, `release-complete` re-checks that run (`wait-release-gates.sh recheck gui-matrix.yml <run>
-  <attempt> "gui release gate"`), as it does windows.yml's. Promotion dry runs publish nothing and skip the gate.
-- **Every release.** Patch tags too: the gate does not look at the version. A tag no longer runs gui-matrix itself
-  (it ran on vX.Y.0 tags, beside the release, and gated nothing): it tested the same tree again on the one studio
-  runner.
-- **Studio load.** One macOS job per release (gui-replay, about 10 minutes on the studio; the vX.Y.0 tag run it replaces took the same). The matrix waits for the two
-  candidate runs on Linux runners (job `cli-ready` and the CLI fetches), so the studio is taken only once the
-  candidates' own macOS jobs are done.
-- **The wait is bounded.** `tools/fetch_test_cli.sh` waits for the commit's run at most `CLI_RUN_WAIT` minutes
-  (default 280; for a release candidate 60 for ci.yml, whose runs take 15-35 minutes, and 150 for windows.yml,
-  about 20 but 80-105 with a cold OpenMS cache; it was `gh run watch`, without a bound, so only the job's 330-minute timeout ended it, with no message). A candidate's "release candidate" job
-  that cannot be read (GitHub API) is asked five times, then an error, never "pending". Then it fails with "did not finish within N minutes", naming the run and its last status. A run that
-  ends red fails at once; 15 failed status queries in a row end the wait. The same bound holds for a pull request's
-  wait for its build's artifact (`CLI_WAIT=artifact`, gui-linux in mode pr). Recovery: once the candidate build is
-  green, `gh run rerun <gate run> --failed` (the gate accepts the latest attempt).
-- **Before tagging.** `tools/release-preflight.sh --candidates VERSION BRANCH` lists the ci.yml and windows.yml
-  candidates and the gui-matrix run whose gate passed for the tree. A failed GUI matrix: fix it on the release
-  branch, which makes new candidates of the new tree (all three).
-- **Tests.** `.github/scripts/tests/release_scripts_test.sh`, "GUI gate" cases: a pass, another commit of the same
-  tree, another tree, a failed matrix, a running one, an older pass after a newer failure, receipts of another
-  tree, another CLI or an earlier attempt, a gate without its receipt, the recheck by job name,
-  `CLI_SHA_EVENT`, and the bounded wait ("fetch_test_cli wait").
 
 # CI: the OpenMS pin
 
@@ -1016,7 +853,7 @@ Copy the four digest lines into that pin file in the repin PR. PR CI then downlo
 main reuses the same archives after merge, rather than building OpenMS a second and third time. Both
 recipes set `SOURCE_DATE_EPOCH` (default 0) for GCC and Clang and patch the expression in `VersionInfo.cpp` for
 MSVC, because OpenMS otherwise embeds `__DATE__` and `__TIME__` and every cold build gets a different tree digest. Linux
-The dependency producer runs only for `openms_only` on main. Ordinary PR, main, tag and release jobs keep
+The dependency producer runs only for `openms_only` on main. Ordinary PR, main and release jobs keep
 their existing build and test dependencies; there is no extra producer job or cross-platform wait. First-pin
 publication remains restricted to that dispatch.
 
@@ -1054,15 +891,14 @@ and OpenMS's software term, so mzPeakValidator's `filecontent_must` and `softwar
   `.github/env/openms.yml` or a recipe) and has no line gets a warning: it cannot be pinned before main has built
   it. It fails when:
   - a key the base already had is still unpinned, so a forgotten follow-up shows on the next pull request instead
-    of in a release candidate;
+    of in a release run;
   - the pull request adds or changes a pin for a key that is new in it, unless the dependency prerelease already
     has that archive and `openms-prebuilt.sh fetch` verifies its tree digest;
   - a key has two lines (openms-prebuilt.sh takes the first);
   - `OPENMS_REF` differs between ci.yml and windows.yml. Tests: `.github/scripts/tests/openms_pins_test.sh`.
 
-  A release checks strictly, before anything is built: job `version` of ci.yml and windows.yml runs
-  `openms-pins.py` without `--base` on a v* tag, a release candidate dispatch (`gui_dry_run` with
-  `gui_full_payload`), a promotion dry run (`promote_to`) and windows.yml's `release_tag`, and any unpinned key
+  A release checks strictly, before anything is built: job `version` of ci.yml runs
+  `openms-pins.py` without `--base` in the release run and its rehearsal, and any unpinned key
   stops the run there (1.18.0 failed at its candidate instead). On a main push, where the new pins are made,
   job `OpenMS pins` runs the same check with `--warn`: warnings only. The pins belong in the pull request that moves the
   key ("One cold build per new pin"): one pull request per pin move.
@@ -1095,8 +931,7 @@ in ci.yml on every build leg (linux-x64, linux-arm64, macos-arm64; `dist/FASTag/
 environment, the first two runs from `/tmp`, the rest under `env -i` with `PATH=/usr/bin:/bin`), in windows.yml in
 job `windows-x64 build` (`dist/FASTag/FASTag.bat`, the build's DLL directories removed from PATH). ci.yml's step
 runs in every run that builds, pull requests included; it does not run where job `version` skips the build jobs
-(`code=false`: documentation only) or a tag or `promote_to` run
-promotes a candidate (the candidate's run checked those bundles). `windows-x64 build` does not run on a pull
+(`code=false`: documentation only). `windows-x64 build` does not run on a pull
 request ("Windows ctest and the Linux replay on pull requests"): a change to its step is proven by a dispatch of
 windows.yml on the branch, else by main's push run.
 
@@ -1120,7 +955,7 @@ The step fails unless the bundle:
 - reads a Thermo .raw (through its own .NET runtime) and a Bruker .d; in ci.yml `--version` also carries the
   RawFileReader notice, and `lib/` holds the OpenMS, Arrow and Parquet libraries.
 
-# CI: Release pull requests
+# CI: Pull requests and required checks
 
 - **Required checks on main** (branch protection; admins may override, `enforce_admins` off;
   not strict, no review rule): one always-reporting gate job per workflow, on pull requests only:
@@ -1134,7 +969,7 @@ The step fails unless the bundle:
   tests: `cargo test --lib`, the named reveal:: and browser:: tests, the job object lifetime), step for step, run
   by gui-matrix.yml on every pull request with code, labelled or not: a job cannot need a job of another
   workflow, and a lookup of ci.yml's run by head commit cannot tell two pull requests of one commit apart. ci.yml
-  runs its copy on pushes, tags and dispatches only. `plan`'s `code` is false exactly where ci.yml's job version
+  runs its copy on pushes and dispatches only. `plan`'s `code` is false exactly where ci.yml's job version
   says `code=false` (documentation only).
   `.github/scripts/tests/gui_gate_test.sh` keeps the two jobs' steps equal and runs the gate's verdict with every
   result. Each gate
@@ -1156,27 +991,18 @@ The step fails unless the bundle:
   code. Step rc of job version (the token with contents: write, in windows.yml also the signing secrets) never
   runs on a pull request, and every planner runs `docs-only.sh` (gui-matrix also `gui-paths.sh`) from the base's
   copies (step "The base's path checks"), so a pull request cannot call its own change documentation.
-- **The release pull request hears from its candidates.** `.github/workflows/release-notify.yml` runs on
-  `workflow_run` (completed) of build (ci.yml), windows and gui-matrix. For a dispatch on a `release/*` branch whose
-  "release candidate" (ci.yml, windows.yml) or "gui release gate" (gui-matrix.yml) job ran, it comments on the
-  branch's open pull request: passed or failed, the tree, the commit, the attempt, the failed jobs and the run
-  link, mentioning the login in the repository variable `RELEASE_OWNER` (unset: no mention; `gh variable set
-  RELEASE_OWNER --body <login>`). Success and failure alike, a rerun's attempt too; a cancelled run, a dispatch
-  that is no candidate or a branch without an open pull request says nothing. Only that job has
-  `pull-requests: write`. workflow_run runs the file as it is on main.
 - **Local waits get a deadline and wake when GitHub is unreachable.** A wait script for a job-watch (the release
   logs' `wait-*.sh`) exits 0 when the runs completed (any conclusion, or at once when one fails), and also when (a) a
   deadline passed (`DEADLINE=$(date -v+90M +%s)` when the watch starts, about twice the happy path; `[ "$(date +%s)"
   -ge "$DEADLINE" ] && { echo "deadline passed"; exit 0; }`) or (b) GitHub did not answer three polls in a row
   (count the failed `gh` calls in a file beside the script; reset it on an answer). The waking session then looks
   at the runs itself (`gh run view <id>`), never assumes green; with eduVPN set the SOCKS proxy (HANDOFF) inside
-  the check. The comments above make most of these watches optional.
+  the check.
 - **Flake proofs.** A fix of a flaky test is shown with `ctest --repeat until-fail:N`, not with one green run.
   Locally: `ctest --test-dir build -R '^stop_request' --repeat until-fail:200 --output-on-failure`. On Windows:
   `gh workflow run windows.yml --ref <branch> -f ctest_repeat='^stop_request_cli_test$' -f ctest_repeat_count=200`
   builds as the ctest job does and runs only those tests (step "Repeat one test (flake proof, ctest_repeat)";
-  not "Test", so a tag never reuses it as its test run; the build job does not run, and no other dispatch input
-  may be set). A selected test that skips (exit 77) fails the proof.
+  the build job does not run, and no other dispatch input may be set). A selected test that skips (exit 77) fails the proof.
   Playwright (WebKit flakes run only in CI): `gh workflow run ui.yml --ref <branch> -f
   e2e_repeat='mass-shift-zoom.spec.ts:54 help-navigation.spec.ts:141' -f e2e_repeat_count=100` runs only those
   tests, each 100 times (`--repeat-each`, no retries), in both browsers' jobs; the review screenshots are skipped.
@@ -1204,7 +1030,7 @@ The step fails unless the bundle:
   the kill AND flaky could therefore pass unseen, the re-run must pass in full. A compiled test killed directly
   (ctest's `***Exception`, no `Killed: 9` line) is not re-run. After a re-run, a required test (the Passed-line list) counts as passed only by its own line:
   in ctest-rerun.log if it was re-run, else in ctest.log (a skip, or a fixture the re-run pulled in, still fails).
-  tested-tree.sh's reuse on a tag takes a Test step passed this way like any other. Tests:
+  Tests:
   `test/macos_kill_reasons_test.py` (the rule) and `.github/scripts/tests/ctest_rerun_test.sh` (the step itself,
   from ci.yml, with a stub ctest). First case (mac-studio-test, 2026-12-07, ci.yml 47864155360 attempt 1):
   nontryptic_cli_test's FASTag, `SIGKILL (Code Signature Invalid)`, `CODESIGNING "Invalid Page"` in `__TEXT`
@@ -1228,9 +1054,9 @@ and 8 threads, over the scoring paths (`test/score_identity_test.sh`). Without a
 it skipped in every CI run. Now the linux-x64 test job gives it one:
 
 - **The pin.** `.github/env/score-baseline` names the release (`version`, `asset`: its linux-x64 portable tarball),
-  the tarball's `sha256` (the release candidate manifest's) and `openms_identity`: the OpenMS identity of the job
-  that built it (`.github/scripts/openms-identity.sh`; artifact `openms-identity-linux-x64-build` of the candidate
-  run). Now: 1.28.0, candidate run 50894704656 (OpenMS develop 3f5f455274), which streams mzPeak export.
+  the tarball's `sha256` (the release asset's) and `openms_identity`: the OpenMS identity of the job
+  that built it (`.github/scripts/openms-identity.sh`; artifact `openms-identity-linux-x64-build` of the run that
+  built the release). Now: 1.28.0, candidate run 50894704656 (OpenMS develop 3f5f455274), which streams mzPeak export.
   The pin moves only for a deliberate output change or a moved OpenMS identity, in the next ordinary pull request
   that needs it after the release that carries the change; it is never a reason to release
   ([RELEASING.md](RELEASING.md)). Earlier pins: `git log -- .github/env/score-baseline`.
@@ -1259,21 +1085,20 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
 - **The scope guard.** On 2026-12-19 a conda-forge rebuild (gcc 14.4.0 build 7 to 8) moved main's identity, and
   main ran at scope `scoring` for most of a day behind a notice nobody saw. Now a drop to scope `scoring` is a
   warning on a pull request (its author sees it there) and fails the step on any other run (`GITHUB_EVENT_NAME`
-  push, `workflow_dispatch` or unset: main, a release candidate, a tag that builds). The step fails before the
+  push, `workflow_dispatch` or unset: main, a dispatch such as the release run). The step fails before the
   Test step, so linux-x64 then runs none of its ctest suite (pull requests still run all of it, at scope
   `scoring`) until the drop is fixed or acknowledged. The error names the remedies: restore the identity (pin the
   moved conda package back in ci.yml's `compilers` entry or `.github/env/openms.yml`), or acknowledge a deliberate
   drop (an OpenMS re-pin) with `scope_drop=<reason, the pull request>` in the pin, which turns the failure into a
-  warning naming the reason. Moving to the new identity takes `scope_drop` first, since no release candidate
+  warning naming the reason. Moving to the new identity takes `scope_drop` first, since no release run
   passes without it: add `scope_drop`, cut the release, then one pull request moves the pin to that release and
   removes `scope_drop`. A `scope_drop` the job does not need (scope `all`) warns on a pull request and fails
-  elsewhere, since it would let the next drop through; one without a reason is a malformed pin. A tag normally
-  promotes its candidate and runs no test job, and a tag that builds reuses only a run whose Test step passed,
-  which a failed guard prevents: for a release the guard acts on main and at the candidate dispatch.
+  elsewhere, since it would let the next drop through; one without a reason is a malformed pin. For a
+  release the guard acts on main and in the release run, whose linux-x64 test job `release-complete` needs.
   `tools/semver-check.sh` warns before a patch release whenever the pin has `scope_drop` (changed since the last
   release or not): the files OpenMS writes were not compared with the baseline.
 - **Moving the pin** changes `version`, `asset`, `sha256` and `openms_identity` together and removes `scope_drop`;
-  `openms_identity` comes from the artifact `openms-identity-linux-x64-build` of that release's candidate run (kept
+  `openms_identity` comes from the artifact `openms-identity-linux-x64-build` of that release's run (kept
   30 days: record it at release time). A stale identity would select scope `all` against a baseline of another
   OpenMS.
 - **The interface is reported, not failed on.** The delegated case `interface` (`--help`, `--helphelp`, the CTD,
@@ -1297,7 +1122,7 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
 # CI: GUI checks on pull requests
 
 gui-matrix.yml's full matrix (real-output replay on macOS, the real app on Linux and Windows, the coverage report)
-runs for a release candidate (dispatch with `candidate=true`, the GUI release gate), on a pull request labelled
+runs in the release run (ci.yml calls it as job `gui-matrix`, "The release run and post-release"), on a pull request labelled
 `gui-full-test`, and on dispatch. In 1.18.0 two failures
 surfaced only in the release candidate's matrix: a new output option (#217) without an entry in
 `gui/e2e-real/oracle.mjs`, and a keyboard spec (#210) that needs Option-Tab in WebKit on macOS.
@@ -1322,7 +1147,7 @@ one green build. Mode pr runs:
   --workers 2`. About 4 minutes once the build job has uploaded the CLI (#273: 33 spec cases, 25 replay tests), no studio time. 1.21.0's macOS candidate replay was the first to see History open
   a run's `auto` report paths as files named `auto`; this job sees that on the pull request.
 
-No Windows GUI job, no macOS replay (WebKit), no coverage report: the release candidate's full matrix keeps them.
+No Windows GUI job, no macOS replay (WebKit), no coverage report: the release run's full matrix keeps them.
 A pull request that touches, of these checks' paths, only the option table (`data/cli/`) or the spec runner
 (`test/spec/`) runs **mode replay**: gui-replay (Linux) alone, no studio job. As with a labelled pull
 request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
@@ -1339,7 +1164,7 @@ studio like the other macOS jobs (doc/CI.md, first section); a fork's pull reque
 The pictures of doc/MANUAL.md (doc/images/manual-*.png) are taken in CI, never on a laptop (owner decision
 2026-12-07; Playwright once took down a Mac's WindowServer). Dispatch gui-matrix.yml with `screenshots=true`
 (`gh workflow run gui-matrix.yml --ref <branch> -f screenshots=true`; `platforms` linux or macos runs one of the
-two jobs). Job plan then sets mode `screens`: no matrix job, no coverage, no gate, and `candidate` is refused.
+two jobs). Job plan then sets mode `screens`: no matrix job, no coverage, no gate.
 
 - `screens-linux` (manual screenshots (Linux, Chromium), GitHub-hosted) and `screens-macos` (manual screenshots
   (macOS, WebKit), on the studio by job plan's runner decision, like gui-replay; cache-mode read) run
@@ -1369,205 +1194,116 @@ cost the one studio runner does not feel:
 | gui-matrix.yml job **gui-replay (Linux, pull request)** (the real-output replay, Chromium) | mode pr's paths (`.github/scripts/gui-paths.sh`): `gui/src/`, `gui/e2e-real/`, `gui/e2e-web/`, `gui/src-tauri/src/`, the GUI's package files, `src/*Options*`, `src/CliParam.h`, `src/FASTagTool.h`, `.github/env/`, the OpenMS pin, the checks themselves; and mode replay's: `data/cli/` (the option table), `test/spec/` | GitHub-hosted `ubuntu-24.04`, about 4 minutes after the CLI build |
 
 - **Windows on a pull request runs the ctest job only.** The release build (`windows-x64 build`: the bundle, the
-  installer, signing) is skipped by `github.event_name != 'pull_request'`; the installer checks, the release, cache
-  and promotion jobs were already limited to tags, dispatches or main. The documentation-only rule applies as on main
+  installer, signing) is skipped by `github.event_name != 'pull_request'`; the installer checks, the release and cache
+  jobs were already limited to the release run, dispatches or main. The documentation-only rule applies as on main
   (job `release version`, `docs-only.sh`). A file outside the paths (ci.yml, README.md, the GUI's tauri.conf.json,
-  which some tests read) is caught by main's push run of windows.yml, still before the candidates. Since
-  2026-12-07 its result is required on main through `merge gate (windows-x64)` (see "Release pull requests"): a
+  which some tests read) is caught by main's push run of windows.yml, still before a release run. Since
+  2026-12-07 its result is required on main through `merge gate (windows-x64)` (see "Pull requests and required checks"): a
   pull request outside the paths skips the ctest, and the gate passes.
 - **Fast enough for every such pull request.** The suite takes about 16 minutes; with main's OpenMS cache (a pull
   request reads its base branch's caches) the job takes about 20. Nightly on main was the fallback had it been
   slower; it is not needed.
-- **The replay on macOS (WebKit) stays release-only**: gui-replay in the candidate's full matrix, on the studio.
+- **The replay on macOS (WebKit) stays release-only**: gui-replay in the release run's full matrix, on the studio.
   The option table alone (mode replay) starts no studio job; mode pr's gui-webkit was there before.
 - Pull requests that touch neither list run neither job.
 
-# CI: Release finish and post-release
+# CI: The release run and post-release
 
-Two workflows take a release from green candidates to a verified release without a session. The rules:
+When and what is released: [RELEASING.md](RELEASING.md). How: one run.
 
-- **One OK per release**: the label **release-approved** on the release PR is the owner's OK to merge, tag and
-  publish exactly the tested tree. It counts only if its newest "labeled" event is `RELEASE_OWNER`'s and newer
-  than the push that made the release branch point at the PR's head (repository activity API). A push after the
-  OK (a fix on the release branch) needs the label removed and added again; the finisher then says so on the PR.
-  Ordinary PR merges keep the owner-OK rule.
-- **When and what**: [RELEASING.md](RELEASING.md): on the owner's order, at most weekly, with a stated goal and
-  content. Nothing in this file is a reason to release.
-- **Software Heritage**: save at most weekly; never fail a release on it.
+```bash
+tools/release-preflight.sh X.Y.Z                                               # laptop, about a minute
+gh workflow run ci.yml --ref main -f release=X.Y.Z                             # the release
+gh workflow run ci.yml --ref <branch> -f release=X.Y.Z -f release_rehearsal=true   # a rehearsal, any branch
+```
 
-**release-finish.yml** (`.github/scripts/release-finish.sh decide|apply`):
+**The release run** (ci.yml with the input `release`, on main) builds, tests and publishes in one run:
 
-- Started by the green gui-matrix run of a `release/*` dispatch (the candidate's gate), or by a dispatch:
-  `gh workflow run release-finish.yml -f version=X.Y.Z -f dry_run=false` (`dry_run` defaults to true: every check
-  and the decision, no merge, tag or comment).
-- A label added after the gate went green starts nothing (the two-hop label relay is gone since 2026-12-23):
-  dispatch release-finish by hand then.
-- Security: `workflow_run` runs with this repository's rights, so nothing here checks out or runs pull
-  request code. The scripts come from the default branch, also on a dispatch from another ref (whose workflow
-  file is that ref's, hence the Environment restricted to main below),
-  the PR is read through the API only, every event value reaches the shell through `env` and is validated
-  (`release/X.Y.Z`, 40-hex shas), and the label counts only from `RELEASE_OWNER`, after the head's push. Between
-  decide and apply the head cannot change what is merged (`--match-head-commit`) or tagged (the decided sha).
-- **The merge waits until GitHub would take it** (1.25.0): the label's `labeled` event also starts a gui-matrix
-  pull_request run on the head, and until it ends the required `merge gate (gui)` is pending; GitHub refused the
-  merge (run 50250458834, dispatched again by hand). apply now waits before the merge, with GITHUB_TOKEN (`checks:
-  read`), up to 40 min by the clock, a look every 60 s (4 requests: the PR and one check run list per required
-  check), at the PR's head, base, state and merge state and at the newest check run on the head of each required
-  check of main (branch protection and rulesets, from the API) that did not skip. Skipped ones are left out because
-  every merge gate job runs on `pull_request` only (`if: always() && github.event_name == 'pull_request'`) and never
-  skips there, while each candidate's and tag run's merge gate on the same commit skips, later than the PR run's: on
-  #401's head the newest gate of all three names was such a skip, and read as passed it hid the PR runs' gates. It
-  merges only when GitHub's merge state is neither
-  `blocked` nor `unknown` and no required check is pending: main's rules do not bind admins (`enforce_admins` is
-  off), so the server may take the owner's merge while a gate is pending (1.25.0's was refused by gh's own check of
-  a blocked state, which an unknown state passes). Nor while a required check, or the list of them, cannot be read
-  (an API error; HTTP 403 when job apply lacks `checks: read`): that holds the merge like a pending check, and at the
-  bound it stops, naming the error. GitHub's merge state is no fallback there: it counts a newer skipped gate as
-  passed, so it can be clean over a failed PR run's gate.
-  A moved head or base, a closed PR, or a failed required check stops it at once (the comment names the check and
-  the dispatch to run once it passes); a failed check waits instead while GitHub holds the merge (`blocked` or
-  `unknown`) and a pull_request run of that check's workflow is going on the head (a re-run's gate job appears only
-  after the jobs it needs; a candidate's run or another workflow's makes no gate of that name that counts). The
-  decision gets old with each sleep of a look or a retry, and after 30 s by the clock (`MERGE_FRESH_S`: slow or
-  retried reads): it then decides again and looks once more, so the merge, or the tag of a PR merged by hand
-  meanwhile, follows a decision less than 30 s old and a look made after it, and a label withdrawn meanwhile stops
-  it. When the look itself takes 30 s or more twice in a row (reads that answer only on a retry), it stops, not
-  merged. A merge still refused by the base branch policy is tried again within the same 40 min, the
-  n-th retry after n looks' time (each retry decides again). Each sleep that a ready look follows makes one more
-  decision (some dozens of GITHUB_TOKEN requests, of the repository's 1000 an hour); a normal release makes two, and
-  more than 10 after the first (`MERGE_DECISIONS_MAX`: a merge state going between held and ready) stop it.
-  gui-matrix keeps running on every `labeled` event: a run skipped for other labels would report `merge gate (gui)`
-  skipped or passed untested, which GitHub counts as passed on the head, and could hide a failed gate.
-- **Promotable, asked the tag run's way** (2026-12-08): a green candidate on the release branch is not enough; decide
-  asks the lookups the tag run itself uses. ci.yml and windows.yml: `release-candidate.sh` with `RC_CHECK_ONLY=1
-  RC_WORKFLOW=<file>` for the head commit (one pass, no wait: its runs and its parents' by head_sha plus the newest
-  100 dispatch runs, every run tried, manifest downloaded and verified, payloads unexpired, no foreign self-hosted
-  runner, latest attempt; exit 0 / 1 none / 2 not known / 3 a run of the tree still going). gui-matrix.yml:
-  `wait-release-gates.sh gui vX.Y.Z <dir> 0` (the publisher's receipt lookup). None: "unpromotable", fail; an API
-  error: fail, rerun. The copy it replaced (newest 50 completed dispatch runs, manifest only) could call a
-  promotable candidate unpromotable and miss an expired payload. windows.yml's lookup is asked with signing policy
-  none and signer none, as its tag run asks (Windows ships unsigned; release_finish_test.sh fails if windows.yml
-  grows a signing path again). The lookups are main's
-  copies; the tag run uses the tag tree's: the same as long as the release branch carries main's scripts. apply
-  re-runs decide, so it has `actions: read` too.
+1. **Job `release version`** checks that `release` is the version of CMakeLists.txt, that every OpenMS install
+   is pinned, that the milestone X.Y.Z is complete (`tools/release-goal.sh`) and that the tag `vX.Y.Z` does not
+   exist on another commit. Then it creates the draft release. Every later job writes to the draft by its id.
+2. **Builds and tests**, all in this run: Linux x64 and arm64, macOS (signed, notarized, on the studio), and
+   Windows (windows.yml, called as job `windows`: build, ctest, the installed app). Each platform's test job
+   compiles and tests the same tree; no result is taken from another run.
+3. **Packages and their checks**: the Linux .deb, tarball and AppImage with their smoke jobs, the clean-room check
+   of the two macOS disk images (job `promoted-smoke-macos` on mac-studio-test), the taxonomy asset.
+4. **Five uploaders** attach the files to the draft (`gui-linux-release`, `gui-linux-arm64-release`,
+   `macos-release`, `taxonomy-asset`, windows.yml's `release-assets`). Each leaves a part: its files' names, sizes
+   and sha256 (`rc-manifest.py part`).
+5. **The GUI matrix** (gui-matrix.yml, called as job `gui-matrix`) tests this run's own builds on all three
+   platforms: the oracle, the real-output replay and the e2e suite on macOS, the real app on Linux and Windows,
+   coverage. The call needs the Linux and macOS builds. The Windows leg takes the installer as soon as
+   windows.yml's build has uploaded it (`tools/fetch_test_cli.sh` waits for the artifact, up to 60 minutes) and
+   does not wait for windows.yml's tests.
+6. **Job `release-complete`**, the one gate: every job it needs succeeded (none skipped); every shipped CLI was
+   built against the OpenMS its tests ran with; the parts are exactly the 16 release files
+   (`tools/release_assets.sh expected`); the draft holds exactly those files with those digests (an asset left by
+   an earlier attempt is removed). Then it creates the annotated tag on the run's commit, last, and publishes the
+   draft.
+7. **Job `homebrew-tap`** dispatches the tap's update-casks.yml; **job `release-done`** starts post-release.yml.
 
-**post-release.yml** (`.github/scripts/post-release.sh`), on the completed tag run of ci.yml (`workflow_run` of
-"build", green or red: a job after the publish may fail; ci.yml publishes with GITHUB_TOKEN, which sends no
-`release` event; a draft is skipped), on `release: published`, or by hand
-(`gh workflow run post-release.yml -f tag=vX.Y.Z`; idempotent):
+The tag and the release are made with GITHUB_TOKEN, so they start no workflow: nothing runs on a tag any more,
+and ci.yml and windows.yml have no tag trigger. A failed run changes nothing public: fix on main and dispatch
+again, or re-run the whole run (the draft is found again by its tag or name; a tag already on this commit is
+kept). Re-run the whole run, not single jobs, when two unexpired artifacts of one name would result.
+
+**The rehearsal** (`release_rehearsal=true`, any branch) does the same into a draft `ci-release-test-<run id>`
+and publishes nothing. It reports the milestone check without requiring it, makes the tag the way a release
+does and removes it again, and checks that the tap token reaches the tap. Not rehearsed: the publication itself
+(one PATCH), the tap dispatch and the start of post-release.yml. Delete the draft afterwards
+(`gh release delete ci-release-test-<run id>`).
+
+**Studio runner.** `tools/studio-runner/job-started.sh` accepts only push, pull_request and workflow_dispatch
+runs whose actor, triggering actor and sender are okohlbacher. The release run is the owner's dispatch of
+ci.yml, so its macOS jobs are admitted; the hook sees only the calling workflow, and the called gui-matrix.yml is
+a Studio workflow itself. No token of another identity is involved, so there is no PAT.
+
+**post-release.yml** (`.github/scripts/post-release.sh`), started by `release-done`, or by hand
+(`gh workflow run post-release.yml -f tag=vX.Y.Z`; idempotent; a draft is skipped):
 
 1. **Tap**: `okohlbacher/homebrew-fastag` Casks/fastag.rb and fastag-cli.rb name X.Y.Z and the sha256 digests of
    `FASTag-X.Y.Z-gui-macos-arm64.dmg` and `FASTag-X.Y.Z-macos-arm64.dmg`; waits up to 20 min for update-casks'
-   commit; a wrong sha256 fails at once; a newer version in the tap (rehearsal) is skipped. Since 1.21.4 the tap
-   commits from an ubuntu-latest job (sha256 of the downloaded images against the assets' digests, only the
-   `version` and `sha256` lines rewritten), usually within a minute or two of the dispatch; its macOS audit and
-   install smoke run after the commit and do not hold it back. They used to run first, on macos-15, and on 1.21.4
-   that runner was not assigned for 15 min (tap run 47893913071). A failed, timed-out or cancelled macOS check
-   opens (or comments on) the issue "cask check failed for X.Y.Z" in okohlbacher/homebrew-fastag, mentioning the
-   owner; post-release does not see it.
-2. **Website**: gh-pages index.html cites "Version X.Y.Z, YEAR." and `swh:1:rel:<annotated tag object sha>` (as
-   by hand since 1.19.0). A page that cites a newer version is left alone (never backwards). If not, the edit is committed
-   straight to gh-pages with GITHUB_TOKEN (the branch is not protected: no branch, no pull request). Then the live
-   page must show both within 10 min.
-3. **Software Heritage**: a save request only if no request (any status) is younger than 7 days and the
-   history is readable (SWH answered every save with HTTP 400, empty body, from 2026-12-04 on, after ~8 saves
-   in 5 days). Never fails the job; says whether the swh:1:rel id resolves yet. ci.yml's per-tag save step is
-   gone: this is the only save. Every SWH request sends `Accept: application/json` (SWH's bot filter, Anubis,
-   lets API clients through by it), a User-Agent naming this repository and, if the optional secret `SWH_TOKEN`
-   (an SWH bearer token, from the profile page at archive.softwareheritage.org) exists, `Authorization: Bearer`
-   from a header file. A refusal is reported with its HTTP code and the first words of its body. **Since
-   2026-12-15 SWH answers GitHub-hosted runners HTTP 403 on every read** (the save list and the release lookup
-   alike; 1.23.2, 1.24.0, 1.24.1), while the same anonymous reads from other networks answer 200: the runner is
-   refused, not the URL or the save. Last save from CI: 2026-12-14 (1.23.0). SWH's own GitHub webhook
-   (`https://archive.softwareheritage.org/api/1/origin/save/webhook/github/`, content type application/json,
-   push events; at most one save per hour) asks for a save from GitHub's servers instead, with no runner involved;
-   its saves count for the 7-day rule here. Only this step's env holds `SWH_TOKEN` (`studio_runner_test.sh`).
-4. **Report**: a comment on the release PR (mentioning the owner on failure) and the job summary. Tap or website
-   failed or did not finish: the job fails. The laptop's `brew upgrade` is not part of it.
-5. **Windows installer smoke, by hand** (not started by post-release.yml or anything else: windows-installer-smoke.yml
-   has only `workflow_dispatch`): once the release is published, `gh workflow run windows-installer-smoke.yml -f
-   release_tag=vX.Y.Z` (about 6.5-9 minutes; empty `release_tag`: the latest release), then check that the run is
-   green. It changes no release. On Windows Server 2025 (x64) and Windows 11 on ARM64 it installs the installer
-   users download (checked against the release's sha256 digest), opens it from the Start menu, runs the bundled CLI
-   on the example and on a Thermo .raw without the machine's .NET, checks share locks and uninstalls ("CI: The
-   published Windows installer on a desktop").
+   commit; a wrong sha256 fails at once; a newer version in the tap (a rehearsal on an old release) is skipped.
+   The tap commits from an ubuntu-latest job (sha256 of the downloaded images against the assets' digests, only
+   the `version` and `sha256` lines rewritten); its macOS audit and install smoke run after the commit. A failed
+   macOS check opens (or comments on) the issue "cask check failed for X.Y.Z" in okohlbacher/homebrew-fastag;
+   post-release does not see it.
+2. **Website**: gh-pages index.html cites "Version X.Y.Z, YEAR." and `swh:1:rel:<annotated tag object sha>`. A
+   page that cites a newer version is left alone (never backwards). If not, the edit is committed straight to
+   gh-pages with GITHUB_TOKEN (the branch is not protected: no branch, no pull request). Then the live page must
+   show both within 10 min.
+3. **Software Heritage**: a save request only if no request (any status) is younger than 7 days and the history
+   is readable. Never fails the job; says whether the swh:1:rel id resolves yet. Every request sends
+   `Accept: application/json`, a User-Agent naming this repository and, if the optional secret `SWH_TOKEN`
+   exists, `Authorization: Bearer` from a header file; a refusal is reported with its HTTP code. Since 2026-12-15
+   SWH answers GitHub-hosted runners HTTP 403 on every read; SWH's own GitHub webhook
+   (`https://archive.softwareheritage.org/api/1/origin/save/webhook/github/`, push events) asks for the save
+   instead, and its saves count for the 7-day rule. Only this step's env holds `SWH_TOKEN`.
+4. **Report**: the job summary. Tap or website failed or did not finish: the job fails and opens an issue
+   "post-release vX.Y.Z failed", mentioning `RELEASE_OWNER`.
+5. **The milestone is closed**, only when the steps before passed: the release is done
+   ([RELEASING.md](RELEASING.md), rule 8).
 
-**A red tag run is reported on GitHub** (`release-notify.yml`, job tag-run, `.github/scripts/tag-run-alarm.sh`).
-On 1.21.3 the ci.yml tag run sat red for 40 minutes: post-release ends quietly ("not published") on a red tag run,
-and the session's local wake-up never came. Now, when the push run of a `vX.Y.Z` tag of ci.yml or windows.yml ends
-failure, timed_out, startup_failure or cancelled, the job comments on the merged release PR (head `release/X.Y.Z` of this
-repository, preferably the one whose head is the tag's commit; without one, on the open issue "Release vX.Y.Z: tag run failed", or opens it), mentioning
-`RELEASE_OWNER`, with the failed jobs, their failed steps and the run link; once per run and attempt (a marker). If
-it cannot post anywhere, the job is red (GitHub's failed-run mail is then the last resort).
+**By hand, after it**: the Windows installer smoke, `gh workflow run windows-installer-smoke.yml -f
+release_tag=vX.Y.Z` (about 6.5-9 minutes; "CI: The published Windows installer on a desktop"). It changes no
+release.
 
-**One automatic rerun of a download failure.** On 1.21.3 promote-assets failed after one artifact (FASTag-linux-
-x64-portable, 361 MB) stalled 900 s and then 590 s (run 47779196988); a manual `gh run rerun --failed` 40 min later
-passed in 110 s. Two parts:
-- fetch-artifact.sh resumes partial ZIPs across attempts and checks a complete cached ZIP without another
-  request. On the tag path: ci.yml promote-assets 4 x 300 s per artifact (in
-  parallel, budget 1500 s; the largest, 830 MB, takes about 80 s), the promoted smoke jobs 4 x 300 s except
-  promoted macOS 4 x 900 s (its 655 MB ZIP exhausted four fresh 300 s downloads on both 1.28.0 attempts 1 and 2),
-  windows.yml 4 x 240 s (its 686 MB installer took 8 s). A stall now costs 5 minutes on the shorter paths, not 15.
-- promote-assets is four steps: "Download the candidate's manifest", "Check the manifest" (digest, metadata, and the
-  artifact names it lists, before any becomes a path), "Download the candidate's files", "Check every byte".
-- If the first attempt of a ci.yml tag run ends failure only in artifact downloads (job/step pairs: promote-assets'
-  two download steps, "promoted .deb on ..." / "Fetch the .deb and the tarball", "promoted macOS images" / "Fetch
-  the promoted images", each step itself failed; release-complete's "Every job of this release passed" may fail
-  after them), the job calls `rerun-failed-jobs` once (one POST; an unclear answer is settled by reading the run's
-  attempt) and says so on the PR, without a mention. Not when any other step or job failed, a step was cancelled, a
-  job timed out, the run was cancelled, the attempt is 2 or later, the run is already re-running, or the
-  repository variable `RELEASE_AUTO_RERUN` is `false`; then it is the alarm above. The rerun is what the
-  coordinator did by hand on 1.21.3: job version is not re-run, so the draft id and the Windows receipt still
-  match. Not when a failed job ran on a self-hosted runner (the promoted macOS smoke on `mac-studio-test` since
-  2026-12-07): the Studio hook refuses the bot as triggering actor, so the alarm asks the owner to rerun it by hand. windows.yml tag runs are never re-run here: ci.yml's windows gate has failed on them
-  already, so both must be re-run together, by hand.
+**Owner's setup.** `gh variable set RELEASE_OWNER -R okohlbacher/FASTag --body okohlbacher` (the workflows fall
+back to the repository owner). The Environment `release` (post-release.yml) is restricted to `main`. The secret
+`HOMEBREW_TAP_TOKEN` (a fine-grained PAT for okohlbacher/homebrew-fastag only, Actions: Read and write)
+dispatches the tap. The secret `RELEASE_TOKEN` and the label `release-approved` are no longer used.
 
-**Every stage has a GitHub-side alarm** (no local watch is the mechanism): candidates and GUI gate:
-release-notify (job comment); the label: release-finish (a comment
-when it stops); finish: release-finish; tag runs: release-notify (job tag-run); publication: post-release's report.
-
-**Owner's one-time setup.**
-
-1. A fine-grained PAT of the owner: resource owner okohlbacher, repository access only okohlbacher/FASTag,
-   permissions Contents: Read and write, Pull requests: Read and write (a release branch that changes
-   `.github/workflows/` would also need Workflows: Read and write to be merged by the token; release branches
-   carry only the version bump, so merge such a PR by hand). Store it in the Environment `release`, not as a
-   repository secret: `gh secret set RELEASE_TOKEN -R okohlbacher/FASTag --env release`. Not a GitHub App token: the Studio's
-   job-started hook refuses every run whose actor, triggering actor or sender is not okohlbacher, so a tag pushed
-   by an App's bot would leave the tag run's macOS jobs unrunnable.
-2. `gh variable set RELEASE_OWNER -R okohlbacher/FASTag --body okohlbacher` (the workflows fall back to the
-   repository owner).
-3. In Settings, Environments, `release` (created by the first run, or by hand): Deployment branches and tags,
-   "Selected branches and tags": `main` and the tag pattern `v*` (post-release's `release` event runs on the tag
-   ref). Then a dispatch of either workflow from any other ref cannot read the PAT, whatever its workflow file says.
-4. The label: `gh label create release-approved -R okohlbacher/FASTag --description "Owner's OK: merge and tag when every gate is green"`.
-
-**Studio runner.** `tools/studio-runner/job-started.sh` accepts only events push, pull_request and
-workflow_dispatch whose `GITHUB_ACTOR`, `GITHUB_TRIGGERING_ACTOR` and event `sender` are all okohlbacher (and
-push only to main or `v*` tags). A tag pushed with the owner's PAT has okohlbacher as actor and sender, so the tag
-run stays eligible; so does main's push run after a merge with the PAT. With GITHUB_TOKEN there would be no run at
-all; with an App token the actor is the bot and every macOS job is refused (killed).
-
-**Tests.** `.github/scripts/tests/release_finish_test.sh` (candidates by tree, red/pending/absent/unknown, the
-bounded wait, the label's actor, PR checks, every merge/tag/no-op decision, dry run, apply with and without the
-token; the wait before the merge: pending then green or failed, merge state blocked (1.25.0) or unknown, the PR,
-the check runs or the required checks unreadable (held, never merged on GitHub's merge state; also at the production
-ratio of retry to freshness time), a failed gate with a run going, held at the bound by the clock, a refused merge
-tried again, the decisions bounded, the head or base moved, the PR closed, the label withdrawn or re-added by someone
-else meanwhile, merged by hand meanwhile with and without the label; gh's merge meets the merge state of its moment)
-and `post_release_test.sh`
-(tap match, wait, mismatch, newer; page edit, push, idempotence, live check; the 7-day SWH rule and refusals; the report), `tag_run_alarm_test.sh` (download-only failure re-run once, every case
-that only alarms, PR/issue/fallback, once per attempt; each named download step exists and only downloads) and `studio_runner_test.sh` (no `pull_request_target` anywhere;
-the tag-run job's exact triggers, conditions, steps and permissions; the secrets each release workflow may name:
-none in release-notify.yml, `RELEASE_TOKEN` only in release-finish's job apply, and in
-post-release's one job, in Environment `release`, only the optional, low-privilege
-`SWH_TOKEN`, in the env of the Software Heritage step alone).
+**Tests.** `release_scripts_test.sh` (the parts and the inventory, one draft per release, the artifact
+fetchers), `release_goal_test.sh`, `bump_version_test.sh`, `post_release_test.sh` (tap match, wait, mismatch,
+newer; page edit, push, idempotence, live check; the 7-day SWH rule and refusals; the report and its issue) and
+`studio_runner_test.sh` (no `pull_request_target`, `workflow_run` or `issue_comment` trigger anywhere;
+post-release.yml dispatched only, its one optional secret; what may run on the Studio).
 
 # CI: One conda solve per run
 
-The release gates' identity check
-(`.github/scripts/openms-identity.sh check`, in ci.yml's release candidate and release complete, windows.yml's
-likewise) requires, per leg, that the job whose CLI ships (`<leg> build`) and the job ctest ran in (`<leg>`) had the
+The release run's identity check
+(`.github/scripts/openms-identity.sh check`, in ci.yml's job `release-complete`, for all four legs)
+requires, per leg, that the job whose CLI ships (`<leg> build`) and the job ctest ran in (`<leg>`) had the
 same OpenMS install, compiler and conda environment (the sha256 of `micromamba list --explicit --md5`). Until
 1.21.3 each job solved `.github/env/openms.yml` itself (on the Studio without an environment cache), and a
 conda-forge upload between the two solves failed the check (glog, 1.20.0). Now each run solves once per leg:
@@ -1585,7 +1321,7 @@ conda-forge upload between the two solves failed the check (glog, 1.20.0). Now e
   on the list itself.
 - **macOS**: `test-macos` `needs: build-macos`. Since 2026-12-07 the test job has its own runner on the Studio
   (`mac-studio-test`, "Two runners"), but `needs` stays: build-macos can queue behind other jobs of `mac-studio`
-  (a second run, a candidate, the GUI replay) for longer than the 45-minute wait, and the test job would fail
+  (a second run, a release run, the GUI replay) for longer than the 45-minute wait, and the test job would fail
   after holding the test runner that long.
 - **Linux** (`test`, linux-x64 and linux-arm64): the wait (about a minute into the build job), no `needs`, so the
   merge gate's linux-x64 test does not wait for the whole build.
@@ -1651,7 +1387,7 @@ a key, a partial set and a missing file refused).
    ```
 
    Then delete the downloaded .p8 or keep it in the password manager only.
-3. Check with the next candidate (`gh workflow run ci.yml --ref <release branch> -f gui_dry_run=true -f
+3. Check with a full-payload dry run (`gh workflow run ci.yml --ref <branch> -f gui_dry_run=true -f
    gui_full_payload=true`): the macOS build's summary says "notarization: App Store Connect API key" and the
    notarize steps pass. After one release on the key, delete `MACOS_NOTARY_PASSWORD` (and revoke the
    app-specific password at appleid.apple.com); the Apple ID branch then no longer runs.
@@ -1660,7 +1396,7 @@ a key, a partial set and a missing file refused).
 
 # CI: The published Windows installer on a desktop (windows-installer-smoke.yml)
 
-windows.yml's installed-app jobs test a release candidate's installer before it ships: they install it silently and
+windows.yml's installed-app jobs test the release run's installer before it ships: they install it silently and
 drive the installed app's window through tauri-driver (`gui/e2e-tauri/windows.test.mjs`, with screenshots) on x64
 and ARM64, but tauri-driver starts the app itself, never the Start-menu shortcut. **windows-installer-smoke.yml**
 takes the installer a release has published (checked against the release's sha256 digest) and does what a user
@@ -1675,7 +1411,7 @@ input while others rename, delete, replace or write it), uninstall and list what
 Windows PC has, on the two 1024x768 legs, and in PowerShell 7 on the 1920x1080 leg (launch and close always in 5.1;
 the share-lock script needs 7).
 
-- Started by hand after each published release (post-release list, item 5): `gh workflow run
+- Started by hand after each published release ("The release run and post-release", "By hand, after it"): `gh workflow run
   windows-installer-smoke.yml -f release_tag=vX.Y.Z` (empty: the latest release); a run takes about 6.5-9 minutes.
   It changes no release. A window larger than the work area (the screen less the taskbar) is a warning, not a
   failure.

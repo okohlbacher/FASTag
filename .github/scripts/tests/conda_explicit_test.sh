@@ -25,7 +25,7 @@ cat > "$W/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 [ "$(cat "$W/api" 2>/dev/null)" = fail ] && exit 1
 case "$*" in
-  *"/jobs?"*) cat "$W/jobs" ;;
+  *"/jobs?"*) if [ -e "$W/jobs.json" ]; then jq -r "${*: -1}" "$W/jobs.json"; else cat "$W/jobs"; fi ;;
   *"/artifacts?name="*) cat "$W/arts" ;;
   *"/artifacts/"*"/zip"*) echo "${*}" | grep -oE 'artifacts/[0-9]+' >> "$W/got"; cat "$W/a.zip" ;;
 esac
@@ -65,6 +65,13 @@ grep -qx 'artifacts/12' "$W/got" 2>/dev/null && ok "the newest list of this atte
 printf 'completed\tfailure\t2026-12-07T10:00:00Z\n' > "$W/jobs"
 fetch 1 "a build that ended without a list fails at once"
 grep -q 'completed (failure) without uploading' "$W/log" && ok "... and says so" || bad "message" "$W/log"
+# The script's own job filter (jq): in the release run windows.yml is called
+# by ci.yml and its build job is listed as "windows / windows-x64 build".
+if command -v jq >/dev/null 2>&1; then
+  echo '{"jobs":[{"name":"windows / linux-x64 build","status":"completed","conclusion":"success","started_at":"2026-12-07T09:00:00Z"},{"name":"other linux-x64 build","status":"queued"}]}' > "$W/jobs.json"
+  fetch 0 "the build job of a called workflow is found"
+  rm -f "$W/jobs.json"
+fi
 echo fail > "$W/api"
 fetch 1 "API errors are not 'no list yet' forever (bounded)"
 # Five errors in a row fail, before the wait bound (60 min here).

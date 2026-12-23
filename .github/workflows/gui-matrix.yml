@@ -8,15 +8,10 @@ name: gui-matrix
 # run.
 #
 # When it runs, and only then:
-# - a release candidate: workflow_dispatch with candidate=true on the release
-#   branch, beside the ci.yml and windows.yml candidates
-#   (tools/release-preflight.sh --dispatch dispatches all three). It tests
-#   that commit's own candidate builds on every platform and ends in job
-#   "gui release gate": ci.yml publishes a release (any tag, patch tags too)
-#   only when such a run passed on the tag's tree (job gui-gates,
-#   .github/scripts/wait-release-gates.sh gui; owner decision 2026-12-04,
-#   doc/CI.md "The GUI release gate"). A tag no longer runs the matrix itself
-#   (it tested the same tree again, on the one studio runner);
+# - the release run: ci.yml (input release) calls this workflow on its own
+#   builds, every platform (candidate, same_run); job "gui release gate" is
+#   one of the jobs ci.yml's release-complete requires (doc/CI.md "The
+#   release run");
 # - a pull request labelled gui-full-test, for a large GUI change (again on
 #   each push while the label is on);
 # - workflow_dispatch, optionally for one platform;
@@ -41,22 +36,28 @@ on:
     # unlabeled: removing the label cancels a matrix in flight (same group).
     # opened: mode pr (below) checks a new pull request's paths at once.
     types: [opened, labeled, unlabeled, synchronize, reopened]
+  # The release run (ci.yml with the input release; doc/CI.md "The release
+  # run") calls this workflow as its GUI gate: every platform (candidate) on
+  # that run's own builds (same_run: tools/fetch_test_cli.sh takes this run's
+  # artifacts, and waits for one not uploaded yet).
+  workflow_call:
+    inputs:
+      candidate:
+        type: boolean
+        default: true
+      same_run:
+        type: boolean
+        default: true
+      macos_runner:
+        type: string
+        default: default
   workflow_dispatch:
     inputs:
       platforms:
-        description: 'Platforms to run (a candidate runs all)'
+        description: 'Platforms to run'
         type: choice
         options: [all, macos, linux, windows]
         default: all
-      # The GUI release gate (doc/CI.md): this commit's own release
-      # candidate builds (ci.yml and windows.yml dispatched with
-      # gui_dry_run and gui_full_payload), every platform, and job "gui
-      # release gate" with its receipt. cli_source, cli_ref and release_tag
-      # do not apply.
-      candidate:
-        description: 'Release candidate: test this commit''s own candidate builds; the GUI release gate'
-        type: boolean
-        default: false
       cli_source:
         description: 'CLI: ci (newest green ci.yml run of cli_ref) or release'
         type: choice
@@ -92,7 +93,7 @@ concurrency:
   # release pull request (job plan only, below) a new event does not cancel
   # the running run, so the gui-full-test label leaves no cancelled run
   # there (GitHub still keeps only the newest pending one).
-  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.candidate && 'candidate' || inputs.platforms || 'all' }}${{ inputs.screenshots && '-screens' || '' }}
+  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.candidate && 'candidate' || inputs.platforms || 'all' }}${{ inputs.screenshots && '-screens' || '' }}${{ inputs.same_run && format('-run-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository) }}
 
 permissions:
@@ -109,6 +110,8 @@ env:
   CLI_SHA: ${{ inputs.candidate && github.sha || github.event.pull_request.head.sha || '' }}
   CLI_RUN_BRANCH: ${{ inputs.candidate && github.ref_name || github.head_ref || '' }}
   CLI_SHA_EVENT: ${{ inputs.candidate && 'workflow_dispatch' || '' }}
+  # The release run: this run's own artifacts (tools/fetch_test_cli.sh).
+  CLI_SAME_RUN: ${{ inputs.same_run && '1' || '' }}
   TAXDB_TAG: taxonomy-k7-20260901
   TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
   GH_TOKEN: ${{ github.token }}
@@ -118,7 +121,7 @@ jobs:
   # tools/macos-fallback.sh (re-dispatching a run whose macOS job found no
   # runner, with the same inputs).
   dispatch-inputs:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && !inputs.same_run
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -259,7 +262,8 @@ jobs:
   # the only studio runner that the ci.yml run's own macOS jobs need.
   cli-ready:
     needs: plan
-    if: needs.plan.outputs.macos == 'true' && needs.plan.outputs.macos_runner == 'studio'
+    # Not in the release run: ci.yml's calling job needs build-macos, the artifact is there.
+    if: needs.plan.outputs.macos == 'true' && needs.plan.outputs.macos_runner == 'studio' && !inputs.same_run
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     # The run (or "release <tag>") gui-replay tests: that one, checked again
@@ -898,16 +902,14 @@ jobs:
             coverage.json
           retention-days: 30
 
-  # The GUI release gate (owner decision 2026-12-04, doc/CI.md): a candidate
-  # run passes only when every part of the matrix passed on this commit's own
-  # candidate builds: gui-replay (the oracle, the real-output replay and the
-  # e2e suite in Chromium and WebKit on macOS), gui-linux (the real app with
-  # the candidate's CLI, the oracle), gui-windows (the candidate's installer)
-  # and the coverage report. Its receipt, gui-release-gate, is what ci.yml's
-  # job gui-gates accepts before a release is published
-  # (.github/scripts/wait-release-gates.sh gui).
+  # The GUI release gate (owner decision 2026-12-04, doc/CI.md): the release
+  # run passes only when every part of the matrix passed on its own builds:
+  # gui-replay (the oracle, the real-output replay and the e2e suite in
+  # Chromium and WebKit on macOS), gui-linux (the real app with the run's
+  # CLI, the oracle), gui-windows (the run's installer) and the coverage
+  # report. ci.yml's job release-complete needs this workflow's call.
   # The required check of main for this workflow (owner 2026-12-07, doc/CI.md
-  # "Release pull requests"): the Linux GUI checks of a pull request. A job
+  # "Pull requests and required checks"): the Linux GUI checks of a pull request. A job
   # skipped because plan FAILED would read as passed; this one always
   # reports: plan succeeded, and gui-linux and gui-replay-linux passed when
   # plan chose them (linux=true; mode pr or replay) and were skipped when it
@@ -964,25 +966,3 @@ jobs:
           for r in $RESULTS; do
             [ "${r#*=}" = success ] || { echo "::error::${r%%=*} was ${r#*=}: the GUI release gate fails"; exit 1; }
           done
-      - name: The receipt
-        env:
-          REPO: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.run_id }}
-          ATTEMPT: ${{ github.run_attempt }}
-          CLI_SHA: ${{ env.CLI_SHA }}
-        run: |
-          set -euo pipefail
-          tree=$(gh api "repos/$REPO/git/commits/$SHA" --jq '.tree.sha')
-          mkdir -p gate
-          jq -n --arg tree "$tree" --arg commit "$SHA" --arg cli "$CLI_SHA" --argjson run "$RUN" --argjson att "$ATTEMPT" \
-            --arg ref "$GITHUB_REF" '{tree: $tree, commit: $commit, cli_sha: $cli, run: $run, run_attempt: $att, ref: $ref}' > gate/gates.json
-          cat gate/gates.json
-          echo "### GUI release gate passed: tree \`$tree\` (commit \`$SHA\`)" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: gui-release-gate
-          path: gate/gates.json
-          if-no-files-found: error
-          retention-days: 90

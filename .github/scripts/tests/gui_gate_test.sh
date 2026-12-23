@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Windows backend tests in "merge gate (gui)" (owner decision 2026-12-08,
-# doc/CI.md "Release pull requests"), read from the workflows as they run:
+# doc/CI.md "Pull requests and required checks"), read from the workflows as they run:
 #   - gui-matrix.yml's gui-windows-backend runs ci.yml's gui-windows steps,
 #     step for step, on the same runner with the same time limit, when job
 #     plan says code=true; ci.yml's copy does not run on pull requests;

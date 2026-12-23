@@ -42,6 +42,8 @@
 #             run is checked again as below, and must be finished green; with
 #             CLI_SHA it must be a run of exactly that commit (as cli-ready
 #             found it), not any trusted producer's.
+# CLI_SAME_RUN  non-empty: the artifact of this very run (GITHUB_RUN_ID), the
+#             release run's own builds; nothing is looked up or waited for.
 # TAXDB_TAG / TAXDB_SHA256  the taxonomy index copied beside a CLI that
 #             carries none (Species, Characterize).
 #
@@ -357,6 +359,17 @@ got=""
 # CLI_RUN_ID: the build job cli-ready found (and waited for) on Linux, checked
 # again here, so that the studio job tests the run named in cli-ready's log.
 PINNED_RUN=""
+# CLI_SAME_RUN: the release run (ci.yml with the input release, doc/CI.md):
+# gui-matrix.yml is a called job of the run that built the files, so the
+# artifacts are this run's own: no lookup, no other run. The calling job
+# needs the Linux and macOS builds; the Windows installer (the called
+# windows.yml) is waited for below, without waiting for windows.yml's tests.
+if [ -n "${CLI_SAME_RUN:-}" ]; then
+  [[ "${GITHUB_RUN_ID:-}" =~ ^[0-9]+$ ]] && [ -n "$ART" ] \
+    || { echo "::error::CLI_SAME_RUN needs GITHUB_RUN_ID and a platform with a build artifact (not $PLAT)" >&2; exit 1; }
+  SRC=ci; CLI_RUN_ID=""; unset CLI_SHA
+  PINNED_RUN=$GITHUB_RUN_ID
+fi
 case "${CLI_RUN_ID:-}" in
   "") ;;
   "release "*)
@@ -396,6 +409,19 @@ has_art() {
   done
   return 2
 }
+if [ -n "${CLI_SAME_RUN:-}" ]; then
+  # ponytail: a deadline only. A failed build is noticed when it runs out, not at once.
+  waited=0
+  while :; do
+    arc=0; has_art "$GITHUB_RUN_ID" live || arc=$?
+    [ "$arc" != 0 ] || break
+    [ "$arc" != 2 ] || { echo "::error::the GitHub API failed five times for this run's artifacts" >&2; exit 1; }
+    [ "$waited" -lt "${CLI_SAME_RUN_WAIT:-3600}" ] \
+      || { echo "::error::no $ART in this run after ${CLI_SAME_RUN_WAIT:-3600} s: did its build job fail?" >&2; exit 1; }
+    echo "waiting for this run's $ART" >&2
+    sleep "${FETCH_CLI_LIST_POLL:-30}"; waited=$((waited + ${FETCH_CLI_LIST_POLL:-30}))
+  done
+fi
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   if [ -n "$PINNED_RUN" ]; then run=$PINNED_RUN
   else

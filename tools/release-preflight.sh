@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# release-preflight.sh: the checks a release revision used to fail late,
-# run on the laptop in about a minute, before any candidate is dispatched
-# (doc/CI.md, "Release preflight").
+# release-preflight.sh: the checks a release used to fail late, run on the
+# laptop in about a minute, before the release run is dispatched (doc/CI.md,
+# "Release preflight").
 #
-#   tools/release-preflight.sh VERSION [REF]              # before dispatching (REF default HEAD)
-#   tools/release-preflight.sh --candidates VERSION [REF] # after: the candidates and the GUI gate of this tree?
-#   tools/release-preflight.sh --dispatch VERSION [REF]   # checks, then dispatches the three candidate runs
+#   tools/release-preflight.sh VERSION [REF]              # REF default origin/main
 #   ... --allow-red-main "REASON" ...                     # check (7) warns instead of failing; REASON is printed
 #   ... --allow-patch-with-changes "REASON" ...           # check (8) prints REASON instead of its warning
 #
-# Before: (0) the milestone VERSION has a goal (its description), at least one
+# (0) the milestone VERSION has a goal (its description), at least one
 # finished item and no open one (tools/release-goal.sh, doc/RELEASING.md);
-# (1) REF is pushed (origin/release/VERSION or the branch REF names
-# points at it) and contains origin/main, so the release PR's merge commit has
-# REF's tree and the tag can promote the candidates instead of rebuilding
-# them; (2) the version in every release file (CMakeLists.txt, gui/package.json,
+# (1) REF is the tip of origin/main (the release run builds main);
+# (2) the version in every release file (CMakeLists.txt, gui/package.json,
 # package-lock.json twice, tauri.conf.json, Cargo.toml, Cargo.lock,
 # params.generated.json's -version) and CITATION.cff/codemeta.json against
 # CHANGELOG.md's "## VERSION (date)", the first section, with no "Unreleased"
@@ -23,20 +19,15 @@
 # every output option (gui/e2e-real/oracle.test.mjs); (5) the last Studio
 # preflight of REF passed (tools/studio-preflight.sh; a warning if there is
 # none); (6) the Studio reaches Apple through NSURLSession now (studio-preflight.sh
-# netprobe: the candidates' codesign timestamp and notarytool; down on
-# 2026-12-05 while curl worked; a warning if ssh fails); (7) main is green: the
+# netprobe: codesign's timestamp and notarytool; down on 2026-12-05 while curl
+# worked; a warning if ssh fails); (7) main is green: the
 # newest completed push run on main of ci.yml, windows.yml and ui.yml (a
 # cancelled one is passed over) and the newest scheduled test-matrix.yml run
 # (the nightly) succeeded; a red one, or an API error, fails naming the run,
 # unless --allow-red-main gives the reason (printed); (8) semver (tools/semver-check.sh): a patch release over the
 # last tag that touches data/cli/, the option manifest beyond -version, an identity baseline or reference, or has
 # "Changed default"/"Removed"/"Added" CHANGELOG entries gets a loud WARNING suggesting the minor version (never a
-# failure; --allow-patch-with-changes "REASON" silences it). After: both workflows have a dispatch run of REF's tree whose
-# "release candidate" job passed (windows.yml too: dispatched with
-# gui_full_payload, or the tag rebuilds Windows, 1.16.x-1.18.1), and
-# gui-matrix.yml a candidate run (candidate=true) of that tree whose "gui
-# release gate" job passed: without it ci.yml does not publish the tag (the
-# GUI release gate, doc/CI.md).
+# failure; --allow-patch-with-changes "REASON" silences it).
 #
 # Exit 0 all good, 1 a failure (listed). Needs git, gh, python3 with PyYAML, node,
 # curl; ssh to the Studio for (5).
@@ -48,8 +39,6 @@ ALLOW_RED_MAIN=''
 ALLOW_PATCH=''
 while [ $# -gt 0 ]; do
   case "$1" in
-    --candidates|--dispatch) [ "$MODE" = check ] || { echo "one of --candidates and --dispatch"; exit 2; }
-      MODE=${1#--}; shift ;;
     --allow-red-main) [ -n "${2:-}" ] && [ "${2#-}" = "$2" ] || { echo "--allow-red-main needs a reason"; exit 2; }
       ALLOW_RED_MAIN=$2; shift 2 ;;
     --allow-patch-with-changes) [ -n "${2:-}" ] && [ "${2#-}" = "$2" ] || { echo "--allow-patch-with-changes needs a reason"; exit 2; }
@@ -60,8 +49,8 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
-V=${1:?usage: release-preflight.sh [--candidates|--dispatch] [--allow-red-main REASON] [--allow-patch-with-changes REASON] VERSION [REF]}
-REF=${2:-HEAD}
+V=${1:?usage: release-preflight.sh [--allow-red-main REASON] [--allow-patch-with-changes REASON] VERSION [REF]}
+REF=${2:-origin/main}
 [ $# -le 2 ] || { echo "unexpected arguments after REF: ${*:3}"; exit 2; }
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "odd version $V"; exit 2; }
 cd "$ROOT" || exit 2
@@ -78,61 +67,16 @@ semver() {
     || warn "semver check (tools/semver-check.sh) did not run"
 }
 
-candidates() {
-  local wf job run spec q out list unk id sha c
-  # workflow:job; gui-matrix.yml's is the GUI release gate. The runs of REF's commit by head_sha (no recency
-  # window), then the 100 newest dispatch runs (another commit of the tree). A GitHub API error is reported as
-  # such ("could not be checked"), never as "no candidate".
-  for spec in "ci.yml:release candidate" "windows.yml:release candidate" "gui-matrix.yml:gui release gate"; do
-    wf=${spec%%:*}; job=${spec#*:}
-    list=""; unk=""; run=""
-    for q in "head_sha=$SHA&" ""; do
-      if out=$(gh api "repos/okohlbacher/FASTag/actions/workflows/$wf/runs?event=workflow_dispatch&${q}per_page=100" \
-            --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | "\(.id) \(.head_sha) \(.head_commit.tree_id // "")"' 2> "$T/err"); then
-        list="$list$out"$'\n'
-      else unk="listing its runs: $(tr '\n' ' ' < "$T/err")"; fi
-    done
-    while read -r id sha rtree; do
-      [ -n "$id" ] || continue
-      # The run's tree from the API (head_commit.tree_id); only without it, the local clone's. A commit missing
-      # from this clone is "not known", not another tree.
-      if [ -z "$rtree" ]; then
-        rtree=$(git rev-parse -q --verify "$sha^{tree}" 2>/dev/null) || { unk="commit ${sha:0:12} of run $id has no tree in the answer and is not in this clone (git fetch)"; continue; }
-      fi
-      [ "$rtree" = "$TREE" ] || continue
-      if c=$(gh api "repos/okohlbacher/FASTag/actions/runs/$id/jobs?per_page=100&filter=latest" \
-               --jq ".jobs[] | select(.name == \"$job\") | .conclusion" 2> "$T/err"); then
-        [ "$c" = success ] && { run=$id; break; }
-      else unk="the jobs of run $id: $(tr '\n' ' ' < "$T/err")"; fi
-    done < <(printf '%s' "$list" | grep . | sort -k1,1nr | awk '!seen[$1]++')
-    if [ -n "$run" ]; then ok "$wf: \"$job\" of tree ${TREE:0:12} passed in run $run"
-    elif [ -n "$unk" ]; then
-      bad "$wf: could not be checked (GitHub API, $unk): not known whether a candidate of tree ${TREE:0:12} passed; run this again"
-    elif [ "$wf" = gui-matrix.yml ]; then
-      bad "$wf: no candidate run of tree ${TREE:0:12} whose \"$job\" passed (gh workflow run gui-matrix.yml --ref <release branch> -f candidate=true, after the two candidates; the tag is not published without it)"
-    else bad "$wf: no dispatch run of tree ${TREE:0:12} with a successful \"$job\" job (dispatch with -f gui_dry_run=true -f gui_full_payload=true; git fetch first)"; fi
-  done
-}
-
 if [ "$MODE" = semver ]; then semver; exit 0; fi
-if [ "$MODE" = candidates ]; then
-  candidates
-  [ "$fails" = 0 ] && echo "RESULT: both candidates and the GUI gate exist: the tag of this tree promotes them and may publish" || echo "RESULT: $fails failure(s)"
-  [ "$fails" = 0 ]; exit
-fi
 
 # (0) the release is defined: a milestone with a goal, its content finished (doc/RELEASING.md)
 if out=$(bash "$(dirname "$0")/release-goal.sh" "$V" 2>&1); then ok "$(echo "$out" | tail -1 | sed 's/^ok *//')"
 else bad "release goal: $(echo "$out" | grep '^FAIL' | sed 's/^FAIL *//' | tr '\n' ' ')"; fi
 
-# (1) pushed, and contains main
-git fetch -q --prune origin 2>/dev/null || bad "git fetch origin failed: origin/main and the branches would be stale"
-# Pushed: a branch of origin points AT it (dispatching that branch builds this tree).
-tips=$(git branch -r --points-at "$SHA" 2>/dev/null | grep -v -- '->' | tr -d ' ' | grep '^origin/')
-if [ -n "$tips" ]; then ok "$SHA is the tip of $(echo "$tips" | head -1)"
-else bad "no branch of origin points at $SHA: push it (or check the newer tip) before dispatching"; fi
-if git merge-base --is-ancestor origin/main "$SHA"; then ok "contains origin/main ($(git rev-parse --short origin/main)): the merge commit keeps this tree"
-else bad "origin/main ($(git rev-parse --short origin/main)) is not merged into $REF: the tag's tree would differ from the candidates' (no promotion)"; fi
+# (1) the tip of main: what the release run builds
+git fetch -q --prune origin 2>/dev/null || bad "git fetch origin failed: origin/main would be stale"
+if [ "$SHA" = "$(git rev-parse origin/main)" ]; then ok "$REF is the tip of origin/main (${SHA:0:12})"
+else bad "$REF (${SHA:0:12}) is not the tip of origin/main ($(git rev-parse --short origin/main)): the release run builds main"; fi
 
 # (2) versions, CHANGELOG, citation metadata
 # A detached worktree of REF (openms-pins.py asks git for .gitattributes).
@@ -235,20 +179,4 @@ done
 
 if [ "$fails" != 0 ]; then echo "RESULT: $fails failure(s): fix before dispatching"; exit 1; fi
 [ -z "$ALLOW_RED_MAIN" ] || echo "OVERRIDE: main-green check (7) passed over: $ALLOW_RED_MAIN"
-echo "RESULT: ready to dispatch the candidates of ${SHA:0:12} (tree ${TREE:0:12})"
-if [ "$MODE" = dispatch ]; then
-  # The release branch, never main (both point at the commit once main is merged in).
-  BR=$(git branch -r --points-at "$SHA" | grep -v -- '->' | tr -d ' ' | grep -x "origin/release/$V" | sed 's#^origin/##')
-  [ -n "$BR" ] || { echo "origin/release/$V does not point at $SHA: push it first (candidates are dispatched on the release branch)"; exit 1; }
-  # Both with the full payload: windows.yml too, so the tag promotes its
-  # installer and zip instead of building them again.
-  gh workflow run ci.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true \
-    || { echo "FAIL: dispatching ci.yml on $BR"; exit 1; }
-  gh workflow run windows.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true \
-    || { echo "FAIL: dispatching windows.yml on $BR (ci.yml was dispatched)"; exit 1; }
-  # The GUI release gate: the matrix on these two candidates' builds (it waits
-  # for them on Linux runners; the studio is taken only once they are done).
-  gh workflow run gui-matrix.yml --ref "$BR" -f candidate=true \
-    || { echo "FAIL: dispatching gui-matrix.yml on $BR (ci.yml and windows.yml were dispatched)"; exit 1; }
-  echo "dispatched ci.yml, windows.yml and gui-matrix.yml (candidate) on $BR; afterwards: tools/release-preflight.sh --candidates $V $BR"
-fi
+echo "RESULT: ready. On the owner's order: gh workflow run ci.yml --ref main -f release=$V"

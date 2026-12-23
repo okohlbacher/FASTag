@@ -66,8 +66,9 @@ fetch)
   errs=0 id="" digest=""
   while :; do
     # The build job's latest attempt, and this run's artifacts of that name.
+    # A job of a called workflow is listed as "<calling job> / <name>" (windows.yml in the release run).
     if j=$(gh api --paginate "$R/jobs?filter=latest&per_page=100" \
-             --jq ".jobs[] | select(.name == \"$job\") | [.status, (.conclusion // \"-\"), (.started_at // \"-\")] | @tsv") \
+             --jq ".jobs[] | select(.name == \"$job\" or (.name | endswith(\" / $job\"))) | [.status, (.conclusion // \"-\"), (.started_at // \"-\")] | @tsv") \
        && a=$(gh api --paginate "$R/artifacts?name=$name&per_page=100" \
              --jq '.artifacts[] | select(.expired | not) | [.created_at, .id, (.digest // "-")] | @tsv'); then
       errs=0

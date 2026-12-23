@@ -20,7 +20,6 @@ name: windows
 on:
   push:
     branches: [main]
-    tags: ['v*']
   # The Windows ctest before a release (owner 2026-12-06; doc/CI.md "Windows
   # ctest and the Linux replay on pull requests"): a pull request that touches
   # the CLI, its tests, the option table, CMake or this file runs job
@@ -40,6 +39,19 @@ on:
   pull_request:
   # See ci.yml's identical input. It matters more here: the Windows desktop
   # app has never been built in CI, so a tag would be its first run ever.
+  # The release run (ci.yml with the input release; doc/CI.md "The release
+  # run") calls this workflow for the Windows half: build, test, installed
+  # app, and the installer and zip attached to the draft that run made.
+  workflow_call:
+    inputs:
+      release:
+        description: 'The draft release of the calling release run (vX.Y.Z, or ci-release-test-<run> in a rehearsal)'
+        type: string
+        required: true
+      release_id:
+        description: 'The id of that draft (ci.yml''s job version made it)'
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       gui_dry_run:
@@ -53,34 +65,6 @@ on:
         description: 'With gui_dry_run: embed the pinned taxonomy index (release-sized installer and zip)'
         type: boolean
         default: false
-      # ci.yml's input of the same name: the promotion path of a tag build
-      # (the release candidate's installer and zip attached to this DRAFT,
-      # then smoke-tested), without a tag. Must start with ci-promotion-test-.
-      promote_to:
-        description: 'Promotion dry run: attach the release candidate of this tree to this DRAFT release (ci-promotion-test-*); empty = off'
-        type: string
-        default: ''
-      # ci.yml's input of the same name: with promote_to, the full build and
-      # test path attached to the draft (the fallback, end to end).
-      force_rebuild:
-        description: 'With promote_to: build everything as a tag without a candidate would (the fallback), attaching to the draft'
-        type: boolean
-        default: false
-      # With promote_to: the id that pairs this dispatch with its windows.yml
-      # dispatch (the same value in both, e.g. a date and a counter). ci.yml's
-      # publisher accepts only the Windows receipt of the same pair.
-      pair:
-        description: 'With promote_to: the pair id shared by the ci.yml and windows.yml dispatches (letters, digits, . _ -)'
-        type: string
-        default: ''
-      # Builds and uploads the Windows assets of an EXISTING release from the
-      # dispatched ref, e.g. after a Windows-only CI fix landed on main once the
-      # tag was cut. The dispatched ref must have the tag's source tree; only
-      # .github/ may differ.
-      release_tag:
-        description: 'Upload the Windows assets to this existing release (vX.Y.Z); empty = none'
-        type: string
-        default: ''
       # Read time of the mzML path at 1, 2 and 4 threads with the mimalloc
       # redirection on and off (MIMALLOC_DISABLE_REDIRECT=1), on a 512 MiB
       # prefix of PXD063151 Proteome_EIF5A.mzML: the check that the allocator
@@ -123,7 +107,8 @@ concurrency:
   # first gui_dry_run on 2026-09-08: cancelled at 2m17s by a push that landed
   # 13 seconds earlier. A dispatch is user-initiated and bounded, so giving it
   # a unique group cannot reintroduce the head-of-line wedge described above.
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id) || '' }}
+  # A literal name: called from ci.yml (the release run), github.workflow is the caller's, and the two groups must differ.
+  group: windows-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 env:
@@ -158,47 +143,30 @@ env:
   # compares the shipped bytes with it. Moves with TAXDB_TAG, the zstd pin or
   # the level; ci.yml and windows.yml carry the same value.
   TAXDB_FTZ_SHA256: 32f6d926ab9ea751e17c8a1baf80b17be9f27a1ff624326234378c7bf3f52aac
-  # 'true' where the zip and the installer carry the pinned k-mer index: a v*
-  # tag, a release_tag upload, and a gui_dry_run with gui_full_payload.
-  FULL_PAYLOAD: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || inputs.release_tag != '' || (inputs.promote_to != '' && inputs.force_rebuild) || (inputs.gui_dry_run && inputs.gui_full_payload) }}
-  # A release CANDIDATE (ci.yml's RC_CANDIDATE): a full-payload dry run whose
-  # installer and zip a v* tag of the same tree attaches instead of building
-  # them again (job version, promote-assets).
-  RC_CANDIDATE: ${{ inputs.gui_dry_run && inputs.gui_full_payload && 'true' || 'false' }}
+  # 'true' where the zip and the installer carry the pinned k-mer index: the
+  # release run, and a gui_dry_run with gui_full_payload.
+  FULL_PAYLOAD: ${{ inputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload) }}
 jobs:
   # ------------------------------------------------------ release version
   # The ONE place this workflow decides the version the release files carry
   # in their names (FASTag-<version>-windows-x64.zip,
-  # FASTag-<version>-gui-windows-x64-setup.exe): release_tag or the v* tag
-  # without its v, else project(FASTag VERSION ...) in CMakeLists.txt (a dry
-  # run). Same rule as ci.yml's job version: tools/release_assets.sh.
+  # FASTag-<version>-gui-windows-x64-setup.exe): project(FASTag VERSION ...)
+  # in CMakeLists.txt. Same rule as ci.yml's job version: tools/release_assets.sh.
+  # The pins of a release are checked once, by ci.yml's job version
+  # (.github/scripts/openms-pins.py reads both workflows).
   version:
     name: release version
     runs-on: ubuntu-24.04
-    # The candidate lookup (release-candidate.sh: <= 10 minutes of retries) and,
-    # in windows.yml, the wait for ci.yml's draft (600 s) end well inside this;
-    # without it a stalled call would hold the job for GitHub's 360 minutes.
     timeout-minutes: 30
     permissions:
-      # write: release drafts are visible only with write access
-      contents: write
-      actions: read
+      contents: read
     outputs:
       version: ${{ steps.v.outputs.version }}
       # 'false': a documentation-only change (step changes); build and test skip
       code: ${{ steps.changes.outputs.code }}
-      publish: ${{ steps.rc.outputs.publish || 'false' }}
-      release_id: ${{ steps.rc.outputs.release_id }}
-      candidate_attempt: ${{ steps.rc.outputs.run_attempt }}
-      manifest_sha256: ${{ steps.rc.outputs.manifest_sha256 }}
-      # the signing a release of this run gets, which a candidate must match
-      signing_policy: ${{ steps.rc.outputs.signing_policy }}
-      signer: ${{ steps.rc.outputs.signer }}
-      # ci.yml's outputs of the same names: promote ('true': the candidate's
-      # files are attached instead of built), its run, and the release.
-      promote: ${{ steps.rc.outputs.promote || 'false' }}
-      candidate_run: ${{ steps.rc.outputs.run_id }}
-      release: ${{ steps.rc.outputs.release }}
+      # The release run (ci.yml calls this workflow): its draft, decided and made by ci.yml's job version.
+      release: ${{ inputs.release }}
+      release_id: ${{ inputs.release_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -209,31 +177,13 @@ jobs:
             .github
             .gitattributes
           sparse-checkout-cone-mode: false
-          # the commit's whole tree, for release_tag's comparison
-          fetch-depth: 1
-      # A release never builds OpenMS from source: every OpenMS install the
-      # build jobs use must be pinned (.github/scripts/openms-pins.py, the
-      # strict form), or the run stops here, before anything is built or a
-      # draft is made. On a v* tag, a release candidate dispatch (gui_dry_run
-      # with gui_full_payload), a release_tag upload and a promotion dry run
-      # (promote_to).
-      # Pull requests: job openms-pins of ci.yml; main pushes, where new pins
-      # are made, only warn there (doc/CI.md, "CI: the OpenMS pin"). 1.18.0
-      # failed at its candidate for want of this.
       # A flake proof runs alone: the build job it skips is what the
-      # installer, release and promotion jobs consume.
+      # installer and release jobs consume.
       - name: ctest_repeat runs alone
-        if: inputs.ctest_repeat != '' && (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to != '' || inputs.force_rebuild || inputs.pair != '' || inputs.release_tag != '' || inputs.mimalloc_timing)
+        if: inputs.ctest_repeat != '' && (inputs.gui_dry_run || inputs.gui_full_payload || inputs.mimalloc_timing)
         run: |
           echo "::error::ctest_repeat runs alone: no other dispatch input may be set"
           exit 1
-      - name: Every OpenMS install pinned (releases)
-        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != '' || inputs.release_tag != ''
-        run: |
-          set -euo pipefail
-          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
-            || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
-          python3 .github/scripts/openms-pins.py
       # A pull request or main push that changes only files of
       # .github/docs-only.txt (screenshots, review notes) skips every build
       # and test job: they report as skipped, the run stays green. The change
@@ -262,7 +212,7 @@ jobs:
         if: inputs.openms_only || inputs.openms_ref != ''
         env:
           REF: ${{ inputs.openms_ref }}
-          OTHER_MODES: ${{ (inputs.gui_dry_run || inputs.gui_full_payload || inputs.promote_to || inputs.release_tag || inputs.force_rebuild || inputs.ctest_repeat) && 'true' || '' }}
+          OTHER_MODES: ${{ (inputs.gui_dry_run || inputs.gui_full_payload || inputs.ctest_repeat) && 'true' || '' }}
         run: |
           set -euo pipefail
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::openms_only runs on main only"; exit 1; }
@@ -310,96 +260,11 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           [ "$code" = true ] || echo "### Documentation only: build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
       - id: v
-        env:
-          TAG: ${{ inputs.release_tag || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name || '') }}
         run: |
           set -euo pipefail
-          v=$(tools/release_assets.sh version "$TAG")
+          v=$(tools/release_assets.sh version "")
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "### Release files carry version $v (FASTag-$v-<variant>.<ext>)" >> "$GITHUB_STEP_SUMMARY"
-      # ci.yml's release intent, promotion and draft, for Windows:
-      #   release: a v* tag push, promote_to's draft, or release_tag (an
-      #     upload of the Windows files to the tag's existing DRAFT -- a
-      #     published release is never written to -- whose dispatched ref must
-      #     carry the tag's source: checked here, before anything is built);
-      #     ci.yml's publisher takes only the receipt of the tag's PUSH run, so
-      #     a release_tag dispatch never completes a release by itself: to
-      #     repair a failed Windows half, re-run the failed jobs of the tag's
-      #     windows.yml push run (a new attempt), then ci.yml's windows-gates
-      #     and release-complete. Anything cancelled on the way (a pending
-      #     member of the release-<tag> lock is cancelled when a third one
-      #     queues) leaves the release a draft;
-      #   promote: a release candidate of this tree whose installer was
-      #     signed under the policy this run would sign under: none (the
-      #     Windows build is unsigned; SignPath dropped by the owner
-      #     2026-12-08);
-      #   release_id: the draft ci.yml's job version made (found, waited for,
-      #     never created here).
-      - name: Release intent, promotion and the draft
-        id: rc
-        # Never on a pull request (its outputs then default below: no release,
-        # no promotion): this step has the token (contents: write), and step
-        # v ran the pull request's
-        # own tools/release_assets.sh before it.
-        if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          VERSION: ${{ steps.v.outputs.version }}
-          IS_TAG_PUSH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
-          PROMOTE_TO: ${{ inputs.promote_to }}
-          PAIR: ${{ inputs.pair }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          FORCE: ${{ inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name) }}
-          DRY: ${{ inputs.gui_dry_run }}
-          FULL: ${{ inputs.gui_full_payload }}
-          FORCE_INPUT: ${{ inputs.force_rebuild }}
-        run: |
-          set -euo pipefail
-          if [ -n "$PROMOTE_TO" ]; then
-            [[ "$PROMOTE_TO" =~ ^ci-promotion-test-[A-Za-z0-9._-]+$ ]] \
-              || { echo "::error::promote_to must be a ci-promotion-test-* draft, not '$PROMOTE_TO'"; exit 1; }
-            [[ "$PAIR" =~ ^[A-Za-z0-9._-]{1,64}$ ]] \
-              || { echo "::error::promote_to needs pair (the id shared with the other workflow's dispatch), not '$PAIR'"; exit 1; }
-            [ "$DRY" != true ] && [ "$FULL" != true ] && [ -z "$RELEASE_TAG" ] \
-              || { echo "::error::promote_to replays a tag run; it does not combine with gui_dry_run, gui_full_payload or release_tag"; exit 1; }
-            REL=$PROMOTE_TO; PUBLISH=false; export RELEASE_DRAFT_ONLY=1
-          elif [ -n "$RELEASE_TAG" ]; then
-            [ "$FORCE_INPUT" != true ] || { echo "::error::force_rebuild needs promote_to"; exit 1; }
-            # The repair: the dispatched ref has the tag's source (only .github/ may differ).
-            git fetch -q --depth=1 origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-            git diff --stat "$RELEASE_TAG" HEAD -- . ':(exclude).github' || true
-            git diff --quiet "$RELEASE_TAG" HEAD -- . ':(exclude).github' \
-              || { echo "::error::$GITHUB_REF differs from $RELEASE_TAG outside .github/"; exit 1; }
-            REL=$RELEASE_TAG; PUBLISH=false; FORCE=true; export RELEASE_DRAFT_ONLY=1
-          elif [ "$IS_TAG_PUSH" = true ]; then
-            REL=$GITHUB_REF_NAME; PUBLISH=true
-          else
-            [ "$FORCE_INPUT" != true ] || { echo "::error::force_rebuild needs promote_to"; exit 1; }
-            { echo "release="; echo "publish=false"; echo "promote=false"; echo "release_id="; } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # The signing policy and signer a candidate must match: none, the
-          # Windows build is unsigned (SignPath dropped 2026-12-08). The
-          # fields stay in the manifest as before, so a candidate made by an
-          # earlier windows.yml still matches.
-          policy=none
-          signer=none
-          # release and publish: written below, once the lookup and the draft succeeded (a failed lookup must not
-          # qualify the release jobs, whose conditions say !cancelled()).
-          { echo "signing_policy=$policy"; echo "signer=$signer"; } >> "$GITHUB_OUTPUT"
-          if [ "$FORCE" = true ]; then
-            { echo "promote=false"; echo "run_id="; echo "run_attempt="; echo "manifest_sha256="; } >> "$GITHUB_OUTPUT"
-          else
-            RC_META=$(printf 'windows_signing_policy=%s\nwindows_signer=%s' "$policy" "$signer") \
-              bash .github/scripts/release-candidate.sh "$RUNNER_TEMP/rc"
-            if [ -n "$PROMOTE_TO" ] && ! grep -qx 'promote=true' "$GITHUB_OUTPUT"; then
-              echo "::error::promote_to: no release candidate of this tree (see above)"; exit 1
-            fi
-          fi
-          id=$(RELEASE_WAIT=600 bash .github/scripts/release-draft.sh find "$REL")
-          { echo "release=$REL"; echo "publish=$PUBLISH"; echo "release_id=$id"; } >> "$GITHUB_OUTPUT"
-          echo "### $REL: release $id (Windows signing: $policy)" >> "$GITHUB_STEP_SUMMARY"
 
   # ----------------------------------------------------------------- FASTag
   #
@@ -409,7 +274,7 @@ jobs:
     name: windows-x64 build
     # Not on a pull request (it runs the ctest job, windows-x64, only), nor
     # for a flake proof (ctest_repeat).
-    if: github.event_name != 'pull_request' && inputs.ctest_repeat == '' && (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
+    if: github.event_name != 'pull_request' && inputs.ctest_repeat == '' && needs.version.outputs.code != 'false'
     runs-on: windows-2022
     needs: [version]
     # read only: job release-assets attaches the assets, after job
@@ -437,18 +302,6 @@ jobs:
           persist-credentials: false
           path: fastag
 
-      - &w02
-        name: Check the dispatched ref has the release tag's source
-        if: inputs.release_tag != ''
-        shell: bash
-        env:
-          TAG: ${{ inputs.release_tag }}
-        run: |
-          set -euo pipefail
-          git -C fastag fetch --depth=1 origin "refs/tags/$TAG:refs/tags/$TAG"
-          git -C fastag diff --stat "$TAG" HEAD -- . ':(exclude).github'
-          git -C fastag diff --quiet "$TAG" HEAD -- . ':(exclude).github' || {
-            echo "::error::$GITHUB_REF differs from $TAG outside .github/"; exit 1; }
 
       # $GITHUB_WORKSPACE on Windows is backslash-separated (D:\a\FASTag\FASTag).
       # Concatenating it with a forward-slash suffix (as every path below does)
@@ -757,7 +610,6 @@ jobs:
 
       - &w16
         name: Configure FASTag
-        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash -el {0}
         run: |
           set -o pipefail
@@ -776,7 +628,6 @@ jobs:
 
       - &w17
         name: Build FASTag
-        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash -el {0}
         run: |
           # The build job builds the CLI alone (FASTAG_BUILD_TARGET=FASTag; its
@@ -814,7 +665,6 @@ jobs:
           cache-dependency-path: fastag/test/mzpeak-validator-requirements.txt
       - &w20
         name: Install mzPeakValidator
-        if: env.TESTS_REUSED != 'true'  # tests reused from an identical tree: nothing to build (no `exit` under bash -el)
         shell: bash
         env:
           PY: ${{ steps.validator-python.outputs.python-path }}
@@ -1381,7 +1231,7 @@ jobs:
       # the installer nor the CLI is signed (SignPath dropped by the owner
       # 2026-12-08): SmartScreen warns on first run.
       #
-      # Runs on a v* tag, or on a workflow_dispatch with gui_dry_run set. Take
+      # Runs in the release run, or on a workflow_dispatch with gui_dry_run set. Take
       # the dry run seriously here: the Windows desktop app has never been
       # built in CI at all, so unlike macOS this path has no working precedent
       # behind it.
@@ -1612,9 +1462,8 @@ jobs:
 
       # THE installer that ships and the zip, under their release names, in
       # ONE artifact: job installed-app tests exactly these bytes on x64 and
-      # ARM64, and release-assets attaches them, or a tag promotes them. The
-      # signing policy, signer and thumbprint are recorded as none (a
-      # candidate's manifest carries them, unchanged since SignPath was
+      # ARM64, and release-assets attaches them. The signing policy, signer
+      # and thumbprint are recorded as none (unchanged since SignPath was
       # dropped).
       - name: Stage the installer and the zip that ship
         id: ship
@@ -1640,23 +1489,6 @@ jobs:
           path: ship/*
           compression-level: 0
           retention-days: 30
-          if-no-files-found: error
-      # A release candidate's two files (ci.yml's parts).
-      - name: Release-candidate part (Windows)
-        if: env.RC_CANDIDATE == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          PY=$(command -v python3 || command -v python)
-          "$PY" fastag/.github/scripts/rc-manifest.py part --job windows-x64 --runner "${{ runner.environment }}" --group windows-x64 \
-            --artifact FASTag-gui-windows-x64-installer --out rc-part-windows.json \
-            "FASTag-${ASSET_VERSION}-windows-x64.zip=ship/FASTag-${ASSET_VERSION}-windows-x64.zip" \
-            "FASTag-${ASSET_VERSION}-gui-windows-x64-setup.exe=ship/FASTag-${ASSET_VERSION}-gui-windows-x64-setup.exe"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: env.RC_CANDIDATE == 'true'
-        with:
-          name: rc-part-windows-x64
-          path: rc-part-windows.json
           if-no-files-found: error
 
   # A main-only dependency build or a PR's OpenMS producer for the test job:
@@ -1709,19 +1541,16 @@ jobs:
 
   windows-x64-test:
     name: windows-x64
-    if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
+    if: needs.version.outputs.code != 'false'
     runs-on: windows-2022
     needs: [version]
     permissions:
       contents: read
-      # read: the Test step's reuse lookup on a v* tag (fastag/.github/scripts/tested-tree.sh)
-      # lists this workflow's earlier runs and their jobs.
       actions: read
     # 240: a cold OpenMS build (about an hour) on top of the suite.
     timeout-minutes: 240
     steps:
       - *w01
-      - *w02
       - *w03
       - *w04
       - *w05k
@@ -1766,22 +1595,6 @@ jobs:
       - *w11
       - *w11v
       - *w11r
-      # A v* tag push does not re-run ctest when an earlier push or dispatch
-      # run of this workflow with the SAME git tree and the same OpenMS
-      # identity (step openms-id) passed the Test step of this job (ci.yml has
-      # the same step; .github/scripts/tested-tree.sh). Any API error, a main
-      # push or a dispatch (release_tag included): the tests run as before.
-      - name: Look for an identical tree that already passed the tests (tag builds)
-        id: test-reuse
-        if: needs.version.outputs.publish == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OPENMS_IDENTITY: ${{ steps.openms-id.outputs.identity }}
-        run: |
-          bash fastag/.github/scripts/tested-tree.sh windows-x64
-          # The shared Configure, Build and validator steps read this.
-          grep -q '^reuse=true$' "$GITHUB_OUTPUT" && echo "TESTS_REUSED=true" >> "$GITHUB_ENV" || true
 
       - *w12
       - *w13
@@ -1796,7 +1609,6 @@ jobs:
       # the pinned pymzqc (fastag/test/mzqc-validator-requirements.txt) through
       # it and validates every mzQC file it writes, as ci.yml's test jobs do.
       - name: Install uv (mzqc_cli_test)
-        if: steps.test-reuse.outputs.reuse != 'true'
         shell: bash
         env:
           PY: ${{ steps.validator-python.outputs.python-path }}
@@ -1846,7 +1658,7 @@ jobs:
           grep -qE 'Test +#[0-9]+: .* Passed' ctest-repeat.log || { echo "::error::no Passed line in the log"; exit 1; }
           echo "### Flake proof: \`ctest -R '$RE' --repeat until-fail:$N\` passed ($n tests)" >> "$GITHUB_STEP_SUMMARY"
       - name: Test
-        if: steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
+        if: inputs.ctest_repeat == ''
         timeout-minutes: 60
         shell: bash
         env:
@@ -1908,20 +1720,20 @@ jobs:
       # a reader without share-delete, and a mapping hold the target
       # (src/ReplaceFile.h, "Who can still hold a target").
       - name: Windows replace probes
-        if: steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
+        if: inputs.ctest_repeat == ''
         continue-on-error: true
         shell: bash
         run: |
           ctest --test-dir fastag/build -R '^replace_file_test$' -V --timeout 120 > replace-probe.log 2>&1 || true
           grep -a 'replace_file_test:' replace-probe.log | tee -a "$GITHUB_STEP_SUMMARY" || echo "no probe lines"
       - name: Collect the ctest validator reports
-        if: always() && steps.test-reuse.outputs.reuse != 'true' && inputs.ctest_repeat == ''
+        if: always() && inputs.ctest_repeat == ''
         shell: bash
         run: |
           mkdir -p validator-reports
           cp -r fastag/build/mzpeak-roundtrip/validator validator-reports/ctest 2>/dev/null || echo "no ctest validator reports"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: always() && steps.test-reuse.outputs.reuse != 'true'
+        if: always()
         with:
           name: mzpeak-validator-ctest-windows-x64
           path: validator-reports
@@ -1929,7 +1741,7 @@ jobs:
 
   # ------------------------------------------------------------ merge gate
   # The required check of main for this workflow (owner 2026-12-07, doc/CI.md
-  # "Release pull requests"). windows-x64 itself would read as passed when it
+  # "Pull requests and required checks"). windows-x64 itself would read as passed when it
   # is skipped because job release version FAILED; this job always reports:
   # release version must have succeeded, and the ctest job passed or was
   # skipped by its decision (no ctest path, documentation only, the release
@@ -1972,7 +1784,7 @@ jobs:
   #     and reports, and a refused run quoting FASTag's reason. Screenshots
   #     and the record are uploaded.
   installed-app:
-    if: ${{ !cancelled() && needs.version.outputs.promote != 'true' && ((needs.version.outputs.release != '') || inputs.gui_dry_run) }}
+    if: ${{ !cancelled() && ((needs.version.outputs.release != '') || inputs.gui_dry_run) }}
     needs: [version, windows-x64]
     env:
       ASSET_VERSION: ${{ needs.version.outputs.version }}
@@ -2079,7 +1891,7 @@ jobs:
           path: ~/.cargo/bin/tauri-driver.exe
           key: tauri-driver-2.1.0-${{ matrix.os }}-${{ runner.arch }}
       # The taxonomy index for Characterize, for an installer without one (a
-      # plain dry run). Where the payload carries it (a tag, release_tag, a
+      # plain dry run). Where the payload carries it (the release run, a
       # full-payload dry run) the installed-app checks above have required it
       # in the installed app, and the specs use that copy.
       - name: Taxonomy index
@@ -2133,7 +1945,7 @@ jobs:
   # checks and drives the GUI): the two halves on fresh runners at once.
   installed-app-scopes:
     name: install scopes (${{ matrix.os }})
-    if: ${{ !cancelled() && needs.version.outputs.promote != 'true' && ((needs.version.outputs.release != '') || inputs.gui_dry_run) }}
+    if: ${{ !cancelled() && ((needs.version.outputs.release != '') || inputs.gui_dry_run) }}
     needs: [version, windows-x64]
     env:
       ASSET_VERSION: ${{ needs.version.outputs.version }}
@@ -2195,7 +2007,7 @@ jobs:
   # SmartScreen warns on first run, the same trade the platform tarballs
   # make.
   release-assets:
-    if: needs.version.outputs.release != '' && needs.version.outputs.promote != 'true'
+    if: needs.version.outputs.release != ''
     needs: [version, windows-x64, windows-x64-test, installed-app, installed-app-scopes]
     # One writer of this release at a time, with ci.yml's publisher
     # (release-complete there): never cancelled while it runs.
@@ -2364,291 +2176,4 @@ jobs:
             !fastag/gui/src-tauri/target/release/build/fastag-*
             !fastag/gui/src-tauri/target/release/.fingerprint/fastag-*
           key: ${{ steps.cargo-key.outputs.key }}-${{ hashFiles('fastag/gui/src-tauri/Cargo.lock') }}
-
-  # ------------------------------------------------------ release candidate
-  # ci.yml's job of the same name for the Windows files: on a gui_dry_run +
-  # gui_full_payload dispatch, when the build, the suite and the installed-app
-  # checks on x64 and ARM64 passed, the manifest of the installer and the zip.
-  release-candidate:
-    name: release candidate
-    if: ${{ !cancelled() && inputs.gui_dry_run && inputs.gui_full_payload }}
-    needs: [version, windows-x64, windows-x64-test, installed-app, installed-app-scopes]
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      actions: read
-    env:
-      V: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-      - name: Every gate passed
-        env:
-          RESULTS: >-
-            windows-x64=${{ needs.windows-x64.result }} windows-x64-test=${{ needs.windows-x64-test.result }}
-            installed-app=${{ needs.installed-app.result }} installed-app-scopes=${{ needs.installed-app-scopes.result }}
-        run: |
-          echo "$RESULTS"
-          for r in $RESULTS; do
-            [ "${r#*=}" = success ] || { echo "::error::${r%%=*} was ${r#*=}: no release candidate"; exit 1; }
-          done
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        timeout-minutes: 10
-        with:
-          pattern: openms-identity-*
-          path: identity
-          merge-multiple: true
-      - name: The shipped CLI was built against the tested OpenMS
-        run: bash .github/scripts/openms-identity.sh check identity windows-x64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        timeout-minutes: 10
-        with:
-          name: rc-part-windows-x64
-          path: parts
-      - name: Write the manifest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          POLICY: ${{ needs.windows-x64.outputs.signing_policy }}
-          SIGNER: ${{ needs.windows-x64.outputs.signer }}
-          THUMB: ${{ needs.windows-x64.outputs.signer_thumbprint }}
-        run: |
-          set -euo pipefail
-          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
-          wid=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
-          mkdir -p rc
-          python3 .github/scripts/rc-manifest.py merge --out rc/manifest.json \
-            --require "FASTag-$V-windows-x64.zip" --require "FASTag-$V-gui-windows-x64-setup.exe" --exact \
-            --meta "tree=$tree" --meta "version=$V" --meta "run_id=$GITHUB_RUN_ID" --meta "run_attempt=$GITHUB_RUN_ATTEMPT" \
-            --meta "workflow_id=$wid" --meta "workflow=$GITHUB_WORKFLOW" --meta "commit=$GITHUB_SHA" --meta "ref=$GITHUB_REF" \
-            --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER" --meta "windows_signer_thumbprint=$THUMB" parts/*.json
-          { echo "### Release candidate $V (tree \`$tree\`), Windows signing: $POLICY ($SIGNER)"; echo; echo '| file | sha256 |'; echo '|---|---|'
-            python3 .github/scripts/rc-manifest.py list rc/manifest.json | awk -F'\t' '{ print "| " $3 " | `" $4 "` |" }'; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: release-candidate-manifest
-          path: rc/manifest.json
-          retention-days: 30
-          if-no-files-found: error
-
-  # ------------------------------------------------------ promotion
-  # ci.yml's promote-assets for the installer and the zip.
-  promote-assets:
-    if: needs.version.outputs.promote == 'true'
-    needs: [version]
-    # One writer of this release at a time, with ci.yml's publisher
-    # (release-complete there): never cancelled while it runs.
-    concurrency:
-      group: release-${{ needs.version.outputs.release || github.run_id }}
-      cancel-in-progress: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-      actions: read
-    env:
-      RUN: ${{ needs.version.outputs.candidate_run }}
-      V: ${{ needs.version.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            .github/scripts
-            tools/release_assets.sh
-            tools/check_no_appledouble.sh
-          sparse-checkout-cone-mode: false
-      - name: Fetch the candidate's files, check them, attach them by id, check the release's digests
-        id: promote
-        env:
-          ID: ${{ needs.version.outputs.release_id }}
-          MSHA: ${{ needs.version.outputs.manifest_sha256 }}
-          ATTEMPT: ${{ needs.version.outputs.candidate_attempt }}
-          POLICY: ${{ needs.version.outputs.signing_policy }}
-          SIGNER: ${{ needs.version.outputs.signer }}
-        run: |
-          set -euo pipefail
-          export FETCH_BUDGET=1200
-          bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
-          M="$RUNNER_TEMP/m/manifest.json"
-          [ "$(sha256sum < "$M" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected"; exit 1; }
-          tree=$(gh api "repos/$GH_REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
-          wid=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
-          python3 .github/scripts/rc-manifest.py verify "$M" --tree "$tree" --version "$V" --run-id "$RUN" \
-            --workflow-id "$wid" --meta "run_attempt=$ATTEMPT" --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER"
-          for a in $(python3 .github/scripts/rc-manifest.py list "$M" | cut -f1 | sort -u); do
-            bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 4 240
-          done
-          python3 .github/scripts/rc-manifest.py check "$M" --dir "$RUNNER_TEMP/a" --out promoted
-          find promoted -type f -exec basename {} \; | tools/release_assets.sh check "$V"
-          bash tools/check_no_appledouble.sh promoted/*.zip
-          bash .github/scripts/release-upload.sh "$ID" promoted/*
-          gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/release.json"
-          python3 .github/scripts/rc-manifest.py release "$M" "$RUNNER_TEMP/release.json"
-          cp "$M" promoted-manifest.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: promoted-manifest
-          path: promoted-manifest.json
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: promoted-windows-x64
-          path: promoted/*
-          compression-level: 0
-          retention-days: 3
-          if-no-files-found: error
-
-  # The promoted installer and zip (staged by promote-assets), on x64 and
-  # ARM64: silent per-user install, the app's start-up probe and the bundled
-  # CLI (windows_installed_check.ps1, with the pinned index required), and
-  # the zip's FASTag.bat. The scopes, the upgrade and the GUI specs ran on
-  # these same bytes in the candidate run. Read access only; the token only
-  # in the download step.
-  promoted-smoke:
-    name: promoted installer on ${{ matrix.os }}
-    if: needs.version.outputs.promote == 'true'
-    needs: [version, promote-assets]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, windows-11-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: read
-    env:
-      V: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            tools
-            test/fixtures
-            CMakeLists.txt
-            data/taxonomy/manifests
-            .github/scripts
-          sparse-checkout-cone-mode: false
-      - name: The promoted files
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" promoted-windows-x64 installer 4 240
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/thermo-smoke.raw" \
-            "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
-          echo "$THERMO_SMOKE_RAW_SHA256  $RUNNER_TEMP/thermo-smoke.raw" | sha256sum -c -
-          echo "FASTAG_THERMO_SMOKE_RAW=$RUNNER_TEMP/thermo-smoke.raw" >> "$GITHUB_ENV"
-      - name: Installed-app check (per user)
-        shell: pwsh
-        run: |
-          ./tools/windows_installed_check.ps1 -Installer "installer\FASTag-$($env:V)-gui-windows-x64-setup.exe" -Scope CurrentUser -Out "$env:RUNNER_TEMP\installed-check" -RequireTaxonomyIndex:$true
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: The release zip
-        shell: pwsh
-        run: |
-          Expand-Archive "installer\FASTag-$($env:V)-windows-x64.zip" -DestinationPath "$env:RUNNER_TEMP\zip" -Force
-          $bat = "$env:RUNNER_TEMP\zip\FASTag\FASTag.bat"
-          $o = & $bat --help 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0 -or $o -notmatch "Version:\s*$([regex]::Escape($env:V))") { Write-Host $o; Write-Host "::error::the promoted zip's FASTag.bat does not start the CLI $($env:V)"; exit 1 }
-          $mz = "$env:RUNNER_TEMP\zip\FASTag\share-OpenMS\examples\ID\Ecoli_MS2_small.mzML"
-          $tsv = "$env:RUNNER_TEMP\zip-tags.tsv"
-          $o = & $bat -in $mz -out $tsv 2>&1 | Out-String
-          $rows = if (Test-Path $tsv) { @(Get-Content $tsv | Where-Object { $_ -and -not $_.StartsWith('#') }).Count - 1 } else { 0 }
-          if ($LASTEXITCODE -ne 0 -or $rows -le 0) { Write-Host $o; Write-Host "::error::the promoted zip's tagging run failed"; exit 1 }
-          Write-Host "promoted zip: FASTag.bat runs, $rows tag rows"
-
-  # ------------------------------------------------- release completeness
-  # Asserts the Windows zip only; ci.yml's mirror job asserts the unix
-  # tarballs and taxonomy assets. Split because GitHub has no cross-workflow
-  # `needs:` and either workflow can finish first.
-  release-complete:
-    # !cancelled() for the same reason as ci.yml's job.
-    if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
-    needs: [version, windows-x64, windows-x64-test, installed-app, installed-app-scopes, release-assets, promote-assets, promoted-smoke]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    # write: the release is a draft until ci.yml publishes it.
-    permissions:
-      contents: write
-      actions: read
-    env:
-      V: ${{ needs.version.outputs.version }}
-      REL: ${{ needs.version.outputs.release }}
-      ID: ${{ needs.version.outputs.release_id }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            CMakeLists.txt
-            tools/release_assets.sh
-            .github/scripts
-          sparse-checkout-cone-mode: false
-      # The jobs that made, checked and attached the two files succeeded.
-      - name: Every Windows job of this release passed
-        env:
-          PROMOTED: ${{ needs.version.outputs.promote }}
-          PROMOTION: promote-assets=${{ needs.promote-assets.result }} promoted-smoke=${{ needs.promoted-smoke.result }}
-          REBUILD: >-
-            windows-x64=${{ needs.windows-x64.result }} windows-x64-test=${{ needs.windows-x64-test.result }}
-            installed-app=${{ needs.installed-app.result }} installed-app-scopes=${{ needs.installed-app-scopes.result }}
-            release-assets=${{ needs.release-assets.result }}
-        run: |
-          list=$REBUILD; [ "$PROMOTED" = true ] && list=$PROMOTION
-          echo "$list"
-          for r in $list; do
-            [ "${r#*=}" = success ] || { echo "::error::${r%%=*} was ${r#*=}"; exit 1; }
-          done
-      # A rebuilt release: the shipped CLI was built against the OpenMS and
-      # MSVC its tests ran with (promoted: release-candidate checked it).
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        if: needs.version.outputs.promote != 'true'
-        timeout-minutes: 10
-        with:
-          pattern: openms-identity-*
-          path: identity
-          merge-multiple: true
-      - name: The shipped CLI was built against the tested OpenMS
-        if: needs.version.outputs.promote != 'true'
-        run: bash .github/scripts/openms-identity.sh check identity windows-x64
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        timeout-minutes: 10
-        with:
-          name: ${{ needs.version.outputs.promote == 'true' && 'promoted-manifest' || 'rel-part-windows' }}
-          path: expect
-      # The two files on the release are exactly those (name, size, sha256);
-      # then the receipt for ci.yml, which publishes only after it
-      # (wait-release-gates.sh): this release and its id, this commit, this
-      # run and attempt, and the two files' digests.
-      - name: The installer and the zip are on the release, as gated
-        env:
-          PAIR: ${{ inputs.pair }}
-        run: |
-          set -euo pipefail
-          f=$(find expect -name '*.json' | head -1)
-          bash .github/scripts/release-draft.sh is-draft "$ID"
-          gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/release.json"
-          python3 .github/scripts/rc-manifest.py release "$f" "$RUNNER_TEMP/release.json"
-          # Exactly the two Windows files of the fixed release set.
-          diff <(jq -r '.files[].name' "$f" | LC_ALL=C sort) <(tools/release_assets.sh expected "$V" windows)
-          mkdir -p gates
-          jq --arg r "$REL" --argjson rid "$ID" --arg c "$GITHUB_SHA" --argjson run "$GITHUB_RUN_ID" \
-            --argjson att "$GITHUB_RUN_ATTEMPT" --arg ev "$GITHUB_EVENT_NAME" --arg ref "$GITHUB_REF" --arg pair "$PAIR" \
-            '{release: $r, release_id: $rid, commit: $c, run: $run, run_attempt: $att, event: $ev, ref: $ref, pair: $pair,
-              files: [.files[] | {name, size, sha256}]}' "$f" > gates/gates.json
-          cat gates/gates.json
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: release-gates-${{ needs.version.outputs.release }}
-          path: gates/gates.json
-          if-no-files-found: error
 

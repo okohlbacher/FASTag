@@ -52,9 +52,10 @@ These rules come first. [CI.md](CI.md) describes the machinery; nothing there is
 14. **Version numbers**: a patch is fixes, documentation and CI with identical output; a changed default, a
     new or removed option or changed output is a minor version.
 
-## How (today)
+## How
 
-The owner names the version; the milestone must be complete. Then: `tools/release-preflight.sh X.Y.Z`, the
-candidates, the label `release-approved` on the release pull request and `release-finish.yml`, as described
-in CI.md ("Release pull requests", "Release finish and post-release"). A label added after the candidates
-went green starts nothing: `gh workflow run release-finish.yml -f version=X.Y.Z -f dry_run=false`.
+The owner names the version; the milestone must be complete. Then `tools/release-preflight.sh X.Y.Z` and one
+run: `gh workflow run ci.yml --ref main -f release=X.Y.Z`. It builds, tests, packages and uploads to a draft,
+creates the tag last and publishes; `post-release.yml` then verifies the publication and closes the milestone
+(CI.md, "The release run and post-release"). A rehearsal on any branch publishes nothing:
+`-f release=X.Y.Z -f release_rehearsal=true`.
