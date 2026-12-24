@@ -179,6 +179,42 @@ namespace FASTag::SpeciesCall
         if (alive[k] && std::binary_search(patterns[k].first.begin(), patterns[k].first.end(), g)) alive[k] = 0;
     }
 
+    // A genus called early can lose its support to genera called after it
+    // (two present genera that each share other spectra with it). Recheck
+    // every present genus against all the others, weakest first, until the
+    // set holds; a genus that fails keeps its lambda and becomes a
+    // near_neighbour.
+    for (bool changed = true; changed;)
+    {
+      changed = false;
+      for (auto it = order.rbegin(); it != order.rend() && !changed; ++it)
+      {
+        const std::size_t g = *it;
+        if (!present[g]) continue;
+        uint64_t e = 0;
+        for (const Pattern& pt : patterns)
+        {
+          if (!std::binary_search(pt.first.begin(), pt.first.end(), g)) continue;
+          bool shared = false;
+          for (std::size_t h : pt.first) shared = shared || (h != g && present[h]);
+          if (!shared) e += pt.second;
+        }
+        GenusStat& s = st[g];
+        if (e == s.exclusive) continue;
+        const double lam = s.expected - s.spill;
+        const double q = std::min(1.0, poissonUpperTail(e, lam) * md);
+        if (q <= params.alpha && static_cast<double>(e) / units >= params.tau && e >= params.n_min) continue;
+        present[g] = 0;
+        changed = true;
+        s.exclusive = e;
+        s.spill = static_cast<double>(s.observed - e);
+        s.expected = s.spill + lam;
+        s.pvalue = poissonUpperTail(e, lam);
+        s.qvalue = q;
+        s.share = static_cast<double>(e) / units;
+      }
+    }
+
     for (std::size_t i = 0; i < n; ++i)
     {
       GenusStat& s = st[i];
@@ -186,7 +222,9 @@ namespace FASTag::SpeciesCall
       if (run.low_resolution) { s.call = Call::NO_CALL; s.reason = "low_resolution"; continue; }
       if (run.n_units < run.min_units) { s.call = Call::NO_CALL; s.reason = "few_spectra"; continue; }
       if (present[i]) { s.call = Call::PRESENT; s.reason = "pass"; continue; }
-      if (s.tested && s.spill > 0.0 && s.qvalue_random <= params.alpha && s.qvalue > params.alpha)
+      // Seen in many spectra, but not enough of its own (too few, too small
+      // a share, or not significant): it cannot be told from a present relative.
+      if (s.tested && s.spill > 0.0 && s.qvalue_random <= params.alpha)
       {
         s.call = Call::NO_CALL;
         s.reason = "near_neighbour";

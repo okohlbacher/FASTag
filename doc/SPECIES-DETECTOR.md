@@ -213,7 +213,10 @@ give g
 spectra of its own: a spectrum that a present taxon explains is no trial for
 the taxa below it. The p-value is the Poisson tail P(X >= e_g | lambda_g),
 multiplied by the number of taxa with at least 5 spectra (Bonferroni) and
-reported as `decoy_qvalue`. One pass; no iteration.
+reported as `decoy_qvalue`. After this one pass, every present taxon is
+rechecked against all the other present taxa (taxa called later may explain
+its spectra) and becomes a `near_neighbour` if its own spectra no longer
+suffice.
 
 **The decision**, in this order:
 
@@ -222,7 +225,7 @@ reported as `decoy_qvalue`. One pass; no iteration.
 | no_call | low_resolution | `-fragment_tolerance_unit Da` (every row) |
 | no_call | few_spectra | fewer than 200 spectra with taxon evidence (every row) |
 | present | pass | adjusted p <= alpha, e_g / units >= tau, e_g >= n_min |
-| no_call | near_neighbour | its whole count is significant against the random part, its exclusive count is not: it cannot be told from a present relative |
+| no_call | near_neighbour | it shares spectra with a present taxon and its whole count is significant against the random part, but its exclusive spectra do not make it present (not significant, below tau or below n_min): it cannot be told from a present relative |
 | not_detected | not_significant, low_share, few_genus_spectra | otherwise, with a detection limit `lod` |
 
 **Up to 1.28** the shared part was predicted from the k-mer overlap of the
@@ -307,8 +310,9 @@ and combines them (`combineOrientations`, SpeciesEvidence.h):
 
 The tag's E-value is kept, so `-species_evidence best|all` is unchanged.
 Under `-species_call decoy` every decoy tag goes through the same rule, so the
-random-hit part of the null follows; the homology matrix stays the forward
-k-mer overlap. That is the only calibrated path: `decoy_qvalue` and `call`.
+random-hit part of the null follows, and the shared spectra are counted from
+the same readings. `decoy_qvalue` and `call` are the only values that follow
+the orientation rule (experimental, not calibrated).
 The analytic `log_pvalue` and `qvalue` columns come from the forward index
 background, which the orientation rule does not follow, so under `both` they
 are NA, with or without `-species_call decoy`, and a warning says so. The run log gets one stderr line with the

@@ -22,11 +22,14 @@
 // p_g = P(X >= e_g), X ~ Poisson(lambda_g), Bonferroni-adjusted over the
 // genera with o_g >= Taxonomy::OBSERVED_FLOOR. g is present when the adjusted
 // p <= alpha, e_g / N_units >= tau and e_g >= n_min; its spectra are then
-// explained. One pass, no iteration. Decision, in this order: run-level
-// no_call (low_resolution, few_spectra); present; no_call near_neighbour (the
-// whole count o_g is significant against the random part, the exclusive count
-// is not); otherwise not_detected with a detection limit. The report never
-// says "absent".
+// explained. After the pass every present genus is rechecked against all the
+// other present ones (genera called later may explain its spectra) and
+// dropped if its own spectra no longer suffice. Decision, in this order:
+// run-level no_call (low_resolution, few_spectra); present; no_call
+// near_neighbour (it shares spectra with a present genus, its whole count o_g
+// is significant against the random part, but its exclusive spectra do not
+// make it present); otherwise not_detected with a detection limit. The report
+// never says "absent".
 //
 // Up to 1.28 the shared part was modelled from the k-mer overlap of the index
 // (C[g][h] * N_h). That underestimates it, because the abundant proteins of a

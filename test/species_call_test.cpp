@@ -281,6 +281,25 @@ int main()
     check(find(s, 2)->qvalue_random <= pr.alpha, "shared: its whole count is significant on the random part");
     check(near(find(s, 2)->share, 20.0 / 1420.0), "shared: share = exclusive spectra / units");
     check(find(s, 4)->call == SC::Call::NOT_DETECTED && !find(s, 4)->tested, "shared: unseen genus not_detected");
+    // A relative with a few spectra of its own, significant but below tau,
+    // stays a near_neighbour: it is seen, so it is not "not_detected".
+    {
+      SC::Params pt = pr; pt.tau = 0.2;
+      const auto st = SC::callGenera(g, pat, run, pt);
+      check(find(st, 3)->qvalue <= pt.alpha && find(st, 3)->call == SC::Call::NO_CALL &&
+                find(st, 3)->reason == "near_neighbour",
+            "shared: significant exclusive spectra below tau are a near_neighbour, not low_share");
+    }
+    // A genus whose spectra two genera called after it explain is dropped.
+    {
+      std::vector<SC::GenusInput> ga = {{1, 1000, 0}, {2, 900, 0}, {3, 800, 0}};
+      const std::vector<SC::Pattern> pa = {{{0, 1}, 500}, {{0, 2}, 500}, {{1}, 400}, {{2}, 300}};
+      SC::RunInput ra = run; ra.n_units = 1700; ra.n_trials = 2000;
+      const auto sa = SC::callGenera(ga, pa, ra, pr);
+      check(find(sa, 2)->call == SC::Call::PRESENT && find(sa, 3)->call == SC::Call::PRESENT, "recheck: the two genera with own spectra are present");
+      check(find(sa, 1)->call == SC::Call::NO_CALL && find(sa, 1)->reason == "near_neighbour" && find(sa, 1)->exclusive == 0,
+            "recheck: the genus the others explain is a near_neighbour");
+    }
     // Spill comes only from genera called present that rank above.
     std::vector<SC::GenusInput> g2 = g;
     g2[0].observed = 3;  // genus 1 no longer present (below the floor)

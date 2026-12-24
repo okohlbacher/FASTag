@@ -1104,7 +1104,7 @@ vendored.
 | `-species_min_length <n>` | 0 | Ignore tags shorter than this for taxonomy; values below the index k (including 0) use k |
 | `-species_use_gapped` | off | Let gapped tags contribute taxonomic evidence (see Species detection) |
 | `-species_deconvolve` | off | Correct taxon counts for sequence shared between taxa |
-| `-species_call <mode>` | none | `decoy`: call each reported taxon present, no_call or not_detected against a decoy-tag null plus homology spill; appends 7 columns (see Species detection). |
+| `-species_call <mode>` | none | `decoy`: call each reported taxon present, no_call or not_detected on the spectra it explains alone, against a decoy-tag null; appends 7 columns (see Species detection). |
 | `-species_call_params <file>` | `species_call.tsv` in the taxonomy dir | With `-species_call decoy`: the decision parameters (alpha, tau, n_min) |
 | `-species_orientation <mode>` | forward | `both`: also look each tag up reversed (a tag read from b ions is written reversed); one informative reading is used as it is, two are intersected, two without a common taxon skip the tag. Independent of `-db_orientation` (which applies to `-fasta` and `-recon_fasta`). The analytic `log_pvalue` and `qvalue` columns are NA under `both`, also with `-species_call decoy`; the decoy-based value is its `decoy_qvalue` (not calibrated in 1.12.0; see `-species_call`) |
 | `-subsample <n\|N%>` | all | Tag only a random subset: a count of spectra (`5000`) or a share (`10%`, at most `100%`); empty or 0 = all (`-subsample_spectra` and `-subsample_fraction` until 1.20) |
