@@ -703,7 +703,11 @@ namespace FASTag::SilacPairs
     // MS1 pairs are a mass difference: a label they support is present only with fragment evidence for it (the
     // heavy y1, or tag ends of the label's residue), and unconfirmed otherwise.
     for (LabelResult& L : c.labels)
+    {
       if (L.call == "present" && L.y1_check != "pass" && L.ends_check != "pass") L.call = "unconfirmed";
+      // A residue is named only for a label that is called.
+      if (L.call != "present" && L.call != "unconfirmed") L.named = L.name;
+    }
     if (c.features < s.features_min)
     {
       c.called = false;
@@ -834,6 +838,7 @@ namespace FASTag::SilacPairs
         add("ms1pair", L.name + ".residue", L.named == L.name ? "-" : L.named, u(L.ends_agree + L.ends_other),
             L.named == "Arg6"   ? "The 13C6 label sits on R (Arg6): the heavy y1 or the paired spectra's tag ends show it."
             : L.named == "Lys6" ? "The paired spectra's tag ends name the residue: at least " + g(s.ends_agree_min) + " of them end in K (Lys6)."
+            : L.call != "present" && L.call != "unconfirmed" ? "No label is called at this shift, so no residue is named."
                                 : "Neither y1 ions nor tag ends say whether the 13C6 label sits on R (Arg6) or on K (Lys6).");
       if (c.format >= 5 && six && s.split_pro)
       {

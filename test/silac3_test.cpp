@@ -736,6 +736,15 @@ int main()
             "few tag ends: not named");
     }
     {
+      const std::size_t keep = s.pairs_min;
+      s.pairs_min = 100;  // 60 pairs: the pair rule fails
+      const SP::Call c = mk6(5, 30);
+      check(c.labels[1].call == "not_detected" && c.labels[1].ends_check == "pass" && c.labels[1].named == "Arg6 or Lys6" &&
+                residue(c) == "-",
+            "no label called: no residue named, whatever the tag ends say");
+      s.pairs_min = keep;
+    }
+    {
       const SP::Call c = mk6(30, 5, 1u << 4);  // the heavy forms' MS2 show the R+6 y1: Arg6, whatever the ends say
       check(c.labels[1].y1_check == "pass" && c.labels[1].ends_check == "fail" && c.labels[1].named == "Arg6" &&
                 c.labels[1].call == "present" && c.silac == "Arg6",
@@ -751,6 +760,18 @@ int main()
     check(z[0] == 0.0 && std::fabs(z[1] - 0.071347599133358724) < 1e-15, "Wilson 0/50 starts at 0");
     check(o[1] == 1.0 && std::fabs(o[0] - 0.92865240086664136) < 1e-15, "Wilson 50/50 ends at 1");
     check(e[0] == 0.0 && e[1] == 1.0, "Wilson 0/0 is [0, 1]");
+  }
+
+  // ---- the tag-end keys FASTag.cpp reads by position: 0-2 are K ends, 3-4 R ends
+  {
+    const auto& k = D::silac2Keys();
+    const char* want[] = {"K", "K+4", "K+8", "R", "R+6"};
+    for (std::size_t i = 0; i < 5; ++i) check(std::string(k[i].name) == want[i], std::string("end key ") + want[i]);
+    check(k[1].mass == 128.09496 + 4.025107 && k[2].mass == 128.09496 + 8.014199 && k[4].mass == 156.10111 + 6.020129,
+          "Lys4, Lys8 and Arg6 end masses");
+    for (const D::ResidueKey& r : D::residueKeys())
+      for (const D::Silac2Key& q : k)
+        if (std::string(r.name) == q.name) check(r.mass == q.mass, std::string("mass of ") + q.name);
   }
 
   if (failures)
