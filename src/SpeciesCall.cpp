@@ -182,8 +182,8 @@ namespace FASTag::SpeciesCall
     // A genus called early can lose its support to genera called after it
     // (two present genera that each share other spectra with it). Recheck
     // every present genus against all the others, weakest first, until the
-    // set holds; a genus that fails keeps its lambda and becomes a
-    // near_neighbour.
+    // set holds; a genus that fails becomes a near_neighbour. Its random
+    // part acts on the spectra no other present genus explains.
     for (bool changed = true; changed;)
     {
       changed = false;
@@ -191,17 +191,17 @@ namespace FASTag::SpeciesCall
       {
         const std::size_t g = *it;
         if (!present[g]) continue;
-        uint64_t e = 0;
+        uint64_t e = 0, others = 0;
         for (const Pattern& pt : patterns)
         {
-          if (!std::binary_search(pt.first.begin(), pt.first.end(), g)) continue;
           bool shared = false;
           for (std::size_t h : pt.first) shared = shared || (h != g && present[h]);
-          if (!shared) e += pt.second;
+          if (shared) others += pt.second;
+          else if (std::binary_search(pt.first.begin(), pt.first.end(), g)) e += pt.second;
         }
         GenusStat& s = st[g];
         if (e == s.exclusive) continue;
-        const double lam = s.expected - s.spill;
+        const double lam = s.random_expected * (run.n_trials > others ? static_cast<double>(run.n_trials - others) : 0.0) / trials;
         const double q = std::min(1.0, poissonUpperTail(e, lam) * md);
         if (q <= params.alpha && static_cast<double>(e) / units >= params.tau && e >= params.n_min) continue;
         present[g] = 0;

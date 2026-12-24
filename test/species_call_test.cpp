@@ -300,6 +300,17 @@ int main()
       check(find(sa, 1)->call == SC::Call::NO_CALL && find(sa, 1)->reason == "near_neighbour" && find(sa, 1)->exclusive == 0,
             "recheck: the genus the others explain is a near_neighbour");
     }
+    // The top genus keeps its call when a relative called after it shares most
+    // of its spectra: its random part shrinks with the spectra left over
+    // (human in a human + yeast run was dropped for a false Bos call).
+    {
+      std::vector<SC::GenusInput> ga = {{1, 4600, 5000}, {2, 4100, 0}};
+      const std::vector<SC::Pattern> pa = {{{0}, 900}, {{0, 1}, 3700}, {{1}, 400}};
+      SC::RunInput ra = run; ra.n_units = 10000; ra.n_trials = 10000; ra.decoys = 5;
+      const auto sa = SC::callGenera(ga, pa, ra, pr);
+      check(find(sa, 1)->call == SC::Call::PRESENT && find(sa, 2)->call == SC::Call::PRESENT,
+            "recheck: the top genus stays present on its own spectra");
+    }
     // Spill comes only from genera called present that rank above.
     std::vector<SC::GenusInput> g2 = g;
     g2[0].observed = 3;  // genus 1 no longer present (below the floor)
