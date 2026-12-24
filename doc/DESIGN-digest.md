@@ -563,8 +563,8 @@ Not an option and not in the app: the environment variable `FASTAG_LABEL_FORMAT=
 sections `ms1pair` and `silac5` after `label_call`. Without the variable no output changes. Code: `src/SilacPairs.h`.
 
 Format 5 is format 4's MS1 pair rule with three rules added in December 2026, each set on runs that had been seen:
-only high-resolution MS2 vote in the y1 check (`<L>.y1_low_res` counts the ion-trap MS2), a heavy-form MS2 that
-shows both y1 ions confirms (`<L>.y1_both`), and the median measured shift of the pairs must lie within 2 mDa of the
+only high-resolution MS2 vote in the y1 check (`<L>.y1_low_res` counts the MS2 of an ion trap or of an unknown
+analyzer), and the median measured shift of the pairs must lie within 2 mDa of the
 label's mass (`<L>.pairs_shift_median`, `<L>.shift_check`); for the 6.0201 Da shift the y1 check counts only the
 pairs left after the heavy-proline split.
 
@@ -575,14 +575,24 @@ Those claims were removed; no threshold was added.
 - **`present` needs fragment evidence.** A label whose pairs pass the MS1 rule (≥ 20 pairs, ≥ 2 × decoys, rate ≥
   0.005, no failed y1 check, no failed shift check) is `present` when its y1 check or its tag-end check is `pass`,
   and `unconfirmed` (a new call value, basis `ms1_pairs`) otherwise. The tag-end check confirms; a `fail` is no
-  veto (it fails on 36 of 134 true Orbitrap labels). `silac5 silac` lists the present labels, the new row
+  veto. `silac5 silac` lists the present labels (`none`: "No SILAC label was confirmed."), the new row
   `silac5 unconfirmed` the unconfirmed ones (`none`, or `-` on a no call).
+- **Both checks read the heavy form, one vote per pair.** A de-duplicated pair votes once, with the MS2 of its
+  heavy form taken together, however often it was fragmented.
+  - y1 check: the pair shows the heavy y1 and not the light one (confirms) or the light and not the heavy one
+    (contradicts); a pair showing both does not vote (`<L>.y1_both`). `pass` with ≥ 0.5 of ≥ 10 votes.
+  - Tag-end check: of the pairs whose heavy-form MS2 have a counted tag ending in K or R (light or heavy; y or b
+    route), ≥ 0.7 of ≥ 20 must have one ending in the label's heavy residue (K+4, R+6, K+8, R+10). A light end
+    on the heavy form counts against: a label elsewhere on the peptide (ICPL, dimethyl: the same 4.0251 and
+    6.0201 Da) leaves the C-terminal residue light.
+  - The Arg10 alias: the R+10 y1 (185.1272) lies 6.7 ppm from the b2 of AL/LA/AI/IA (185.1285). A spectrum that
+    shows that b2's a2 ion (157.1335, ≥ 5 % of the base peak within 20 ppm) gives no R+10 y1 and no R+10 end.
 - **The 6.0201 Da shift is `Arg6 or Lys6`.** ¹³C₆ on arginine and on lysine weigh the same; the Lys6 project
   PXD057266 had been called `Arg6 present`. The label and its row keys are `Arg6 or Lys6` (`Arg6 or Lys6.pairs`,
-  ...). The new row `Arg6 or Lys6.residue` and the run rows name the residue where the fragments say it: `Arg6`
-  when the y1 check (heavy R y1) or the tag-end check (≥ 20 ends of one residue, ≥ 0.7 in R) passes, `Lys6` when
-  ≥ 0.7 of ≥ 20 ends are K, else `-` (`Arg6 or Lys6` in the run rows). Limit: neither check reads K (there is no
-  K+6 y1 test, no K+6 tag end), so a Lys6 label is never `present`, only `unconfirmed`.
+  ...). The shift is judged twice, each reading on its own y1 and tag-end check: as Arg6 (R+6 y1 181.139, R+6
+  ends; rows `y1_*`, `ends_*`) and as Lys6 (K+6 y1 153.133, K+6 ends; rows `lys6_y1_*`, `lys6_ends_*`). The row
+  `Arg6 or Lys6.residue` and the run rows name the reading that passes: `Arg6`, `Lys6`, `Arg6+Lys6`, else `-`
+  (`Arg6 or Lys6` in the run rows, `unconfirmed`).
 - **No heavy-only call.** The call by tag ends (basis `tag_ends`), its enrichment-peak check (`ms1_check`,
   `heavy_*` rows) and the Arg10 alias resolver are removed, and with them the format-2 tag-end report they read
   (sections `route`, `silac2`). The resolver tested the Arg10 y1 (185.1272) within 20 ppm, where the b2 of

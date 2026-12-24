@@ -61,8 +61,12 @@
 //     M+1 fails rule (e), so labelled runs do not inflate the decoys.
 //   - The y1 ion as a third check: when a pair was found from the heavy
 //     form's MS2, that spectrum shows the heavy y1 (K+8 155.127, R+10
-//     185.127, ...), not the light one. Where at least y1_min such spectra show
-//     exactly one of the two, at least y1_confirm_min must show the heavy one.
+//     185.127, ...), not the light one. A pair has one vote (its heavy-form
+//     MS2 together); a pair showing both y1 ions does not vote. Where at
+//     least y1_min pairs vote, at least y1_confirm_min must show the heavy
+//     one. Ion-trap MS2 and MS2 of an unknown analyzer do not vote. The R+10
+//     y1 is the b2 ion of A+L/I as well (6.7 ppm apart): a spectrum that
+//     shows that b2's a2 ion (157.1335) gives no R+10 y1 and no R+10 end.
 //     (Development: a label-free lens run, PXD045734, has R-ending pairs 10.008
 //     Da apart, a chemical variant: their heavy-form MS2 show the light R y1
 //     in 97 %, the heavy one in 6 %, as any MS2.)
@@ -71,13 +75,14 @@
 //     whose median lies nearer 6.0138 (heavy proline, 13C5 15N1, from Arg10)
 //     than 6.0201 is not_assessable pro_conversion, as is Arg6 next to a
 //     present Arg10.
-//   - Tag ends (they confirm, they do not veto): a SILAC pair of one labelled
-//     residue sits on a peptide ending in that residue; ends_check says
-//     whether at least ends_agree_min of the paired spectra with tag ends of
-//     one residue end in the label's (the 6.020129 Da shift: in R). A failed
-//     check is no veto: true Arg6 and Arg10 pairs had 0.43-0.45 R ends on
-//     PXD046238 LM05805 (heavy MS2 with R+10 ends do not vote, R+10 being A+L
-//     as well; other tags of a spectrum vote too).
+//   - Tag ends (they confirm, they do not veto): the heavy form of a SILAC
+//     pair ends in the heavy residue. ends_check says whether, of the pairs
+//     whose heavy-form MS2 have a tag ending in K or R (light or heavy), at
+//     least ends_agree_min have one ending in the label's heavy residue. A
+//     light end on the heavy form (a label elsewhere on the peptide, as ICPL
+//     or dimethyl) counts against. A failed check is no veto.
+//   - The 6.020129 Da shift is judged twice, as Arg6 (R+6 y1 and end) and as
+//     Lys6 (K+6 y1 153.133 and end); each needs its own check to pass.
 //
 // Format 4 added charge inference and heavy proline set apart from Arg6; format 5
 // the y1 check on high-resolution MS2 only and the 2 mDa median check (setV6(),
@@ -126,15 +131,16 @@ namespace FASTag::SilacPairs
   /// Lys4 (Label:2H(4)), Arg6 or Lys6 (Label:13C(6)), Lys8 (Label:13C(6)15N(2)), Arg10 (Label:13C(6)15N(4)).
   const std::array<Label, NUM_LABELS>& labels();
 
-  /// Tag-end flags of a query's spectrum.
+  /// Tag-end flags of a query's spectrum: a counted tag ends in this residue (y or b route).
   enum EndFlags : std::uint8_t
   {
-    END_K = 1,  ///< a counted tag of the spectrum ends in K, Lys4 or Lys8 (y or b route)
-    END_R = 2,  ///< ... in R or Arg6 (Arg10 is left out: its end mass is A+L as well)
+    END_K = 1, END_K4 = 2, END_K8 = 4, END_R = 8, END_R6 = 16, END_R10 = 32, END_K6 = 64,
   };
 
-  /// The y1 ions of K, Lys4, Lys8, R, Arg6, Arg10 (singly charged).
-  const std::array<double, 6>& y1Masses();
+  /// y1Flags() bit 7: the spectrum shows the a2 ion of A+L/I (157.1335), so a peak at the R+10 y1 may be that b2.
+  inline constexpr std::uint8_t Y1_AL = 1u << 7;
+  /// The y1 ions of K, Lys4, Lys8, R, Arg6, Arg10, Lys6 (singly charged).
+  const std::array<double, 7>& y1Masses();
   /**
     @brief Which y1 ions an MS2 spectrum shows: bit i for y1Masses()[i] when a
     peak within @p ppm carries at least @p min_rel of the base peak.
@@ -144,7 +150,7 @@ namespace FASTag::SilacPairs
     @param[in] n Peaks.
     @param[in] ppm Tolerance.
     @param[in] min_rel Relative intensity.
-    @return The flags (bits 0..5).
+    @return The flags (bits 0..6; Y1_AL instead of bit 5 when the A+L a2 ion is there).
   */
   std::uint8_t y1Flags(const double* mz, const float* in, std::size_t n, double ppm = 20.0, double min_rel = 0.05);
 
@@ -161,7 +167,7 @@ namespace FASTag::SilacPairs
     // share a group, and the MS1 envelope decides (Finder::finish()).
     std::uint32_t group = 0;   ///< > 0: one of the charge candidates of one MS2
     bool inferred = false;     ///< the charge is a candidate, not stated
-    bool lowres = false;       ///< format 5: the MS2 was read in an ion trap (its y1 does not vote under Settings::y1_hires_only)
+    bool lowres = false;       ///< the MS2 was read in an ion trap or by an unknown analyzer (its y1 does not vote under Settings::y1_hires_only)
   };
 
   /// The constants. Development values (PXD067551, PXD045734); not fitted on held-out data.
@@ -184,9 +190,9 @@ namespace FASTag::SilacPairs
     std::size_t pairs_min = 20;      ///< pairs before a label can be present
     double decoy_ratio = 2.0;        ///< pairs >= this x decoy pairs (3.0 until the Orbitrap development check)
     double rate_min = 0.005;         ///< (pairs - decoys) / features (0.01 until the Orbitrap development check: deep runs dilute the rate)
-    std::size_t ends_min = 20;       ///< paired spectra with tag ends of one residue before ends_check says pass or fail
-    double ends_agree_min = 0.7;     ///< ... the share that must end in the label's residue: it confirms a call, it is no veto
-    std::size_t y1_min = 10;         ///< heavy-form MS2 of pairs with one y1 (heavy or light) before y1 is checked
+    std::size_t ends_min = 20;       ///< pairs whose heavy-form MS2 have K or R tag ends before ends_check says pass or fail
+    double ends_agree_min = 0.7;     ///< ... the share that must end in the label's heavy residue: it confirms a call, it is no veto
+    std::size_t y1_min = 10;         ///< pairs whose heavy-form MS2 show one y1 (heavy or light) before y1 is checked
     double y1_confirm_min = 0.5;     ///< ... then this share must show the heavy y1
     // ---- format 4 (silac4, development) ----
     bool infer_charge = false;       ///< look up precursors without a charge at each charge 2..z_infer_max
@@ -200,14 +206,12 @@ namespace FASTag::SilacPairs
     // ---- format 5 (the v6 candidate; setV6()): leads of the v5 held-out test (RESULT-silac-v5), set on development data ----
     bool y1_hires_only = false;      ///< (a) only high-resolution MS2 vote in the y1 check: an ion-trap MS2 is counted
                                      ///< apart (y1_lowres); a 20 ppm y1 test there is chance
-    bool y1_both_confirms = false;   ///< (a) a heavy-form MS2 that shows the heavy and the light y1 confirms (a co-isolated
-                                     ///< light peptide adds the light y1; v5 left such MS2 out and saw true Orbitrap HCD pairs fail)
     double shift_tol = 0;            ///< (b) > 0: an MS1-pair call needs the pairs' median measured shift within this (Da) of
                                      ///< the label's exact mass (shift_check); a chemical near-isobar a few mDa off fails it
     bool consistent_arg6_y1 = false;  ///< v7: use the same y1 resolution gate for Pro6 and Arg6, and only let retained pairs vote
   };
 
-  /// Format 5: sets the v6 rules (y1_hires_only, y1_both_confirms, shift_tol 0.002 Da) on top of format 4's.
+  /// Format 5: sets the v6 rules (y1_hires_only, shift_tol 0.002 Da) on top of format 4's.
   void setV6(Settings& s);
   /// V7 preserves v6 thresholds and aligns the Arg6/Pro6 y1 evidence checks.
   void setV7(Settings& s);
@@ -339,12 +343,24 @@ namespace FASTag::SilacPairs
     std::size_t ms1_ = 0, ms1_im_ = 0, low_charge_ = 0, bad_rt_ = 0, chargeless_ = 0;
   };
 
-  /// One label of the format-3 call.
-  struct LabelResult
+  /// The fragment evidence for one heavy residue: one vote per de-duplicated pair, from its heavy-form MS2.
+  struct Residue
   {
+    std::size_t ends_agree = 0, ends_other = 0;  ///< pairs with a tag ending in the heavy residue / in other K or R forms only
+    std::string ends_check;         ///< pass, fail (share below Settings::ends_agree_min), few (below Settings::ends_min)
+    std::size_t y1_confirm = 0, y1_contradict = 0;  ///< pairs showing the heavy y1 only / the light y1 only
+    std::size_t y1_both = 0;        ///< pairs showing both y1 ions (no vote)
+    std::string y1_check;           ///< pass, fail (confirm share below Settings::y1_confirm_min), few (below Settings::y1_min)
+    bool confirms() const { return ends_check == "pass" || y1_check == "pass"; }
+  };
+
+  /// One label of the format-3 call. Its Residue part is the label's residue (the 6.020129 Da shift: Arg6).
+  struct LabelResult : Residue
+  {
+    Residue lys6;                   ///< the 6.020129 Da shift read as Lys6 (K+6 y1 and end); empty for the other labels
     std::string name;               ///< labels()[l].name
-    std::string named;              ///< the name the run call uses: name, or for the 6.020129 Da shift Arg6 (its y1 or
-                                    ///< ends check passes) or Lys6 (ends_agree_min of at least ends_min tag ends are K)
+    std::string named;              ///< the name the run call uses: name, or for the 6.020129 Da shift Arg6, Lys6 or
+                                    ///< Arg6+Lys6 (the residues whose y1 or ends check passes)
     std::size_t pairs = 0;          ///< de-duplicated label-shift pairs, one labelled residue (n = 1), both directions
     std::size_t pairs_n2 = 0;       ///< de-duplicated pairs two labelled residues apart (reported, not called)
     double decoys_n2 = 0;           ///< their decoys
@@ -353,12 +369,7 @@ namespace FASTag::SilacPairs
     double rate = 0;                ///< (pairs - decoys) / features, >= 0
     std::array<double, 2> ci{0.0, 1.0};  ///< Wilson 95% interval of pairs / features
     double heavy_fraction = -1;     ///< sum heavy / sum (heavy + light) over the pairs; < 0 without pairs
-    std::size_t ends_agree = 0, ends_other = 0;  ///< paired spectra with tag ends of the label's residue only / of the other only
-    std::string ends_check;         ///< pass, fail (share below Settings::ends_agree_min), few (below Settings::ends_min)
-    std::size_t y1_confirm = 0, y1_contradict = 0;  ///< heavy-form MS2 of pairs showing the heavy y1 only / the light y1 only
-    std::string y1_check;           ///< pass, fail (confirm share below Settings::y1_confirm_min), few (below Settings::y1_min)
-    std::size_t y1_both = 0;        ///< format 5: heavy-form MS2 of pairs showing both y1 ions (confirming under y1_both_confirms)
-    std::size_t y1_lowres = 0;      ///< format 5: heavy-form MS2 of pairs read in an ion trap (not counted under y1_hires_only)
+    std::size_t y1_lowres = 0;      ///< heavy-form MS2 of pairs read in an ion trap or by an unknown analyzer (no vote under y1_hires_only)
     std::size_t pro6 = 0;           ///< format 4, Arg6: de-duplicated pairs set apart as heavy proline (Settings::split_pro)
     double shift_median = -1;       ///< median measured mass difference of the pairs (Da); < 0 without pairs. Arg6: of every
                                     ///< Arg6-window pair, heavy-proline pairs (pro6) included (format 3's measure; the median guard)

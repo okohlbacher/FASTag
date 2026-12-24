@@ -87,13 +87,13 @@ namespace FASTag::SilacPairs
     return l;
   }
 
-  const std::array<double, 6>& y1Masses()
+  const std::array<double, 7>& y1Masses()
   {
     // y1 = residue + H2O + proton
-    static const std::array<double, 6> m = [] {
+    static const std::array<double, 7> m = [] {
       const double h2o = 18.0105646863, p = OpenMS::Constants::PROTON_MASS_U, K = 128.09496, R = 156.10111;
-      return std::array<double, 6>{K + h2o + p, K + 4.025107 + h2o + p, K + 8.014199 + h2o + p,
-                                   R + h2o + p, R + 6.020129 + h2o + p, R + 10.008269 + h2o + p};
+      return std::array<double, 7>{K + h2o + p, K + 4.025107 + h2o + p, K + 8.014199 + h2o + p,
+                                   R + h2o + p, R + 6.020129 + h2o + p, R + 10.008269 + h2o + p, K + 6.020129 + h2o + p};
     }();
     return m;
   }
@@ -103,13 +103,18 @@ namespace FASTag::SilacPairs
     if (n == 0) return 0;
     const float base = *std::max_element(in, in + n);
     if (!(base > 0)) return 0;
-    std::uint8_t f = 0;
-    for (std::size_t i = 0; i < 6; ++i)
-    {
-      const double c = y1Masses()[i], tol = c * ppm * 1e-6;
+    auto seen = [&](double c) {
+      const double tol = c * ppm * 1e-6;
       for (const double* p = std::lower_bound(mz, mz + n, c - tol); p != mz + n && *p <= c + tol; ++p)
-        if (in[p - mz] > 0 && in[p - mz] >= min_rel * base) { f |= static_cast<std::uint8_t>(1u << i); break; }
-    }
+        if (in[p - mz] > 0 && in[p - mz] >= min_rel * base) return true;
+      return false;
+    };
+    std::uint8_t f = 0;
+    for (std::size_t i = 0; i < y1Masses().size(); ++i)
+      if (seen(y1Masses()[i])) f |= static_cast<std::uint8_t>(1u << i);
+    // The R+10 y1 (185.1272) is 6.7 ppm from the b2 ion of A+L/I (185.1285); that b2 comes with its a2 (b2 - CO).
+    constexpr double A2_AL = 71.03711 + 113.08406 + 1.007276 - 27.994915;
+    if (seen(A2_AL)) f = static_cast<std::uint8_t>((f & ~(1u << 5)) | Y1_AL);
     return f;
   }
 
@@ -532,7 +537,6 @@ namespace FASTag::SilacPairs
     {
       LabelResult& L = c.labels[static_cast<std::size_t>(l)];
       L.name = labels()[static_cast<std::size_t>(l)].name;
-      const char res = labels()[static_cast<std::size_t>(l)].residue;
       double decoy_sum = 0, decoy_sum2 = 0, hsum = 0, tsum = 0;
       std::vector<double> measured, measured_pairs;  // every Arg6-window pair (pro6 included); the pairs of L.pairs only
       for (int n = 1; n <= MAX_N; ++n)
@@ -540,7 +544,7 @@ namespace FASTag::SilacPairs
         {
           std::vector<Item> items, pro_items;
           std::vector<const Match*> ms, pro_ms;
-          std::vector<std::uint8_t> ends_of;
+          std::vector<std::size_t> ev_of;
           std::vector<int> sign_of;
           for (std::size_t i = 0; i < ev.size(); ++i)
             for (const Match& m : ev[i].matches)
@@ -556,7 +560,7 @@ namespace FASTag::SilacPairs
               }
               items.push_back(Item{m.light_mono, ev[i].rt, ev[i].im, ev[i].z, items.size()});
               ms.push_back(&m);
-              ends_of.push_back(ev[i].ends);
+              ev_of.push_back(i);
               sign_of.push_back(sf.sign);
             }
           if (kind == 0 && !pro_items.empty())
@@ -571,13 +575,30 @@ namespace FASTag::SilacPairs
               }
           }
           const auto rep = dedupe(items, s);
-          std::vector<std::uint8_t> ends_merged(items.size(), 0);
+          // The fragment evidence of a pair: its heavy-form MS2 together (one vote per pair, not per MS2).
+          std::vector<std::uint8_t> ends_h(items.size(), 0), y1_h(items.size(), 0);
           std::vector<char> heavy_seen(items.size(), 0);
           for (std::size_t i = 0; i < rep.size(); ++i)
           {
-            ends_merged[rep[i]] |= ends_of[i];
-            if (sign_of[i] < 0) heavy_seen[rep[i]] = 1;
+            if (sign_of[i] > 0) continue;
+            const Evaluated& e = ev[ev_of[i]];
+            heavy_seen[rep[i]] = 1;
+            // An R+10 end is the A+L b2 read backwards when the spectrum shows that b2's a2 ion.
+            ends_h[rep[i]] |= (e.y1 & Y1_AL) ? static_cast<std::uint8_t>(e.ends & ~END_R10) : e.ends;
+            if (s.y1_hires_only && e.lowres)
+            {
+              if (kind == 0 && n == 1) ++L.y1_lowres;  // an ion-trap or unknown-analyzer MS2 does not vote
+            }
+            else y1_h[rep[i]] |= e.y1;
           }
+          auto vote = [](Residue& r, std::uint8_t ends, std::uint8_t y1, std::uint8_t end_bit, int heavy, int light) {
+            if (ends & end_bit) ++r.ends_agree;
+            else if (ends) ++r.ends_other;
+            const bool h = (y1 >> heavy) & 1u, lt = (y1 >> light) & 1u;
+            if (h && !lt) ++r.y1_confirm;
+            else if (lt && !h) ++r.y1_contradict;
+            else if (h && lt) ++r.y1_both;
+          };
           std::size_t cnt = 0;
           for (std::size_t i = 0; i < rep.size(); ++i)
           {
@@ -592,10 +613,11 @@ namespace FASTag::SilacPairs
             hsum += ms[i]->heavy;
             tsum += ms[i]->heavy + ms[i]->light;
             if (heavy_seen[i]) ++L.pairs_heavy_prec;
-            const std::uint8_t e = ends_merged[i];
-            const std::uint8_t mine = res == 'K' ? END_K : END_R, other = res == 'K' ? END_R : END_K;
-            if (e == mine) ++L.ends_agree;
-            else if (e == other) ++L.ends_other;
+            // heavy end, heavy y1 bit and light y1 bit of label l (y1 bits: K 0, Lys4 1, Lys8 2, R 3, Arg6 4, Arg10 5, Lys6 6)
+            static const std::uint8_t end_bit[NUM_LABELS] = {END_K4, END_R6, END_K8, END_R10};
+            static const int heavy_bit[NUM_LABELS] = {1, 4, 2, 5}, light_bit[NUM_LABELS] = {0, 3, 0, 3};
+            vote(L, ends_h[i], y1_h[i], end_bit[l], heavy_bit[l], light_bit[l]);
+            if (l == 1) vote(L.lys6, ends_h[i], y1_h[i], END_K6, 6, 0);
           }
           // The call reads n = 1 only (one labelled residue: a tryptic peptide
           // without a missed cleavage). n = 2 is reported: it is where
@@ -615,32 +637,15 @@ namespace FASTag::SilacPairs
       };
       L.shift_median = median(measured);
       L.pairs_shift_median = median(measured_pairs);
-      // y1 of the heavy-form MS2 (every such MS2, not de-duplicated).
-      {
-        // bit of the light and heavy y1 of label l: K 0, Lys4 1, Lys8 2, R 3, Arg6 4, Arg10 5
-        static const int heavy_bit[NUM_LABELS] = {1, 4, 2, 5}, light_bit[NUM_LABELS] = {0, 3, 0, 3};
-        const std::uint8_t hb = static_cast<std::uint8_t>(1u << heavy_bit[l]), lb = static_cast<std::uint8_t>(1u << light_bit[l]);
-        for (const Evaluated& e : ev)
-          for (const Match& m : e.matches)
-          {
-            const Shift& sf = sh[static_cast<std::size_t>(m.shift)];
-            if (sf.label != l || sf.n != 1 || sf.kind != 0 || sf.sign > 0) continue;
-            if (s.consistent_arg6_y1 && s.split_pro && l == 1 && proLike(e, m, sf, sh, s)) continue;
-            if (s.y1_hires_only && e.lowres)
-            {
-              ++L.y1_lowres;  // format 5: an ion-trap MS2 does not vote
-              continue;
-            }
-            const bool h = (e.y1 & hb) != 0, lt = (e.y1 & lb) != 0;
-            if (h && !lt) ++L.y1_confirm;
-            else if (lt && !h) ++L.y1_contradict;
-            else if (h && lt) ++L.y1_both;
-          }
-        const std::size_t conf = L.y1_confirm + (s.y1_both_confirms ? L.y1_both : 0);
-        const std::size_t yn = conf + L.y1_contradict;
-        L.y1_check = yn < s.y1_min ? "few"
-                   : static_cast<double>(conf) >= s.y1_confirm_min * static_cast<double>(yn) ? "pass" : "fail";
-      }
+      auto judge = [&](Residue& r) {
+        const std::size_t yn = r.y1_confirm + r.y1_contradict, en = r.ends_agree + r.ends_other;
+        r.y1_check = yn < s.y1_min ? "few"
+                   : static_cast<double>(r.y1_confirm) >= s.y1_confirm_min * static_cast<double>(yn) ? "pass" : "fail";
+        r.ends_check = en < s.ends_min ? "few"
+                     : static_cast<double>(r.ends_agree) >= s.ends_agree_min * static_cast<double>(en) ? "pass" : "fail";
+      };
+      judge(L);
+      if (l == 1) judge(L.lys6);
       if (c.features > 0)
       {
         L.rate = std::max(0.0, (static_cast<double>(L.pairs) - L.decoys) / static_cast<double>(c.features));
@@ -653,16 +658,14 @@ namespace FASTag::SilacPairs
         L.shift_check =
             std::fabs(L.pairs_shift_median - labels()[static_cast<std::size_t>(l)].delta) <= s.shift_tol ? "pass" : "fail";
       // The call.
-      const std::size_t ends_n = L.ends_agree + L.ends_other;
-      L.ends_check = ends_n < s.ends_min ? "few"
-                   : static_cast<double>(L.ends_agree) >= s.ends_agree_min * static_cast<double>(ends_n) ? "pass" : "fail";
-      // The 6.020129 Da shift is 13C6 on R or on K: Arg6 when its heavy y1 or the tag ends show R, Lys6 when the tag
-      // ends show K (unconfirmed then: neither check reads K), else it keeps both names.
+      // The 6.020129 Da shift is 13C6 on R or on K: named by the residue whose heavy y1 or heavy tag end is shown
+      // (both in an Arg6 + Lys6 culture), else it keeps both names.
       L.named = L.name;
-      if (l == 1 && (L.ends_check == "pass" || L.y1_check == "pass")) L.named = "Arg6";
-      else if (l == 1 && L.ends_check == "fail" &&
-               static_cast<double>(L.ends_other) >= s.ends_agree_min * static_cast<double>(ends_n))
-        L.named = "Lys6";
+      if (l == 1 && L.confirms() && L.lys6.confirms()) L.named = "Arg6+Lys6";
+      else if (l == 1 && L.confirms()) L.named = "Arg6";
+      else if (l == 1 && L.lys6.confirms()) L.named = "Lys6";
+      // The y1 veto: the heavy forms show the light y1, and no reading of the label shows its heavy one.
+      const bool y1_veto = (L.y1_check == "fail" || L.lys6.y1_check == "fail") && L.y1_check != "pass" && L.lys6.y1_check != "pass";
       if (c.features < s.features_min)
       {
         L.call = "not_assessable";
@@ -672,7 +675,7 @@ namespace FASTag::SilacPairs
       // At least one decoy pair in the ratio: with none, pairs >= 3 x 0 would say nothing.
       else if (L.pairs >= s.pairs_min && static_cast<double>(L.pairs) >= s.decoy_ratio * std::max(1.0, L.decoys) &&
                L.rate >= s.rate_min &&
-               L.y1_check != "fail" && L.shift_check != "fail")
+               !y1_veto && L.shift_check != "fail")
       {
         L.call = "present";
         L.basis = "ms1_pairs";
@@ -701,10 +704,10 @@ namespace FASTag::SilacPairs
       }
     }
     // MS1 pairs are a mass difference: a label they support is present only with fragment evidence for it (the
-    // heavy y1, or tag ends of the label's residue), and unconfirmed otherwise.
+    // heavy y1, or tag ends in the heavy residue), and unconfirmed otherwise.
     for (LabelResult& L : c.labels)
     {
-      if (L.call == "present" && L.y1_check != "pass" && L.ends_check != "pass") L.call = "unconfirmed";
+      if (L.call == "present" && !L.confirms() && !L.lys6.confirms()) L.call = "unconfirmed";
       // A residue is named only for a label that is called.
       if (L.call != "present" && L.call != "unconfirmed") L.named = L.name;
     }
@@ -730,7 +733,6 @@ namespace FASTag::SilacPairs
   void setV6(Settings& s)
   {
     s.y1_hires_only = true;
-    s.y1_both_confirms = true;
     s.shift_tol = 0.002;
   }
 
@@ -768,11 +770,12 @@ namespace FASTag::SilacPairs
         c.format == 5 && s.consistent_arg6_y1
             ? "Label report format 5 (experimental SILAC, FASTAG_LABEL_FORMAT=5; not validated on held-out data): SILAC "
               "pairs of MS1 isotope envelopes at the precursors of the MS2 spectra. A label the pairs support is present "
-              "when its y1 check or its tag-end check passes and unconfirmed otherwise; the 6.020129 Da shift is Arg6 or "
-              "Lys6, named where y1 ions or tag ends show the residue; a heavy-only run is not called."
+              "when the heavy forms' MS2 show its heavy y1 ion or tag ends in its heavy residue (one vote per pair), and "
+              "unconfirmed otherwise; the 6.020129 Da shift is read as Arg6 and as Lys6, each on its own evidence; a "
+              "heavy-only run is not called."
         : c.format == 5 ? "Label report format 5 (the SILAC v6 candidate, FASTAG_LABEL_FORMAT=5; development, not validated on held-out "
-                        "data): as format 4, with the y1 check read on high-resolution MS2 only (a heavy-form MS2 with both y1 ions "
-                        "confirms) and an MS1-pair call only when the pairs' median shift lies within " + g(s.shift_tol) +
+                        "data): as format 4, with the y1 check read on high-resolution MS2 only "
+                        "and an MS1-pair call only when the pairs' median shift lies within " + g(s.shift_tol) +
                         " Da of the label's exact mass."
         : c.format == 4 ? "Label report format 4: as format 3, with charges inferred from the MS1 envelope where the precursor states "
                           "none, and Arg6 pairs that look like heavy proline made from Arg10 counted apart (experimental)."
@@ -825,21 +828,31 @@ namespace FASTag::SilacPairs
       add("ms1pair", L.name + ".heavy_fraction", L.heavy_fraction >= 0 ? num(L.heavy_fraction) : "-", u(L.pairs),
           L.heavy_fraction >= 0 ? "The heavy forms carry " + g(L.heavy_fraction, 3) + " of the paired intensity."
                                 : "There is no pair.");
-      add("ms1pair", L.name + ".ends_agree", u(L.ends_agree), u(L.ends_agree + L.ends_other),
-          u(L.ends_agree) + " paired spectra have tag ends of " + std::string(1, lab.residue) + " only, " + u(L.ends_other) +
-              " of the other residue only.");
-      add("ms1pair", L.name + ".ends_check", L.ends_check.empty() ? "-" : L.ends_check, u(L.ends_agree + L.ends_other),
-          L.ends_check == "few"    ? "Fewer than " + u(s.ends_min) + " paired spectra have tag ends of one residue: not checked."
-          : L.ends_check == "pass" ? "At least " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) + "."
-          : L.ends_check == "fail" ? "Fewer than " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) +
-                                         " (no veto: the tag ends then do not confirm the call)."
-                                   : "Not checked.");
+      // The heavy residue a reading of the label shows: K+4, R+6, K+8, R+10; the 6.020129 Da shift read as Lys6: K+6.
+      const std::string heavy = std::string(1, lab.residue) + "+" + g(std::round(lab.delta));
+      auto endRows = [&](const std::string& key, const Residue& r, const std::string& hv) {
+        const std::string n = u(r.ends_agree + r.ends_other);
+        add("ms1pair", L.name + "." + key + "ends_agree", u(r.ends_agree), n,
+            "Of the " + n + " pairs whose heavy-form MS2 have a tag ending in K or R (light or heavy), " + u(r.ends_agree) +
+                " have one ending in " + hv + ".");
+        add("ms1pair", L.name + "." + key + "ends_check", r.ends_check.empty() ? "-" : r.ends_check, n,
+            r.ends_check == "few"    ? "Fewer than " + u(s.ends_min) + " such pairs: not checked."
+            : r.ends_check == "pass" ? "At least " + g(s.ends_agree_min) + " of them end in " + hv + "."
+            : r.ends_check == "fail" ? "Fewer than " + g(s.ends_agree_min) + " of them end in " + hv +
+                                           " (no veto: the tag ends then do not confirm the call)."
+                                     : "Not checked.");
+      };
+      endRows("", L, heavy);
       if (six)
-        add("ms1pair", L.name + ".residue", L.named == L.name ? "-" : L.named, u(L.ends_agree + L.ends_other),
-            L.named == "Arg6"   ? "The 13C6 label sits on R (Arg6): the heavy y1 or the paired spectra's tag ends show it."
-            : L.named == "Lys6" ? "The paired spectra's tag ends name the residue: at least " + g(s.ends_agree_min) + " of them end in K (Lys6)."
+      {
+        endRows("lys6_", L.lys6, "K+6");
+        add("ms1pair", L.name + ".residue", L.named == L.name ? "-" : L.named, "-",
+            L.named == "Arg6+Lys6" ? "The 13C6 label sits on R and on K: the heavy y1 or heavy tag ends of both are shown."
+            : L.named == "Arg6"    ? "The 13C6 label sits on R (Arg6): its heavy y1 or heavy tag ends are shown."
+            : L.named == "Lys6"    ? "The 13C6 label sits on K (Lys6): its heavy y1 or heavy tag ends are shown."
             : L.call != "present" && L.call != "unconfirmed" ? "No label is called at this shift, so no residue is named."
-                                : "Neither y1 ions nor tag ends say whether the 13C6 label sits on R (Arg6) or on K (Lys6).");
+                                   : "Neither y1 ions nor tag ends say whether the 13C6 label sits on R (Arg6) or on K (Lys6).");
+      }
       if (c.format >= 5 && six && s.split_pro)
       {
         // format 5: Arg6's shift_median is the whole window's median, heavy-proline pairs included (the pro_conversion
@@ -857,30 +870,27 @@ namespace FASTag::SilacPairs
             L.shift_median > 0 ? "The pairs' measured mass difference has a median of " + g(L.shift_median, 7) + " Da (" + L.name + ": " +
                                      g(lab.delta, 7) + ")."
                                : "There is no pair.");
-      add("ms1pair", L.name + ".y1_confirm", u(L.y1_confirm), u(L.y1_confirm + L.y1_contradict),
-          u(L.y1_confirm) + " MS2 of the heavy form of a pair show the heavy y1 and not the light one; " + u(L.y1_contradict) +
-              " show the light y1 and not the heavy one.");
-      {
-        // the MS2 the check counts: format 5 (y1_both_confirms) adds those with both y1 ions, as confirming
-        const std::size_t y1_conf = L.y1_confirm + (s.y1_both_confirms ? L.y1_both : 0), y1_n = y1_conf + L.y1_contradict;
-        const std::string of = s.y1_both_confirms ? " (alone or with the light y1: " + u(y1_conf) + " of " + u(y1_n) + ")" : "";
-        add("ms1pair", L.name + ".y1_check", L.y1_check.empty() ? "-" : L.y1_check, u(y1_n),
-            L.y1_check == "few"    ? "Fewer than " + u(s.y1_min) + " heavy-form MS2 show " +
-                                         (s.y1_both_confirms ? "a y1 ion" : "one of the two y1 ions") + ": not checked."
-            : L.y1_check == "pass" ? "At least " + g(s.y1_confirm_min) + " of them show the heavy y1" + of + "."
-            : L.y1_check == "fail" ? "Fewer than " + g(s.y1_confirm_min) + " of them show the heavy y1" + of + ": the heavy forms are not " +
-                                         L.name + "-labelled."
+      auto y1Rows = [&](const std::string& key, const Residue& r, const std::string& hv) {
+        const std::string n = u(r.y1_confirm + r.y1_contradict);
+        add("ms1pair", L.name + "." + key + "y1_confirm", u(r.y1_confirm), n,
+            u(r.y1_confirm) + " pairs show the " + hv + " y1 and not the light one in the heavy form's MS2; " + u(r.y1_contradict) +
+                " show the light y1 and not the heavy one. A pair has one vote.");
+        add("ms1pair", L.name + "." + key + "y1_check", r.y1_check.empty() ? "-" : r.y1_check, n,
+            r.y1_check == "few"    ? "Fewer than " + u(s.y1_min) + " pairs show one of the two y1 ions: not checked."
+            : r.y1_check == "pass" ? "At least " + g(s.y1_confirm_min) + " of them show the heavy y1."
+            : r.y1_check == "fail" ? "Fewer than " + g(s.y1_confirm_min) + " of them show the heavy y1: the heavy forms do not end in " + hv + "."
                                    : "Not checked.");
-      }
+        if (c.format >= 5)
+          add("ms1pair", L.name + "." + key + "y1_both", u(r.y1_both), u(r.y1_confirm + r.y1_contradict + r.y1_both),
+              u(r.y1_both) + " pairs show both y1 ions; they do not vote.");
+      };
+      y1Rows("", L, heavy);
+      if (six) y1Rows("lys6_", L.lys6, "K+6");
       if (c.format >= 5)
       {
-        add("ms1pair", L.name + ".y1_both", u(L.y1_both), u(L.y1_confirm + L.y1_contradict + L.y1_both),
-            u(L.y1_both) + " MS2 of the heavy form show both y1 ions" +
-                (s.y1_both_confirms ? std::string("; they confirm (a co-isolated light peptide adds the light y1).") : std::string(".")));
         add("ms1pair", L.name + ".y1_low_res", u(L.y1_lowres), "-",
-            u(L.y1_lowres) + " MS2 of the heavy form were read in an ion trap" +
+            u(L.y1_lowres) + " MS2 of the heavy form were read in an ion trap or by an unknown analyzer" +
                 (s.y1_hires_only ? std::string(" and do not vote (a 20 ppm y1 there is chance).") : std::string(".")));
-        // Arg6: the heavy-proline pairs are left out here (Arg6.shift_median above counts them in)
         const std::string pro = six && s.split_pro ? " (the " + u(L.pro6) + " heavy-proline pairs left out)" : "";
         add("ms1pair", L.name + ".pairs_shift_median", L.pairs_shift_median > 0 ? num(L.pairs_shift_median) : "-", u(L.pairs),
             L.pairs_shift_median > 0 ? "The measured mass difference of the " + u(L.pairs) + " pairs" + pro + " has a median of " +
@@ -896,12 +906,11 @@ namespace FASTag::SilacPairs
       if (L.call == "present" || L.call == "unconfirmed")
         d = L.named + " is " + L.call + ": " + u(L.pairs) + " pairs (at least " + u(s.pairs_min) + "), at least " + g(s.decoy_ratio) +
             " x the decoys, excess rate at least " + g(s.rate_min) +
-            (L.call == "present" ? std::string(L.y1_check == "pass" ? "; the y1 check" : "; the tag-end check") +
-                                       (L.y1_check == "pass" && L.ends_check == "pass" ? " and the tag-end check pass." : " passes.")
+            (L.call == "present" ? "; the heavy residue's y1 or tag-end check passes."
                                  : "; neither the y1 check (" + L.y1_check + ") nor the tag-end check (" + L.ends_check +
                                        ") passes, and MS1 pairs alone are a mass difference, not a label.");
       else if (L.call == "not_detected")
-        d = L.y1_check == "fail"     ? L.name + " is not detected: the heavy forms' MS2 do not show the heavy y1."
+        d = L.y1_check == "fail" || L.lys6.y1_check == "fail" ? L.name + " is not detected: the heavy forms' MS2 do not show the heavy y1."
             : L.shift_check == "fail" ? L.name + " is not detected: the pairs' median shift is not " + L.name + "'s mass."
                                    : L.name + " is not detected: the pairs do not reach the minimum count, decoy ratio or excess rate.";
       else if (L.reason == "pro_conversion")
@@ -920,7 +929,7 @@ namespace FASTag::SilacPairs
     {
       add(SEC, "status", "call", "-", "A format-" + F3 + " SILAC call is made.");
       add(SEC, "silac", c.silac, "-",
-          c.silac == "none" ? "No label is present." : "Present: " + c.silac + ".");
+          c.silac == "none" ? "No SILAC label was confirmed." : "Present: " + c.silac + ".");
       add(SEC, "unconfirmed", c.unconfirmed, "-",
           c.unconfirmed == "none" ? "No label is unconfirmed."
                                   : "Supported by MS1 pairs, not confirmed by y1 ions or tag ends: " + c.unconfirmed + ".");

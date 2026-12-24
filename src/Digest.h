@@ -106,21 +106,21 @@ namespace FASTag::Digest
   const std::array<LabelKey, NUM_LABELS>& labelKeys();
 
   // ---- SILAC end masses (FASTAG_LABEL_FORMAT=5, SilacPairs: the tag ends of a paired spectrum) ----
-  /// The residue keys: light and heavy K and R, and W.
-  inline constexpr int NUM_SILAC2_KEYS = 7;
+  /// The residue keys: light and heavy K and R, and W. The first six are SilacPairs::EndFlags bits 0..5.
+  inline constexpr int NUM_SILAC2_KEYS = 8;
   /**
     @brief One key, with its residue mass.
   */
   struct Silac2Key
   {
-    const char* name;  ///< key name (K, K+4, K+8, R, R+6, R+10, W)
+    const char* name;  ///< key name (K, K+4, K+8, R, R+6, R+10, W, K+6)
     double mass;       ///< residue mass (Da)
   };
   /**
     @brief The keys.
 
     @return K, K+4 (Label:2H(4)), K+8 (Label:13C(6)15N(2)), R, R+6
-            (Label:13C(6)), R+10 (Label:13C(6)15N(4)), W.
+            (Label:13C(6)), R+10 (Label:13C(6)15N(4)), W, K+6 (Label:13C(6)).
   */
   const std::array<Silac2Key, NUM_SILAC2_KEYS>& silac2Keys();
 

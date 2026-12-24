@@ -150,7 +150,7 @@ int main()
   {
     const double M = 1600.8;
     const std::vector<Env> envs{{M, 2, 100, 1e7}, {M + LYS8, 2, 100, 1e7}};
-    const auto ev = find(envs, {query(M, 2, 98, -1, SP::END_K), query(M + LYS8, 2, 101)}, s);
+    const auto ev = find(envs, {query(M, 2, 98, -1, SP::END_K), query(M + LYS8, 2, 101, -1, SP::END_K8)}, s);
     check(ev.size() == 2, "two evaluations");
     check(ev[0].feature && ev[1].feature, "both precursors are features");
     const auto m0 = matches(ev[0], s), m1 = matches(ev[1], s);
@@ -168,13 +168,13 @@ int main()
     check(c.labels[2].pairs == 1, "the pair counts once");
     check(c.labels[2].pairs_heavy_prec == 1, "the pair was also found from the heavy MS2");
     check(std::fabs(c.labels[2].heavy_fraction - 0.5) < 0.05, "heavy fraction about 0.5 for 1:1");
-    check(c.labels[2].ends_agree == 1, "the light MS2 ends in K: agrees with Lys8");
+    check(c.labels[2].ends_agree == 1, "the heavy MS2 ends in K+8: agrees with Lys8 (the light MS2's K end does not vote)");
     check(c.labels[2].ends_check == "few" && c.labels[2].y1_check == "few" && c.labels[2].call == "unconfirmed" &&
               c.labels[2].basis == "ms1_pairs",
           "Lys8 by MS1 pairs alone (no y1, one tag end): unconfirmed");
     check(c.labels[0].pairs == 0 && c.labels[1].pairs == 0 && c.labels[3].pairs == 0, "no other label");
     check(c.called && c.silac == "none" && c.unconfirmed == "Lys8", "run call: no label present, Lys8 unconfirmed");
-    s1.ends_min = 1;  // the one K end now counts: the tag-end check passes and confirms
+    s1.ends_min = 1;  // the one K+8 end now counts: the tag-end check passes and confirms
     const SP::Call cp = SP::summarise(ev, s1);
     check(cp.labels[2].ends_check == "pass" && cp.labels[2].call == "present" && cp.silac == "Lys8" && cp.unconfirmed == "none",
           "Lys8 with the tag-end check passed: present");
@@ -387,6 +387,8 @@ int main()
 
   // 9. The call rules on synthetic evaluations.
   {
+    // The pairs are found from the heavy form's MS2; the first ends_k of them have a light R tag end, the next
+    // ends_r an R+10 one.
     auto mk = [](std::size_t features, std::size_t pairs, std::size_t decoys, int label, std::size_t ends_k = 0,
                  std::size_t ends_r = 0) {
       std::vector<SP::Evaluated> ev;
@@ -394,7 +396,7 @@ int main()
       auto shift_of = [&](int kind) {
         for (int k = 1; k < SP::NUM_SHIFTS; ++k)
           if (sh[static_cast<std::size_t>(k)].label == label && sh[static_cast<std::size_t>(k)].n == 1 &&
-              sh[static_cast<std::size_t>(k)].sign == 1 && sh[static_cast<std::size_t>(k)].kind == kind)
+              sh[static_cast<std::size_t>(k)].sign == -1 && sh[static_cast<std::size_t>(k)].kind == kind)
             return k;
         return 0;
       };
@@ -406,8 +408,8 @@ int main()
         e.mono = 400.0 + static_cast<double>(i);  // all distinct
         e.rt = 100;
         if (i < pairs) e.matches.push_back({shift_of(0), e.mono, 1.0, 1.0});
-        if (i < ends_k) e.ends = SP::END_K;
-        else if (i < ends_k + ends_r) e.ends = SP::END_R;
+        if (i < ends_k) e.ends = SP::END_R;
+        else if (i < ends_k + ends_r) e.ends = SP::END_R10;
         if (i >= features - decoys) e.matches.push_back({shift_of(1), e.mono, 1.0, 1.0});
         ev.push_back(e);
       }
@@ -428,10 +430,10 @@ int main()
     // Tag ends confirm, they do not veto: a failed or silent ends check leaves the label unconfirmed, not undetected.
     {
       const SP::Call c = SP::summarise(mk(1000, 60, 0, 3, 30, 30), sc);
-      check(c.labels[3].ends_check == "fail" && c.labels[3].call == "unconfirmed", "Arg10 pairs ending half in K: ends_check fail, no veto, unconfirmed");
+      check(c.labels[3].ends_check == "fail" && c.labels[3].call == "unconfirmed", "Arg10 heavy forms ending half in light R: ends_check fail, no veto, unconfirmed");
       const SP::Call c2 = SP::summarise(mk(1000, 60, 0, 3, 5, 30), sc);
       check(c2.labels[3].ends_check == "pass" && c2.labels[3].call == "present" && c2.silac == "Arg10" && c2.unconfirmed == "none",
-            "Arg10 pairs ending 30/35 in R: present");
+            "Arg10 heavy forms ending 30/35 in R+10: present");
       const SP::Call c3 = SP::summarise(mk(1000, 60, 0, 3, 10, 5), sc);
       check(c3.labels[3].ends_check == "few" && c3.labels[3].call == "unconfirmed", "15 ends: not checked, unconfirmed");
       // the rows: the call value, its sentence, and the run section's unconfirmed row
@@ -523,7 +525,7 @@ int main()
       // ---- format 5 (the v6 candidate): the y1 check on high-resolution MS2, both y1 ions confirm; the shift check ----
       SP::Settings s6 = sc;
       SP::setV6(s6);
-      check(s6.y1_hires_only && s6.y1_both_confirms && std::fabs(s6.shift_tol - 0.002) < 1e-12, "setV6: the v6 rules");
+      check(s6.y1_hires_only && std::fabs(s6.shift_tol - 0.002) < 1e-12, "setV6: the v6 rules");
       // ev: 1000 features, 60 Arg10 pairs found from the heavy form; per pair its y1 flags, ion-trap flag and the
       // measured shift (0: not measured)
       auto run6 = [&](const SP::Settings& st, std::uint8_t y1, bool lowres, double measured, int n_other_y1 = 0,
@@ -557,16 +559,12 @@ int main()
               "format 5: high-resolution MS2 with the light R y1 still fail");
       }
       {
-        // (a) MS2 with both y1 ions confirm in format 5; v5 left them out
+        // (a) a pair with both y1 ions does not vote: 40 with both, 20 with the light one only: 0 confirm / 20 -> fail
         const std::uint8_t both = (1u << 3) | (1u << 5);
-        // 40 with both, 20 with the light one only: v5 1 vs 0 ... (both not counted): 0 confirm / 20 -> fail
-        const SP::Call v5 = run6(sc, 1u << 3, false, 0, 40, both);
         const SP::Call v6 = run6(s6, 1u << 3, false, 0, 40, both);
-        check(v5.labels[3].y1_both == 40 && v5.labels[3].y1_check == "fail", "v5: both y1 ions do not confirm");
-        check(v6.labels[3].y1_both == 40 && v6.labels[3].y1_contradict == 20 && v6.labels[3].y1_check == "pass" &&
-                  v6.labels[3].call == "present",
-              "format 5: both y1 ions confirm (40 of 60)");
-        // the y1_check row counts what the check counted: format 5 the 60 MS2 (40 with both y1 ions), format 4 the 20
+        check(v6.labels[3].y1_both == 40 && v6.labels[3].y1_contradict == 20 && v6.labels[3].y1_check == "fail" &&
+                  v6.labels[3].call == "not_detected",
+              "both y1 ions do not vote (0 of 20 confirm)");
         SP::Call c6 = v6;
         c6.format = 5;
         const auto r6 = SP::rows(c6, s6);
@@ -576,13 +574,27 @@ int main()
           return D::Row{};
         };
         const D::Row y6 = row(r6, "Arg10.y1_check");
-        check(y6.value == "pass" && y6.n == "60" && y6.description.find("40 of 60") != std::string::npos,
-              "format-5 y1_check row: n 60, 40 of 60 confirm (" + y6.n + ": " + y6.description + ")");
-        SP::Call c4 = v5;
-        c4.format = 4;
-        const D::Row y4 = row(SP::rows(c4, sc), "Arg10.y1_check");
-        check(y4.value == "fail" && y4.n == "20" && y4.description == "Fewer than 0.5 of them show the heavy y1: the heavy forms are not Arg10-labelled.",
-              "format-4 y1_check row unchanged: n 20 (" + y4.n + ": " + y4.description + ")");
+        check(y6.value == "fail" && y6.n == "20" &&
+                  y6.description == "Fewer than 0.5 of them show the heavy y1: the heavy forms do not end in R+10.",
+              "y1_check row: n 20 (" + y6.n + ": " + y6.description + ")");
+      }
+      {
+        // One vote per pair: 60 pairs show the R+10 y1; one more, fragmented 100 times, shows the light R y1.
+        std::vector<SP::Evaluated> ev;
+        for (int i = 0; i < 1100; ++i)
+        {
+          SP::Evaluated e;
+          e.feature = true;
+          e.z = 2;
+          e.mono = 400.0 + (i < 1000 ? i : 60);  // the last 100 repeat feature 60
+          e.rt = 100;
+          e.y1 = i < 60 ? 1u << 5 : 1u << 3;
+          if (i < 61 || i >= 1000) e.matches.push_back({heavy_side, e.mono - 5.0, 1.0, 1.0});
+          ev.push_back(e);
+        }
+        const SP::LabelResult L = SP::summarise(ev, s6).labels[3];
+        check(L.pairs == 61 && L.y1_confirm == 60 && L.y1_contradict == 1 && L.y1_check == "pass" && L.call == "present",
+              "y1: one vote per pair, however often it was fragmented");
       }
       {
         // (b) the shift check: median 10.0083 passes, 10.0123 (4 mDa off) fails, no measured shift is not checked
@@ -665,6 +677,12 @@ int main()
       check(f == (1u << 2), "y1Flags: K+8 at 10 % (6 ppm off) yes, R at 4 % no");
       const std::vector<float> zero{0.f, 0.f, 0.f};
       check(SP::y1Flags(mz.data(), zero.data(), mz.size()) == 0, "y1Flags: zero intensities are no peaks");
+      check(std::fabs(y[6] - 153.1329) < 1e-3, "y1 of K+6");
+      // The R+10 y1 is the b2 of A+L as well: with that b2's a2 ion (157.1335) the spectrum gives no R+10 y1.
+      const std::vector<double> al{157.1335, y[5], 500.0};
+      const std::vector<float> ali{500.f, 500.f, 1000.f};
+      check(SP::y1Flags(al.data() + 1, ali.data() + 1, 2) == (1u << 5), "y1Flags: R+10 y1 alone");
+      check(SP::y1Flags(al.data(), ali.data(), 3) == SP::Y1_AL, "y1Flags: with the A+L a2 ion the R+10 y1 is not read");
     }
     {
       const SP::Call c = SP::noMs1("mgf_input");
@@ -685,9 +703,10 @@ int main()
       const SP::Shift& f = sh[static_cast<std::size_t>(k)];
       if (f.label == 1 && f.n == 1 && f.kind == 0) (f.sign > 0 ? light_side : heavy_side) = k;
     }
-    // 1000 features, 60 pairs at 6.0201 Da; the first ends_k paired spectra end in K, the next ends_r in R; y1: the
-    // pairs come from the heavy form's MS2, which show these y1 flags
-    auto mk6 = [&](std::size_t ends_k, std::size_t ends_r, std::uint8_t y1 = 0) {
+    // 1000 features, 60 pairs at 6.0201 Da from the heavy form's MS2, which show the y1 flags; the first ends_k of
+    // them have a tag ending in end_k (K+6), the next ends_r in end_r (R+6)
+    auto mk6 = [&](std::size_t ends_k, std::size_t ends_r, std::uint8_t y1 = 0, std::uint8_t end_k = SP::END_K6,
+                   std::uint8_t end_r = SP::END_R6) {
       std::vector<SP::Evaluated> ev;
       for (std::size_t i = 0; i < 1000; ++i)
       {
@@ -698,11 +717,11 @@ int main()
         e.rt = 100;
         if (i < 60)
         {
-          e.matches.push_back({y1 ? heavy_side : light_side, e.mono - (y1 ? 3.0 : 0.0), 1.0, 1.0});
+          e.matches.push_back({heavy_side, e.mono - 3.0, 1.0, 1.0});
           e.y1 = y1;
         }
-        if (i < ends_k) e.ends = SP::END_K;
-        else if (i < ends_k + ends_r) e.ends = SP::END_R;
+        if (i < ends_k) e.ends = end_k;
+        else if (i < ends_k + ends_r) e.ends = end_r;
         ev.push_back(e);
       }
       SP::Call c = SP::summarise(ev, s);
@@ -711,20 +730,32 @@ int main()
     };
     auto residue = [&](const SP::Call& c) { return value(SP::rows(c, s), "ms1pair", "Arg6 or Lys6.residue"); };
     {
-      const SP::Call c = mk6(5, 30);  // 30 of 35 ends in R
+      const SP::Call c = mk6(5, 30);  // 30 of 35 ends in R+6
       check(c.labels[1].ends_check == "pass" && c.labels[1].named == "Arg6" && c.labels[1].call == "present" && c.silac == "Arg6" &&
                 residue(c) == "Arg6",
             "tag ends in R: Arg6, present");
     }
     {
-      const SP::Call c = mk6(30, 5);  // 30 of 35 ends in K: a Lys6 run (PXD057266 was called Arg6 present)
-      check(c.labels[1].ends_check == "fail" && c.labels[1].named == "Lys6" && c.labels[1].call == "unconfirmed" &&
-                c.silac == "none" && c.unconfirmed == "Lys6" && residue(c) == "Lys6",
-            "tag ends in K: Lys6, unconfirmed (no veto, and not Arg6)");
+      const SP::Call c = mk6(30, 5);  // 30 of 35 ends in K+6: a Lys6 run (PXD057266 was called Arg6 present)
+      check(c.labels[1].ends_check == "fail" && c.labels[1].lys6.ends_check == "pass" && c.labels[1].named == "Lys6" &&
+                c.labels[1].call == "present" && c.silac == "Lys6" && c.unconfirmed == "none" && residue(c) == "Lys6",
+            "tag ends in K+6: Lys6, present (and not Arg6)");
       const auto rs = SP::rows(c, s);
-      check(value(rs, "ms1pair", "Arg6 or Lys6.call") == "unconfirmed" && value(rs, "ms1pair", "Arg6.call").rfind("<missing", 0) == 0 &&
-                value(rs, "silac5", "unconfirmed") == "Lys6",
+      check(value(rs, "ms1pair", "Arg6 or Lys6.call") == "present" && value(rs, "ms1pair", "Arg6.call").rfind("<missing", 0) == 0 &&
+                value(rs, "ms1pair", "Arg6 or Lys6.lys6_ends_check") == "pass" && value(rs, "silac5", "silac") == "Lys6",
             "rows: keyed by the label name Arg6 or Lys6, the run section names Lys6");
+      const SP::Call y = mk6(0, 0, 1u << 6);  // the K+6 y1 alone
+      check(y.labels[1].lys6.y1_check == "pass" && y.labels[1].y1_check == "few" && y.labels[1].named == "Lys6" && y.silac == "Lys6",
+            "K+6 y1 on the heavy forms: Lys6, present");
+      // A label elsewhere on the peptide (ICPL, dimethyl): the heavy forms end in plain R, which confirms nothing.
+      const SP::Call icpl = mk6(0, 30, 0, SP::END_K6, SP::END_R);
+      check(icpl.labels[1].ends_other == 30 && icpl.labels[1].ends_check == "fail" && icpl.labels[1].call == "unconfirmed" &&
+                icpl.labels[1].named == "Arg6 or Lys6" && icpl.silac == "none",
+            "light R ends on the heavy forms do not confirm Arg6");
+      check(value(SP::rows(icpl, s), "silac5", "silac") == "none" &&
+                [&] { for (const D::Row& r : SP::rows(icpl, s)) if (r.section == "silac5" && r.key == "silac") return r.description; return std::string(); }() ==
+                    "No SILAC label was confirmed.",
+            "run text: no label confirmed");
     }
     {
       const SP::Call c = mk6(20, 20);  // mixed ends
@@ -745,10 +776,12 @@ int main()
       s.pairs_min = keep;
     }
     {
-      const SP::Call c = mk6(30, 5, 1u << 4);  // the heavy forms' MS2 show the R+6 y1: Arg6, whatever the ends say
-      check(c.labels[1].y1_check == "pass" && c.labels[1].ends_check == "fail" && c.labels[1].named == "Arg6" &&
-                c.labels[1].call == "present" && c.silac == "Arg6",
-            "R+6 y1 on the heavy forms: Arg6, present (the failed ends check is no veto)");
+      const SP::Call c = mk6(30, 5, 1u << 4);  // the R+6 y1 and K+6 tag ends: both residues carry the label
+      check(c.labels[1].y1_check == "pass" && c.labels[1].ends_check == "fail" && c.labels[1].named == "Arg6+Lys6" &&
+                c.labels[1].call == "present" && c.silac == "Arg6+Lys6",
+            "R+6 y1 and K+6 ends: Arg6+Lys6, present (the failed R+6 ends check is no veto)");
+      const SP::Call a = mk6(0, 0, 1u << 4);
+      check(a.labels[1].named == "Arg6" && a.silac == "Arg6", "R+6 y1 alone: Arg6");
     }
   }
 
@@ -765,6 +798,8 @@ int main()
   // ---- the tag-end keys FASTag.cpp reads by position: 0-2 are K ends, 3-4 R ends
   {
     const auto& k = D::silac2Keys();
+    check(std::string(k[5].name) == "R+10" && std::string(k[7].name) == "K+6" && std::fabs(k[7].mass - k[0].mass - ARG6) < 1e-9,
+          "keys 5 and 7 are R+10 and K+6 (the tagging loop reads them by index)");
     const char* want[] = {"K", "K+4", "K+8", "R", "R+6"};
     for (std::size_t i = 0; i < 5; ++i) check(std::string(k[i].name) == want[i], std::string("end key ") + want[i]);
     check(k[1].mass == 128.09496 + 4.025107 && k[2].mass == 128.09496 + 8.014199 && k[4].mass == 156.10111 + 6.020129,

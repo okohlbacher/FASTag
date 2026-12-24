@@ -5455,7 +5455,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         if (tag_cz) pt.digest.add(t.nterm_mass, t.cterm_mass, FASTag::baseSequence(t.seq), cz_pair.reversedOffset());
         else pt.digest.add(t.nterm_mass, t.cterm_mass, FASTag::baseSequence(t.seq));
         // FASTAG_LABEL_FORMAT=5: which residue the spectrum's tags end in (y route: cterm_mass; b route: nterm_mass
-        // less H2O). K, K+4, K+8; R, R+6. R+10 is left out of the K/R ends: its end mass is A+L less H2O as well.
+        // less H2O): one flag per light or heavy form (SilacPairs::EndFlags).
         if (silac3_on && !tag_cz)
         {
           static const double H2O = EmpiricalFormula("H2O").getMonoWeight();
@@ -5464,8 +5464,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
           auto at = [&](std::size_t k) {
             return std::fabs(t.cterm_mass - k2[k].mass) <= w || std::fabs(t.nterm_mass - H2O - k2[k].mass) <= w;
           };
-          if (at(0) || at(1) || at(2)) res.s3_ends |= FASTag::SilacPairs::END_K;
-          if (at(3) || at(4)) res.s3_ends |= FASTag::SilacPairs::END_R;
+          for (std::size_t k = 0; k < 6; ++k)  // K, K+4, K+8, R, R+6, R+10: EndFlags bit k
+            if (at(k)) res.s3_ends |= static_cast<std::uint8_t>(1u << k);
+          if (at(7)) res.s3_ends |= FASTag::SilacPairs::END_K6;
         }
         // 1.16.3: a tag of a spectrum tagged at a Da tolerance (an ion-trap
         // MS2 under -tolerance_by_analyzer on); FD::reportSettings() reads it.
@@ -6396,8 +6397,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
             else if (pc.getDriftTime() > 0 && pc.getDriftTimeUnit() == DriftTimeUnit::VSSC)
               sq.im = pc.getDriftTime();
             sq.ends = result.s3_ends;
-            // v6 (a): an ion-trap MS2 does not vote in the y1 check (its peaks are too coarse for a 20 ppm y1)
-            sq.lowres = is_itms(spec);
+            // An ion-trap MS2 does not vote in the y1 check (its peaks are too coarse for a 20 ppm y1), nor does
+            // one of an unknown analyzer.
+            {
+              const auto an = FASTag::RunQC::factsOf(spec, run_imap).analyzer;
+              sq.lowres = an == FASTag::RunQC::Analyzer::ITMS || an == FASTag::RunQC::Analyzer::UNKNOWN;
+            }
             {
               // y1 ions of the MS2 as read (centroided input; profile MS2 are tagged after picking, which this does not repeat)
               std::vector<double> ym(spec.size());
