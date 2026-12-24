@@ -32,7 +32,8 @@ describe('Import settings', () => {
     await waitFor(() => expect(note().textContent).toContain('lab.ini: 1 setting differs from FASTag’s defaults'))
     expect(note().textContent).toContain('Not taken, unknown to this FASTag: no_such_option.')
     // The options 1.21 removed (in every INI of 1.16.5) are said apart, in one line, unless at their old default.
-    expect(note().textContent).toContain('Settings from an older FASTag: dropped (removed in 1.21): -label_call_min_tags.')
+    // 1.29.0: -delta_loc_model is named even at its old default strict (iniAtDefault ignore, as the CLI warns).
+    expect(note().textContent).toContain('Settings from an older FASTag: dropped (removed in 1.29.0): -delta_loc_model; dropped (removed in 1.21): -label_call_min_tags.')
     expect(note().textContent).not.toMatch(/unknown to this FASTag: .*label_call_min_tags/)
     expect(note().textContent).toMatch(/Not taken: Extension “99”/)
     showStep(3)

@@ -18,11 +18,10 @@
 # localized, ambiguous within unlocalized, precursor_flank, charge_assumed,
 # class, isobars), the provenance columns of -delta_spectra_out,
 # -delta_counts_out (every sum check ok, thread-independent), the observation
-# classes of the synthetic rows, and the localization options
-# (-delta_loc_model unique -delta_loc_min_evidence 1) leaving the sample
-# columns unchanged.
-# (1.21: -delta_select, -delta_isotope_flank and -delta_loc_model count were
-# removed; -delta_group and -delta_name_tolerance are constants.)
+# classes of the synthetic rows, and the localization option
+# (-delta_loc_min_evidence 1) leaving the sample columns unchanged.
+# (1.21: -delta_select and -delta_isotope_flank were removed, 1.29.0:
+# -delta_loc_model; -delta_group and -delta_name_tolerance are constants.)
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
@@ -154,13 +153,13 @@ check_run() {
     END { exit bad || checks < 11 }' || fail "$name: -delta_counts_out"
   # 1.21.6: the families and credits of -delta_counts_out, rebuilt from the table.
   families "$TMP/$name.d.tsv" "$TMP/$name.cnt.tsv" "$name"
-  # The localization options change the site columns only, never the samples.
+  # The localization option changes the site columns only, never the samples.
   run "$@" -threads 2 -out "$TMP/$name.o.tsv" -recon_out "$TMP/$name.ro.tsv" -delta_out "$TMP/$name.do.tsv" \
-    -delta_loc_model unique -delta_loc_min_evidence 1
-  invariants "$TMP/$name.do.tsv" "$name unique"
+    -delta_loc_min_evidence 1
+  invariants "$TMP/$name.do.tsv" "$name evidence 1"
   tr -d '\r' < "$TMP/$name.d.tsv" | cut -f1-3 > "$TMP/$name.d.c3"
   tr -d '\r' < "$TMP/$name.do.tsv" | cut -f1-3 > "$TMP/$name.do.c3"
-  same "$TMP/$name.d.c3" "$TMP/$name.do.c3" "$name: the localization options changed the samples"
+  same "$TMP/$name.d.c3" "$TMP/$name.do.c3" "$name: the localization option changed the samples"
   # (1.21: -delta_select was removed and -delta_group is a constant; their cases went.)
   same "$TMP/$name.a.tsv" "$TMP/$name.b.tsv" "$name: -delta_out changed the tag TSV"
   same "$TMP/$name.r0.tsv" "$TMP/$name.r1.tsv" "$name: -delta_out changed -recon_out"

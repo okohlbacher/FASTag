@@ -172,8 +172,7 @@ describe('the parameters a run sends', () => {
       if (old in pin) out[now] = pin[old]
     if (pin['tolerance_by_analyzer'] === 'off') out['uniform_tolerance'] = true
     if (pin['subsume_tags'] === 'off') out['keep_subsumed_tags'] = true
-    // (-gap_groups, a flag in 1.21 too, was removed in 1.22.0: REMOVED_NAMES drops it.)
-    if (pin['extension_da_stop'] === 'on') out['extension_da_stop'] = true
+    // (-gap_groups and -extension_da_stop, flags in 1.21 too, were removed in 1.22.0 and 1.29.0: REMOVED_NAMES drops them.)
     return out
   }
   // The CLI stops with exit 6 on a removed name or value: no workflow, at

@@ -1,6 +1,10 @@
 # PREREG: `-extension_da_stop` on fresh ion-trap data (held-out test of a 1.21 opt-in)
 
-Status: **DRAFT r3f, not frozen and not freeze-ready: under the owner's PRIDE rule of 2026-12-16 (§11 Q6, decided)
+Status: **WITHDRAWN: option removed** (owner decision 2026-12-24: `-extension_da_stop` is removed in 1.29.0 without this
+test; `data/cli/removed-options.tsv`, CHANGELOG "Removed"). Never frozen, never run on held-out data; kept as the
+record. `extension-da-stop/run.sh` refuses to start. Earlier status follows.
+
+Earlier status: **DRAFT r3f, not frozen and not freeze-ready: under the owner's PRIDE rule of 2026-12-16 (§11 Q6, decided)
 the six candidates of §3 are spent, so the pool must be drawn again (§3 r3f, §11 Q8)** (2026-12-16; r2 2026-12-08,
 review §9; dev dry run and freeze-checklist test §10; r3c the same day: selection records, mzid binding, `P`; r3d:
 PRIDE file listings, more `sd_stem` extensions, owner exceptions; r3e: each scanned file counted once, vendor and

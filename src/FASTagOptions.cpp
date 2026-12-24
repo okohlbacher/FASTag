@@ -83,18 +83,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // tag_length + 2*extension is computed as int and indexes the null tables.
   // Unbounded, --extension 1073741824 overflows and aborts with std::length_error.
   setMaxInt_("extension", (FASTag::MAX_FILTER_LEN - 1) / 2);
-  // 1.21 (Q21): flags (on|off until 1.20).
-  registerFlag_("extension_da_stop",
-                "Opt-in. With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a "
-                "tag at a step that more than one residue mass fits within the tolerance (each residue reaching "
-                "its nearest peak), or whose peak has no complementary ion. Without it the closest fit is "
-                "appended, as 1.19.0 and earlier, which at 0.5 Da often appends wrong residues; ppm MS2 are not "
-                "affected. A default change awaits a preregistered held-out test", true);
-  registerFlag_("extension_ppm_stop",
-                "Opt-in. With -extension, for MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF): the stop of "
-                "-extension_da_stop (more than one residue mass fits the step, or its peak has no complementary "
-                "ion). Without it the closest fit is appended, as 1.24 and earlier; Da MS2 are not affected (use "
-                "-extension_da_stop). A default change awaits a preregistered held-out test", true);
   registerIntOption_("gaps", "<n>", FASTag::Cli::GAPS,
                      "Allow a tag to cross one missing peak, spelling the two "
                      "residues either side of it from their summed mass; "
@@ -929,11 +917,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       false, true);
   setValidFormats_("delta_spectra_out", ListUtils::create<std::string>("tsv"));
   // 1.16b survey rules (README "Mass-shift survey").
-  registerStringOption_("delta_loc_model", "<model>", "strict",
-                        "How -delta_out localizes a sample's gap: unique (a site's distinct matched peaks) or strict (unique, and a shifted ion's peak "
-                        "that is an H2O/NH3 loss satellite of an observed unshifted ion does not count)",
-                        false, true);
-  setValidStrings_("delta_loc_model", ListUtils::create<std::string>("unique,strict"));
   registerIntOption_("delta_loc_min_evidence", "<n>", 2,
                      "Site-determining evidence (the lead over the best rival site, in peaks) a -delta_out gap "
                      "needs to be fragment-localized; below it, ambiguous",

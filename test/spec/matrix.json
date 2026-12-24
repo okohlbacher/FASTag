@@ -592,8 +592,8 @@
     "-recon_localize",
     "-delta_out",
     "run.delta.tsv",
-    "-delta_loc_model",
-    "unique",
+    "-delta_loc_min_evidence",
+    "1",
     "-extension",
     "3"
    ],

@@ -31,6 +31,28 @@
 - An empty `DOTNET_ROOT` counts as not set on macOS and Linux too, so the .NET
   runtime beside the executable is used for Thermo .raw input.
 
+### Removed
+
+**Breaking on the command line:** these options there stop the run with exit code 6 and say why.
+
+- `-extension_da_stop` (opt-in since 1.20) and `-extension_ppm_stop` (opt-in since 1.25): the stop of `-extension`
+  at a step that more than one residue mass fits, or whose peak has no complementary ion. Neither was tested on
+  held-out data and neither became the default. No replacement: every run is the run without the flags, so no
+  output changes for a run that did not give them. A run that gave one now gets the plain extension (the closest
+  fit at every step): longer tags, which on development data agreed with the identified peptide less often.
+- `-delta_loc_model`: the mass-shift survey always localizes with the `strict` rule, the default since 1.16 (a
+  shifted ion's peak that is an H2O or NH3 loss satellite of an observed unshifted ion does not count). The other
+  value, `unique`, counted such peaks; a run that gave it may now leave some gaps unlocalized, among them -18.011 Da
+  gaps on S or T. No replacement.
+- **INI files keep working:** `extension_da_stop` and `extension_ppm_stop` at `false` and `delta_loc_model` at
+  `strict` in an INI or CTD (`-write_ini`, `-params_out`) are ignored with one warning line each, and the run goes
+  on. `true` or `unique` in an INI, the items in a JSON `-ini` and the options on the command line stop with exit
+  code 6. The app drops saved values (its one-line summary names a stop that was on, and `-delta_loc_model` at any
+  value, `strict` too) and no longer
+  shows "Careful extension in Da", "Careful extension in ppm" (Tagging, advanced) and "Localization evidence"
+  (Mass-shift survey, advanced). The rows of `data/cli/removed-options.tsv` for `-extension_da_stop on`/`off` and
+  `-delta_loc_model count` (removed values of 1.21) are replaced by the options' own rows.
+
 ## 1.28.0 (2026-12-21)
 
 ### Changed

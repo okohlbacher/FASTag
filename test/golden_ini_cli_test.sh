@@ -43,7 +43,7 @@ for f in "$GOLD"/fastag-*-write_ini.ini "$GOLD"/fastag-*.ctd; do
     || { cat "$TMP/m-$b.err" >&2; fail "$b mapped by the table's app rules does not load"; }
 done
 [ $n -ge 13 ] || fail "only $n golden files in $GOLD"
-# 1.21.3 (owner 2026-12-07) and 1.22.0 (owner 2026-12-08): the 1.21.2 INI holds only -alkylation_alias_budget at its
+# 1.21.3 (owner 2026-12-07) and 1.22.0 (owner 2026-12-08): the 1.21.2 INI holds -alkylation_alias_budget at its
 # 1.21 default 0.0 and -gap_groups at its 1.21 default false, which an INI may hold (removed-options.tsv ini_at_default
 # ignore): it loads as it is, with one warning line each.
 b=fastag-1.21.2-write_ini.ini
@@ -54,7 +54,12 @@ b=fastag-1.21.2-write_ini.ini
   || { cat "$TMP/w121.err" >&2; fail "$b: not the one -alkylation_alias_budget warning line"; }
 [ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: -gap_groups is removed in 1.22.0: never validated, and no effect at the default settings; no replacement')" = 1 ] \
   || { cat "$TMP/w121.err" >&2; fail "$b: not the one -gap_groups warning line"; }
-[ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: ')" = 2 ] || { cat "$TMP/w121.err" >&2; fail "$b: not two warning lines"; }
+# 1.29.0 (owner 2026-12-24): -extension_da_stop false and -delta_loc_model strict, its 1.21 defaults, too.
+[ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: -extension_da_stop is removed in 1.29.0: opt-in since 1.20, never tested on held-out data; no replacement')" = 1 ] \
+  || { cat "$TMP/w121.err" >&2; fail "$b: not the one -extension_da_stop warning line"; }
+[ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: -delta_loc_model is removed in 1.29.0: unique was strict without the loss-satellite rule; strict is fixed; no replacement')" = 1 ] \
+  || { cat "$TMP/w121.err" >&2; fail "$b: not the one -delta_loc_model warning line"; }
+[ "$(tr -d '\r' < "$TMP/w121.err" | grep -c '^Warning: ')" = 4 ] || { cat "$TMP/w121.err" >&2; fail "$b: not four warning lines"; }
 # This build's descriptors round-trip.
 "$BIN" -in "$IN" -out "$TMP/plain.tsv" -threads 2 > /dev/null 2>&1 </dev/null || fail "plain run"
 "$BIN" -write_ini "$TMP/self.ini" > /dev/null 2>&1 || fail "-write_ini"

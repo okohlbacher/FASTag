@@ -468,7 +468,7 @@ export const FAQ: FaqEntry[] = [
     ),
     causes: [
       <>
-        Under the default <L to="param-delta_loc_model">{humanName('delta_loc_model')}</L>, <em>strict</em>, a peak of a shifted fragment that could be the water or ammonia loss of an observed unshifted fragment does not count as site evidence. In HCD spectra such loss peaks are common, and a −18.011 Da gap moves every fragment that carries it onto exactly such a peak. Strict keeps water losses from being localized as modifications, and so it leaves a dehydrated residue unlocalized too.
+        When the survey localizes a gap, a peak of a shifted fragment that could be the water or ammonia loss of an observed unshifted fragment does not count as site evidence. In HCD spectra such loss peaks are common, and a −18.011 Da gap moves every fragment that carries it onto exactly such a peak. The rule keeps water losses from being localized as modifications, and so it leaves a dehydrated residue unlocalized too.
       </>,
       <>
         The survey classes a gap before it names one, and a −18.011 Da gap is a loss (H2O) before it is a residue: in the Mass-shift table such rows are of Observation class loss, even when their gaps are localized on S or T.
@@ -482,9 +482,6 @@ export const FAQ: FaqEntry[] = [
       <>A gap is seen only where a placed tag leaves the modified residue in the gap: most modified peptides of a run are placed exactly elsewhere, or not at all.</>
     ],
     fixes: [
-      <>
-        Set {humanName('delta_loc_model')} (Advanced › {groupOf('delta_loc_model')}) to <em>unique</em> (on the command line <C>-delta_loc_model unique</C>) and run again: loss peaks then count as site evidence, so −18.011 Da gaps can be localized on S or T. Expect some water losses to be localized as well.
-      </>,
       <>
         In the Mass-shift table, read the rows at −18.011 Da whose Observation class is loss: <strong>Sites</strong> and <strong>Unimod match</strong> say where their localized spectra sit. S or T (Dehydrated@S/T) is a beta-elimination candidate, an N-terminal E is pyro-Glu, and a row without localized spectra leaves every reading open: its Best name, without sites (Glu-&gt;pyro-Glu), comes from the mass alone. See <L to="workflow-shift-reading">Reading the mass-shift chart and tables</L>.
       </>,
