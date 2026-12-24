@@ -164,6 +164,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     // target's log line is unchanged.
     const int n_decoys = species_call_on ? FASTag::Cli::Fixed::SPECIES_CALL_DECOYS : 0;
     std::map<uint32_t, uint64_t> decoy_hits;  // per NODE, summed over the D replicates
+    std::map<std::vector<uint32_t>, uint64_t> taxa_patterns;  // spectra per set of index taxa, for the call
     uint64_t n_trials = 0, n_decoy_less = 0;
     FASTag::TagLookupCounters decoy_counters;
     // 1.12 #10: the reversed lookups count on their own, so the forward
@@ -306,6 +307,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       const std::set<uint32_t> taxa = FASTag::spectrumTaxa(support);
       if (taxa.empty()) continue;
       ++n_units;
+      if (species_call_on) ++taxa_patterns[std::vector<uint32_t>(taxa.begin(), taxa.end())];
       for (uint32_t tx : taxa) ++leaf_hits[tx];
       // Count each NODE at most once per spectrum. Increment every ancestor of
       // every supported taxon, deduplicated within the spectrum, so `hits` is
@@ -343,8 +345,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     // See TaxDeconv.h for the model and its limits.
     std::map<uint32_t, double> adjusted_leaf;
     const bool deconvolved = getFlag_("species_deconvolve") && !idx_taxa.empty();
-    // The pairwise overlap of the leaves, for the deconvolution only (the
-    // homology term of -species_call counts its own group-level overlap).
+    // The pairwise overlap of the leaves, for the deconvolution only.
     std::vector<uint64_t> overlap;
     if (deconvolved) overlap = idx.pairwiseOverlap();
     if (deconvolved)
@@ -407,8 +408,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
 
     // 1.12 #1: the calibrated call per taxon at the report rank
     // (src/SpeciesCall.h). Groups are the report-rank ancestors of the
-    // index taxa; the overlap matrix is rolled up to them for the homology
-    // term, and their deconvolved counts are the spill sources.
+    // index taxa.
     std::map<uint32_t, FASTag::SpeciesCall::GenusStat> call_stats;
     FASTag::SpeciesCall::RunInput call_run;
     if (species_call_on)
@@ -426,45 +426,39 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
             break;
           }
       const size_t ng = group_taxid.size();
-      // Distinct k-mers per group pair, not a sum of the members' pairwise
-      // overlaps: a k-mer shared by two members of one group counts once,
-      // so C[g][h] = P(k-mer in g | k-mer in h) also at family or order
-      // rank and for indexes with several strains per genus.
-      const std::vector<uint64_t> rolled_overlap = idx.groupOverlap(group_of, ng);
-      const std::vector<double> C = FASTag::conditionalMatrix(rolled_overlap, ng);
-      std::vector<double> obs(ng, 0.0);
-      for (size_t g = 0; g < ng; ++g)
-      {
-        auto it = hits.find(group_taxid[g]);
-        if (it != hits.end()) obs[g] = static_cast<double>(it->second);
-      }
-      const std::vector<double> est = FASTag::deconvolve(rolled_overlap, obs, ng);
       std::vector<FASTag::SpeciesCall::GenusInput> in_g(ng);
-      const double units = static_cast<double>(std::max<size_t>(1, n_units));
       for (size_t g = 0; g < ng; ++g)
       {
         FASTag::SpeciesCall::GenusInput& x = in_g[g];
         x.taxid = group_taxid[g];
-        x.observed = static_cast<uint64_t>(obs[g]);
+        auto it = hits.find(x.taxid);
+        x.observed = it == hits.end() ? 0 : it->second;
         auto dit = decoy_hits.find(x.taxid);
         x.decoy_spectra = dit == decoy_hits.end() ? 0 : dit->second;
-        double cnt = obs[g];
-        if (deconvolved)
-        {
-          auto ait = adjusted.find(x.taxid);
-          cnt = ait == adjusted.end() ? 0.0 : ait->second;
-        }
-        x.share = cnt / units;
-        x.deconvolved = g < est.size() ? est[g] : obs[g];
       }
+      // The spectra by the set of groups each counts for: what a genus
+      // shares with a present one is counted, not modelled from the index.
+      std::map<uint32_t, int> taxon_group;
+      for (size_t i = 0; i < idx_taxa.size(); ++i) taxon_group[idx_taxa[i]] = group_of[i];
+      std::map<std::vector<size_t>, uint64_t> by_groups;
+      for (const auto& tp : taxa_patterns)
+      {
+        std::set<size_t> gs;
+        for (uint32_t tx : tp.first)
+        {
+          auto it = taxon_group.find(tx);
+          if (it != taxon_group.end() && it->second >= 0) gs.insert(static_cast<size_t>(it->second));
+        }
+        if (!gs.empty()) by_groups[std::vector<size_t>(gs.begin(), gs.end())] += tp.second;
+      }
+      const std::vector<FASTag::SpeciesCall::Pattern> patterns(by_groups.begin(), by_groups.end());
       call_run.n_units = n_units;
       call_run.n_trials = n_trials;
       call_run.decoys = n_decoys;
       call_run.min_units = static_cast<uint64_t>(FASTag::Cli::Fixed::SPECIES_CALL_MIN_UNITS);
       call_run.low_resolution = getStringOption_("fragment_tolerance_unit") == "Da";
-      call_run.pi0 = FASTag::Cli::Fixed::SPECIES_PI0;
       const std::vector<FASTag::SpeciesCall::GenusStat> stats =
-          FASTag::SpeciesCall::callGenera(in_g, C, call_run, species_call_params);
+          FASTag::SpeciesCall::callGenera(in_g, patterns, call_run, species_call_params);
       for (const auto& st : stats) call_stats[st.taxid] = st;
     }
 

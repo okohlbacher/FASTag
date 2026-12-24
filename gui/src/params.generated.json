@@ -1185,7 +1185,7 @@
       "name": "species_call",
       "type": "string",
       "default": "none",
-      "description": "Call each taxon of the -species report present, no_call or not_detected: 'decoy' tests its count against a null of decoy tags (looked up like the tags) plus the spill expected from stronger related taxa, and appends the columns call, call_reason, decoy_spectra, decoy_expected, decoy_qvalue, share and lod. 'none' = the ranked report only",
+      "description": "Call each taxon of the -species report present, no_call or not_detected: 'decoy' tests the spectra a taxon explains alone (without those it shares with a taxon already called present) against a null of decoy tags (looked up like the tags), and appends the columns call, call_reason, decoy_spectra, decoy_expected, decoy_qvalue, share and lod. 'none' = the ranked report only",
       "required": false,
       "toppAdvanced": true,
       "choices": [

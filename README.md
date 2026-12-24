@@ -2811,13 +2811,15 @@ human run it disperses the mammalian block without improving the margin. See
 
 **Decoy-based calls (opt-in, experimental).** `-species_call decoy` appends `call
 call_reason decoy_spectra decoy_expected decoy_qvalue share lod` to every row:
-`present`, `no_call` (low_resolution, few_spectra, unstable, near_neighbour) or
-`not_detected` with a detection limit, never "absent". The null is decoy tags
-looked up like the tags plus the spill a stronger related taxon is expected to
-cause; `decoy_expected` is that null's expectation (`expected` keeps its 1.10
-meaning). The shipped parameters are provisional (not fitted), and in 1.12.0
-the decoy null failed its development check on real runs, so `call` and
-`decoy_qvalue` are not calibrated. See
+`present`, `no_call` (low_resolution, few_spectra, near_neighbour) or
+`not_detected` with a detection limit, never "absent". A taxon is tested on the
+spectra it explains alone, that is, without those it shares with a taxon
+already called present, against decoy tags looked up like the tags;
+`decoy_expected` is the count expected without the taxon (`expected` keeps its
+1.10 meaning) and `share` the exclusive spectra over the run's spectra with
+taxon evidence. The shipped parameters are provisional: set on development
+runs, not tested on held-out data, so `call` and `decoy_qvalue` are not
+calibrated. See
 [doc/SPECIES-DETECTOR.md](doc/SPECIES-DETECTOR.md).
 
 **Explain-away calls (removed in 1.14).** `-species_call explain` (1.13)

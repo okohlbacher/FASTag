@@ -672,13 +672,13 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerStringOption_("search_decoy_prefix", "<s>", "",
                         "Decoy prefix the engine generates; empty = rev_ (Sage, MSFragger) or DECOY_ (Comet)", false, true);
   // ---- 1.12 D: options ----
-  // #1 calibrated species presence or abstention (src/SpeciesCall.h). Off
-  // by default: at 'none' nothing of it runs and the report is 1.11's. A
-  // default flip needs the held-out acceptance and a user decision.
+  // #1 species presence or abstention (src/SpeciesCall.h). Off by default:
+  // at 'none' nothing of it runs and the report is 1.11's.
   registerStringOption_("species_call", "<mode>", "none",
                         "Call each taxon of the -species report present, no_call or not_detected: "
-                        "'decoy' tests its count against a null of decoy tags (looked up like the "
-                        "tags) plus the spill expected from stronger related taxa, and appends the "
+                        "'decoy' tests the spectra a taxon explains alone (without those it shares "
+                        "with a taxon already called present) against a null of decoy tags (looked up "
+                        "like the tags), and appends the "
                         "columns call, call_reason, decoy_spectra, decoy_expected, decoy_qvalue, "
                         "share and lod. 'none' = the ranked report only", false, true);
   setValidStrings_("species_call", ListUtils::create<std::string>("none,decoy"));
