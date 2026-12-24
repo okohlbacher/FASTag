@@ -235,12 +235,12 @@ be). The prediction was too low, because the abundant proteins of a sample are
 the conserved ones: a human run (PXD003531) had ten genera present. On the 37
 Orbitrap runs of the species benchmark (development data, not held out), 1.28
 called 384 genera that are not in the truth and found 53 of the 56 truth
-genera the index holds; the exclusive-spectra call with tau 0.01 calls 32 and
-finds 52. Several of the 32 are plausible contaminants the truth does not list
+genera the index holds; the exclusive-spectra call with tau 0.01 calls 30 and
+finds 52. Several of the 30 are plausible contaminants the truth does not list
 (Homo in bacterial cultures, Bos in cell culture). The four genera missed:
-Escherichia at 5 % in one of five yeast-human-E. coli mixtures, Mus in a
-29-spectrum run, Plasmodium in a 196-spectrum run, and Homo where Pseudomonas
-dominates. Ion-trap runs stay `low_resolution`.
+Escherichia at 5 % in one of five yeast-human-E. coli mixtures, Mus in a run
+with too few spectra, Plasmodium (7 spectra) in red blood cells, and
+Bifidobacterium in a gut community (`near_neighbour`). Ion-trap runs stay `low_resolution`.
 
 **Columns** (appended after `qvalue`, only with `decoy`): `call`,
 `call_reason`, `decoy_spectra` (d_g), `decoy_expected` (spill_g + lambda_g, the

@@ -2,8 +2,8 @@
 #
 # Not calibrated on held-out data. tau was set on the 37 Orbitrap runs of the
 # species benchmark with the 1.29 call (exclusive spectra): 0.01 keeps 52 of
-# the 56 genera of the truth that the index holds, with 32 other genera called
-# (0.9 per run; several are plausible contaminants). -species_call stays
+# the 56 genera of the truth that the index holds, with 30 other genera called
+# (0.8 per run; several are plausible contaminants). -species_call stays
 # opt-in (default none).
 #
 # key <TAB> value. alpha: threshold of the adjusted p-value; tau: minimum share of the run's

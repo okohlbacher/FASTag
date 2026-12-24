@@ -32,7 +32,7 @@
   is tested on the rest, in one pass (Bonferroni instead of
   Benjamini-Hochberg; the reason `unstable` is gone). On the 37 Orbitrap runs
   of the species benchmark, genera called that are not in the truth went from
-  384 to 32, and truth genera found from 53 to 52 of 56. `share` is now the
+  384 to 30, and truth genera found from 53 to 52 of 56. `share` is now the
   exclusive spectra over the run's spectra with taxon evidence, `decoy_expected`
   the shared spectra plus the random part, and the shipped `tau` is 0.01
   (was 0). Still not tested on held-out data. The report without

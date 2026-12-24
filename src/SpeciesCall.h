@@ -35,7 +35,7 @@
 // (C[g][h] * N_h). That underestimates it, because the abundant proteins of a
 // sample are the conserved ones: a human run had ten genera present. On the
 // 37 Orbitrap runs of the species benchmark the false genus calls went from
-// 384 to 32 and the genera of the truth found from 53 to 52 of 56 (tau 0.01).
+// 384 to 30 and the genera of the truth found from 53 to 52 of 56 (tau 0.01).
 //
 // Pure functions, no I/O except loadParams(); deterministic.
 //
