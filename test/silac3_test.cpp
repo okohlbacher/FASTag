@@ -445,7 +445,7 @@ int main()
         if (x.section == "ms1pair" && x.key == "Arg10.call") said = x.description;
       check(value(rs, "ms1pair", "Arg10.call") == "unconfirmed" && value(rs, "ms1pair", "Arg10.basis") == "ms1_pairs" &&
                 value(rs, "silac5", "silac") == "none" && value(rs, "silac5", "unconfirmed") == "Arg10" &&
-                said.find("neither the y1 check (few) nor the tag-end check (fail) passes") != std::string::npos,
+                said.find("neither the y1 check (few), the contrast check (few) nor the tag-end check (fail) passes") != std::string::npos,
             "rows: Arg10 unconfirmed, silac none, unconfirmed Arg10 (" + said + ")");
       SP::Call r2 = c2;
       r2.format = 5;
@@ -521,6 +521,45 @@ int main()
             "heavy-form MS2 with the R+10 y1: Arg10 present");
       const SP::Call none = run_y1(0);
       check(none.labels[3].y1_check == "few" && none.labels[3].call == "unconfirmed", "no y1 at all: not checked, unconfirmed");
+      {
+        // The contrast: 60 pairs found from the heavy form (40 end in R+10, 20 in R: 0.67, the share check fails; all
+        // show the light R y1) and 60 found from the light form, of which n_light end in R+10 by chance.
+        int light_side = 0;
+        for (int k = 1; k < SP::NUM_SHIFTS; ++k)
+          if (sh[static_cast<std::size_t>(k)].label == 3 && sh[static_cast<std::size_t>(k)].n == 1 &&
+              sh[static_cast<std::size_t>(k)].sign == 1 && sh[static_cast<std::size_t>(k)].kind == 0)
+            light_side = k;
+        auto run_c = [&](int n_light) {
+          std::vector<SP::Evaluated> ev;
+          for (int i = 0; i < 1000; ++i)
+          {
+            SP::Evaluated e;
+            e.feature = true;
+            e.z = 2;
+            e.mono = 400.0 + i;
+            e.rt = 100;
+            if (i < 60)
+            {
+              e.y1 = 1u << 3;
+              e.ends = i < 40 ? SP::END_R10 : SP::END_R;
+              e.matches.push_back({heavy_side, e.mono - 5.0, 1.0, 1.0});
+            }
+            else if (i < 120)
+            {
+              if (i - 60 < n_light) e.ends = SP::END_R10;
+              e.matches.push_back({light_side, e.mono, 1.0, 1.0});
+            }
+            ev.push_back(e);
+          }
+          return SP::summarise(ev, sc);
+        };
+        const SP::Call real = run_c(2), chance = run_c(40);
+        check(real.labels[3].ends_check == "fail" && real.labels[3].y1_check == "fail" && real.labels[3].ends_light == 2 &&
+                  real.labels[3].contrast_check == "pass" && real.labels[3].call == "present",
+              "heavy ends in the heavy forms only: the contrast confirms, and a failed y1 check is then no veto");
+        check(chance.labels[3].ends_light == 40 && chance.labels[3].contrast_check == "fail" && chance.labels[3].call == "not_detected",
+              "heavy ends as often in the light forms: chance, no confirmation");
+      }
 
       // ---- format 5 (the v6 candidate): the y1 check on high-resolution MS2, both y1 ions confirm; the shift check ----
       SP::Settings s6 = sc;

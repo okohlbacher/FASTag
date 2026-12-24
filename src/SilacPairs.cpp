@@ -577,11 +577,19 @@ namespace FASTag::SilacPairs
           const auto rep = dedupe(items, s);
           // The fragment evidence of a pair: its heavy-form MS2 together (one vote per pair, not per MS2).
           std::vector<std::uint8_t> ends_h(items.size(), 0), y1_h(items.size(), 0);
-          std::vector<char> heavy_seen(items.size(), 0);
+          // The control: the same from the light-form MS2, which cannot show the heavy residue.
+          std::vector<std::uint8_t> ends_l(items.size(), 0), y1_l(items.size(), 0);
+          std::vector<char> heavy_seen(items.size(), 0), light_seen(items.size(), 0);
           for (std::size_t i = 0; i < rep.size(); ++i)
           {
-            if (sign_of[i] > 0) continue;
             const Evaluated& e = ev[ev_of[i]];
+            if (sign_of[i] > 0)
+            {
+              light_seen[rep[i]] = 1;
+              ends_l[rep[i]] |= (e.y1 & Y1_AL) ? static_cast<std::uint8_t>(e.ends & ~END_R10) : e.ends;
+              if (!(s.y1_hires_only && e.lowres)) y1_l[rep[i]] |= e.y1;
+              continue;
+            }
             heavy_seen[rep[i]] = 1;
             // An R+10 end is the A+L b2 read backwards when the spectrum shows that b2's a2 ion.
             ends_h[rep[i]] |= (e.y1 & Y1_AL) ? static_cast<std::uint8_t>(e.ends & ~END_R10) : e.ends;
@@ -618,6 +626,13 @@ namespace FASTag::SilacPairs
             static const int heavy_bit[NUM_LABELS] = {1, 4, 2, 5}, light_bit[NUM_LABELS] = {0, 3, 0, 3};
             vote(L, ends_h[i], y1_h[i], end_bit[l], heavy_bit[l], light_bit[l]);
             if (l == 1) vote(L.lys6, ends_h[i], y1_h[i], END_K6, 6, 0);
+            auto control = [](Residue& r, std::uint8_t ends, std::uint8_t y1, std::uint8_t eb, int heavy, int light) {
+              if (ends & eb) ++r.ends_light;
+              if (((y1 >> heavy) & 1u) && !((y1 >> light) & 1u)) ++r.y1_light;
+            };
+            if (light_seen[i]) ++L.pairs_light_prec;
+            control(L, ends_l[i], y1_l[i], end_bit[l], heavy_bit[l], light_bit[l]);
+            if (l == 1) control(L.lys6, ends_l[i], y1_l[i], END_K6, 6, 0);
           }
           // The call reads n = 1 only (one labelled residue: a tryptic peptide
           // without a missed cleavage). n = 2 is reported: it is where
@@ -646,6 +661,17 @@ namespace FASTag::SilacPairs
       };
       judge(L);
       if (l == 1) judge(L.lys6);
+      // The contrast: a light form cannot end in the heavy residue, so its MS2 measure how often chance shows that
+      // end (ion-trap flanks, the A+L and G+P dipeptides). Pooled two-proportion z.
+      auto contrast = [&](Residue& r) {
+        const double nh = static_cast<double>(L.pairs_heavy_prec), nl = static_cast<double>(L.pairs_light_prec);
+        const double a = static_cast<double>(r.ends_agree), b = static_cast<double>(r.ends_light);
+        const double p = nh + nl > 0 ? (a + b) / (nh + nl) : 0.0;
+        r.ends_z = nh > 0 && nl > 0 && p > 0 && p < 1 ? (a / nh - b / nl) / std::sqrt(p * (1 - p) * (1 / nh + 1 / nl)) : 0.0;
+        r.contrast_check = r.ends_agree < s.ends_min || nl <= 0 ? "few" : r.ends_z >= s.contrast_z ? "pass" : "fail";
+      };
+      contrast(L);
+      if (l == 1) contrast(L.lys6);
       if (c.features > 0)
       {
         L.rate = std::max(0.0, (static_cast<double>(L.pairs) - L.decoys) / static_cast<double>(c.features));
@@ -665,7 +691,8 @@ namespace FASTag::SilacPairs
       else if (l == 1 && L.confirms()) L.named = "Arg6";
       else if (l == 1 && L.lys6.confirms()) L.named = "Lys6";
       // The y1 veto: the heavy forms show the light y1, and no reading of the label shows its heavy one.
-      const bool y1_veto = (L.y1_check == "fail" || L.lys6.y1_check == "fail") && L.y1_check != "pass" && L.lys6.y1_check != "pass";
+      // No veto when a check confirms: co-isolated light peptides also give the light y1.
+      const bool y1_veto = (L.y1_check == "fail" || L.lys6.y1_check == "fail") && !L.confirms() && !L.lys6.confirms();
       if (c.features < s.features_min)
       {
         L.call = "not_assessable";
@@ -842,7 +869,24 @@ namespace FASTag::SilacPairs
                                            " (no veto: the tag ends then do not confirm the call)."
                                      : "Not checked.");
       };
+      auto lightRows = [&](const std::string& key, const Residue& r, const std::string& hv) {
+        add("ms1pair", L.name + "." + key + "ends_light", u(r.ends_light), u(L.pairs_light_prec),
+            "The control: of the " + u(L.pairs_light_prec) + " pairs found from the light form's MS2, " + u(r.ends_light) +
+                " have a tag ending in " + hv + " there (" + u(r.ends_agree) + " of " + u(L.pairs_heavy_prec) +
+                " from the heavy form's MS2).");
+        add("ms1pair", L.name + "." + key + "y1_light", u(r.y1_light), u(L.pairs_light_prec),
+            "The control: " + u(r.y1_light) + " pairs show the " + hv + " y1 and not the light one in the light form's MS2.");
+        add("ms1pair", L.name + "." + key + "contrast_check", r.contrast_check.empty() ? "-" : r.contrast_check, g(r.ends_z, 3),
+            r.contrast_check == "few"    ? "Fewer than " + u(s.ends_min) + " pairs end in " + hv + ", or no light form has an MS2: not checked."
+            : r.contrast_check == "pass" ? "The heavy forms' MS2 end in " + hv + " more often than the light forms' (z = " + g(r.ends_z, 3) +
+                                               ", at least " + g(s.contrast_z) + ")."
+            : r.contrast_check == "fail" ? "The heavy forms' MS2 end in " + hv + " no more often than the light forms' (z = " + g(r.ends_z, 3) +
+                                               ", below " + g(s.contrast_z) + "): chance ends."
+                                         : "Not checked.");
+      };
       endRows("", L, heavy);
+      lightRows("", L, heavy);
+      if (six) lightRows("lys6_", L.lys6, "K+6");
       if (six)
       {
         endRows("lys6_", L.lys6, "K+6");
@@ -906,8 +950,9 @@ namespace FASTag::SilacPairs
       if (L.call == "present" || L.call == "unconfirmed")
         d = L.named + " is " + L.call + ": " + u(L.pairs) + " pairs (at least " + u(s.pairs_min) + "), at least " + g(s.decoy_ratio) +
             " x the decoys, excess rate at least " + g(s.rate_min) +
-            (L.call == "present" ? "; the heavy residue's y1 or tag-end check passes."
-                                 : "; neither the y1 check (" + L.y1_check + ") nor the tag-end check (" + L.ends_check +
+            (L.call == "present" ? "; the heavy residue's y1, tag-end or contrast check passes."
+                                 : "; neither the y1 check (" + L.y1_check + "), the contrast check (" + L.contrast_check +
+                                       ") nor the tag-end check (" + L.ends_check +
                                        ") passes, and MS1 pairs alone are a mass difference, not a label.");
       else if (L.call == "not_detected")
         d = L.y1_check == "fail" || L.lys6.y1_check == "fail" ? L.name + " is not detected: the heavy forms' MS2 do not show the heavy y1."

@@ -573,9 +573,10 @@ came from claiming more than MS1 can know: a residue, a heavy-only label, and ce
 Those claims were removed; no threshold was added.
 
 - **`present` needs fragment evidence.** A label whose pairs pass the MS1 rule (≥ 20 pairs, ≥ 2 × decoys, rate ≥
-  0.005, no failed y1 check, no failed shift check) is `present` when its y1 check or its tag-end check is `pass`,
-  and `unconfirmed` (a new call value, basis `ms1_pairs`) otherwise. The tag-end check confirms; a `fail` is no
-  veto. `silac5 silac` lists the present labels (`none`: "No SILAC label was confirmed."), the new row
+  0.005, no failed shift check) is `present` when its y1 check, its tag-end check or its contrast check is `pass`,
+  and `unconfirmed` (a new call value, basis `ms1_pairs`) otherwise. The tag-end and contrast checks confirm; a
+  `fail` is no veto. A failed y1 check makes the label `not_detected` only when no check of the label passes: a
+  co-isolated light peptide gives the light y1 as well. `silac5 silac` lists the present labels (`none`: "No SILAC label was confirmed."), the new row
   `silac5 unconfirmed` the unconfirmed ones (`none`, or `-` on a no call).
 - **Both checks read the heavy form, one vote per pair.** A de-duplicated pair votes once, with the MS2 of its
   heavy form taken together, however often it was fragmented.
@@ -585,6 +586,12 @@ Those claims were removed; no threshold was added.
     route), ≥ 0.7 of ≥ 20 must have one ending in the label's heavy residue (K+4, R+6, K+8, R+10). A light end
     on the heavy form counts against: a label elsewhere on the peptide (ICPL, dimethyl: the same 4.0251 and
     6.0201 Da) leaves the C-terminal residue light.
+  - Contrast check (rows `<L>.contrast_check`, with z in the n column, `ends_light`, `y1_light`): a light form
+    cannot end in the heavy residue, so the MS2 of the light forms are the control for chance ends. `pass` when
+    ≥ 20 pairs have a heavy end in the heavy form's MS2 and that end is ≥ 5 standard errors more frequent there
+    than in the light forms' MS2 (pooled two-proportion z).
+  - Ion-trap tags: a heavy end counts within 0.3 Da (the light ends keep 0.008 Da: K is Q and R is G+V at 0.3
+    Da). No residue lies within 0.9 Da of a heavy K or R; what chance adds, the control shows alike.
   - The Arg10 alias: the R+10 y1 (185.1272) lies 6.7 ppm from the b2 of AL/LA/AI/IA (185.1285). A spectrum that
     shows that b2's a2 ion (157.1335, ≥ 5 % of the base peak within 20 ppm) gives no R+10 y1 and no R+10 end.
 - **The 6.0201 Da shift is `Arg6 or Lys6`.** ¹³C₆ on arginine and on lysine weigh the same; the Lys6 project
@@ -601,22 +608,26 @@ Those claims were removed; no threshold was added.
 - **No development variables.** `FASTAG_SILAC3_SET` (27 settable constants), `FASTAG_SILAC3_DUMP` and
   `FASTAG_SILAC4_FEATURES` are gone; set, they do nothing.
 
-**In-sample numbers (descriptive; the 358 development runs run again with the linux-x64 build of 68727adf on
+**In-sample numbers (descriptive; the 358 development runs run again with a linux-x64 build of this rule set on
 2026-12-24; the truth is the development truth of the v6 work, from the projects' own searches).** These runs chose
-every rule here; the numbers say what the rule does on them, not how often it is right.
+every rule here; the numbers say what the rule does on them, not how often it is right. Not measured: dimethyl,
+ICPL and mTRAQ runs, and runs outside this set. Heavy synthetic peptide standards with their light counterparts
+meet every rule here.
 
-- Orbitrap, 134 true labels: 79 `present`, 53 `unconfirmed`, 2 `not_detected`. All 53 are on runs with ion-trap
-  MS2, where the y1 check has no vote and the heavy K ends are rare (Lys8 29, Lys4 11, Arg6 7, Arg10 6). One true
-  Arg10 (PXD066763) is `not_detected`: more pairs show the light R y1 alone than the R+10 y1 alone.
+- Orbitrap, 134 true labels: 127 `present`, 6 `unconfirmed`, 1 `not_detected` (before the contrast check, the 0.3
+  Da ion-trap end and the narrower y1 veto: 79, 53, 2). The 6 are Lys8 in PXD087571, ion-trap MS2 whose heavy and
+  light forms end in K+8 equally often (131-178 of about 7,400 each). The Lys8 of one PXD066763 run fails the
+  shift check.
 - timsTOF, 6 true labels: 5 `present`, 1 `unconfirmed`.
 - Labels the truth calls absent (727 Orbitrap, 156 timsTOF): none `present`, 3 `unconfirmed` (1 Orbitrap, 2
-  timsTOF). Of the 196 label-free runs none has a `present` label and 2 (timsTOF, PXD084776) an `unconfirmed` one.
-- Lys6: PXD057266 (Lys6, 6 timsTOF runs) is `present` as `Lys6` on 2 runs and `unconfirmed` on 4. The 12 runs of
-  PXD070694 and PXD067091, whose searches set no label, are `present` as `Lys6` (9,996-21,732 pairs against
-  826-1,039 decoys, K+6 y1 check `pass`); whether they hold a ¹³C₆-lysine standard is not decided here.
-- PXD066753 (searched with Arg6 only): `present`, named `Lys6` on 2 runs and `Arg6+Lys6` on 1. Limit: each reading
-  counts the pairs of the other residue that show a light y1 as contradictions, so in a run with both the R+6 y1
-  check can fail (742 of 1,665 votes).
+  timsTOF); none of the 883 passes any of the three fragment checks, whatever its MS1 pairs. Of the 196 label-free
+  runs none has a `present` label and 2 (timsTOF, PXD084776) an `unconfirmed` one.
+- Labels with undecided truth (searched without the label, or not searched): 132 `present` (101 before).
+- Lys6: PXD057266 (Lys6, 6 timsTOF runs) is `present` as `Lys6` on 3 runs and `unconfirmed` on 3. The 12 runs of
+  PXD070694 and PXD067091, whose searches set no label, are `present` as `Lys6`; whether they hold a ¹³C₆-lysine
+  standard is not decided here.
+- PXD066753 (searched with Arg6 only; its paper describes heavy lysine and arginine): `present` as `Arg6+Lys6` on
+  all 3 runs.
 
 Not measured: any fresh run, another chemistry with the same mass (dimethyl, ICPL, mTRAQ), and null shifts.
 

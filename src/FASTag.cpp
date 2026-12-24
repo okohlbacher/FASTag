@@ -5463,8 +5463,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         {
           static const double H2O = EmpiricalFormula("H2O").getMonoWeight();
           const auto& k2 = FASTag::Digest::silac2Keys();
-          const double w = digest_settings.window;
+          // ponytail: a heavy end of an ion-trap tag within 0.3 Da (its flanks are measured to a few tenths; no residue
+          // lies within 0.9 Da of a heavy K or R). The light ends keep the window: K is Q and R is G+V at 0.3 Da. What
+          // chance adds, the light forms' MS2 show alike (SilacPairs contrast_check).
           auto at = [&](std::size_t k) {
+            const double w = spec_itms && k != 0 && k != 3 ? 0.3 : digest_settings.window;
             return std::fabs(t.cterm_mass - k2[k].mass) <= w || std::fabs(t.nterm_mass - H2O - k2[k].mass) <= w;
           };
           for (std::size_t k = 0; k < 6; ++k)  // K, K+4, K+8, R, R+6, R+10: EndFlags bit k
