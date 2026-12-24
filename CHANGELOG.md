@@ -60,10 +60,11 @@
   - Unchanged: the MS1 pair rule and its decoys, the 2 mDa median check,
     heavy proline set apart.
 
-  On the existing reports of the 358 development runs (in-sample,
-  descriptive, not re-run): of 133 true Orbitrap label calls 105 stay
-  `present` and 28 become `unconfirmed`; both false timsTOF calls become
-  `unconfirmed`. See doc/DESIGN-digest.md, "Experimental SILAC, reduced".
+  On the 358 development runs (in-sample, descriptive): of 134 true Orbitrap
+  labels 79 are `present`, 53 `unconfirmed` (all on runs with ion-trap MS2)
+  and 2 `not_detected`; of 6 true timsTOF labels 5 are `present`. No label
+  the truth calls absent is `present`; 3 are `unconfirmed`. See
+  doc/DESIGN-digest.md, "Experimental SILAC, reduced".
 
 ### Removed
 

@@ -601,15 +601,24 @@ Those claims were removed; no threshold was added.
 - **No development variables.** `FASTAG_SILAC3_SET` (27 settable constants), `FASTAG_SILAC3_DUMP` and
   `FASTAG_SILAC4_FEATURES` are gone; set, they do nothing.
 
-**In-sample numbers (descriptive; the per-label rows of the existing v6 reports of the 358 development runs,
-re-read under the new rule, no run repeated; the truth is the development truth of the v6 work).** Orbitrap: of the
-133 true labels that were called, 105 are `present` and 28 `unconfirmed`; the 2 calls by tag ends (PXD076071 Lys8,
-truth undecided) are `not_detected`. timsTOF: both false calls (the 6.0201 Da shift on two label-free runs of
-PXD084776) are `unconfirmed`; of the 6 true labels 4 are `present`, 2 `unconfirmed`. PXD057266 (Lys6): all 6 runs
-`unconfirmed`, 2 named `Lys6`, 4 `Arg6 or Lys6`. `Lys6` is named on 3 labels in all; the third is a true Arg6 on a
-run with ion-trap MS2 (PXD067012), `unconfirmed`. These runs chose every rule here; the numbers say what the new
-rule does on them, not how often it is right. Not measured: any fresh run, and the rate of `unconfirmed` on
-label-free runs whose pairs pass the MS1 rule by chance.
+**In-sample numbers (descriptive; the 358 development runs run again with the linux-x64 build of 68727adf on
+2026-12-24; the truth is the development truth of the v6 work, from the projects' own searches).** These runs chose
+every rule here; the numbers say what the rule does on them, not how often it is right.
+
+- Orbitrap, 134 true labels: 79 `present`, 53 `unconfirmed`, 2 `not_detected`. All 53 are on runs with ion-trap
+  MS2, where the y1 check has no vote and the heavy K ends are rare (Lys8 29, Lys4 11, Arg6 7, Arg10 6). One true
+  Arg10 (PXD066763) is `not_detected`: more pairs show the light R y1 alone than the R+10 y1 alone.
+- timsTOF, 6 true labels: 5 `present`, 1 `unconfirmed`.
+- Labels the truth calls absent (727 Orbitrap, 156 timsTOF): none `present`, 3 `unconfirmed` (1 Orbitrap, 2
+  timsTOF). Of the 196 label-free runs none has a `present` label and 2 (timsTOF, PXD084776) an `unconfirmed` one.
+- Lys6: PXD057266 (Lys6, 6 timsTOF runs) is `present` as `Lys6` on 2 runs and `unconfirmed` on 4. The 12 runs of
+  PXD070694 and PXD067091, whose searches set no label, are `present` as `Lys6` (9,996-21,732 pairs against
+  826-1,039 decoys, K+6 y1 check `pass`); whether they hold a ¹³C₆-lysine standard is not decided here.
+- PXD066753 (searched with Arg6 only): `present`, named `Lys6` on 2 runs and `Arg6+Lys6` on 1. Limit: each reading
+  counts the pairs of the other residue that show a light y1 as contradictions, so in a run with both the R+6 y1
+  check can fail (742 of 1,665 votes).
+
+Not measured: any fresh run, another chemistry with the same mass (dimethyl, ICPL, mTRAQ), and null shifts.
 
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
 
