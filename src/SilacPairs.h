@@ -81,6 +81,11 @@
 //     least ends_agree_min have one ending in the label's heavy residue. A
 //     light end on the heavy form (a label elsewhere on the peptide, as ICPL
 //     or dimethyl) counts against. A failed check is no veto.
+//   - The contrast (it confirms as well): a light form cannot end in the
+//     heavy residue, so the light forms' MS2 are the control. contrast_check
+//     passes when at least ends_min pairs have a heavy end and that end is
+//     contrast_z standard errors more frequent in the heavy forms' MS2. A
+//     failed y1 check rejects a label only when no check confirms it.
 //   - The 6.020129 Da shift is judged twice, as Arg6 (R+6 y1 and end) and as
 //     Lys6 (K+6 y1 153.133 and end); each needs its own check to pass.
 //
@@ -192,6 +197,7 @@ namespace FASTag::SilacPairs
     double rate_min = 0.005;         ///< (pairs - decoys) / features (0.01 until the Orbitrap development check: deep runs dilute the rate)
     std::size_t ends_min = 20;       ///< pairs whose heavy-form MS2 have K or R tag ends before ends_check says pass or fail
     double ends_agree_min = 0.7;     ///< ... the share that must end in the label's heavy residue: it confirms a call, it is no veto
+    double contrast_z = 5.0;         ///< the heavy end must be this many standard errors more frequent in the heavy forms' MS2 than in the light forms' (the control)
     std::size_t y1_min = 10;         ///< pairs whose heavy-form MS2 show one y1 (heavy or light) before y1 is checked
     double y1_confirm_min = 0.5;     ///< ... then this share must show the heavy y1
     // ---- format 4 (silac4, development) ----
@@ -350,8 +356,12 @@ namespace FASTag::SilacPairs
     std::string ends_check;         ///< pass, fail (share below Settings::ends_agree_min), few (below Settings::ends_min)
     std::size_t y1_confirm = 0, y1_contradict = 0;  ///< pairs showing the heavy y1 only / the light y1 only
     std::size_t y1_both = 0;        ///< pairs showing both y1 ions (no vote)
+    std::size_t ends_light = 0;     ///< the control: pairs whose LIGHT-form MS2 have a tag ending in the heavy residue
+    std::size_t y1_light = 0;       ///< the control: pairs whose LIGHT-form MS2 show the heavy y1 only
     std::string y1_check;           ///< pass, fail (confirm share below Settings::y1_confirm_min), few (below Settings::y1_min)
-    bool confirms() const { return ends_check == "pass" || y1_check == "pass"; }
+    double ends_z = 0;              ///< two-proportion z of the heavy end in the heavy forms' MS2 against the light forms' MS2
+    std::string contrast_check;     ///< pass (ends_agree >= Settings::ends_min and ends_z >= Settings::contrast_z), fail, few
+    bool confirms() const { return ends_check == "pass" || y1_check == "pass" || contrast_check == "pass"; }
   };
 
   /// One label of the format-3 call. Its Residue part is the label's residue (the 6.020129 Da shift: Arg6).
@@ -365,6 +375,7 @@ namespace FASTag::SilacPairs
     std::size_t pairs_n2 = 0;       ///< de-duplicated pairs two labelled residues apart (reported, not called)
     double decoys_n2 = 0;           ///< their decoys
     std::size_t pairs_heavy_prec = 0;  ///< of them found from the heavy form's MS2
+    std::size_t pairs_light_prec = 0;  ///< of them found from the light form's MS2
     double decoys = 0;              ///< mean de-duplicated pairs of the two decoy shifts
     double rate = 0;                ///< (pairs - decoys) / features, >= 0
     std::array<double, 2> ci{0.0, 1.0};  ///< Wilson 95% interval of pairs / features

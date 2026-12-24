@@ -49,6 +49,14 @@
     its tag-end check passes; otherwise the new call value `unconfirmed`. The
     run section `silac5` lists them in a new row `unconfirmed`; `silac` lists
     the present labels only. A failed tag-end check is no veto.
+  - A third check confirms, the contrast check (rows `contrast_check`,
+    `ends_light`, `y1_light`): the heavy tag end must be at least 5 standard
+    errors more frequent in the MS2 of the heavy forms than in the MS2 of the
+    light forms, which cannot show it. On ion-trap tags a heavy end counts
+    within 0.3 Da. A failed y1 check rejects a label only when no check
+    confirms it. On the 358 development runs the true labels on Orbitrap runs
+    go from 79 to 127 `present` of 134; no label the truth calls absent is
+    `present`, before or after.
   - Both checks read the heavy form of a pair and give one vote per pair,
     however often it was fragmented. The y1 check: a pair with both y1 ions
     does not vote (it confirmed before), nor does an MS2 of an unknown
