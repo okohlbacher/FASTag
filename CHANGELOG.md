@@ -47,7 +47,8 @@
 - **INI files keep working:** `extension_da_stop` and `extension_ppm_stop` at `false` and `delta_loc_model` at
   `strict` in an INI or CTD (`-write_ini`, `-params_out`) are ignored with one warning line each, and the run goes
   on. `true` or `unique` in an INI, the items in a JSON `-ini` and the options on the command line stop with exit
-  code 6. The app drops saved values (one that was on, or `unique`, is named in its one-line summary) and no longer
+  code 6. The app drops saved values (its one-line summary names a stop that was on, and `-delta_loc_model` at any
+  value, `strict` too) and no longer
   shows "Careful extension in Da", "Careful extension in ppm" (Tagging, advanced) and "Localization evidence"
   (Mass-shift survey, advanced). The rows of `data/cli/removed-options.tsv` for `-extension_da_stop on`/`off` and
   `-delta_loc_model count` (removed values of 1.21) are replaced by the options' own rows.
