@@ -151,9 +151,10 @@ export const TASKS: readonly Task[] = [
     products: 'QC report',
     values: { ...ALL, qc_out: 'qc.tsv' },
     // The DIA check is a safety switch, not a QC setting: under Advanced.
-    basic: ['subsample'],
+    basic: ['subsample', 'qc_monitor'],
     help: {
-      subsample: 'The counts cover only the spectra read.'
+      subsample: 'The counts cover only the spectra read.',
+      qc_monitor: 'Adds tag yield per minute and MS1 signal drops.'
     },
     outputs: ['out', 'qc_out'],
     docs: { to: 'workflow-run-qc', label: 'Run QC report' }

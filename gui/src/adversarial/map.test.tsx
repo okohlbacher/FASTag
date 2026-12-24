@@ -18,7 +18,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(c).toContain('domain')
     expect(c).not.toContain('superkingdom')
   })
-  it('renders 108 parameters and hides 29: boilerplate, options the GUI drives itself, the mzQC reading modes of 1.18, params_out of 1.20.1 and preset of 1.21', () => {
+  it('renders 113 parameters and hides 24: boilerplate, options the GUI drives itself, the mzQC reading modes of 1.18, params_out of 1.20.1 and preset of 1.21', () => {
     // 1.10.0 added species_evidence (rendered) to the 1.9.0 set; 1.12.0 adds
     // 64 options (8 of them #17 -search_shifts), hidden until each has its GUI design, except
     // acquisition_check: its default refuses raw DIA, so the form offers warn/off.
@@ -57,7 +57,8 @@ describe('map: param overlay vs CLI manifest', () => {
     // and recon_fasta (recon_proteome).
     // 1.21 C1 removes the switches glyco, species and census: a report's path switches it on.
     // 1.22.0 removes gap_groups (rendered).
-    expect(RENDERED.length).toBe(108)
+    // The QC monitor in the app: qc_monitor, its two reference ions and its two drop settings, rendered (Run QC).
+    expect(RENDERED.length).toBe(113)
     // 1.13 digqual adds digest_quality, hidden as experimental.
     // TMT pseudo-residue and reporter filtering add two hidden experimental options.
     // post-1.13.1 adds search_missed_cleavages and search_nterm_acetyl (by engine), hidden.
@@ -77,8 +78,9 @@ describe('map: param overlay vs CLI manifest', () => {
     // 1.21 C8 removes shortlist_defaults and adds preset, hidden: the app sets each value itself.
     // 1.21.3 replaces alkylation_alias_budget (removed: the budget is the default) by its off-switch
     // alkylation_alias_needs_database, hidden as before.
-    // The QC monitor adds seven options, hidden: command-line only.
-    expect(HIDDEN_PARAMS.length).toBe(29)
+    // The QC monitor adds seven options, hidden: command-line only; five of them moved into the form
+    // (qc_dips_out and qc_dip_refs stay command-line only).
+    expect(HIDDEN_PARAMS.length).toBe(24)
     for (const n of ['resolved_out', 'tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join'])
       expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(n)
     for (const n of ['columns', 'keep_subsumed_tags']) expect(RENDERED).toContain(n)

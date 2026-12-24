@@ -24,6 +24,7 @@ import TriageOverview, { NO_IDS } from './TriagePanel'
 import { OBSERVED_SHARE, QC_HOW_TO_READ, prose, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, ionCurrentRows, psmRows, runLevelRows, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
 import { BarChart, ResolutionChart, StackChart } from './QcCharts'
 import { QC_SECTION, QC_TILE_SECTION, focusHeading } from './tileLinks'
+import { MONITOR_KEYS, monitorRows, monitorWindows, yieldBars } from './qcMonitor'
 import { IconChevron } from '../icons'
 
 export type ReportKind = 'qc' | 'shortlist' | 'triage' | 'generic'
@@ -433,6 +434,7 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
   const model = useMemo(() => {
     const strip = summaryKeys(summary)
     for (const k of TILE_KEYS) strip.add(k)
+    for (const k of MONITOR_KEYS) strip.add(k)
     // With a kit call (qc_version 3) its rows are the kit tile and the
     // channel table; the list of compatible kits is left out.
     const v3 = rows.some((r) => r.key === 'reporter_kit')
@@ -449,6 +451,8 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
       ion: ionCurrentRows(rows),
       psm: psmRows(rows),
       run: runLevelRows(rows),
+      monitor: monitorRows(rows),
+      minutes: yieldBars(monitorWindows(rows)),
       groups: valueGroups(rows, qcLines(rows), said)
     }
   }, [rows, summary, spectrumTypes])
@@ -594,6 +598,39 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
             ))}
           </dl>
           <p className="qc-notes">Areas are trapezoids of the total ion current against time. The half-TIC is the share of a spectrum's peaks, most intense first, that holds half of its total ion current.</p>
+        </section>
+      )}
+      {model.monitor.length > 0 && (
+        <section className="qc-block" aria-label="Acquisition monitor">
+          <h3 className="section-label" id={QC_SECTION.monitor}>Acquisition monitor</h3>
+          <dl className="qc-ion">
+            {model.monitor.map((m) => (
+              <div key={m.key} title={m.title}>
+                <dt>{m.label}</dt>
+                <dd className={m.reason ? 'muted' : undefined}>{m.reason ? `n/a: ${m.reason}` : m.value}</dd>
+              </div>
+            ))}
+          </dl>
+          {model.minutes.length > 1 && (
+            <BarChart
+              caption="Share of the MS2 with a tag at E ≤ 0.01, per minute of the run"
+              bars={model.minutes}
+              xTitle="retention time (min)"
+              tableLabel="Tag yield per minute"
+              tip={(b) => ({
+                head: `Minute ${fmtInt(Number(b.id) / 60)}`,
+                lines: [b.n ? `${fmtInt(b.value)} of ${fmtInt(b.n)} MS2 tagged${b.share != null ? ` (${pctText(b.share)})` : ''}` : 'No MS2 in this minute']
+              })}
+              columns={[
+                { id: 'min', label: 'Minute', num: true, text: (i) => fmtInt(Number(model.minutes[i].id) / 60), key: (i) => Number(model.minutes[i].id) },
+                { id: 'ms2', label: 'MS2', num: true, text: (i) => fmtInt(model.minutes[i].n ?? 0), key: (i) => model.minutes[i].n ?? 0 },
+                { id: 'tagged', label: 'Tagged', num: true, text: (i) => fmtInt(model.minutes[i].value), key: (i) => model.minutes[i].value },
+                { id: 'share', label: 'Share', num: true, text: (i) => (model.minutes[i].share == null ? '' : pctText(model.minutes[i].share!)), key: (i) => model.minutes[i].share ?? NaN }
+              ]}
+              summary={`Tag yield per minute over ${fmtInt(model.minutes.length)} minutes of the run`}
+            />
+          )}
+          <p className="qc-notes">A drop is a fall of the MS1 total ion current to 20 % of its running level or below, for 2 s or longer by default. The thresholds are exploratory: a drop, a gap or a mass error is a place to look, not a fault found. Compare runs of the same method.</p>
         </section>
       )}
       {model.psm && (

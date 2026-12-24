@@ -137,6 +137,14 @@ const TAGS_ON_DB: Dependency = {
   say: 'a Filter database, or a report that places tags on a protein database',
   note: 'keep only tags found in a database, or turn on the placements or the shortlist'
 }
+const MONITOR_OFF: Dependency = { on: 'qc_monitor', note: 'only the acquisition monitor uses it' }
+/// What the monitor itself needs. Its settings need it too: a dependency is
+/// not followed through its master, and the CLI refuses a drop setting
+/// without -qc_monitor ("Dip options require -qc_monitor").
+const MONITOR_NEEDS: Dependency[] = [
+  { on: 'qc_out', note: 'the monitor adds its rows to the QC report' },
+  { on: 'qc_out', replaced: true, when: { qc_out: { endsWith: ['.mzqc'] } }, say: 'QC report saved as .tsv', note: 'beside a tags table the monitor needs a .tsv report' }
+]
 const DELTA_OFF: Dependency = { on: 'delta_out', note: 'only the mass-shift table uses it' }
 const SHORTLIST_OFF: Dependency = { on: ['shortlist_out', 'fasta_out', 'search_config_out'], note: 'no shortlist is written' }
 /// Read for the shortlist and the reduced FASTA only, not for the search
@@ -1041,31 +1049,45 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: { text: 'When combining mzQC files: a table with one row per metric and one column per run, then the summary across the runs.' }
   },
   qc_monitor: {
-    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
-    help: { text: 'Add retention-time windows, dips of the MS1 total ion current, acquisition gaps and reference-ion mass errors to the QC report.' }
+    section: 'Run QC',
+    label: 'Acquisition monitor',
+    // The CLI refuses it without a TSV report beside a tags table (FASTag.cpp: "For mzQC monitoring omit -out").
+    depends: MONITOR_NEEDS,
+    help: {
+      text: 'Add how the run went over time to the QC report: MS2 spectra and tag yield per minute, drops of the MS1 total ion current, gaps between MS1 scans and the mass error of a reference ion. Needs every spectrum read.',
+      tip: 'The thresholds are exploratory: a drop or a gap is a place to look, not a fault found.'
+    }
   },
   qc_ms1_ref: {
-    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
-    help: { text: 'QC monitor: the m/z of an MS1 ion expected in the run, for its mass error. 0 leaves it out.' }
+    section: 'Run QC',
+    label: 'MS1 reference m/z',
+    depends: [MONITOR_OFF, ...MONITOR_NEEDS],
+    help: { text: 'Acquisition monitor: the m/z of an MS1 ion expected in every run, for its mass error. 0 leaves it out.', tip: '445.120025 (polysiloxane) is common in nano-ESI; use it only when the ion is expected.' }
   },
   qc_ms2_ref: {
-    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
-    help: { text: 'QC monitor: the m/z of an MS2 ion expected in the run, for its mass error (by default the y1 ion of lysine). 0 leaves it out.' }
+    section: 'Run QC',
+    label: 'MS2 reference m/z',
+    depends: [MONITOR_OFF, ...MONITOR_NEEDS],
+    help: { text: 'Acquisition monitor: the m/z of an MS2 ion expected in the run, for its mass error (by default the y1 ion of lysine). 0 leaves it out.' }
   },
   qc_dips_out: {
-    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    hidden: 'command-line only: the drop table and the peer runs of the acquisition monitor (doc/QC-MONITOR.md)',
     help: { text: 'QC monitor: a table with one line per dip of the MS1 total ion current, with the tag yield beside it.' }
   },
   qc_dip_min_s: {
-    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
-    help: { text: 'QC monitor: the shortest dip that counts, in seconds.' }
+    section: 'Run QC',
+    label: 'Shortest TIC drop',
+    depends: [MONITOR_OFF, ...MONITOR_NEEDS],
+    help: { text: 'Acquisition monitor: the shortest drop of the MS1 total ion current that counts, in seconds.' }
   },
   qc_dip_trim_pct: {
-    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
-    help: { text: 'QC monitor: the share of the run left out at its start and end, in percent.' }
+    section: 'Run QC',
+    label: 'Run ends left out',
+    depends: [MONITOR_OFF, ...MONITOR_NEEDS],
+    help: { text: 'Acquisition monitor: the share of the run left out at its start and at its end when looking for drops, in percent (0 to below 50).' }
   },
   qc_dip_refs: {
-    hidden: 'command-line only: the QC monitor (doc/QC-MONITOR.md)',
+    hidden: 'command-line only: the drop table and the peer runs of the acquisition monitor (doc/QC-MONITOR.md)',
     help: { text: 'QC monitor: dip tables of other runs with the same instrument and method. A long dip that recurs in them is not counted as an alert.' }
   },
   probe_input: {

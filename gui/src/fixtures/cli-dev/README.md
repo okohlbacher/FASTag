@@ -29,6 +29,13 @@ ecoli-run-qc/ (same input):
   FASTag -in run01.mzML -out run01.tags.tsv -threads 0 -fragment_tolerance 0.3 \
     -fragment_tolerance_unit Da -qc_out run01.qc.tsv
 
+ecoli-qc-monitor/ (same input, FASTag main 60a313c3 on OpenMS cabcbfec42, in /tmp/fastag-fixture): the QC
+report with the acquisition monitor's rows (the input has no MS1 scans, so the drop and gap rows are n/a;
+two minutes of MS2):
+
+  FASTag -in run01.mzML -out run01.tags.tsv -threads 4 -fragment_tolerance 0.3 \
+    -fragment_tolerance_unit Da -qc_out run01.qc.tsv -qc_monitor
+
 ecoli-run-qc-mzqc/ (same input, FASTag 1.18 dev on OpenMS 8024a93964, in /tmp/fastag-fixture with
 SOURCE_DATE_EPOCH=1764547200): the run's QC as mzQC, the same run's TSV report, and what -qc_read gives
 back from the mzQC file (the rows the app shows for a run that wrote .mzQC):

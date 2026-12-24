@@ -171,6 +171,35 @@ describe('preflight conflicts', () => {
     expect(conflicts({ species_out: '', taxdb: '/d/x.taxdb' })).toEqual([])
   })
 
+  // "QC monitoring requires a full run" (FASTag.cpp).
+  it('refuses the acquisition monitor with subsampling, and offers to turn it off', () => {
+    const on = { qc_out: 'qc.tsv', qc_monitor: true }
+    const c = conflicts({ ...on, subsample: '10%' })
+    expect(c.map((x) => x.params)).toEqual([['subsample', 'qc_monitor']])
+    expect(c[0].fix?.values).toEqual({ qc_monitor: false })
+    expect(conflicts({ ...on, subsample: '0' })).toEqual([])
+    // Without a QC report, or with an .mzQC one, the monitor is inert (not sent): nothing to refuse.
+    expect(conflicts({ qc_monitor: true, subsample: '10%' })).toEqual([])
+    expect(conflicts({ qc_out: 'run.mzQC', qc_monitor: true, subsample: '10%' })).toEqual([])
+  })
+
+  // "Dip options require -qc_monitor": a setting of the monitor is sent only when the monitor is.
+  it('sends the monitor settings only with a live monitor, and refuses the values the CLI refuses', () => {
+    const set = { qc_monitor: true, qc_dip_min_s: '5', qc_dip_trim_pct: '10', qc_ms1_ref: '445.120025' }
+    expect(Object.keys(sentValues({ ...set, qc_out: 'qc.tsv' })).sort()).toEqual(['qc_dip_min_s', 'qc_dip_trim_pct', 'qc_monitor', 'qc_ms1_ref', 'qc_out'])
+    expect(Object.keys(sentValues({ ...set, qc_out: 'run.mzQC' }))).toEqual(['qc_out'])
+    expect(sentValues({ ...set, qc_out: '' })).toEqual({})
+    expect(sentValues({ ...set, qc_out: 'qc.tsv', qc_monitor: false })).toEqual({ qc_out: 'qc.tsv' })
+    const live = { qc_out: 'qc.tsv', qc_monitor: true }
+    expect(invalidParams({ ...live, qc_dip_min_s: '-1', qc_dip_trim_pct: '50', qc_ms1_ref: '-3', qc_ms2_ref: '-1' })).toMatchObject({
+      qc_dip_min_s: expect.any(String),
+      qc_dip_trim_pct: 'must be below 50',
+      qc_ms1_ref: expect.any(String),
+      qc_ms2_ref: expect.any(String)
+    })
+    expect(invalidParams({ ...live, qc_dip_min_s: '0', qc_dip_trim_pct: '49.9', qc_ms1_ref: '0', qc_ms2_ref: '147.112804' })).toEqual({})
+  })
+
   // Round 4, 4: the combinations FASTag refuses with ILLEGAL_PARAMETERS.
   it('refuses exact identification matching with subsampling', () => {
     const ids = { census_out: 'auto', census_ids: '/d/a.idXML', census_ids_exact: true }

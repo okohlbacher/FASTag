@@ -24,6 +24,7 @@ export const QC_SECTION = {
   run: 'qc-sec-run',
   ion: 'qc-sec-ion',
   psm: 'qc-sec-psm',
+  monitor: 'qc-sec-monitor',
   spectra: 'qc-sec-spectra',
   charge: 'qc-sec-charge',
   reporters: 'qc-sec-reporters'

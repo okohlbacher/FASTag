@@ -10,6 +10,10 @@ With a known MS1 reference, add e.g. `-qc_ms1_ref 445.120025` only if this ion i
 
 The optional `monitor` section follows the existing TSV rows. It requires a full run. For full mzQC monitoring omit `-out`. It does not modify spectra, tags or calibration. Compare like acquisition methods. No threshold here establishes a hardware fault.
 
+## In the app
+
+The Run QC workflow has the setting **Acquisition monitor** (`-qc_monitor`); the reference ions and the two drop settings are under Advanced, Run QC. The QC tab then shows an Acquisition monitor section: the run-level rows in words and the tag yield per minute as a chart with a table view. The app refuses the monitor together with subsampling, and does not send it with an `.mzQC` report. `-qc_dips_out` and `-qc_dip_refs` are command-line only.
+
 ## QC-only mode
 
 ```sh
