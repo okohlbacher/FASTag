@@ -1005,8 +1005,6 @@ vendored.
 | `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Memory for indices and metadata grows with the spectrum count. An mzpeak archive also carries the run's mzQC (`run.mzQC`) when `-qc_out` names a `.mzQC` file |
 | `-tag_length <n> ...` | 3 | Seed tag length in residues, or several in one pass over the input, e.g. `-tag_length 3 4 5` (`-tag_lengths` until 1.20). Each length is tagged, scored and capped by `-max_tags` exactly as on its own, and a spectrum's rows are those runs' rows in ascending length. A tag several lengths report (same tag, charge, flanking masses and gapped flag, typically after extension) is kept only from the length that scores it best (lowest E-value; ties go to the shorter length), in every output. Masses are compared at full precision, so two different readings that merely print alike are both kept. The caps apply per length before this, so a spectrum can end up with fewer rows than they allow. `-delta_out` samples the lowest-E-value placed tag across lengths, and the species report pools a spectrum's tags across lengths. Several lengths are not combined with `-entrapment_fasta`. 4 under `-preset db_reduction` |
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 under `-preset db_reduction` |
-| `-extension_da_stop` | off | Advanced, opt-in (a flag since 1.21; `on|off` until 1.20). With `-extension`, for MS2 tagged at a Da fragment tolerance (ion trap, by analyzer): stop extending at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. Without it the extension is that of 1.19.0 and earlier (the closest fit at every step). ppm MS2 are not affected. A default change awaits a preregistered held-out test (#151) |
-| `-extension_ppm_stop` | off | Advanced, opt-in. With `-extension`, for MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF, by analyzer): the stop of `-extension_da_stop` (more than one residue mass fits the step, or its peak has no complementary ion). Without it the extension is that of 1.24 and earlier (the closest fit at every step). MS2 tagged in Da are not affected. A default change awaits a preregistered held-out test (#151 follow-up) |
 | `-gaps <n>` | 1 | Allow a tag to cross one missing peak (0 or 1) |
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |
 | `-fragment_tolerance <value>` | 20 | Fragment mass tolerance |
@@ -1036,7 +1034,6 @@ vendored.
 | `-recon_id_out <file>` | none | The `-recon_out` placements as identifications: idXML, mzid or mzTab by extension (see Reconciliation). NOT FDR-controlled. Requires `-recon_out` |
 | `-delta_out <file>` | none | Aggregated mass-shift histogram over reconciliations (one best placement per spectrum), with the sites the spectra's fragments determine and the Unimod and PSI-MOD entries that fit them (see Mass-shift survey). Candidates, NOT identifications, NOT FDR-controlled. Requires placements: `-recon_out`, or a shortlist output (`-shortlist_out`, `-fasta_out` or `-search_config_out`) |
 | `-delta_spectra_out <file>` | none | Advanced: the `-delta_out` sample of every spectrum, one line each in input order: `spectrum` (native ID), `delta` (Da, 6 decimals), `row` (the `-delta_out` row it counts in; `-` for a bin no 1.15 row took), `interp` (`delta_interp`), `peptide`, `site` (residue) and `site_pos` (1-based in `peptide`) of the best-scoring site, written also when the gap is unlocalized (`-` when exact), `localized` (the site class as in `residues`; `-` when not fragment-localized or sequence-constrained, or exact), `loc_evidence` (site-determining ions or peaks), `evalue` (the tag's); then (1.16b) the provenance: `delta_full` (unrounded), `tag`, `protein`, `pos` (1-based tag start in `peptide`), `orientation` (`forward` y-read / `reversed` b-read), `gap_side` (`N`, `C`, `-` exact), `flank` (`precursor`: the flank is the precursor less a fragment, where a precursor isotope or charge error lands; `fragment`), `region` (1-based residues the gap may sit on), `charge` and `charge_source` (`given`, `inferred`, or `assumed` 2+ when the precursor has none), `precursor_isotope` (k of the tagged hypothesis), `loc_class` (`fragment`, `sequence`, `ambiguous`, `unlocalized`, `-`), `loc_score`, `loc_ties`, `loc_excluded` (loss satellites not counted, `strict`), `null_class` / `null_evidence` (`-delta_loc_null`), `obs_class` / `obs_detail` (the observation class, see Mass-shift survey), and the selected tag's competing placements: `n_placements`, `n_exact`, `n_gapped`, `n_peptides` (distinct, I/L folded), `tag_support` (placed tags of the spectrum agreeing with the sample: same peptide, gap within 0.05 Da), `tags_placed`, `placements` (`protein\|peptide\|pos\|f/r\|delta;...`). Candidates, NOT identifications. Requires `-delta_out` |
-| `-delta_loc_model <model>` | strict | Advanced: how `-delta_out` localizes a sample's gap: `unique` (a site's distinct matched peaks: one peak supports one ion) or `strict` (`unique`, and a shifted ion's peak that is an H2O or NH3 loss satellite of an observed unshifted ion does not count). `-recon_out`'s `loc_*` columns always use `count` |
 | `-delta_loc_min_evidence <n>` | 2 | Advanced: the lead over the best rival site (in peaks) a gap needs to be fragment-localized; below it and above 0 it is ambiguous. `1` = 1.16a |
 | `-delta_loc_null <Th>` | 0 | Advanced: `-delta_spectra_out`'s `null_class`/`null_evidence`: each gapped sample is also localized on its spectrum's peaks moved by this many Th (the same peak density, no ladder), the false-localization null. `0` = off |
 | `-delta_counts_out <file>` | none | Advanced: the run's survey reconciliation as `key value` TSV: MS2 read, tagged (a selected-hypothesis tag reached placement), placed, clamped, samples (exact, gapped, terminal gap), the gaps' evidence classes, precursor-flank and charge-assumed counts, observation classes, rows and their spectra, and `check_*` rows (`ok`/`FAIL`) for the sums that must hold; since 1.21.6 also the shifted samples, the run's label, composition and isotope-variant counts with the isotope parent minimum and its chance pairing, and per family and modification the spectra with that shift (`family_<name>_spectra`, `_sited`, `_n<k>`; `credit_<name>_spectra`, `_sited`), see Mass-shift survey. Requires `-delta_out` |
@@ -1153,9 +1150,10 @@ Error: 2 options were removed; see the CHANGELOG, "Removed". Nothing was run.
 ```
 
 Every removed name of the file is listed at once, so an old INI is fixed in one pass: delete the lines named, or
-replace them as the message says. Two exceptions: `-alkylation_alias_budget` at its 1.21 default `0.0` (1.21.3) and
-`-gap_groups` at its 1.21 default `false` (1.22.0) in an INI or CTD file are ignored with a one-line warning each
-instead (column `ini_at_default` of the list), so an INI written by 1.21 still loads; any other value, a JSON INI
+replace them as the message says. The exceptions: `-alkylation_alias_budget` at its 1.21 default `0.0` (1.21.3),
+`-gap_groups` at `false` (1.22.0), and `-extension_da_stop` and `-extension_ppm_stop` at `false` and
+`-delta_loc_model` at `strict` (1.29.0) in an INI or CTD file are ignored with a one-line warning each
+instead (column `ini_at_default` of the list), so an INI written by 1.21 or later still loads; any other value, a JSON INI
 and the command line still stop the run. FASTag never rewrites a file or a command line. The list is
 `data/cli/removed-options.tsv` (name, removed value, replacement, release, reason); the app maps saved settings,
 presets, imported INI files and History re-runs by the same list and says in one line what it changed. The
@@ -1502,8 +1500,8 @@ precursor's less one) it explains carrying the gap.
   that less one, **unlocalized** on a tie, and **sequence-constrained** when
   its region is a single residue: then the placement puts it there and no
   fragment chose it, however many ions match. Localized = fragment-localized
-  + sequence-constrained (both name rows). Under the default
-  `-delta_loc_model strict` a site scores its distinct matched peaks (a peak
+  + sequence-constrained (both name rows). A site scores its distinct
+  matched peaks (a peak
   supports one ion of a site's hypothesis at most), and a shifted ion's peak
   that is an H2O or NH3 loss satellite of an observed unshifted ion does not
   count: in HCD those peaks sit exactly where a -18.011 or -17.027 shift puts
@@ -1511,8 +1509,9 @@ precursor's less one) it explains carrying the gap.
   at evidence 2 agreed with MSFragger's localized residues for 0.88 (95% CI
   0.86-0.90) of 731 checkable spectra, against 0.73 (0.72-0.75) at 1; the same
   placements on spectra moved by 7.3 Th localized 2 of 15,405 gaps at
-  evidence 2 (268 at 1). The 1.16a rule (`-delta_loc_model count`) was removed
-  in 1.21. `-recon_out`'s localization is unchanged.
+  evidence 2 (268 at 1). The rule is fixed: `-delta_loc_model` was removed in
+  1.29.0 (its values `count` in 1.21, `unique` in 1.29.0). `-recon_out`'s
+  localization is unchanged.
 - **Terminal-ambiguous sites.** No b/y ion tells the peptide's first residue
   from its N-terminus (or the last from the C-terminus), so a gap on the
   N-side placed on the first residue is `N-term|X`, on the C-side placed on the

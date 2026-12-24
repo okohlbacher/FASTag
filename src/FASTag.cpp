@@ -484,7 +484,6 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
     }
     if (getFlag_("uniform_tolerance")) p.setMetaValue(prefix + "tolerance_by_analyzer", DataValue("off"));
     if (getFlag_("keep_subsumed_tags")) p.setMetaValue(prefix + "subsume_tags", DataValue("off"));
-    if (getFlag_("extension_da_stop")) p.setMetaValue(prefix + "extension_da_stop", DataValue("on"));
     // C1: the census was the flag -census ("auto" its derived path, not listed).
     if (censusOn_()) p.setMetaValue(prefix + "census", DataValue("true"));
     // C8: -shortlist_gapped was a flag; recipe is on under -preset db_reduction. A shortlist run of 1.21 is the
@@ -1185,8 +1184,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   FASTag::Param p = FASTag::cliDefaultParam(/*resolve_mods=*/false);
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
-  p.extension_da_stop = getFlag_("extension_da_stop");
-  p.extension_ppm_stop = getFlag_("extension_ppm_stop");
   p.max_gaps = getIntOption_("gaps");
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");
@@ -1966,11 +1963,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   const bool survey_ppm = true;
   // 1.16b survey rules (README "Mass-shift survey"): the sample's
   // localization model and evidence threshold, the null, the isobar classes
-  // and the count table. (1.21: -delta_select consensus, -delta_loc_model
+  // and the count table. (1.21: -delta_select consensus, the localization model
   // count and -delta_isotope_flank any were removed: the sample is min_delta,
   // the isotope reading needs the precursor-derived flank.)
-  const FASTag::LocModel delta_loc_model =
-      getStringOption_("delta_loc_model") == "unique" ? FASTag::LocModel::UNIQUE : FASTag::LocModel::STRICT;
   const int delta_loc_min_evidence = getIntOption_("delta_loc_min_evidence");
   const double delta_loc_null = getDoubleOption_("delta_loc_null");
   const double delta_isobar_tol = FASTag::Cli::Fixed::DELTA_ISOBAR_TOLERANCE;
@@ -4835,7 +4830,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     int loc_evidence = 0;
     double evalue = 0.0;
     // 1.16b provenance and classes (-delta_out; the strings only with
-    // -delta_spectra_out). The site above follows -delta_loc_model and
+    // -delta_spectra_out). The site above follows LocModel::STRICT and
     // -delta_loc_min_evidence.
     bool region_gap = false;       ///< a gap with residues between the tag and the terminus
     bool precursor_flank = false;  ///< the gap's flank is the precursor less a fragment
@@ -5768,11 +5763,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       if (delta_sites)
       {
         // The placement selected, localized on this spectrum's peaks with
-        // -delta_loc_model (COUNT: as -recon_localize does).
+        // LocModel::STRICT (COUNT: as -recon_localize does).
         FASTag::Reconciliation chosen = *best;
         chosen.loc_pos = -1; chosen.loc_score = 0; chosen.loc_ties = 0; chosen.loc_evidence = 0;
         chosen.loc_alternatives = 0; chosen.loc_excluded = 0; chosen.loc_site = 0; chosen.loc_tied.clear();
-        recon.localize(chosen, loc_peaks, hy.charge, tshift, tser, delta_loc_model);
+        recon.localize(chosen, loc_peaks, hy.charge, tshift, tser, FASTag::LocModel::STRICT);
         delta_sample.gap = chosen.region_hi >= chosen.region_lo && std::fabs(chosen.delta_mass) > 1e-6;
         delta_sample.region_gap = delta_sample.gap;
         const FASTag::ShiftSurvey::LocClass lc = FASTag::ShiftSurvey::locClass(chosen, delta_loc_min_evidence);
@@ -5903,7 +5898,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
             nul.loc_alternatives = 0; nul.loc_excluded = 0; nul.loc_site = 0; nul.loc_tied.clear();
             MSSpectrum moved = loc_peaks;
             for (auto& pk : moved) pk.setMZ(pk.getMZ() + delta_loc_null);
-            recon.localize(nul, moved, hy.charge, tshift, tser, delta_loc_model);
+            recon.localize(nul, moved, hy.charge, tshift, tser, FASTag::LocModel::STRICT);
             delta_sample.null_class = FASTag::ShiftSurvey::locClassName(FASTag::ShiftSurvey::locClass(nul, delta_loc_min_evidence));
             delta_sample.null_evidence = nul.loc_alternatives > 0 ? nul.loc_evidence : 0;
           }

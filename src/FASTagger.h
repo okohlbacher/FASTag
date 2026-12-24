@@ -71,28 +71,6 @@ namespace FASTag
   {
     int    tag_length     = 3;      ///< seed length in residues
     int    max_extension  = 0;      ///< residues appended per terminus; 0 = off
-    /// Extension at a Da fragment tolerance (tol_ppm false; ion-trap MS2
-    /// under the CLI's -tolerance_by_analyzer) stops at a step the spectrum
-    /// cannot decide: when the step's candidate edges (one per residue, to its
-    /// nearest peak within the tolerance) name more than one peak or residue
-    /// mass, or when the peak the step reaches has no complementary ion. Two
-    /// peaks fitting the same residue are one edge: the residue spelled is the
-    /// same, and the next step is checked from the nearer one. At 0.5 Da
-    /// nearly every peak has some neighbour one residue away, and the greedy
-    /// walk appended noise: the best extended tag agreed with the PSM peptide
-    /// in 5.2 % of identified CPTAC ion-trap spectra, 52.8 % with the stop
-    /// (143 runs; Kuster ion trap, held out, 3.8 % -> 46.5 %; #151).
-    /// A ppm tolerance ignores it. The library default keeps the extension of
-    /// 1.19.0 and earlier; the CLI's (-extension_da_stop) is off too (opt-in).
-    bool   extension_da_stop = false;
-    /// The same stop for MS2 tagged at a ppm tolerance (tol_ppm true), which
-    /// extension_da_stop leaves alone. On 8 Pandey Orbitrap development runs
-    /// (PXD000561, -extension 6) the best extended tag agreed with the PSM
-    /// peptide in 65.5 % of identified spectra without it and 81.6 % with it
-    /// (#151 follow-up). It changes Orbitrap extension and the shortlist recipe
-    /// (-extension 6), so it is opt-in (-extension_ppm_stop) until a
-    /// preregistered held-out test (acceptance/1.22/PREREG-extension-ppm-stop.md).
-    bool   extension_ppm_stop = false;
     int    max_gaps       = 0;      ///< gap edges allowed per tag; 0 = off, 1 = max
     /// Gap edges also for spectra tagged at a Da fragment tolerance (tol_ppm
     /// false). Off tags them as with max_gaps 0: at ion-trap tolerances a gap

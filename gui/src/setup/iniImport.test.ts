@@ -21,9 +21,10 @@ describe('Import INI', () => {
     const r = iniToValues(p, initialValues())
     expect(r.unknown).toEqual([])
     // The options 1.21 removed are not taken; at their old defaults they go without a word.
+    // 1.29.0: -delta_loc_model strict is named (iniAtDefault ignore, as the CLI warns).
     expect(r.removed.map((c) => c.name)).toContain('label_call_min_tags')
-    expect(removedSummary(r.removed)).toBe('')
-    expect(importReport('run01.ini', r).notTaken).toEqual([])
+    expect(removedSummary(r.removed)).toBe('Settings from an older FASTag: dropped (removed in 1.29.0): -delta_loc_model.')
+    expect(importReport('run01.ini', r).notTaken).toEqual(['Settings from an older FASTag: dropped (removed in 1.29.0): -delta_loc_model.'])
     expect(r.invalid).toEqual([])
     expect(r.notInForm).toEqual([])
     expect(r.changed).toEqual([])

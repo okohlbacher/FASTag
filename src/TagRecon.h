@@ -98,7 +98,8 @@ namespace FASTag
     site's hypothesis. STRICT is UNIQUE, and a shifted ion's peak does not
     count when it is an H2O or NH3 loss satellite of an observed unshifted
     ion (at the same charge), the HCD loss peaks that otherwise read as a
-    -18.011 / -17.027 shift on any residue.
+    -18.011 / -17.027 shift on any residue. The CLI's mass-shift survey
+    uses STRICT (-delta_loc_model went in 1.29.0); UNIQUE is library-only.
   */
   enum class LocModel : std::uint8_t { COUNT = 0, UNIQUE = 1, STRICT = 2 };
 

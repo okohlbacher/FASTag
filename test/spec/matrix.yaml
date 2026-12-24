@@ -180,7 +180,7 @@ cases:
   - id: cli.w3.localize
     covers: [CLI-M-03, CLI-P-placement-advanced]
     in: ecoli-mzml
-    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_localize, -delta_out, run.delta.tsv, -delta_loc_model, unique, -extension, "3"]
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_localize, -delta_out, run.delta.tsv, -delta_loc_min_evidence, "1", -extension, "3"]
     outputs: {run.recon.tsv: {contract: table, table: recon}}
   - id: cli.w4.species
     covers: [CLI-M-05, CLI-OUT-16]

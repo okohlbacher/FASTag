@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 137 parameters: 113 in the form, in 28 groups (the Advanced headings), and 24 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 134 parameters: 110 in the form, in 28 groups (the Advanced headings), and 24 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -369,7 +369,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 137)
+## 4. Parameter-to-workflow mapping (all 134)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -396,8 +396,6 @@ under "Other analyses" there.
 | Tag columns and files (W1) | `keep_subsumed_tags` | Keep tags inside longer tags | Advanced (all) |  |
 | Tag columns and files (W1) | `usi_collection` | USI column (PRIDE accession) | output “USI column” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tag columns and files (W1) | `out_spectra` | Spectra with tags | output “Spectra with tags” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
-| Tagging, advanced (global) | `extension_da_stop` | Careful extension in Da | Advanced (all) |  |
-| Tagging, advanced (global) | `extension_ppm_stop` | Careful extension in ppm | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gap_penalty` | Gap penalty | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `db_orientation` | Db orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
@@ -430,7 +428,6 @@ under "Other analyses" there.
 | Mass-shift survey (W3) | `delta_spectra_out` | Spectra per mass shift | output “Spectra per mass shift” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Mass-shift table | W3 delta_spectra.tsv |
 | Mass-shift survey (W3) | `delta_counts_out` | Mass-shift accounting | output “Mass-shift accounting” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Mass-shift table | W3 delta_counts.tsv |
 | Mass-shift survey (W3) | `massgap_out` | Mass-gap report | output “Mass-gap report” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
-| Mass-shift survey, advanced (W3) | `delta_loc_model` | Localization evidence | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_loc_min_evidence` | Localization margin | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_loc_null` | Localization null shift | Advanced (all); needs Mass-shift table |  |
 | Species (W4) | `species_out` | Species report | output “Species report” (W4, W7); Advanced (W1, W2, W3, W5, W6) | W4 auto, W7 auto |

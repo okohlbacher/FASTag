@@ -4,6 +4,8 @@
 #   run.sh <FASTag binary> <runs.tsv> <new work dir> [lanes=8]
 # runs.tsv: run study role(heldout|control) raw truth_kind(msms|mzid|tabb) truth taxids proteome
 # Shared rules (freeze check, INVALID, PREREG_DONE): ../optins-common/run_lib.sh
+# WITHDRAWN (owner 2026-12-24): -extension_da_stop was removed in 1.29.0 without this test (PREREG-extension-da-stop.md).
+echo "PREREG-extension-da-stop is withdrawn: -extension_da_stop was removed in 1.29.0" >&2; exit 2
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../optins-common/run_lib.sh"
 jobs() {

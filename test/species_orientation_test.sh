@@ -89,7 +89,6 @@ COMMON=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_t
         -max_evalue 0 -max_tags 200 -keep_subsumed_tags -uniform_tolerance)
 # -uniform_tolerance: the ITMS fixture is tagged at the given 600 ppm, not its analyzer's 0.5 Da, so the
 # run has gapped rows (since 1.21 none are tagged at a Da tolerance) and the gapped-row exclusion below is tested.
-# No -extension_da_stop: references made with the greedy extension (#151).
 export FASTAG_TAXONOMY_DIR="$TAXDIR"
 export FASTAG_FULL_PRECISION=1
 
@@ -280,17 +279,6 @@ while IFS=$'\t' read -r _ g df db; do
 done < "$TMP/decoy.rows"
 [ "$n_dec" -ge 4 ] && [ "$n_nz" -gt 0 ] && [ "$n_diff" -gt 0 ] \
   || fail "decoy check vacuous ($n_dec rows compared, $n_nz genera with decoy hits, $n_diff differ between the rules)"
-
-# ---- -extension_da_stop with -species (#151, 1.20.0) ------------------------------------
-# The ITMS fixture at the default tolerance (0.5 Da by analyzer) with the app's Species settings (-extension 2):
-# the default (no flag) is 1.19.0's extension; the flag acts (it ends most extensions before the index's k = 7,
-# which emptied the full index's report in the 1.20.0 candidate while on was the default).
-SP=(-in "$IN" -species_out auto "${TAX[@]}" -extension 2 -threads 2)
-run spdef "${SP[@]}" || { cat "$TMP/spdef.log" >&2; fail "-species_out -extension 2"; }
-run spon "${SP[@]}" -extension_da_stop || { cat "$TMP/spon.log" >&2; fail "-species_out -extension_da_stop"; }
-cmp -s "$TMP/spdef.tsv" "$TMP/spon.tsv" && fail "-species: -extension_da_stop changed nothing"
-# No row count here: this toy index finds no species at these settings with either value (CI, #246). The full
-# index's species report is the GUI release gate's case cli.w4.species (test/spec/matrix.yaml), which caught #151.
 
 # ---- warnings and refusals --------------------------------------------------------
 run warn "${COMMON[@]}" -species_orientation both -threads 2 || { cat "$TMP/warn.log" >&2; fail "without -species_out"; }
