@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import { describe, expect, it } from 'vitest'
-import ReportTable from './ReportTable'
+import ReportTable, { qcKeyText } from './ReportTable'
 import { installMockBridge } from '../testing/mockBridge'
 import monitored from '../fixtures/cli-dev/ecoli-qc-monitor/run01.qc.tsv?raw'
 import plain from '../fixtures/cli-dev/ecoli-run-qc/run01.qc.tsv?raw'
@@ -13,7 +13,7 @@ const row = (key: string, value: string, n = '0', sec = 'monitor') => ({ sec, ke
 const ROWS = [
   row('ms2_tagged_e001', '76', '139', 'qc'),
   row('tic_drop_alert', '1'),
-  row('dip_alerts', '3'),
+  row('dip_events', '3'),
   row('dip_tag_loss', '2', '3'),
   row('tic_loss_max', '0.93'),
   row('tic_loss_rt_s', '1830'),
@@ -37,7 +37,7 @@ describe('the acquisition monitor rows of a QC report', () => {
 
   it('says the run-level rows in the page order, with a reason where the report has none', () => {
     const m = monitorRows(ROWS)
-    expect(m.map((x) => x.key)).toEqual(['tic_drop_alert', 'dip_alerts', 'dip_tag_loss', 'tic_loss_max', 'tic_loss_rt_s', 'ms1_gap_count', 'ms2_ref_ppm'])
+    expect(m.map((x) => x.key)).toEqual(['tic_drop_alert', 'dip_events', 'dip_tag_loss', 'tic_loss_max', 'tic_loss_rt_s', 'ms1_gap_count', 'ms2_ref_ppm'])
     const by = Object.fromEntries(m.map((x) => [x.key, x]))
     expect(by.tic_drop_alert.value).toMatch(/^Yes/)
     expect(by.dip_tag_loss.value).toBe('2 of 3 comparable')
@@ -58,6 +58,8 @@ describe('the acquisition monitor rows of a QC report', () => {
     const bars = yieldBars(w)
     expect(bars[0]).toMatchObject({ label: '83', share: 56 / 110, n: 110 })
     expect(bars[2]).toMatchObject({ share: null, muted: true })
+    // A minute the report leaves out is an empty bar: the axis is time.
+    expect(yieldBars([w[0], { startS: 5160, ms2: 4, tagged: 1 }]).map((b) => b.id)).toEqual(['4980', '5040', '5100', '5160'])
   })
 
   it('labels about eight minutes of a long run', () => {
@@ -77,6 +79,10 @@ describe('the Run QC page of a monitored run (the CLI\'s own report)', () => {
     expect(text).toMatch(/n\/a: Needs timed MS1 scans/)
     expect(text).toContain('per minute of the run')
     expect(document.getElementById('qc-sec-monitor')).not.toBeNull()
+    // All values has the monitor's other rows, not the ones the section says.
+    const all = document.querySelector('[aria-label="All values: monitor"]')?.textContent ?? ''
+    expect(all).toContain(qcKeyText('ms2_tic_median'))
+    expect(all).not.toContain(qcKeyText('tic_drop_alert'))
   })
 
   it('has no such section for a run without the monitor', async () => {

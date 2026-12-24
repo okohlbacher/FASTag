@@ -627,7 +627,7 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
                 { id: 'tagged', label: 'Tagged', num: true, text: (i) => fmtInt(model.minutes[i].value), key: (i) => model.minutes[i].value },
                 { id: 'share', label: 'Share', num: true, text: (i) => (model.minutes[i].share == null ? '' : pctText(model.minutes[i].share!)), key: (i) => model.minutes[i].share ?? NaN }
               ]}
-              summary={`Tag yield per minute over ${fmtInt(model.minutes.length)} minutes with spectra`}
+              summary={`Tag yield per minute over ${fmtInt(model.minutes.length)} minutes of the run`}
             />
           )}
           <p className="qc-notes">A drop is a fall of the MS1 total ion current to 20 % of its running level or below, for 2 s or longer by default. The thresholds are exploratory: a drop, a gap or a mass error is a place to look, not a fault found. Compare runs of the same method.</p>

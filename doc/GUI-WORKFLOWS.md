@@ -407,10 +407,10 @@ under "Other analyses" there.
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
 | Run QC (W2) | `qc_monitor` | Acquisition monitor | Settings (W2); Advanced (W1, W3, W4, W5, W6, W7); needs QC report; inert while QC report is set |  |
-| Run QC (W2) | `qc_ms1_ref` | MS1 reference m/z | Advanced (all); needs Acquisition monitor |  |
-| Run QC (W2) | `qc_ms2_ref` | MS2 reference m/z | Advanced (all); needs Acquisition monitor |  |
-| Run QC (W2) | `qc_dip_min_s` | Shortest TIC drop | Advanced (all); needs Acquisition monitor |  |
-| Run QC (W2) | `qc_dip_trim_pct` | Run ends left out | Advanced (all); needs Acquisition monitor |  |
+| Run QC (W2) | `qc_ms1_ref` | MS1 reference m/z | Advanced (all); needs Acquisition monitor and QC report; inert while QC report is set |  |
+| Run QC (W2) | `qc_ms2_ref` | MS2 reference m/z | Advanced (all); needs Acquisition monitor and QC report; inert while QC report is set |  |
+| Run QC (W2) | `qc_dip_min_s` | Shortest TIC drop | Advanced (all); needs Acquisition monitor and QC report; inert while QC report is set |  |
+| Run QC (W2) | `qc_dip_trim_pct` | Run ends left out | Advanced (all); needs Acquisition monitor and QC report; inert while QC report is set |  |
 | Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report; inert while QC report is set |  |
 | Sampling and checks (global) | `subsample` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |

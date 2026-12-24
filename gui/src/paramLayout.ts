@@ -656,6 +656,12 @@ const POSITIVE = (s: string): boolean => /^[0-9.eE+-]{1,64}$/.test(s) && DECIMAL
 /// The string options whose value has a form of its own (CliValues.h): why
 /// the CLI would refuse @p s, or null.
 const FORMATS: Record<string, (s: string) => string | null> = {
+  // The acquisition monitor's numbers (FASTag.cpp: "nonnegative -qc_dip_min_s and -qc_dip_trim_pct in [0,50)",
+  // "finite nonnegative reference masses"): the manifest states no range for them.
+  qc_ms1_ref: (s) => badNumber('double', s, 0),
+  qc_ms2_ref: (s) => badNumber('double', s, 0),
+  qc_dip_min_s: (s) => badNumber('double', s, 0),
+  qc_dip_trim_pct: (s) => badNumber('double', s, 0) ?? (Number(s) >= 50 ? 'must be below 50' : null),
   // "" or 0 (all), a count up to 2147483647, or a share N% (N a plain decimal, 0 < N <= 100).
   subsample: (s) => {
     if (s.endsWith('%')) {
