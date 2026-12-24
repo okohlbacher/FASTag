@@ -213,6 +213,21 @@ int main()
     q.frag_tol = ppm ? 20 : 0.5;
     fuzz(ppm ? "20 ppm gaps ext" : "0.5 Da gaps ext", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
   }
+  // -extension_da_stop (#151): an extension that stops early stays inside the
+  // bound's envelope (it is a prefix of the unstopped walk).
+  {
+    FASTag::Param q;
+    q.tag_length = 3; q.max_gaps = 1; q.max_extension = 2; q.max_tag_count = 0; q.tol_ppm = false;
+    q.frag_tol = 0.5; q.extension_da_stop = true;
+    fuzz("0.5 Da gaps ext da_stop", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
+  }
+  // -extension_ppm_stop (#151 follow-up): the same at a ppm tolerance.
+  {
+    FASTag::Param q;
+    q.tag_length = 3; q.max_gaps = 1; q.max_extension = 2; q.max_tag_count = 0; q.tol_ppm = true;
+    q.frag_tol = 20; q.extension_ppm_stop = true;
+    fuzz("20 ppm gaps ext ppm_stop", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
+  }
 
   // A full spelling budget: 1 Da windows reach it on almost every gap edge, so
   // the graph's stored spelling count (gspell, Reach) must equal emit()'s.

@@ -14,6 +14,8 @@
 #                                                                complement options of 1.12 to 1.20 count as the option)
 #   -uniform_tolerance           given (a flag)        1.15.5    always (-tolerance_by_analyzer off until 1.20)
 #   -keep_subsumed_tags          given (a flag)        1.16.0    always (-subsume_tags off until 1.20)
+#   -extension_da_stop           not given (a flag)    after 1.19.0  always (changes only -extension runs at a Da
+#                                                                tolerance; #151; -extension_da_stop off in 1.20)
 #   -alkylation_alias_needs_database  given (a flag)   1.21.3    with -alkylation_out (the alias budget, the default
 #                                                                since 1.21.3, changes only that report; until 1.21
 #                                                                -alkylation_alias_budget 0, its default; without
@@ -21,8 +23,7 @@
 #   The CI score pin and the node gate compare against 1.26.0 since 2026-12-19 (1.25.0 from 2026-12-18, 1.22.0
 #   from 2026-12-09, 1.21.3 from 2026-12-07): that baseline lists every option above, so BC_LACK is empty and the
 #   candidate runs at its own defaults (the alias budget included). No default changed from 1.22.0 to 1.26.0 (1.25.0
-#   added -extension_ppm_stop, off by default and removed with -extension_da_stop in 1.29.0; 1.26.0's --helphelp is
-#   1.25.0's), so no row was added. The rows act
+#   added -extension_ppm_stop, off by default; 1.26.0's --helphelp is 1.25.0's), so no row was added. The rows act
 #   only for an explicitly older baseline (FASTAG_BASELINE_BIN / FASTAG_SCORE_BASELINE_BIN set to one). So do the
 #   appended-columns rules below (bc_appended_file, bc_digest_appended): 1.22.0 and later write 1.21.6's -delta_out
 #   columns and -delta_counts_out keys themselves.
@@ -55,7 +56,7 @@
 #                       recipe|on|off, -preset <name> from data/cli/presets.tsv, -shortlist_defaults plain
 #                       for a shortlist run of a baseline that has the recipe, and the renames and flags of 1.21:
 #                       -progress_events, -precursor_isotope_errors, -fasta_min_length, -species_min_length,
-#                       -db_orientation, -uniform_tolerance, -keep_subsumed_tags;
+#                       -db_orientation, -uniform_tolerance, -keep_subsumed_tags, -extension_da_stop;
 #                       BC_RUN_DIR: the folder the candidate runs in, default .)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
@@ -98,6 +99,7 @@
 BC_TABLE='complement_window 0.02Da - always
 uniform_tolerance flag tolerance_by_analyzer always
 keep_subsumed_tags flag subsume_tags always
+extension_da_stop unset - always
 alkylation_alias_needs_database flag - alkylation'
 BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
 # The -preset table (1.21) of the source tree this file belongs to; FASTAG_PRESETS_TSV overrides it.
@@ -317,6 +319,11 @@ bc_translate() {
       -uniform_tolerance|-keep_subsumed_tags)
         [ "$a" = -uniform_tolerance ] && v=tolerance_by_analyzer || v=subsume_tags
         if ! bc_lists "$BC_BASE_HELP" "${a#-}" && bc_lists "$BC_BASE_HELP" "$v"; then out+=("-$v" off); else out+=("$a"); fi ;;
+      # 1.21 (Q21): -extension_da_stop is a flag (on|off until 1.20; -gap_groups was one too, removed in 1.22.0)
+      -extension_da_stop)
+        if bc_takes_value "$BC_BASE_HELP" "${a#-}"; then
+          case ${1-} in on|off) out+=("$a" "$1"); shift ;; *) out+=("$a" on) ;; esac
+        else out+=("$a"); fi ;;
       *) out+=("$a") ;;
     esac
     case $a in -shortlist_out|-fasta_out|-search_config_out) sl_out=1 ;; esac

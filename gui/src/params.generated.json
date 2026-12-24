@@ -366,6 +366,22 @@
       "max": 12
     },
     {
+      "name": "extension_da_stop",
+      "type": "bool",
+      "default": "false",
+      "description": "Opt-in. With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a tag at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. Without it the closest fit is appended, as 1.19.0 and earlier, which at 0.5 Da often appends wrong residues; ppm MS2 are not affected. A default change awaits a preregistered held-out test",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
+      "name": "extension_ppm_stop",
+      "type": "bool",
+      "default": "false",
+      "description": "Opt-in. With -extension, for MS2 tagged at a ppm fragment tolerance (Orbitrap, TOF): the stop of -extension_da_stop (more than one residue mass fits the step, or its peak has no complementary ion). Without it the closest fit is appended, as 1.24 and earlier; Da MS2 are not affected (use -extension_da_stop). A default change awaits a preregistered held-out test",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
       "name": "fasta",
       "type": "input-file",
       "default": "",
@@ -2286,6 +2302,24 @@
       "oldDefault": "on"
     },
     {
+      "name": "extension_da_stop",
+      "value": "on",
+      "replacement": "-extension_da_stop (a flag)",
+      "removedIn": "1.21",
+      "reason": "a flag since 1.21",
+      "app": "set:extension_da_stop=true",
+      "oldDefault": ""
+    },
+    {
+      "name": "extension_da_stop",
+      "value": "off",
+      "replacement": "nothing (off is the default)",
+      "removedIn": "1.21",
+      "reason": "a flag since 1.21",
+      "app": "drop",
+      "oldDefault": "off"
+    },
+    {
       "name": "alkylation_alias_budget",
       "value": "",
       "replacement": "-alkylation_alias_needs_database to turn it off",
@@ -2301,26 +2335,6 @@
       "replacement": "",
       "removedIn": "1.22.0",
       "reason": "never validated, and no effect at the default settings",
-      "app": "drop",
-      "oldDefault": "false",
-      "iniAtDefault": "ignore"
-    },
-    {
-      "name": "extension_da_stop",
-      "value": "",
-      "replacement": "",
-      "removedIn": "1.29.0",
-      "reason": "opt-in since 1.20, never tested on held-out data",
-      "app": "drop",
-      "oldDefault": "false",
-      "iniAtDefault": "ignore"
-    },
-    {
-      "name": "extension_ppm_stop",
-      "value": "",
-      "replacement": "",
-      "removedIn": "1.29.0",
-      "reason": "opt-in since 1.25, never tested on held-out data",
       "app": "drop",
       "oldDefault": "false",
       "iniAtDefault": "ignore"

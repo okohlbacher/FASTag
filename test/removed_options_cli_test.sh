@@ -15,8 +15,7 @@
 #   6. (1.22.0, the same for -gap_groups at its 1.21 default false, a row without a replacement) the 1.21.2 INI
 #      loads with its warnings; true in an INI, a JSON -ini (with the pointing error) and -gap_groups (bare, or
 #      true, false, on, off) on the command line exit 6
-#   7. (1.29.0, the same for -extension_da_stop false and -delta_loc_model strict) four warnings for the 1.21.2 INI;
-#      true / unique in an INI exit 6
+#   7. (1.29.0, the same for -delta_loc_model strict) three warnings for the 1.21.2 INI; unique in an INI exits 6
 #
 #   removed_options_cli_test.sh <FASTag> <source dir>
 set -u
@@ -319,17 +318,15 @@ grep -q '<ITEM name="gap_groups" value="false" ' "$G121" || fail "the 1.21.2 gol
 GWARN="Warning: -gap_groups is removed in 1.22.0: never validated, and no effect at the default settings; no replacement"
 tr -d '\r' < "$TMP/t5/a.err" | grep -qxF -- "$GWARN (ignored in $TMP/t5/old121.ini, which holds its old default false)" \
   || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: the -gap_groups warning text"; }
-# 1.29.0 (owner 2026-12-24): -extension_da_stop false and -delta_loc_model strict of the 1.21.2 INI are ignored too
-for w in "-extension_da_stop is removed in 1.29.0: opt-in since 1.20, never tested on held-out data; no replacement (ignored in $TMP/t5/old121.ini, which holds its old default false)" \
-         "-delta_loc_model is removed in 1.29.0: unique was strict without the loss-satellite rule; strict is fixed; no replacement (ignored in $TMP/t5/old121.ini, which holds its old default strict)"; do
+# 1.29.0 (owner 2026-12-24): -delta_loc_model strict of the 1.21.2 INI is ignored too
+for w in "-delta_loc_model is removed in 1.29.0: unique was strict without the loss-satellite rule; strict is fixed; no replacement (ignored in $TMP/t5/old121.ini, which holds its old default strict)"; do
   tr -d '\r' < "$TMP/t5/a.err" | grep -qxF -- "Warning: $w" || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: no warning $w"; }
 done
-[ "$(tr -d '\r' < "$TMP/t5/a.err" | grep -c '^Warning: ')" = 4 ] || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: not four warning lines"; }
-# another value in an INI stops: -delta_loc_model unique, -extension_da_stop true
+[ "$(tr -d '\r' < "$TMP/t5/a.err" | grep -c '^Warning: ')" = 3 ] || { cat "$TMP/t5/a.err" >&2; fail "1.21.2 INI: not three warning lines"; }
+# another value in an INI stops: -delta_loc_model unique
 mkdir -p "$TMP/t7"
 sed 's/name="delta_loc_model" value="strict"/name="delta_loc_model" value="unique"/' "$G121" > "$TMP/t7/u.ini"
-sed 's/name="extension_da_stop" value="false"/name="extension_da_stop" value="true"/' "$G121" > "$TMP/t7/s.ini"
-for f in u s; do
+for f in u; do
   cmp -s "$G121" "$TMP/t7/$f.ini" && fail "1.21.2 INI: $f.ini was not changed"
   "$BIN" -in "$IN" -out "$TMP/t7/$f.tsv" -ini "$TMP/t7/$f.ini" > /dev/null 2> "$TMP/t7/$f.err" </dev/null
   [ $? = 6 ] && [ "$(grep -c ' was removed in 1.29.0 ' "$TMP/t7/$f.err")" = 1 ] || { cat "$TMP/t7/$f.err" >&2; fail "$f.ini: not exit 6 with one pointing error"; }
