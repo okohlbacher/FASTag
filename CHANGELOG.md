@@ -25,6 +25,18 @@
 
 ### Changed
 
+- **`-species_call decoy` (opt-in) tests the spectra a taxon explains alone.**
+  Before, the spectra a taxon shares with a stronger relative were predicted
+  from the k-mer overlap of the index, which was too low: a human run had ten
+  genera `present`. Now the shared spectra are counted in the run and a taxon
+  is tested on the rest, in one pass (Bonferroni instead of
+  Benjamini-Hochberg; the reason `unstable` is gone). On the 37 Orbitrap runs
+  of the species benchmark, genera called that are not in the truth went from
+  384 to 30, and truth genera found from 53 to 52 of 56. `share` is now the
+  exclusive spectra over the run's spectra with taxon evidence, `decoy_expected`
+  the shared spectra plus the random part, and the shipped `tau` is 0.01
+  (was 0). Still not tested on held-out data. The report without
+  `-species_call` is unchanged. See doc/SPECIES-DETECTOR.md.
 - mzML input: the total ion current an MS1 spectrum states (MS:1000285) is
   read for the monitor. mzPeak input: a monitored run reads the archive as a
   stream at every thread count, and keeps the MS1 peaks the monitor needs.

@@ -81,7 +81,6 @@ namespace FASTag::Cli
     inline constexpr double SPECIES_MIN_MARGIN = 0.0;      ///< identity; was -species_min_margin
     inline constexpr int SPECIES_CALL_MIN_UNITS = 200;     ///< was -species_call_min_units
     inline constexpr int SPECIES_CALL_DECOYS = 5;          ///< was -species_call_decoys
-    inline constexpr double SPECIES_PI0 = 1.0;             ///< Benjamini-Hochberg; was -species_pi0
     // D6: -delta_out interpretation windows
     inline constexpr double DELTA_NAME_TOLERANCE = 10.0;   ///< ppm, was -delta_name_tolerance (_unit ppm)
     inline constexpr double DELTA_ISOBAR_TOLERANCE = 0.001;///< Da, was -delta_isobar_tolerance

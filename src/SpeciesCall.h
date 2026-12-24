@@ -4,41 +4,38 @@
 // The 1.10 species q-value tests a genus against a binomial background (the
 // share of indexed k-mers in its subtree), which is not the unit of evidence
 // (one spectrum counted for the taxa of its best tag) and ignores the main
-// source of false genera: tags shared with the true organism by homology. This
-// module replaces that background, for the call only, by a null with two parts:
+// source of false genera: tags shared with the true organism by homology.
+// This module tests, for the call only, the spectra a genus explains ALONE:
 //
-//   lambda_g = spill_g + r_g * N_trials
-//
+//   * The genera are taken in descending order of observed spectra. For genus
+//     g, e_g is the number of its spectra that count for no genus already
+//     called present (its exclusive spectra). What it shares with a present
+//     genus is measured, not modelled: spill_g = o_g - e_g.
 //   * random part: every evaluated target tag is also looked up as D
 //     deterministic decoy tags (decoyTag() in SpeciesLookup.h) through the same
 //     filters; d_g decoy spectra (summed over the D replicates) give the rate
 //     r_g = (d_g + 0.5) / (D * N_trials) per trial, where a trial is a spectrum
-//     with at least one evaluated target tag. Normalised per TRIAL, never per
-//     decoy hit.
-//   * homology part: spill_g = sum over the genera h that rank above g (more
-//     observed spectra) and are called present of C[g][h] * N_h, with C the
-//     column-conditional matrix of the distinct-k-mer overlap of the
-//     report-rank groups (TaxIndex::groupOverlap) and N_h the deconvolved
-//     count of h.
+//     with at least one evaluated target tag. A spectrum a present genus
+//     explains is no trial for the genera below it:
+//     lambda_g = r_g * (N_trials - spectra explained so far).
 //
-// p_g = P(X >= o_g), X ~ Poisson(lambda_g); q_g by Benjamini-Hochberg (or
-// Storey's pi0, opt-in) over the genera with o_g >= Taxonomy::OBSERVED_FLOOR.
-// Decision, in this order: run-level no_call (low_resolution, few_spectra);
-// present (q <= alpha, share >= tau, o >= n_min); no_call unstable (see
-// below); no_call near_neighbour (spill > 0, and q <= alpha on the random part
-// alone but not once the spill is included); otherwise not_detected with a
-// detection limit. The report never says "absent".
+// p_g = P(X >= e_g), X ~ Poisson(lambda_g), Bonferroni-adjusted over the
+// genera with o_g >= Taxonomy::OBSERVED_FLOOR. g is present when the adjusted
+// p <= alpha, e_g / N_units >= tau and e_g >= n_min; its spectra are then
+// explained. After the pass every present genus is rechecked against all the
+// other present ones (genera called later may explain its spectra) and
+// dropped if its own spectra no longer suffice. Decision, in this order:
+// run-level no_call (low_resolution, few_spectra); present; no_call
+// near_neighbour (it shares spectra with a present genus, its whole count o_g
+// is significant against the random part, but its exclusive spectra do not
+// make it present); otherwise not_detected with a detection limit. The report
+// never says "absent".
 //
-// The present set S must be self-consistent: S = F(S), F(S) being the genera
-// that qualify with spill from S. BH couples the genera (a genus's spill can
-// raise another's q), so F can cycle instead of converging. callGenera()
-// iterates F from the empty set until a set repeats. On a fixed point S is
-// it. On a cycle, S is the intersection of the sets of the cycle, shrunk to
-// S AND F(S) until every member qualifies on spill from S alone; the genera
-// that qualify on spill from S but are not in S are no_call "unstable". The
-// statistics reported are always those computed with spill from the final S,
-// and spill only ever comes from genera called present. The result does not
-// depend on the iteration bound, nor on untested genera.
+// Up to 1.28 the shared part was modelled from the k-mer overlap of the index
+// (C[g][h] * N_h). That underestimates it, because the abundant proteins of a
+// sample are the conserved ones: a human run had ten genera present. On the
+// 37 Orbitrap runs of the species benchmark the false genus calls went from
+// 384 to 30 and the genera of the truth found from 53 to 52 of 56 (tau 0.01).
 //
 // Pure functions, no I/O except loadParams(); deterministic.
 //
@@ -51,6 +48,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace FASTag::SpeciesCall
@@ -107,8 +105,6 @@ namespace FASTag::SpeciesCall
     uint32_t taxid = 0;          ///< NCBI taxonomy id of the genus
     uint64_t observed = 0;       ///< o_g: target spectra counted for g
     uint64_t decoy_spectra = 0;  ///< d_g: decoy spectra, summed over the D replicates
-    double share = 0.0;          ///< share_g of the run's units (deconvolved or o_g / n_units)
-    double deconvolved = 0.0;    ///< N_g: what g contributes as spill source once called present
   };
 
   /**
@@ -121,7 +117,6 @@ namespace FASTag::SpeciesCall
     int decoys = 5;              ///< D
     uint64_t min_units = 200;    ///< below this n_units the run is a few_spectra no_call
     bool low_resolution = false; ///< fragment tolerance in Da
-    double pi0 = 1.0;            ///< 1 = BH; in (0,1) a fixed pi0; 0 = estimate (Storey)
   };
 
   /**
@@ -132,17 +127,18 @@ namespace FASTag::SpeciesCall
     uint32_t taxid = 0;            ///< NCBI taxonomy id of the genus
     uint64_t observed = 0;         ///< o_g: target spectra counted for g
     uint64_t decoy_spectra = 0;    ///< d_g: decoy spectra, summed over the D replicates
+    uint64_t exclusive = 0;        ///< e_g: spectra of g that count for no present genus above it
     double random_expected = 0.0;  ///< r_g * N_trials
-    double spill = 0.0;            ///< homology part
-    double expected = 0.0;         ///< lambda_g = spill + random_expected
-    double pvalue = 1.0;           ///< P(X >= o_g | lambda_g)
-    double qvalue = 1.0;           ///< over the tested genera; 1 when not tested
-    double qvalue_random = 1.0;    ///< the same with the random part alone
-    double share = 0.0;            ///< share_g of the run's units
+    double spill = 0.0;            ///< o_g - e_g: spectra shared with a present genus above
+    double expected = 0.0;         ///< spill + lambda_g: the count expected without g
+    double pvalue = 1.0;           ///< P(X >= e_g | lambda_g)
+    double qvalue = 1.0;           ///< pvalue, Bonferroni-adjusted over the tested genera; 1 when not tested
+    double qvalue_random = 1.0;    ///< the same for o_g against the random part alone
+    double share = 0.0;            ///< e_g as a share of the run's units
     double lod = -1.0;             ///< detection limit as a share; < 0 = not applicable
     bool tested = false;           ///< observed >= Taxonomy::OBSERVED_FLOOR
     Call call = Call::NOT_DETECTED; ///< the decision
-    std::string reason;            ///< pass, low_resolution, few_spectra, unstable,
+    std::string reason;            ///< pass, low_resolution, few_spectra,
                                    ///< near_neighbour, not_significant, low_share,
                                    ///< few_genus_spectra
   };
@@ -165,38 +161,29 @@ namespace FASTag::SpeciesCall
   double randomExpected(uint64_t decoy_spectra, int decoys, uint64_t n_trials);
 
   /**
-    @brief q-values with a fixed pi0.
+    @brief Spectra that count for the same set of genera.
 
-    pi0 = 1 is Benjamini-Hochberg. Through OpenMS MultipleTesting::qValue.
-
-    @param[in] p p-values (all entries tested).
-    @param[in] pi0 Fixed pi0 in (0, 1].
-    @return One q-value per entry of @p p, in the same order.
+    first: indices into the genera passed to callGenera(), sorted ascending,
+    no duplicates; second: the number of spectra.
   */
-  std::vector<double> qValues(const std::vector<double>& p, double pi0);
-
-  /**
-    @brief Storey's pi0 estimate (OpenMS MultipleTesting::pi0Est).
-    @param[in] p p-values.
-    @return The estimate clamped to (0, 1]; 1 when there are fewer than 2
-      values or the estimate fails.
-  */
-  double estimatePi0(const std::vector<double>& p);
+  using Pattern = std::pair<std::vector<std::size_t>, uint64_t>;
 
   /**
     @brief The call for every genus of @p genera.
 
-    Iterates the present set to a self-consistent set as described in the file
-    header; spill only comes from genera called present.
+    One pass in descending order of observed spectra, as described in the
+    file header: a genus is tested on the spectra no present genus above it
+    explains.
 
     @param[in] genera The genera entering the call.
-    @param[in] C The n x n conditional overlap matrix in the order of @p genera
-      (n = genera.size()); empty means no homology term.
+    @param[in] patterns The spectra with taxon evidence, grouped by the set of
+      genera each counts for; the observed count of a genus is the sum over
+      the patterns that contain it.
     @param[in] run Run-level inputs.
     @param[in] params Decision parameters.
     @return One GenusStat per entry of @p genera, in the same order.
   */
   std::vector<GenusStat> callGenera(const std::vector<GenusInput>& genera,
-                                    const std::vector<double>& C,
+                                    const std::vector<Pattern>& patterns,
                                     const RunInput& run, const Params& params);
 }

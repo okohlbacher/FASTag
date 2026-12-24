@@ -187,71 +187,77 @@ whole-tag intersection rule is evidently already doing most of this work. They
 are kept because they cost nothing when off and the numbers above are one data
 set, not a proof.
 
-## Calibrated presence or abstention (`-species_call decoy`, opt-in, 1.12)
+## Presence or abstention (`-species_call decoy`, opt-in; exclusive spectra from 1.29)
 
 `-species_call decoy` adds a call to every row of the report: `present`,
 `no_call` or `not_detected`. The report never says "absent". The default,
 `none`, writes the report as before, byte for byte.
 
-**The null.** Every evaluated target tag is also looked up as
-`-species_call_decoys` (D, default 5) deterministic decoy tags through the same
-filters. A decoy tag keeps the composition and length of its tag (I/L folded)
-and is never the forward or reversed sequence. With d_g decoy spectra for
-taxon g, summed over the D replicates, and N trials (spectra with at least
-one evaluated target tag), the expected count is
+**What is tested.** A spectrum counts for the taxa of its best tag, and
+related taxa share most of those spectra: a human run gives Macaca 92 % of
+Homo's count. So a taxon is tested on the spectra it explains alone. The taxa
+are taken in descending order of observed spectra. For taxon g, the exclusive
+count e_g is the number of its spectra that count for no taxon already called
+present; `spill_g = o_g - e_g` is what it shares with them. The shared part is
+counted in the run, not predicted from the index.
 
-    lambda_g = spill_g + (d_g + 0.5) / D
+**The null.** Every evaluated target tag is also looked up as 5 deterministic
+decoy tags (D) through the same filters. A decoy tag keeps the composition and
+length of its tag (I/L folded) and is never the forward or reversed sequence.
+With d_g decoy spectra for taxon g, summed over the D replicates, and N trials
+(spectra with at least one evaluated target tag), random tags are expected to
+give g
 
-The second term is the random part. The first, `spill_g`, is the homology part:
-the sum over the taxa h that rank above g (more observed spectra) and are
-called present of C[g][h] * N_h. Here N_h is the deconvolved count of h, and
-C[g][h] = P(k-mer in g | k-mer in h) comes from the number of DISTINCT
-indexed k-mers shared by the two report-rank groups (`TaxIndex::groupOverlap`).
-A k-mer shared by several members of one group counts once, so C stays a
-probability at family or order rank and for an index with several strains
-per genus. The p-value is the Poisson tail P(X >= o_g | lambda_g). q-values
-are Benjamini-Hochberg over the taxa with at least 5 spectra, or Storey with
-`-species_pi0` below 1 (0 estimates pi0).
+    lambda_g = (d_g + 0.5) / D * (N - spectra explained so far) / N
+
+spectra of its own: a spectrum that a present taxon explains is no trial for
+the taxa below it. The p-value is the Poisson tail P(X >= e_g | lambda_g),
+multiplied by the number of taxa with at least 5 spectra (Bonferroni) and
+reported as `decoy_qvalue`. After this one pass, every present taxon is
+rechecked against all the other present taxa (taxa called later may explain
+its spectra) and becomes a `near_neighbour` if its own spectra no longer
+suffice.
 
 **The decision**, in this order:
 
 | call | call_reason | when |
 |---|---|---|
 | no_call | low_resolution | `-fragment_tolerance_unit Da` (every row) |
-| no_call | few_spectra | fewer than `-species_call_min_units` (200) spectra with taxon evidence (every row) |
-| present | pass | q <= alpha, share >= tau, observed >= n_min, consistently with the spill (below) |
-| no_call | unstable | qualifies with spill from the present set, but cannot join it consistently |
-| no_call | near_neighbour | spill > 0, and q <= alpha on the random part alone but not with the spill |
+| no_call | few_spectra | fewer than 200 spectra with taxon evidence (every row) |
+| present | pass | adjusted p <= alpha, e_g / units >= tau, e_g >= n_min |
+| no_call | near_neighbour | it shares spectra with a present taxon and its whole count is significant against the random part, but its exclusive spectra do not make it present (not significant, below tau or below n_min): it cannot be told from a present relative |
 | not_detected | not_significant, low_share, few_genus_spectra | otherwise, with a detection limit `lod` |
 
-**The present set is self-consistent.** Spill only comes from taxa called
-present, and presence depends on the q-values of all taxa, so the present set S
-has to reproduce itself: S = F(S), where F(S) is the set of taxa that qualify
-with spill from S. Benjamini-Hochberg couples the taxa, so F can cycle. For
-example, taxon X explains Y through its spill, which ranks X first and lifts
-q_X over alpha; without X present the spill is gone and both qualify again.
-FASTag iterates F from the empty set until a set repeats. On a fixed point,
-that set is S. On a cycle, S is the intersection of the sets in the cycle,
-shrunk until every member qualifies on spill from S alone. A taxon that
-qualifies on spill from S but is not in S is `no_call unstable`. The reported
-statistics are always those computed with spill from the final S. Neither the
-number of untested taxa nor any iteration bound changes a call.
+**Up to 1.28** the shared part was predicted from the k-mer overlap of the
+index (C[g][h] * N_h), q-values were Benjamini-Hochberg, and the present set
+was iterated to a self-consistent set (`no_call unstable` where it could not
+be). The prediction was too low, because the abundant proteins of a sample are
+the conserved ones: a human run (PXD003531) had ten genera present. On the 37
+Orbitrap runs of the species benchmark (development data, not held out), 1.28
+called 384 genera that are not in the truth and found 53 of the 56 truth
+genera the index holds; the exclusive-spectra call with tau 0.01 calls 30 and
+finds 52. Several of the 30 are plausible contaminants the truth does not list
+(Homo in bacterial cultures, Bos in cell culture). The four genera missed:
+Escherichia at 5 % in one of five yeast-human-E. coli mixtures, Mus in a run
+with too few spectra, Plasmodium (7 spectra) in red blood cells, and
+Bifidobacterium in a gut community (`near_neighbour`). Ion-trap runs stay `low_resolution`.
 
 **Columns** (appended after `qvalue`, only with `decoy`): `call`,
-`call_reason`, `decoy_spectra` (d_g), `decoy_expected` (lambda_g; named so
-because `expected` already holds the 1.10 binomial expectation), `decoy_qvalue`,
-`share` (the deconvolved count over the run's units, or observed over units)
-and `lod` (the smallest share that would have been called present in this run;
+`call_reason`, `decoy_spectra` (d_g), `decoy_expected` (spill_g + lambda_g, the
+count expected without g; named so because `expected` already holds the 1.10
+binomial expectation), `decoy_qvalue`,
+`share` (the exclusive count e_g over the run's units; before 1.29 the whole
+count) and `lod` (the smallest share that would have been called present in this run;
 -1 where it does not apply). Downstream readers (the GUI, fastag-bench species
 scoring) must read `decoy_expected`, not `expected`, for the call's null.
 
 **Parameters.** alpha, tau and n_min are read from `species_call.tsv` in the
 taxonomy directory (installed beside the index, and restored there by the
 release workflows after the index tarball is unpacked), or from
-`-species_call_params`. The shipped values (alpha 0.01, tau 0, n_min 10,
-calibrated for D = 5) are PROVISIONAL: they are not fitted yet, and
-`-species_call` stays opt-in until the held-out acceptance passes. A different
-`-species_call_decoys` from the one the file states gives a warning.
+`-species_call_params`. The shipped values (alpha 0.01, tau 0.01, n_min 10,
+D = 5) are provisional: tau was set on the benchmark runs above, nothing is
+tested on held-out data, and `-species_call` stays opt-in. A parameter file
+that states another D than 5 gives a warning.
 `-species_call` refuses `-stream`.
 
 ## Explain-away call (`-species_call explain`, 1.13; removed in 1.14)
@@ -304,8 +310,9 @@ and combines them (`combineOrientations`, SpeciesEvidence.h):
 
 The tag's E-value is kept, so `-species_evidence best|all` is unchanged.
 Under `-species_call decoy` every decoy tag goes through the same rule, so the
-random-hit part of the null follows; the homology matrix stays the forward
-k-mer overlap. That is the only calibrated path: `decoy_qvalue` and `call`.
+random-hit part of the null follows, and the shared spectra are counted from
+the same readings. `decoy_qvalue` and `call` are the only values that follow
+the orientation rule (experimental, not calibrated).
 The analytic `log_pvalue` and `qvalue` columns come from the forward index
 background, which the orientation rule does not follow, so under `both` they
 are NA, with or without `-species_call decoy`, and a warning says so. The run log gets one stderr line with the

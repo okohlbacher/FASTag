@@ -94,7 +94,7 @@ db/Homo_sapiens.fasta	$PA/panel/Homo_sapiens.fasta	dffdff3807ec6eb7e752035b5475a
 tax/tax_k7.taxdb	$TAXSRC/tax_k7.taxdb	34427bba2c3ba3240805d4e5266443fcdc4708e0131eb96ea4dfbb4dda771a4f
 tax/nodes.dmp	$TAXSRC/nodes.dmp	d20f4f5b38e195c1ad77beef1f82296b96bab18588808c9c7527730928cdcecf
 tax/names.dmp	$TAXSRC/names.dmp	397b70d74a91a8e0b46eb68e46f8669296d90396d01a472a71f0c8585df7cb2b
-params/species_call.tsv	repo:data/taxonomy/species_call.tsv	8aa40c29d3440d2bde29941dab85426c644c6aeac68487f1403fd653ce2723bf
+params/species_call.tsv	repo:data/taxonomy/species_call.tsv	bb1444fb101b699fe0e34b4d93f5d762a37f8557de63acc1f32d498bc3487ac8
 digest/digest_models.tsv	repo:data/digest/digest_models.tsv	b486bbb2fc97c72192956c0cf1f64ddd5868570a61edb05953a98edc7bff7c36
 digest/massgap_mods.tsv	repo:data/digest/massgap_mods.tsv	c1ec6f57718c4f9ea84a975d9ef35a34ca542fcfcc7026aa21ff50f109caa106"
 

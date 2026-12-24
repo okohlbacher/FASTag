@@ -1101,7 +1101,7 @@ vendored.
 | `-species_min_length <n>` | 0 | Ignore tags shorter than this for taxonomy; values below the index k (including 0) use k |
 | `-species_use_gapped` | off | Let gapped tags contribute taxonomic evidence (see Species detection) |
 | `-species_deconvolve` | off | Correct taxon counts for sequence shared between taxa |
-| `-species_call <mode>` | none | `decoy`: call each reported taxon present, no_call or not_detected against a decoy-tag null plus homology spill; appends 7 columns (see Species detection). |
+| `-species_call <mode>` | none | `decoy`: call each reported taxon present, no_call or not_detected on the spectra it explains alone, against a decoy-tag null; appends 7 columns (see Species detection). |
 | `-species_call_params <file>` | `species_call.tsv` in the taxonomy dir | With `-species_call decoy`: the decision parameters (alpha, tau, n_min) |
 | `-species_orientation <mode>` | forward | `both`: also look each tag up reversed (a tag read from b ions is written reversed); one informative reading is used as it is, two are intersected, two without a common taxon skip the tag. Independent of `-db_orientation` (which applies to `-fasta` and `-recon_fasta`). The analytic `log_pvalue` and `qvalue` columns are NA under `both`, also with `-species_call decoy`; the decoy-based value is its `decoy_qvalue` (not calibrated in 1.12.0; see `-species_call`) |
 | `-subsample <n\|N%>` | all | Tag only a random subset: a count of spectra (`5000`) or a share (`10%`, at most `100%`); empty or 0 = all (`-subsample_spectra` and `-subsample_fraction` until 1.20) |
@@ -2810,13 +2810,15 @@ human run it disperses the mammalian block without improving the margin. See
 
 **Decoy-based calls (opt-in, experimental).** `-species_call decoy` appends `call
 call_reason decoy_spectra decoy_expected decoy_qvalue share lod` to every row:
-`present`, `no_call` (low_resolution, few_spectra, unstable, near_neighbour) or
-`not_detected` with a detection limit, never "absent". The null is decoy tags
-looked up like the tags plus the spill a stronger related taxon is expected to
-cause; `decoy_expected` is that null's expectation (`expected` keeps its 1.10
-meaning). The shipped parameters are provisional (not fitted), and in 1.12.0
-the decoy null failed its development check on real runs, so `call` and
-`decoy_qvalue` are not calibrated. See
+`present`, `no_call` (low_resolution, few_spectra, near_neighbour) or
+`not_detected` with a detection limit, never "absent". A taxon is tested on the
+spectra it explains alone, that is, without those it shares with a taxon
+already called present, against decoy tags looked up like the tags;
+`decoy_expected` is the count expected without the taxon (`expected` keeps its
+1.10 meaning) and `share` the exclusive spectra over the run's spectra with
+taxon evidence. The shipped parameters are provisional: set on development
+runs, not tested on held-out data, so `call` and `decoy_qvalue` are not
+calibrated. See
 [doc/SPECIES-DETECTOR.md](doc/SPECIES-DETECTOR.md).
 
 **Explain-away calls (removed in 1.14).** `-species_call explain` (1.13)

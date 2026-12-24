@@ -1,7 +1,7 @@
-// species_call_test.cpp -- the -species_call decoy null (1.12 #1): decoy tags,
-// per-trial normalisation, the homology term, Poisson p and detection limit,
-// every outcome of callGenera, q-values, the parameter file, and an all-decoy
-// run that must call nothing present.
+// species_call_test.cpp -- the -species_call decoy null: decoy tags,
+// per-trial normalisation, shared and exclusive spectra, Poisson p and
+// detection limit, every outcome of callGenera, the parameter file, and an
+// all-decoy run that must call nothing present.
 // Returns 0 when every check passes.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
@@ -49,21 +49,13 @@ namespace
     return std::max(0.0, 1.0 - cdf);
   }
 
-  // Textbook Benjamini-Hochberg, independent of OpenMS.
-  std::vector<double> bhRef(const std::vector<double>& p)
+  // Every genus alone: its observed spectra count for no other genus.
+  std::vector<SC::Pattern> solo(const std::vector<SC::GenusInput>& g)
   {
-    const size_t m = p.size();
-    std::vector<size_t> ord(m);
-    for (size_t i = 0; i < m; ++i) ord[i] = i;
-    std::stable_sort(ord.begin(), ord.end(), [&](size_t a, size_t b) { return p[a] < p[b]; });
-    std::vector<double> q(m);
-    double run = 1.0;
-    for (size_t r = m; r-- > 0;)
-    {
-      run = std::min(run, p[ord[r]] * static_cast<double>(m) / static_cast<double>(r + 1));
-      q[ord[r]] = std::min(1.0, run);
-    }
-    return q;
+    std::vector<SC::Pattern> p;
+    for (std::size_t i = 0; i < g.size(); ++i)
+      if (g[i].observed) p.push_back({{i}, g[i].observed});
+    return p;
   }
 
   std::string sorted(std::string s) { std::sort(s.begin(), s.end()); return s; }
@@ -258,47 +250,79 @@ int main()
   {
     SC::Params pr; pr.alpha = 0.01; pr.tau = 0.0; pr.n_min = 5;
     SC::RunInput run; run.n_units = 900; run.n_trials = 1000; run.decoys = 5; run.min_units = 50;
-    std::vector<SC::GenusInput> g = {{100, 30, 50, 30.0 / 900, 30}, {200, 8, 2, 8.0 / 900, 8}};
-    const auto a = SC::callGenera(g, {}, run, pr);
+    std::vector<SC::GenusInput> g = {{100, 30, 50}, {200, 8, 2}};
+    const auto a = SC::callGenera(g, solo(g), run, pr);
     check(near(find(a, 100)->expected, 50.5 / (5.0 * 1000.0) * 1000.0), "lambda = r * N_trials");
     // More decoy hits elsewhere (more decoy units) must not change lambda of g.
     g[1].decoy_spectra = 400;
-    const auto b = SC::callGenera(g, {}, run, pr);
+    const auto b = SC::callGenera(g, solo(g), run, pr);
     check(near(find(b, 100)->expected, find(a, 100)->expected),
           "lambda of a genus does not depend on how many decoys hit other genera");
     check(find(a, 100)->decoy_spectra == 50, "decoy spectra reported");
   }
 
-  // ---- 5. homology term: 3-genus toy ---------------------------------------
+  // ---- 5. shared evidence: 4-genus toy --------------------------------------
   {
-    // Genus 1 strong (N = 1000), genera 2 and 3 sisters with C[g][1] = 0.02,
-    // genus 4 unrelated. A sister at C*N (20) is not present; one at 3x is.
-    const std::vector<double> C = {
-        1.0,  0.10, 0.10, 0.0,
-        0.02, 1.0,  0.0,  0.0,
-        0.02, 0.0,  1.0,  0.0,
-        0.0,  0.0,  0.0,  1.0};
-    std::vector<SC::GenusInput> g = {
-        {1, 1000, 0, 1000.0 / 1100, 1000.0}, {2, 20, 0, 20.0 / 1100, 0.0},
-        {3, 60, 0, 60.0 / 1100, 40.0},       {4, 0, 0, 0.0, 0.0}};
+    // Genus 1 strong. Genus 2 shares 400 of its 420 spectra with it, genus 3
+    // 300 of its 460; genus 4 is unrelated and unseen. Random part of 2 and
+    // 3: 100.1 per 3000 trials, acting on the trials genus 1 leaves open.
+    std::vector<SC::GenusInput> g = {{1, 1240, 0}, {2, 420, 500}, {3, 460, 500}, {4, 0, 0}};
+    const std::vector<SC::Pattern> pat = {{{0}, 540}, {{0, 1}, 400}, {{1}, 20}, {{0, 2}, 300}, {{2}, 160}};
     SC::Params pr; pr.alpha = 0.01; pr.tau = 0.0; pr.n_min = 5;
-    SC::RunInput run; run.n_units = 1100; run.n_trials = 1200; run.decoys = 5; run.min_units = 200;
-    const auto s = SC::callGenera(g, C, run, pr);
-    check(find(s, 1)->call == SC::Call::PRESENT, "homology: the strong genus is present");
-    check(near(find(s, 2)->spill, 0.02 * 1000.0), "homology: spill = C[g][h] * N_h");
-    check(find(s, 2)->call == SC::Call::NO_CALL && find(s, 2)->reason == "near_neighbour",
-          "homology: a sister at C*N is a near_neighbour no_call");
-    check(find(s, 2)->qvalue_random <= pr.alpha, "homology: the sister is significant on the random part alone");
-    check(find(s, 3)->call == SC::Call::PRESENT, "homology: a sister at 3x C*N is present");
-    check(find(s, 4)->call == SC::Call::NOT_DETECTED && !find(s, 4)->tested, "homology: unrelated genus not_detected");
-    // Without the homology term the sister at C*N would have been called.
-    const auto s0 = SC::callGenera(g, {}, run, pr);
-    check(find(s0, 2)->call == SC::Call::PRESENT, "without C the sister is called present (what the spill prevents)");
-    // Spill flows only from genera called present that rank above.
+    SC::RunInput run; run.n_units = 1420; run.n_trials = 3000; run.decoys = 5; run.min_units = 200;
+    const auto s = SC::callGenera(g, pat, run, pr);
+    check(find(s, 1)->call == SC::Call::PRESENT && find(s, 1)->exclusive == 1240, "shared: the strong genus is present");
+    check(find(s, 3)->exclusive == 160 && near(find(s, 3)->spill, 300.0), "shared: spill = spectra shared with a present genus");
+    check(near(find(s, 3)->expected, 300.0 + 100.1 * (3000.0 - 1240.0) / 3000.0),
+          "shared: the random part acts on the trials left open");
+    check(find(s, 3)->call == SC::Call::PRESENT, "shared: a sister with spectra of its own is present");
+    check(find(s, 2)->exclusive == 20 && find(s, 2)->call == SC::Call::NO_CALL && find(s, 2)->reason == "near_neighbour",
+          "shared: a sister without spectra of its own is a near_neighbour no_call");
+    check(find(s, 2)->qvalue_random <= pr.alpha, "shared: its whole count is significant on the random part");
+    check(near(find(s, 2)->share, 20.0 / 1420.0), "shared: share = exclusive spectra / units");
+    check(find(s, 4)->call == SC::Call::NOT_DETECTED && !find(s, 4)->tested, "shared: unseen genus not_detected");
+    // A relative with a few spectra of its own, significant but below tau,
+    // stays a near_neighbour: it is seen, so it is not "not_detected".
+    {
+      SC::Params pt = pr; pt.tau = 0.2;
+      const auto st = SC::callGenera(g, pat, run, pt);
+      check(find(st, 3)->qvalue <= pt.alpha && find(st, 3)->call == SC::Call::NO_CALL &&
+                find(st, 3)->reason == "near_neighbour",
+            "shared: significant exclusive spectra below tau are a near_neighbour, not low_share");
+    }
+    // A genus whose spectra two genera called after it explain is dropped.
+    {
+      std::vector<SC::GenusInput> ga = {{1, 1000, 0}, {2, 900, 0}, {3, 800, 0}};
+      const std::vector<SC::Pattern> pa = {{{0, 1}, 500}, {{0, 2}, 500}, {{1}, 400}, {{2}, 300}};
+      SC::RunInput ra = run; ra.n_units = 1700; ra.n_trials = 2000;
+      const auto sa = SC::callGenera(ga, pa, ra, pr);
+      check(find(sa, 2)->call == SC::Call::PRESENT && find(sa, 3)->call == SC::Call::PRESENT, "recheck: the two genera with own spectra are present");
+      check(find(sa, 1)->call == SC::Call::NO_CALL && find(sa, 1)->reason == "near_neighbour" && find(sa, 1)->exclusive == 0,
+            "recheck: the genus the others explain is a near_neighbour");
+    }
+    // The top genus keeps its call when a relative called after it shares most
+    // of its spectra: its random part shrinks with the spectra left over
+    // (human in a human + yeast run was dropped for a false Bos call).
+    {
+      std::vector<SC::GenusInput> ga = {{1, 4600, 5000}, {2, 4100, 0}};
+      const std::vector<SC::Pattern> pa = {{{0}, 900}, {{0, 1}, 3700}, {{1}, 400}};
+      SC::RunInput ra = run; ra.n_units = 10000; ra.n_trials = 10000; ra.decoys = 5;
+      const auto sa = SC::callGenera(ga, pa, ra, pr);
+      check(find(sa, 1)->call == SC::Call::PRESENT && find(sa, 2)->call == SC::Call::PRESENT,
+            "recheck: the top genus stays present on its own spectra");
+    }
+    // Spill comes only from genera called present that rank above.
     std::vector<SC::GenusInput> g2 = g;
     g2[0].observed = 3;  // genus 1 no longer present (below the floor)
-    const auto s2 = SC::callGenera(g2, C, run, pr);
-    check(find(s2, 2)->spill == 0.0, "no spill from a genus that is not present");
+    const auto s2 = SC::callGenera(g2, pat, run, pr);
+    check(find(s2, 3)->spill == 0.0 && find(s2, 3)->exclusive == 460, "no spill from a genus that is not present");
+    // Untested genera change no call (they are no part of the Bonferroni factor).
+    std::vector<SC::GenusInput> g3 = g;
+    for (uint32_t k = 0; k < 3; ++k) g3.push_back({50 + k, 0, 0});
+    const auto s3 = SC::callGenera(g3, pat, run, pr);
+    for (uint32_t t : {1u, 2u, 3u})
+      check(find(s3, t)->call == find(s, t)->call && near(find(s3, t)->qvalue, find(s, t)->qvalue, 1e-12),
+            "untested genera change nothing");
     // Output order is the input order.
     check(s.size() == 4 && s[0].taxid == 1 && s[3].taxid == 4, "output in input order");
   }
@@ -307,76 +331,52 @@ int main()
   {
     SC::Params pr; pr.alpha = 0.01; pr.tau = 0.01; pr.n_min = 10;
     SC::RunInput run; run.n_units = 1000; run.n_trials = 1000; run.decoys = 1; run.min_units = 200;
-    // taxid 1: present; 2: not significant (o = lambda); 3: significant but
-    // share below tau; 4: significant, share ok, o below n_min; 5: untested.
-    std::vector<SC::GenusInput> g = {
-        {1, 300, 0, 0.30, 300}, {2, 5, 4, 0.005, 5}, {3, 9, 0, 0.009, 9},
-        {4, 8, 0, 0.02, 8},     {5, 2, 0, 0.002, 2}};
-    const auto s = SC::callGenera(g, {}, run, pr);
+    // taxid 1: present; 2: not significant; 3 and 4: significant but share
+    // below tau (and, without tau, below n_min); 5: untested.
+    std::vector<SC::GenusInput> g = {{1, 300, 0}, {2, 5, 4}, {3, 9, 0}, {4, 8, 0}, {5, 2, 0}};
+    const auto s = SC::callGenera(g, solo(g), run, pr);
     check(find(s, 1)->call == SC::Call::PRESENT && find(s, 1)->reason == "pass", "outcome: present");
     check(find(s, 1)->lod < 0, "present has no LOD");
     check(find(s, 2)->call == SC::Call::NOT_DETECTED && find(s, 2)->reason == "not_significant", "outcome: not_significant");
     check(find(s, 3)->call == SC::Call::NOT_DETECTED && find(s, 3)->reason == "low_share", "outcome: low_share");
-    check(find(s, 4)->call == SC::Call::NOT_DETECTED && find(s, 4)->reason == "few_genus_spectra", "outcome: few_genus_spectra");
+    SC::Params pr0 = pr; pr0.tau = 0.0;
+    check(find(SC::callGenera(g, solo(g), run, pr0), 4)->reason == "few_genus_spectra", "outcome: few_genus_spectra");
     check(find(s, 5)->call == SC::Call::NOT_DETECTED && !find(s, 5)->tested, "outcome: untested genus not_detected");
     for (uint32_t tx : {2u, 3u, 4u, 5u})
       check(std::isfinite(find(s, tx)->lod) && find(s, tx)->lod > 0 && find(s, tx)->lod <= 1.0,
             "not_detected carries a finite LOD");
 
-    // LOD by hand for genus 2: lambda = 4.5 (d = 4, D = 1); m = 4 tested
-    // genera, R = 3 others significant -> threshold alpha * 4 / 4; smallest o
-    // with P(X >= o) <= t, then at least n_min, the floor and tau * n_units.
+    // LOD by hand for genus 2: lambda = 4.5 (d = 4, D = 1) on the 700 trials
+    // genus 1 leaves open; m = 4 tested genera -> threshold alpha / 4;
+    // smallest count with P(X >= o) <= t, then at least n_min, the floor and
+    // tau * n_units.
     const SC::GenusStat& t2 = *find(s, 2);
-    check(near(t2.expected, 4.5), "lambda of genus 2");
-    int R = 0, m = 0;
-    for (const auto& x : s) if (x.tested) { ++m; if (x.taxid != 2 && x.qvalue <= pr.alpha) ++R; }
-    const double thr = pr.alpha * (R + 1) / m;
+    check(near(t2.expected, 4.5 * 0.7), "lambda of genus 2");
+    const double thr = pr.alpha / 4.0;
     uint64_t o = 0;
-    while (tailRef(o, 4.5) > thr) ++o;
+    while (tailRef(o, 4.5 * 0.7) > thr) ++o;
     o = std::max<uint64_t>({o, pr.n_min, Taxonomy::OBSERVED_FLOOR,
                             static_cast<uint64_t>(std::ceil(pr.tau * run.n_units))});
     check(near(t2.lod, static_cast<double>(o) / 1000.0), "LOD by hand");
     // Monotone: a larger lambda never lowers the LOD.
     std::vector<SC::GenusInput> g3 = g;
     g3[1].decoy_spectra = 40;
-    check(find(SC::callGenera(g3, {}, run, pr), 2)->lod >= t2.lod, "LOD grows with lambda");
+    check(find(SC::callGenera(g3, solo(g3), run, pr), 2)->lod >= t2.lod, "LOD grows with lambda");
 
     // Run-level no_calls override everything.
     SC::RunInput few = run; few.n_units = 150;
-    for (const auto& x : SC::callGenera(g, {}, few, pr))
+    for (const auto& x : SC::callGenera(g, solo(g), few, pr))
       check(x.call == SC::Call::NO_CALL && x.reason == "few_spectra" && x.lod < 0, "outcome: few_spectra");
     SC::RunInput da = run; da.low_resolution = true;
-    for (const auto& x : SC::callGenera(g, {}, da, pr))
+    for (const auto& x : SC::callGenera(g, solo(g), da, pr))
       check(x.call == SC::Call::NO_CALL && x.reason == "low_resolution", "outcome: low_resolution");
     // low_resolution wins over few_spectra.
     SC::RunInput both = few; both.low_resolution = true;
-    check(SC::callGenera(g, {}, both, pr)[0].reason == "low_resolution", "low_resolution checked first");
+    check(SC::callGenera(g, solo(g), both, pr)[0].reason == "low_resolution", "low_resolution checked first");
     check(std::string(SC::callName(SC::Call::PRESENT)) == "present"
               && std::string(SC::callName(SC::Call::NO_CALL)) == "no_call"
               && std::string(SC::callName(SC::Call::NOT_DETECTED)) == "not_detected",
           "call names");
-  }
-
-  // ---- 7. q-values -----------------------------------------------------------
-  {
-    const std::vector<double> p = {0.04, 0.001, 0.03, 0.5, 0.0002, 0.9, 0.02, 0.011};
-    const auto q = SC::qValues(p, 1.0);
-    const auto ref = bhRef(p);
-    bool eq = q.size() == ref.size();
-    for (size_t i = 0; eq && i < q.size(); ++i) eq = near(q[i], ref[i], 1e-12);
-    check(eq, "pi0 = 1 equals Benjamini-Hochberg");
-    std::vector<size_t> ord(p.size());
-    for (size_t i = 0; i < ord.size(); ++i) ord[i] = i;
-    std::sort(ord.begin(), ord.end(), [&](size_t a, size_t b) { return p[a] < p[b]; });
-    bool mono = true;
-    for (size_t i = 1; i < ord.size(); ++i) mono = mono && q[ord[i]] >= q[ord[i - 1]];
-    check(mono, "q-values monotone in p");
-    const auto qh = SC::qValues(p, 0.5);
-    for (size_t i = 0; i < p.size(); ++i) check(qh[i] <= q[i] + 1e-15, "pi0 < 1 lowers q");
-    check(SC::qValues({}, 1.0).empty(), "q of nothing");
-    const double pi0 = SC::estimatePi0(p);
-    check(pi0 > 0.0 && pi0 <= 1.0, "estimated pi0 in (0, 1]");
-    check(SC::estimatePi0({0.3}) == 1.0, "pi0 of one value is 1");
   }
 
   // ---- 8. group-level overlap from distinct k-mers -----------------------------
@@ -434,84 +434,6 @@ int main()
     check(empty.groupOverlap({}, 3) == std::vector<uint64_t>(9, 0), "groupOverlap of an empty index");
   }
 
-  // ---- 8b. the present set is self-consistent; BH coupling cannot cycle it ----
-  {
-    // X: o = 100, d = 381 at D = 5 (random part 76.3); Y: o = 20, d = 0 with
-    // C[Y][X] = 0.2. With no genus present both qualify; with X present its
-    // spill (20) explains Y, which lifts q_X over alpha by BH; with nothing
-    // present the spill is gone again. A period-2 cycle: neither genus can be
-    // called present self-consistently, so both are no_call unstable, on
-    // statistics computed with spill from the (empty) present set. An extra
-    // untested genus must not change any call (the old round bound made the
-    // result depend on the parity of n).
-    SC::Params pr; pr.alpha = 0.01; pr.tau = 0.0; pr.n_min = 5;
-    SC::RunInput run; run.n_units = 1000; run.n_trials = 1000; run.decoys = 5; run.min_units = 200;
-    const auto mk = [&](size_t extra) {
-      std::vector<SC::GenusInput> g = {{10, 100, 381, 0.1, 100.0}, {20, 20, 0, 0.02, 20.0}};
-      for (size_t k = 0; k < extra; ++k) g.push_back({static_cast<uint32_t>(30 + k), 0, 0, 0.0, 0.0});
-      const size_t n = g.size();
-      std::vector<double> C(n * n, 0.0);
-      for (size_t i = 0; i < n; ++i) C[i * n + i] = 1.0;
-      C[1 * n + 0] = 0.2;  // C[Y][X]
-      return SC::callGenera(g, C, run, pr);
-    };
-    const auto s2 = mk(0);
-    check(near(find(s2, 10)->random_expected, 76.3), "cycle: X random part 76.3");
-    for (uint32_t t : {10u, 20u})
-    {
-      check(find(s2, t)->call == SC::Call::NO_CALL && find(s2, t)->reason == "unstable",
-            "cycle: genus " + std::to_string(t) + " is no_call unstable");
-      check(find(s2, t)->spill == 0.0, "cycle: no spill from a genus that is not called present");
-    }
-    for (size_t extra = 1; extra <= 3; ++extra)
-    {
-      const auto sn = mk(extra);
-      for (uint32_t t : {10u, 20u})
-      {
-        const auto *a = find(s2, t), *b = find(sn, t);
-        check(a->call == b->call && a->reason == b->reason && a->spill == b->spill &&
-                  near(a->qvalue, b->qvalue, 1e-12),
-              "parity: " + std::to_string(extra) + " extra untested genera change nothing for " + std::to_string(t));
-      }
-    }
-    // Without the cycle (X twice as strong) X is present and Y a near_neighbour.
-    {
-      std::vector<SC::GenusInput> g = {{10, 200, 381, 0.2, 200.0}, {20, 40, 0, 0.04, 40.0}};
-      const std::vector<double> C = {1.0, 0.0, 0.2, 1.0};
-      const auto s = SC::callGenera(g, C, run, pr);
-      check(find(s, 10)->call == SC::Call::PRESENT, "no cycle: X present");
-      check(find(s, 20)->call == SC::Call::NO_CALL && find(s, 20)->reason == "near_neighbour" &&
-                near(find(s, 20)->spill, 0.2 * 200.0),
-            "no cycle: Y near_neighbour on X's spill");
-    }
-    // near_neighbour needs spill: Z, unrelated to X and Y, is significant on
-    // the random part alone (q_Z = p_Z, rank 3 of 3) but once X's spill
-    // explains Y, BH ranks Z second and q_Z = 1.5 p_Z > alpha. Z gets no
-    // spill, so it is not_detected, not a near_neighbour.
-    {
-      const double lamZ = SC::randomExpected(50, 5, 1000);
-      uint64_t oZ = 0;
-      for (uint64_t o = 1; o < 200 && oZ == 0; ++o)
-      {
-        const double t = SC::poissonUpperTail(o, lamZ);
-        if (t <= 0.0098 && t > 0.0068) oZ = o;
-      }
-      check(oZ > 0, "BH coupling: a Z count with p in (alpha / 1.5, alpha)");
-      std::vector<SC::GenusInput> g = {{10, 200, 381, 0.2, 200.0}, {20, 40, 0, 0.04, 40.0},
-                                       {30, oZ, 50, 0.01, static_cast<double>(oZ)}};
-      const std::vector<double> C = {1.0, 0.0, 0.0,
-                                     0.2, 1.0, 0.0,
-                                     0.0, 0.0, 1.0};
-      const auto s = SC::callGenera(g, C, run, pr);
-      const auto* z = find(s, 30);
-      check(find(s, 10)->call == SC::Call::PRESENT, "BH coupling: X present");
-      check(z->spill == 0.0 && z->qvalue_random <= pr.alpha && z->qvalue > pr.alpha,
-            "BH coupling: Z significant on the random part only, without spill");
-      check(z->call == SC::Call::NOT_DETECTED && z->reason == "not_significant",
-            "BH coupling: Z not_detected, not near_neighbour");
-    }
-  }
-
   // ---- 9. all-decoy run: nothing present -------------------------------------
   {
     // 60 genera whose target counts are drawn from the same rate as their
@@ -530,14 +452,12 @@ int main()
         x.taxid = 1000 + i;
         x.observed = rng.poisson(l);
         x.decoy_spectra = rng.poisson(5.0 * l);
-        x.deconvolved = static_cast<double>(x.observed);
         units += x.observed;
         g.push_back(x);
       }
-      for (auto& x : g) x.share = static_cast<double>(x.observed) / static_cast<double>(units);
       SC::Params pr; pr.alpha = 0.01; pr.tau = 0.0; pr.n_min = 5;
       SC::RunInput run; run.n_units = units; run.n_trials = units; run.decoys = 5; run.min_units = 50;
-      for (const auto& s : SC::callGenera(g, {}, run, pr)) if (s.call == SC::Call::PRESENT) ++false_present;
+      for (const auto& s : SC::callGenera(g, solo(g), run, pr)) if (s.call == SC::Call::PRESENT) ++false_present;
     }
     check(false_present == 0, "all-decoy runs: no genus present (" + std::to_string(false_present) + ")");
   }
@@ -551,11 +471,11 @@ int main()
     const double nan = std::numeric_limits<double>::quiet_NaN();
     std::vector<TagSupport> dn = {{nan, {7}}, {nan, {8}}};
     check(spectrumTaxa(dn) == std::set<uint32_t>({7, 8}), "decoy list: NaN E-values unite");
-    // NaN in callGenera inputs cannot produce a present call.
+    // Without a spectrum of its own a genus is never present.
     SC::Params pr; pr.alpha = 0.01; pr.n_min = 5;
     SC::RunInput run; run.n_units = 1000; run.n_trials = 1000; run.decoys = 5; run.min_units = 50;
-    std::vector<SC::GenusInput> g = {{1, 50, 0, nan, 50}};
-    check(SC::callGenera(g, {}, run, pr)[0].call != SC::Call::PRESENT, "NaN share is never present");
+    std::vector<SC::GenusInput> g = {{1, 50, 0}};
+    check(SC::callGenera(g, {}, run, pr)[0].call != SC::Call::PRESENT, "no pattern, no present call");
   }
 
   // ---- 11. the parameter file -------------------------------------------------
