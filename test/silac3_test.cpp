@@ -1,4 +1,4 @@
-// -label_format 3 (1.17 silac3): SILAC from MS1 precursor pairs.
+// SILAC from MS1 precursor pairs (FASTAG_LABEL_FORMAT=5; the 2026-12-24 redesign).
 //
 // Synthetic MS1 scans (averagine envelopes eluting as Gaussian peaks), one
 // rule each (src/SilacPairs.h):
@@ -13,12 +13,10 @@
 //   6. on ion-mobility MS1 a partner at another 1/K0 is no partner;
 //   7. a partner at a decoy shift counts as a decoy pair only;
 //   8. 1+ precursors are not looked up;
-//   9. the call: pairs, decoy ratio, excess rate, few features, no MS1,
-//      tag-end and y1 checks, and heavy-only by tag ends for an unaliased
-//      label only;
-//  12. format 4, the MS1 check of a heavy-only call: the enrichment peak one
-//      isotope spacing below a labelled precursor is measured, and a tag-end
-//      call needs light partners or enrichment peaks on its heavy-end features.
+//   9. the call: pairs, decoy ratio, excess rate, few features, no MS1; present
+//      only when the y1 check or the tag-end check passes, unconfirmed otherwise;
+//      no heavy-only call by tag ends;
+//  13. the 6.020129 Da shift is "Arg6 or Lys6"; y1 ions or tag ends name the residue.
 // Synthetic evidence pins the rules; it does not choose a default.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
@@ -165,15 +163,21 @@ int main()
     s1.pairs_min = 1;
     s1.decoy_ratio = 1;  // one pair, no decoy: the ratio counts at least one decoy
     s1.rate_min = 0;
-    const SP::Call c = SP::summarise(ev, s1, nullptr);
+    const SP::Call c = SP::summarise(ev, s1);
     check(c.features == 2, "two distinct features (light and heavy)");
     check(c.labels[2].pairs == 1, "the pair counts once");
     check(c.labels[2].pairs_heavy_prec == 1, "the pair was also found from the heavy MS2");
     check(std::fabs(c.labels[2].heavy_fraction - 0.5) < 0.05, "heavy fraction about 0.5 for 1:1");
     check(c.labels[2].ends_agree == 1, "the light MS2 ends in K: agrees with Lys8");
-    check(c.labels[2].call == "present" && c.labels[2].basis == "ms1_pairs", "Lys8 present by MS1 pairs");
+    check(c.labels[2].ends_check == "few" && c.labels[2].y1_check == "few" && c.labels[2].call == "unconfirmed" &&
+              c.labels[2].basis == "ms1_pairs",
+          "Lys8 by MS1 pairs alone (no y1, one tag end): unconfirmed");
     check(c.labels[0].pairs == 0 && c.labels[1].pairs == 0 && c.labels[3].pairs == 0, "no other label");
-    check(c.called && c.silac == "Lys8", "run call Lys8");
+    check(c.called && c.silac == "none" && c.unconfirmed == "Lys8", "run call: no label present, Lys8 unconfirmed");
+    s1.ends_min = 1;  // the one K end now counts: the tag-end check passes and confirms
+    const SP::Call cp = SP::summarise(ev, s1);
+    check(cp.labels[2].ends_check == "pass" && cp.labels[2].call == "present" && cp.silac == "Lys8" && cp.unconfirmed == "none",
+          "Lys8 with the tag-end check passed: present");
     check(std::fabs(c.labels[2].shift_median - LYS8) < 0.002, "measured Lys8 shift within 2 mDa");
   }
 
@@ -185,7 +189,7 @@ int main()
     SP::Settings s1 = s;
     s1.features_min = 1;
     s1.pairs_min = 1;
-    const SP::Call c = SP::summarise(ev, s1, nullptr);
+    const SP::Call c = SP::summarise(ev, s1);
     check(has(matches(ev[0], s), "Lys8 1 + 0") && has(matches(ev[1], s), "Lys8 1 - 0"), "both MS2 find the pair 30 s apart");
     check(c.labels[2].pairs == 1, "MS2 30 s apart: one pair");
   }
@@ -196,11 +200,11 @@ int main()
     const auto ev = find({{M, 3, 100, 1e8}}, {query(M, 3, 100)}, s);
     check(ev[0].feature, "large peptide is a feature");
     const auto m = matches(ev[0], s);
-    check(!has(m, "Arg6 1 + 0"), "M+6 isotope is not an Arg6 partner");
+    check(!has(m, "Arg6 or Lys6 1 + 0"), "M+6 isotope is not an Arg6 partner");
     check(!has(m, "Lys4 1 + 0"), "M+4 isotope is not a Lys4 partner");
     // A real Arg6 partner (1:1) on top of the tail is found; at 1:2 it is not (the tail rule is conservative).
     const auto ev2 = find({{M, 3, 100, 1e8}, {M + ARG6, 3, 100, 1e8}}, {query(M, 3, 100)}, s);
-    check(has(matches(ev2[0], s), "Arg6 1 + 0"), "a real Arg6 partner on the tail is found");
+    check(has(matches(ev2[0], s), "Arg6 or Lys6 1 + 0"), "a real Arg6 partner on the tail is found");
   }
 
   // 3. A constant background ion is no feature.
@@ -243,7 +247,7 @@ int main()
     check(has(m, "Lys8 1 + 2") && !has(m, "Lys8 1 + 0"), "a partner at Lys8 + decoy offset is the upper decoy");
     SP::Settings s1 = s;
     s1.features_min = 1;
-    const SP::Call c = SP::summarise(ev, s1, nullptr);
+    const SP::Call c = SP::summarise(ev, s1);
     check(c.labels[2].pairs == 0 && std::fabs(c.labels[2].decoys - 0.5) < 1e-9, "decoys are the mean of the two decoy shifts");
   }
 
@@ -269,7 +273,7 @@ int main()
       check(n_feat == 1 && chosen == zt, "one candidate kept, at the true charge " + std::to_string(zt) + " (got " + std::to_string(chosen) + ")");
       SP::Settings s1 = s4;
       s1.features_min = 1;
-      const SP::Call c = SP::summarise(ev, s1, nullptr);
+      const SP::Call c = SP::summarise(ev, s1);
       check(c.inferred == 1 && c.features == 1, "one inferred feature");
     }
     // without format 4 a chargeless precursor is not looked up
@@ -290,11 +294,11 @@ int main()
     const double M = 1700.85, PRO6 = 6.013809;
     const auto evp = find({{M, 2, 100, 1e7}, {M + PRO6, 2, 100, 1e7}}, {query(M, 2, 100)}, s4);
     const auto eva = find({{M, 2, 100, 1e7}, {M + ARG6, 2, 100, 1e7}}, {query(M, 2, 100)}, s4);
-    check(has(matches(evp[0], s4), "Arg6 1 + 0") && has(matches(eva[0], s4), "Arg6 1 + 0"), "both are Arg6-window matches");
-    const SP::Call cp = SP::summarise(evp, s4, nullptr), ca = SP::summarise(eva, s4, nullptr);
+    check(has(matches(evp[0], s4), "Arg6 or Lys6 1 + 0") && has(matches(eva[0], s4), "Arg6 or Lys6 1 + 0"), "both are Arg6-window matches");
+    const SP::Call cp = SP::summarise(evp, s4), ca = SP::summarise(eva, s4);
     check(cp.labels[1].pro6 == 1 && cp.labels[1].pairs == 0, "6.0138 Da: pro6, not an Arg6 pair");
     check(ca.labels[1].pro6 == 0 && ca.labels[1].pairs == 1, "6.0201 Da: an Arg6 pair");
-    const SP::Call c3 = SP::summarise(evp, [&] { SP::Settings x = s4; x.split_pro = false; return x; }(), nullptr);
+    const SP::Call c3 = SP::summarise(evp, [&] { SP::Settings x = s4; x.split_pro = false; return x; }());
     check(c3.labels[1].pairs == 1, "format 3 counts it as Arg6");
     // the median guard stays in format 4: an Arg6 call whose window median is heavy-proline-like is not assessable
     {
@@ -316,29 +320,29 @@ int main()
         e.matches.push_back({a6, e.mono, 1.0, 1.0, i < 60 ? 6.0140 : 6.0200});
         ev.push_back(e);
       }
-      const SP::Call c = SP::summarise(ev, s4, nullptr);
+      const SP::Call c = SP::summarise(ev, s4);
       check(c.labels[1].pro6 == 60 && c.labels[1].pairs == 40, "60 pro6, 40 Arg6 pairs");
       check(c.labels[1].call == "not_assessable" && c.labels[1].reason == "pro_conversion", "median guard: Arg6 not assessable");
       // format 5: the shift check reads the 40 Arg6 pairs' median (6.0200), not the window's (6.0140, heavy proline
       // included), so it passes and the median guard is still reached
       SP::Settings s5 = s4;
       SP::setV6(s5);
-      const SP::Call c5 = SP::summarise(ev, s5, nullptr);
+      const SP::Call c5 = SP::summarise(ev, s5);
       check(std::fabs(c5.labels[1].shift_median - 6.0140) < 1e-9 && std::fabs(c5.labels[1].pairs_shift_median - 6.0200) < 1e-9,
             "format 5: the window median 6.0140, the Arg6 pairs' median 6.0200");
       check(c5.labels[1].shift_check == "pass" && c5.labels[1].call == "not_assessable" && c5.labels[1].reason == "pro_conversion",
             "format 5: Arg6 pairs at 6.0200 pass the shift check; the median guard makes Arg6 not assessable");
       // with no heavy proline in the window the two medians agree
       std::vector<SP::Evaluated> ev40(ev.begin() + 60, ev.end());
-      const SP::Call c40 = SP::summarise(ev40, s5, nullptr);
+      const SP::Call c40 = SP::summarise(ev40, s5);
       check(c40.labels[1].pro6 == 0 && c40.labels[1].shift_median == c40.labels[1].pairs_shift_median &&
-                c40.labels[1].shift_check == "pass" && c40.labels[1].call == "present",
-            "format 5: 40 Arg6 pairs alone: present");
+                c40.labels[1].shift_check == "pass" && c40.labels[1].call == "unconfirmed",
+            "format 5: 40 Arg6 pairs alone pass the shift check (unconfirmed: no y1, no tag ends)");
       // a true Arg6 culture next to Arg10 (triple SILAC): the heavy-proline pairs do not pull the Arg6 pairs' shift check
       std::vector<SP::Evaluated> ev3 = ev;
       for (int i = 0; i < 60; ++i) ev3[static_cast<std::size_t>(i)].matches[0].measured = 6.0138;
       for (int i = 60; i < 100; ++i) ev3[static_cast<std::size_t>(i)].matches[0].measured = 6.0201;
-      const SP::Call c3p = SP::summarise(ev3, s5, nullptr);
+      const SP::Call c3p = SP::summarise(ev3, s5);
       check(c3p.labels[1].shift_check == "pass" && std::fabs(c3p.labels[1].pairs_shift_median - 6.0201) < 1e-9,
             "format 5: triple SILAC, the Arg6 pairs' median passes");
       // the rows say which median is which: format 5's Arg6.shift_median counts the 100 window pairs (heavy proline
@@ -352,11 +356,11 @@ int main()
         SP::Call r5 = c5;
         r5.format = 5;
         const auto rows5 = SP::rows(r5, s5);
-        const D::Row w = row(rows5, "Arg6.shift_median"), p = row(rows5, "Arg6.pairs_shift_median");
+        const D::Row w = row(rows5, "Arg6 or Lys6.shift_median"), p = row(rows5, "Arg6 or Lys6.pairs_shift_median");
         check(w.value == "6.014" && w.n == "100" &&
-                  w.description == "The measured mass difference of the 100 pairs in the Arg6 window (the 40 Arg6 pairs and the 60 "
-                                   "heavy-proline pairs) has a median of 6.014 Da (Arg6: 6.020129, heavy proline: 6.0138); the "
-                                   "pro_conversion guard reads it.",
+                  w.description == "The measured mass difference of the 100 pairs in the Arg6 or Lys6 window (the 40 Arg6 or Lys6 "
+                                   "pairs and the 60 heavy-proline pairs) has a median of 6.014 Da (Arg6 or Lys6: 6.020129, heavy "
+                                   "proline: 6.0138); the pro_conversion guard reads it.",
               "format-5 Arg6.shift_median row: n 100, heavy proline included (" + w.n + ": " + w.description + ")");
         check(p.value == "6.02" && p.n == "40" &&
                   p.description == "The measured mass difference of the 40 pairs (the 60 heavy-proline pairs left out) has a "
@@ -366,9 +370,9 @@ int main()
               "format 5: the other labels' two medians count the same pairs");
         SP::Call r4 = c;
         r4.format = 4;
-        const D::Row w4 = row(SP::rows(r4, s4), "Arg6.shift_median");
+        const D::Row w4 = row(SP::rows(r4, s4), "Arg6 or Lys6.shift_median");
         check(w4.value == "6.014" && w4.n == "40" &&
-                  w4.description == "The pairs' measured mass difference has a median of 6.014 Da (Arg6: 6.020129).",
+                  w4.description == "The pairs' measured mass difference has a median of 6.014 Da (Arg6 or Lys6: 6.020129).",
               "format-4 Arg6.shift_median row unchanged (" + w4.n + ": " + w4.description + ")");
       }
     }
@@ -411,62 +415,78 @@ int main()
     };
     SP::Settings sc;
     {
-      const SP::Call c = SP::summarise(mk(1000, 60, 20, 3), sc, nullptr);  // decoys = 10 (mean)
-      check(c.labels[3].call == "present", "Arg10: 60 pairs, 10 decoys, rate 0.05: present");
+      const SP::Call c = SP::summarise(mk(1000, 60, 20, 3), sc);  // decoys = 10 (mean)
+      check(c.labels[3].call == "unconfirmed" && c.labels[3].basis == "ms1_pairs" && c.silac == "none" && c.unconfirmed == "Arg10",
+            "Arg10: 60 pairs, 10 decoys, rate 0.05, no y1 and no tag ends: unconfirmed");
     }
     {
-      const SP::Call c = SP::summarise(mk(1000, 60, 60, 3), sc, nullptr);  // decoys = 30
-      check(c.labels[3].call == "present", "decoy ratio exactly 2: present");
-      const SP::Call c2 = SP::summarise(mk(1000, 60, 62, 3), sc, nullptr);  // decoys = 31
+      const SP::Call c = SP::summarise(mk(1000, 60, 60, 3), sc);  // decoys = 30
+      check(c.labels[3].call == "unconfirmed", "decoy ratio exactly 2: the pair rule holds");
+      const SP::Call c2 = SP::summarise(mk(1000, 60, 62, 3), sc);  // decoys = 31
       check(c2.labels[3].call == "not_detected", "decoy ratio below 2: not detected");
     }
-    // Tag ends: Arg10 pairs whose spectra end mostly in K are not Arg10.
+    // Tag ends confirm, they do not veto: a failed or silent ends check leaves the label unconfirmed, not undetected.
     {
-      const SP::Call c = SP::summarise(mk(1000, 60, 0, 3, 30, 30), sc, nullptr);
-      check(c.labels[3].ends_check == "fail" && c.labels[3].call == "present", "Arg10 pairs ending half in K: ends_check fail, reported only");
-      const SP::Call c2 = SP::summarise(mk(1000, 60, 0, 3, 5, 30), sc, nullptr);
-      check(c2.labels[3].ends_check == "pass" && c2.labels[3].call == "present", "Arg10 pairs ending 30/35 in R: present");
-      const SP::Call c3 = SP::summarise(mk(1000, 60, 0, 3, 10, 5), sc, nullptr);
-      check(c3.labels[3].ends_check == "few" && c3.labels[3].call == "present", "15 ends: not checked, present");
+      const SP::Call c = SP::summarise(mk(1000, 60, 0, 3, 30, 30), sc);
+      check(c.labels[3].ends_check == "fail" && c.labels[3].call == "unconfirmed", "Arg10 pairs ending half in K: ends_check fail, no veto, unconfirmed");
+      const SP::Call c2 = SP::summarise(mk(1000, 60, 0, 3, 5, 30), sc);
+      check(c2.labels[3].ends_check == "pass" && c2.labels[3].call == "present" && c2.silac == "Arg10" && c2.unconfirmed == "none",
+            "Arg10 pairs ending 30/35 in R: present");
+      const SP::Call c3 = SP::summarise(mk(1000, 60, 0, 3, 10, 5), sc);
+      check(c3.labels[3].ends_check == "few" && c3.labels[3].call == "unconfirmed", "15 ends: not checked, unconfirmed");
+      // the rows: the call value, its sentence, and the run section's unconfirmed row
+      SP::Call r = c;
+      r.format = 5;
+      const auto rs = SP::rows(r, sc);
+      std::string said;
+      for (const D::Row& x : rs)
+        if (x.section == "ms1pair" && x.key == "Arg10.call") said = x.description;
+      check(value(rs, "ms1pair", "Arg10.call") == "unconfirmed" && value(rs, "ms1pair", "Arg10.basis") == "ms1_pairs" &&
+                value(rs, "silac5", "silac") == "none" && value(rs, "silac5", "unconfirmed") == "Arg10" &&
+                said.find("neither the y1 check (few) nor the tag-end check (fail) passes") != std::string::npos,
+            "rows: Arg10 unconfirmed, silac none, unconfirmed Arg10 (" + said + ")");
+      SP::Call r2 = c2;
+      r2.format = 5;
+      const auto rs2 = SP::rows(r2, sc);
+      check(value(rs2, "ms1pair", "Arg10.call") == "present" && value(rs2, "silac5", "silac") == "Arg10" &&
+                value(rs2, "silac5", "unconfirmed") == "none",
+            "rows: Arg10 present, unconfirmed none");
     }
     {
-      const SP::Call c = SP::summarise(mk(10000, 40, 0, 3), sc, nullptr);  // rate 0.004
+      const SP::Call c = SP::summarise(mk(10000, 40, 0, 3), sc);  // rate 0.004
       check(c.labels[3].call == "not_detected", "rate below 0.005: not detected");
     }
     {
       // no decoy at all: the ratio counts one (20 pairs >= 3 x 1)
-      const SP::Call c0 = SP::summarise(mk(1000, 20, 0, 3), sc, nullptr);
-      check(c0.labels[3].call == "present", "20 pairs, 0 decoys: present (ratio against one decoy)");
+      const SP::Call c0 = SP::summarise(mk(1000, 20, 0, 3), sc);
+      check(c0.labels[3].call == "unconfirmed", "20 pairs, 0 decoys: the pair rule holds (ratio against one decoy)");
       SP::Settings s3 = sc;
       s3.decoy_ratio = 25;
-      const SP::Call c1 = SP::summarise(mk(1000, 20, 0, 3), s3, nullptr);
+      const SP::Call c1 = SP::summarise(mk(1000, 20, 0, 3), s3);
       check(c1.labels[3].call == "not_detected", "ratio 25 against at least one decoy: 20 pairs not enough");
     }
     {
-      const SP::Call c = SP::summarise(mk(1000, 19, 0, 3), sc, nullptr);
+      const SP::Call c = SP::summarise(mk(1000, 19, 0, 3), sc);
       check(c.labels[3].call == "not_detected", "19 pairs: not detected");
     }
     {
-      const SP::Call c = SP::summarise(mk(150, 60, 0, 3), sc, nullptr);
+      const SP::Call c = SP::summarise(mk(150, 60, 0, 3), sc);
       check(!c.called && c.reason == "few_features" && c.labels[3].call == "not_assessable", "150 features: no call");
     }
-    // Heavy only by tag ends: Lys8 (unaliased) yes, Arg10 (aliased A+L) never.
+    // No heavy-only call: tag ends without MS1 pairs call nothing, whatever they end in (the tag-end fallback, its
+    // enrichment check and its Arg10 resolver are gone, with their rows).
     {
-      D::Silac2Call e2;
-      for (int l = 0; l < 4; ++l) e2.labels[static_cast<std::size_t>(l)].call = "not_detected";
-      e2.labels[2].call = "present";
-      e2.labels[2].share = 0.95;
-      e2.labels[2].ci = {0.9, 0.98};
-      e2.labels[3].call = "present";
-      e2.labels[3].share = 0.99;
-      e2.labels[3].ci = {0.95, 1.0};
-      e2.labels[3].alias = "AL";
-      const SP::Call c = SP::summarise(mk(1000, 0, 0, 2), sc, &e2);
-      check(c.labels[2].call == "present" && c.labels[2].basis == "tag_ends", "Lys8 heavy only by tag ends");
-      check(c.labels[3].call == "not_detected", "Arg10 never by tag ends (A+L alias)");
-      e2.labels[2].share = 0.7;
-      const SP::Call c2 = SP::summarise(mk(1000, 0, 0, 2), sc, &e2);
-      check(c2.labels[2].call == "not_detected", "tag-end share 0.7 is not heavy only");
+      SP::Call c = SP::summarise(mk(1000, 0, 0, 2, 900, 0), sc);
+      check(c.labels[2].pairs == 0 && c.labels[2].call == "not_detected" && c.labels[2].basis == "-" && c.silac == "none" &&
+                c.unconfirmed == "none",
+            "900 of 1000 spectra ending in K, no Lys8 pair: not detected");
+      c.format = 5;
+      bool gone = true;
+      for (const D::Row& x : SP::rows(c, sc))
+        gone = gone && x.value != "tag_ends" && x.key.find("ms1_check") == std::string::npos &&
+               x.key.find("heavy_ends") == std::string::npos && x.key.find("heavy_light") == std::string::npos &&
+               x.key.find("heavy_enrichment") == std::string::npos && x.section != "route" && x.section != "silac2";
+      check(gone, "no tag_ends basis, no ms1_check or heavy-end row, no route or silac2 section");
     }
     // y1 of the heavy form's MS2: Arg10 pairs whose heavy MS2 show the light R y1 are not Arg10.
     {
@@ -489,40 +509,16 @@ int main()
           if (i < 60) e.matches.push_back({heavy_side, e.mono - 5.0, 1.0, 1.0});
           ev.push_back(e);
         }
-        return SP::summarise(ev, sc, nullptr);
+        return SP::summarise(ev, sc);
       };
       const SP::Call bad = run_y1(1u << 3);  // light R y1 only
-      {
-        // a failed y1 check is not undone by the heavy-only tag-end path
-        D::Silac2Call e2;
-        for (int l = 0; l < 4; ++l) e2.labels[static_cast<std::size_t>(l)].call = "not_detected";
-        e2.labels[3].call = "present";
-        e2.labels[3].share = 0.95;
-        e2.labels[3].ci = {0.9, 0.98};  // no alias here on purpose: only the failed check stops it
-        const SP::Call b2 = [&] {
-          std::vector<SP::Evaluated> v;
-          for (int i = 0; i < 1000; ++i)
-          {
-            SP::Evaluated e;
-            e.feature = true;
-            e.z = 2;
-            e.mono = 400.0 + i;
-            e.rt = 100;
-            e.y1 = 1u << 3;
-            if (i < 60) e.matches.push_back({heavy_side, e.mono - 5.0, 1.0, 1.0});
-            v.push_back(e);
-          }
-          return SP::summarise(v, sc, &e2);
-        }();
-        check(b2.labels[3].y1_check == "fail" && b2.labels[3].call == "not_detected", "y1 fail is not overridden by tag ends");
-      }
       check(bad.labels[3].y1_contradict == 60 && bad.labels[3].y1_check == "fail" && bad.labels[3].call == "not_detected",
             "heavy-form MS2 with the light R y1: Arg10 not detected");
       const SP::Call good = run_y1(1u << 5);  // R+10 y1 only
       check(good.labels[3].y1_confirm == 60 && good.labels[3].y1_check == "pass" && good.labels[3].call == "present",
             "heavy-form MS2 with the R+10 y1: Arg10 present");
       const SP::Call none = run_y1(0);
-      check(none.labels[3].y1_check == "few" && none.labels[3].call == "present", "no y1 at all: not checked");
+      check(none.labels[3].y1_check == "few" && none.labels[3].call == "unconfirmed", "no y1 at all: not checked, unconfirmed");
 
       // ---- format 5 (the v6 candidate): the y1 check on high-resolution MS2, both y1 ions confirm; the shift check ----
       SP::Settings s6 = sc;
@@ -545,7 +541,7 @@ int main()
           if (i < 60) e.matches.push_back({heavy_side, e.mono - 5.0, 1.0, 1.0, measured});
           ev.push_back(e);
         }
-        return SP::summarise(ev, st, nullptr);
+        return SP::summarise(ev, st);
       };
       {
         // (a) ion-trap MS2 do not vote: the light R y1 on 60 ion-trap MS2 fails v5's check, not format 5's
@@ -553,8 +549,8 @@ int main()
         const SP::Call v6 = run6(s6, 1u << 3, true, 0);
         check(v5.labels[3].y1_check == "fail" && v5.labels[3].call == "not_detected", "v5: ion-trap y1 contradictions fail");
         check(v6.labels[3].y1_lowres == 60 && v6.labels[3].y1_contradict == 0 && v6.labels[3].y1_check == "few" &&
-                  v6.labels[3].call == "present",
-              "format 5: ion-trap MS2 are counted apart and do not vote");
+                  v6.labels[3].call == "unconfirmed",
+              "format 5: ion-trap MS2 are counted apart and do not vote (no veto, no confirmation)");
         // high-resolution MS2 still vote
         const SP::Call hr = run6(s6, 1u << 3, false, 0);
         check(hr.labels[3].y1_contradict == 60 && hr.labels[3].y1_check == "fail" && hr.labels[3].call == "not_detected",
@@ -638,11 +634,11 @@ int main()
 
       features[0].y1 = 1u << 5;  // R+10 only
       features[0].lowres = true;
-      auto call = SP::summarise(features, st, nullptr).labels[1];
-      check(call.pairs == 20 && call.pro6 == 0 && call.call == "present",
+      auto call = SP::summarise(features, st).labels[1];
+      check(call.pairs == 20 && call.pro6 == 0 && call.call == "unconfirmed",
             "ion-trap y1 cannot classify an exact Arg6 pair as Pro6");
       features[0].lowres = false;
-      call = SP::summarise(features, st, nullptr).labels[1];
+      call = SP::summarise(features, st).labels[1];
       check(call.pairs == 19 && call.pro6 == 1 && call.call == "not_detected",
             "high-resolution R+10 y1 can still classify a pair as Pro6");
 
@@ -654,8 +650,8 @@ int main()
         e.y1 = 1u << 3;  // light R only, on a pair classified as Pro6
         e.matches.push_back({arg6_heavy, e.mono - pro6_mass / e.z, 1, 1, pro6_mass});
       }
-      call = SP::summarise(features, st, nullptr).labels[1];
-      check(call.pairs == 20 && call.pro6 == 10 && call.y1_contradict == 0 && call.call == "present",
+      call = SP::summarise(features, st).labels[1];
+      check(call.pairs == 20 && call.pro6 == 10 && call.y1_contradict == 0 && call.call == "unconfirmed",
             "y1 from excluded Pro6 pairs cannot veto the retained Arg6 pairs");
     }
 
@@ -674,59 +670,24 @@ int main()
       const SP::Call c = SP::noMs1("mgf_input");
       const auto r = SP::rows(c, sc);
       check(value(r, "silac3", "status") == "no_call" && value(r, "silac3", "reason") == "no_ms1", "no MS1: no_call no_ms1");
-      check(value(r, "ms1pair", "Lys8.call") == "not_assessable", "no MS1: labels not assessable");
+      check(value(r, "ms1pair", "Lys8.call") == "not_assessable" && value(r, "silac3", "unconfirmed") == "-", "no MS1: labels not assessable");
       check(value(r, "ms1pair", "format") == "3", "format row");
     }
   }
 
-  // 12. Format 4: the MS1 check of a heavy-only (tag-end) call.
+  // 13. The 6.020129 Da shift is 13C6 on R or on K: "Arg6 or Lys6" until y1 ions or tag ends name the residue.
   {
-    // 12a. evaluate(): a Lys8 peptide at 99 % atom purity carries a light-atom form one spacing below (8 % here);
-    // an unlabelled one has nothing there. Both are measured; the decoy (two spacings below) is empty.
-    {
-      const double M = 1500.0;
-      SP::Settings s4e = s;
-      s4e.heavy_ms1 = true;
-      std::vector<Env> envs{{M, 2, 100, 1e6}, {M - SP::C13_DELTA, 2, 100, 0.08e6}, {M + 300.0, 2, 100, 1e6}};
-      const auto ev = find(envs, {query(M, 2, 100), query(M + 300.0, 2, 100)}, s4e);
-      bool lab = false, plain = false;
-      for (const SP::Evaluated& e : ev)
-      {
-        if (!e.feature) continue;
-        if (std::fabs((e.mono - PROTON) * 2 - M) < 0.01)
-        {
-          lab = e.enr > 0.06 && e.enr < 0.1 && e.enr_corr > 0.9 && e.enr_both >= 3 && e.enr2 < 0.01;
-        }
-        if (std::fabs((e.mono - PROTON) * 2 - (M + 300.0)) < 0.01) plain = e.enr >= 0 && e.enr < 0.001;
-      }
-      check(lab, "enrichment peak of a labelled precursor: about 0.08 of the monoisotopic peak, co-eluting");
-      check(plain, "no enrichment peak on an unlabelled precursor");
-      // the precursor stated one isotope above its monoisotopic peak (r = -1): measured below the true mono
-      const auto ev1 = find(envs, {query(M + SP::C13_DELTA, 2, 100)}, s4e);
-      check(!ev1.empty() && ev1[0].feature && std::fabs((ev1[0].mono - PROTON) * 2 - M) < 0.01 && ev1[0].enr > 0.06 &&
-                ev1[0].enr < 0.1 && ev1[0].enr2 < 0.01,
-            "r = -1: the enrichment peak is measured below the corrected monoisotopic peak");
-      // formats 1-3 do not compute it
-      const auto ev3 = find(envs, {query(M, 2, 100)}, s);
-      check(!ev3.empty() && ev3[0].feature && ev3[0].enr < 0, "format 3: the enrichment peak is not measured");
-    }
-    // 12b. summarise(): Lys8 heavy only by tag ends, now with the MS1 check (format 4).
-    D::Silac2Call e2;
-    for (int l = 0; l < 4; ++l) e2.labels[static_cast<std::size_t>(l)].call = "not_detected";
-    e2.labels[2].call = "present";
-    e2.labels[2].share = 0.95;
-    e2.labels[2].ci = {0.9, 0.98};
+    check(std::string(SP::labels()[1].name) == "Arg6 or Lys6" && std::fabs(SP::labels()[1].delta - ARG6) < 1e-12, "the 6.0201 Da label's name");
     const auto sh = SP::shifts(s.decoy_offset);
-    auto lys8_light = [&](int kind) {
-      for (int k = 1; k < SP::NUM_SHIFTS; ++k)
-        if (sh[static_cast<std::size_t>(k)].label == 2 && sh[static_cast<std::size_t>(k)].n == 1 &&
-            sh[static_cast<std::size_t>(k)].sign == -1 && sh[static_cast<std::size_t>(k)].kind == kind)
-          return k;
-      return 0;
-    };
-    // features: 1000, of them `he` with a K+8 tag end; `enr` of those with an enrichment peak, `enr2` with one at M-2,
-    // `partners` with a light partner, `pdec` with a partner at the lower decoy shift
-    auto mk = [&](std::size_t he, std::size_t enr, std::size_t enr2, std::size_t partners, std::size_t pdec) {
+    int light_side = 0, heavy_side = 0;
+    for (int k = 1; k < SP::NUM_SHIFTS; ++k)
+    {
+      const SP::Shift& f = sh[static_cast<std::size_t>(k)];
+      if (f.label == 1 && f.n == 1 && f.kind == 0) (f.sign > 0 ? light_side : heavy_side) = k;
+    }
+    // 1000 features, 60 pairs at 6.0201 Da; the first ends_k paired spectra end in K, the next ends_r in R; y1: the
+    // pairs come from the heavy form's MS2, which show these y1 flags
+    auto mk6 = [&](std::size_t ends_k, std::size_t ends_r, std::uint8_t y1 = 0) {
       std::vector<SP::Evaluated> ev;
       for (std::size_t i = 0; i < 1000; ++i)
       {
@@ -735,182 +696,61 @@ int main()
         e.z = 2;
         e.mono = 400.0 + static_cast<double>(i);
         e.rt = 100;
-        e.enr = 0.0;
-        e.enr2 = 0.0;
-        if (i < he)
+        if (i < 60)
         {
-          e.heavy = 4u;  // Lys8
-          if (i < enr) { e.enr = 0.1; e.enr_corr = 0.95; e.enr_both = 10; }
-          if (i < enr2) { e.enr2 = 0.1; e.enr2_corr = 0.95; e.enr2_both = 10; }
-          if (i < partners) e.matches.push_back({lys8_light(0), e.mono - 4.0, 1.0, 1.0});
-          if (i < pdec) e.matches.push_back({lys8_light(1), e.mono - 4.0, 1.0, 1.0});
+          e.matches.push_back({y1 ? heavy_side : light_side, e.mono - (y1 ? 3.0 : 0.0), 1.0, 1.0});
+          e.y1 = y1;
         }
+        if (i < ends_k) e.ends = SP::END_K;
+        else if (i < ends_k + ends_r) e.ends = SP::END_R;
         ev.push_back(e);
       }
-      return ev;
+      SP::Call c = SP::summarise(ev, s);
+      c.format = 5;
+      return c;
     };
-    SP::Settings s4;
-    s4.infer_charge = s4.split_pro = s4.heavy_ms1 = true;
+    auto residue = [&](const SP::Call& c) { return value(SP::rows(c, s), "ms1pair", "Arg6 or Lys6.residue"); };
     {
-      const SP::Call c = SP::summarise(mk(100, 45, 3, 0, 0), s4, &e2);
-      check(c.labels[2].he_features == 100 && c.labels[2].he_enr == 45 && c.labels[2].he_enr_decoys == 3,
-            "heavy-end features and their enrichment peaks are counted");
-      check(c.labels[2].ms1_check == "pass" && c.labels[2].call == "present" && c.labels[2].basis == "tag_ends",
-            "45 of 100 heavy-end features with enrichment peaks: MS1 check pass, Lys8 by tag ends");
+      const SP::Call c = mk6(5, 30);  // 30 of 35 ends in R
+      check(c.labels[1].ends_check == "pass" && c.labels[1].named == "Arg6" && c.labels[1].call == "present" && c.silac == "Arg6" &&
+                residue(c) == "Arg6",
+            "tag ends in R: Arg6, present");
     }
     {
-      const SP::Call c = SP::summarise(mk(100, 0, 0, 0, 0), s4, &e2);
-      check(c.labels[2].ms1_check == "fail" && c.labels[2].call == "not_detected",
-            "no enrichment peak and no light partner: MS1 check fail, no heavy-only call");
-      const SP::Call c3 = SP::summarise(mk(100, 0, 0, 0, 0), s, &e2);
-      check(c3.labels[2].call == "present" && c3.labels[2].basis == "tag_ends" && c3.labels[2].ms1_check.empty(),
-            "format 3 (no heavy_ms1): the tag-end call stands as before, nothing checked");
+      const SP::Call c = mk6(30, 5);  // 30 of 35 ends in K: a Lys6 run (PXD057266 was called Arg6 present)
+      check(c.labels[1].ends_check == "fail" && c.labels[1].named == "Lys6" && c.labels[1].call == "unconfirmed" &&
+                c.silac == "none" && c.unconfirmed == "Lys6" && residue(c) == "Lys6",
+            "tag ends in K: Lys6, unconfirmed (no veto, and not Arg6)");
+      const auto rs = SP::rows(c, s);
+      check(value(rs, "ms1pair", "Arg6 or Lys6.call") == "unconfirmed" && value(rs, "ms1pair", "Arg6.call").rfind("<missing", 0) == 0 &&
+                value(rs, "silac5", "unconfirmed") == "Lys6",
+            "rows: keyed by the label name Arg6 or Lys6, the run section names Lys6");
     }
     {
-      const SP::Call c = SP::summarise(mk(19, 19, 0, 19, 0), s4, &e2);
-      check(c.labels[2].ms1_check == "few" && c.labels[2].call == "not_detected", "19 heavy-end features: few, no heavy-only call");
+      const SP::Call c = mk6(20, 20);  // mixed ends
+      check(c.labels[1].ends_check == "fail" && c.labels[1].named == "Arg6 or Lys6" && c.labels[1].call == "unconfirmed" &&
+                c.unconfirmed == "Arg6 or Lys6" && residue(c) == "-",
+            "mixed tag ends: Arg6 or Lys6, unconfirmed");
+      const SP::Call few = mk6(10, 0);  // 10 ends: below ends_min, K or not
+      check(few.labels[1].ends_check == "few" && few.labels[1].named == "Arg6 or Lys6" && few.labels[1].call == "unconfirmed",
+            "few tag ends: not named");
     }
     {
-      const SP::Call c = SP::summarise(mk(200, 30, 0, 0, 0), s4, &e2);
-      check(c.labels[2].ms1_check == "fail", "enrichment peaks on 0.15 of the heavy-end features (below 0.2): fail");
-      const SP::Call c2 = SP::summarise(mk(200, 40, 0, 0, 0), s4, &e2);
-      check(c2.labels[2].ms1_check == "pass", "enrichment peaks on 0.2 of the heavy-end features: pass");
+      const SP::Call c = mk6(30, 5, 1u << 4);  // the heavy forms' MS2 show the R+6 y1: Arg6, whatever the ends say
+      check(c.labels[1].y1_check == "pass" && c.labels[1].ends_check == "fail" && c.labels[1].named == "Arg6" &&
+                c.labels[1].call == "present" && c.silac == "Arg6",
+            "R+6 y1 on the heavy forms: Arg6, present (the failed ends check is no veto)");
     }
-    {
-      const SP::Call c = SP::summarise(mk(100, 40, 21, 0, 0), s4, &e2);
-      check(c.labels[2].ms1_check == "fail", "40 enrichment peaks against 21 at M-2: below 2 x the decoys, fail");
-    }
-    {
-      const SP::Call c = SP::summarise(mk(100, 0, 0, 25, 2), s4, &e2);
-      check(c.labels[2].he_pairs == 25 && c.labels[2].he_pair_decoys == 1.0 && c.labels[2].ms1_check == "pass" &&
-                c.labels[2].call == "present",
-            "25 heavy-end features with light partners (decoys 1): pass");
-      const SP::Call c2 = SP::summarise(mk(100, 0, 0, 25, 26), s4, &e2);  // decoy mean 13
-      check(c2.labels[2].ms1_check == "fail", "25 light partners against 13 decoy partners: fail");
-    }
-    {
-      // a light partner at the upper decoy shift counts as a decoy as well (mean of the two kinds)
-      auto lys8_upper = lys8_light(2);
-      std::vector<SP::Evaluated> ev = mk(100, 0, 0, 25, 0);
-      for (std::size_t i = 0; i < 26; ++i) ev[i].matches.push_back({lys8_upper, ev[i].mono - 4.0, 1.0, 1.0});
-      const SP::Call c = SP::summarise(ev, s4, &e2);
-      check(c.labels[2].he_pair_decoys == 13.0 && c.labels[2].ms1_check == "fail", "26 upper-decoy partners: decoys 13, 25 partners fail");
-    }
-    {
-      // not measured (enr < 0) is out of the share's denominator: 30 peaks of 100 measured pass, of 200 they would not
-      std::vector<SP::Evaluated> ev = mk(200, 30, 0, 0, 0);
-      for (std::size_t i = 100; i < 200; ++i) ev[i].enr = ev[i].enr2 = -1;
-      const SP::Call c = SP::summarise(ev, s4, &e2);
-      check(c.labels[2].he_enr_n == 100 && c.labels[2].he_enr == 30 && c.labels[2].ms1_check == "pass",
-            "unmeasured heavy-end features are not in the denominator of the enrichment share");
-    }
-    {
-      // duplicates (two MS2 of one peptide) merge into one feature: the heavy end of one, the enrichment peak of the other
-      std::vector<SP::Evaluated> ev;
-      for (std::size_t i = 0; i < 1000; ++i)
-      {
-        SP::Evaluated e;
-        e.feature = true;
-        e.z = 2;
-        e.mono = 400.0 + static_cast<double>(i);
-        e.rt = 100;
-        e.enr = e.enr2 = 0.0;
-        ev.push_back(e);
-      }
-      for (std::size_t i = 0; i < 30; ++i)
-      {
-        ev[i].heavy = 4u;
-        SP::Evaluated d = ev[i];
-        d.heavy = 0;
-        d.rt = 110;
-        d.enr = 0.1; d.enr_corr = 0.95; d.enr_both = 10;
-        ev.push_back(d);
-      }
-      const SP::Call c = SP::summarise(ev, s4, &e2);
-      check(c.features == 1000 && c.labels[2].he_features == 30 && c.labels[2].he_enr == 30 && c.labels[2].ms1_check == "pass",
-            "duplicates merge: heavy end and enrichment peak from two MS2 of one feature count once, together");
-    }
-    {
-      // a heavy-only call supported by light partners while the MS1-pair call itself fails (rate below 0.005)
-      std::vector<SP::Evaluated> ev = mk(100, 0, 0, 25, 0);
-      for (std::size_t i = 1000; i < 10000; ++i)
-      {
-        SP::Evaluated e;
-        e.feature = true;
-        e.z = 2;
-        e.mono = 400.0 + static_cast<double>(i);
-        e.rt = 100;
-        ev.push_back(e);
-      }
-      const SP::Call c = SP::summarise(ev, s4, &e2);
-      check(c.labels[2].ms1_check == "pass" && c.labels[2].call == "present" && c.labels[2].basis == "tag_ends",
-            "light partners carry the MS1 check; the call is by tag ends (MS1 pairs alone fail on the rate)");
-    }
-    {
-      D::Silac2Call ends;
-      auto& arg10 = ends.labels[3];
-      arg10.alias = "AL";
-      arg10.route = "y";
-      arg10.call = "present";
-      arg10.share = 0.99;
-      arg10.ci[0] = 0.95;
-      auto features = mk(100, 45, 3, 0, 0);
-      for (std::size_t i = 0; i < 100; ++i)
-      {
-        features[i].heavy = 1u << 3;
-        features[i].y1 = 1u << 5;
-      }
-      check(SP::summarise(features, s4, &ends).labels[3].call == "present",
-            "Arg10 y1 and enrichment resolve an AL alias");
-      for (auto& feature : features) feature.lowres = true;
-      check(SP::summarise(features, s4, &ends).labels[3].call == "not_detected",
-            "ion-trap y1 cannot resolve an AL alias");
-      for (auto& feature : features)
-      {
-        feature.lowres = false;
-        feature.y1 = (1u << 5) | (1u << 3);
-      }
-      check(SP::summarise(features, s4, &ends).labels[3].call == "not_detected",
-            "mixed light and heavy y1 cannot resolve an AL alias");
-    }
-    {
-      SP::Settings exact = s4;
-      SP::setV7(exact);
-      auto features = mk(100, 0, 0, 25, 0);
-      for (auto& feature : features)
-        for (auto& match : feature.matches) match.measured = SP::labels()[2].delta + 0.004;
-      auto call = SP::summarise(features, exact, &e2).labels[2];
-      check(call.shift_check == "fail" && call.call == "not_detected",
-            "off-mass pairs cannot support the tag-end fallback");
-      features = mk(100, 45, 3, 25, 0);
-      for (auto& feature : features)
-        for (auto& match : feature.matches) match.measured = SP::labels()[2].delta + 0.004;
-      call = SP::summarise(features, exact, &e2).labels[2];
-      check(call.shift_check == "fail" && call.call == "present" && call.basis == "tag_ends",
-            "independent enrichment can support the fallback despite off-mass pairs");
-    }
-    {
-      // the description says why a tag-end call was not made
-      SP::Call c = SP::summarise(mk(100, 0, 0, 0, 0), s4, &e2);
-      c.format = 4;
-      const auto r = SP::rows(c, s4);
-      bool said = false;
-      for (const D::Row& x : r)
-        if (x.section == "ms1pair" && x.key == "Lys8.call") said = x.description.find("no MS1 support") != std::string::npos;
-      check(c.labels[2].ends_unsupported && said, "not detected: the description names the missing MS1 support");
-    }
-    {
-      // the rows: format 4 reports the check
-      SP::Call c = SP::summarise(mk(100, 45, 3, 0, 0), s4, &e2);
-      c.format = 4;
-      const auto r = SP::rows(c, s4);
-      check(value(r, "ms1pair", "Lys8.ms1_check") == "pass" && value(r, "ms1pair", "Lys8.heavy_ends") == "100" &&
-                value(r, "ms1pair", "Lys8.heavy_enrichment") == "45",
-            "format-4 rows carry the MS1 check");
-      SP::Call c3 = SP::summarise(mk(100, 45, 3, 0, 0), s, &e2);
-      c3.format = 3;
-      check(value(SP::rows(c3, s), "ms1pair", "Lys8.ms1_check").rfind("<missing", 0) == 0, "format-3 rows have no MS1 check row");
-    }
+  }
+
+  // Digest::wilson (the interval of pairs / features; reference: the closed form in CPython, 17 digits)
+  {
+    const auto a = D::wilson(10, 50);
+    check(std::fabs(a[0] - 0.11243750015776111) < 1e-15 && std::fabs(a[1] - 0.33037105932225419) < 1e-15, "Wilson 10/50");
+    const auto z = D::wilson(0, 50), o = D::wilson(50, 50), e = D::wilson(0, 0);
+    check(z[0] == 0.0 && std::fabs(z[1] - 0.071347599133358724) < 1e-15, "Wilson 0/50 starts at 0");
+    check(o[1] == 1.0 && std::fabs(o[0] - 0.92865240086664136) < 1e-15, "Wilson 50/50 ends at 1");
+    check(e[0] == 0.0 && e[1] == 1.0, "Wilson 0/0 is [0, 1]");
   }
 
   if (failures)

@@ -30,6 +30,32 @@
   stream at every thread count, and keeps the MS1 peaks the monitor needs.
 - An empty `DOTNET_ROOT` counts as not set on macOS and Linux too, so the .NET
   runtime beside the executable is used for Thermo .raw input.
+- **Experimental SILAC detection, reduced** (`FASTAG_LABEL_FORMAT=5` with
+  `-label_out`; development only, no option, no app field; output without the
+  variable is unchanged). The detector claims less:
+  - A label that the MS1 pairs support is `present` only when its y1 check or
+    its tag-end check passes; otherwise the new call value `unconfirmed`. The
+    run section `silac5` lists them in a new row `unconfirmed`; `silac` lists
+    the present labels only. A failed tag-end check is no veto.
+  - The 6.0201 Da shift is `Arg6 or Lys6` (row keys `Arg6 or Lys6.*`, before
+    `Arg6.*`): a Lys6 project had been called Arg6. A new row
+    `Arg6 or Lys6.residue` is `Arg6` when the heavy R y1 or the tag ends show
+    R, `Lys6` when the tag ends show K (such a label stays `unconfirmed`:
+    neither check reads K), else `-`.
+  - Removed: the heavy-only call by tag ends (basis `tag_ends`) with its
+    enrichment-peak check and its Arg10 alias resolver (rows `<L>.heavy_ends`,
+    `heavy_light_partner`, `heavy_light_decoys`, `heavy_enrichment`,
+    `heavy_enrichment_decoys`, `ms1_check`), and the tag-end SILAC report it
+    read (sections `route` and `silac2`). A heavy-only run is not called.
+  - Removed: the development variables `FASTAG_SILAC3_SET`,
+    `FASTAG_SILAC3_DUMP` and `FASTAG_SILAC4_FEATURES`; set, they do nothing.
+  - Unchanged: the MS1 pair rule and its decoys, the y1 check, the 2 mDa
+    median check, heavy proline set apart.
+
+  On the existing reports of the 358 development runs (in-sample,
+  descriptive, not re-run): of 133 true Orbitrap label calls 105 stay
+  `present` and 28 become `unconfirmed`; both false timsTOF calls become
+  `unconfirmed`. See doc/DESIGN-digest.md, "Experimental SILAC, reduced".
 
 ### Removed
 

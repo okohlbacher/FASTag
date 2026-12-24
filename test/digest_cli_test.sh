@@ -47,23 +47,29 @@ COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit
 # ---- existing outputs unchanged, report structure
 run "${COMMON[@]}" -out "$TMP/base.tsv"
 
-# Experimental settings are read only for format 5 and are validated before
-# FASTag opens the input or creates reports.
-for settings in 'shift_tol=NaN' 'pairs_min=-1' 'pairs_min=1.5' 'y1_hires_only=2' \
-                'ppm=1junk' 'ppm=1,ppm=2' 'ppm=1,' 'unknown=1' 'enr_min=2,enr_max=1'; do
-  if FASTAG_LABEL_FORMAT=5 FASTAG_SILAC3_SET="$settings" "$BIN" "${COMMON[@]}" \
-      -out "$TMP/bad-tags.tsv" -label_out "$TMP/bad-label.tsv" > "$TMP/log" 2>&1; then
-    fail "accepted malformed SILAC settings: $settings"
-  fi
-  grep -q 'Invalid FASTAG_SILAC3_SET' "$TMP/log" || fail "wrong failure for SILAC settings: $settings"
-  [ ! -e "$TMP/bad-tags.tsv" ] && [ ! -e "$TMP/bad-label.tsv" ] || fail "invalid settings created output"
-done
-FASTAG_LABEL_FORMAT=1 FASTAG_SILAC3_SET='shift_tol=NaN' run "${COMMON[@]}" -out "$TMP/off-tags.tsv"
-same "$TMP/base.tsv" "$TMP/off-tags.tsv" "inactive SILAC settings affected tags"
-FASTAG_LABEL_FORMAT=5 FASTAG_SILAC3_SET='shift_tol=0,y1_hires_only=0,y1_both_confirms=0' \
-  run "${COMMON[@]}" -out "$TMP/on-tags.tsv" -label_out "$TMP/on-label.tsv"
-[ "$(val "$TMP/on-label.tsv" ms1pair format)" = 5 ] || fail "valid overrides did not produce format 5"
-same "$TMP/base.tsv" "$TMP/on-tags.tsv" "experimental SILAC settings affected tags"
+# Experimental SILAC (FASTAG_LABEL_FORMAT=5 with -label_out; development only). The tags and every 1.16 label row stay
+# as they are; the MS1-pair rows follow label_call. The 2026-12-24 redesign: no tag-end (route, silac2) rows and no
+# heavy-only call, the 6.0201 Da shift is "Arg6 or Lys6", the run section names the unconfirmed labels, and the
+# development variables (FASTAG_SILAC3_SET, FASTAG_SILAC3_DUMP, FASTAG_SILAC4_FEATURES) are gone: set, they do nothing.
+run "${COMMON[@]}" -out "$TMP/off-tags.tsv" -label_out "$TMP/off-label.tsv"
+FASTAG_LABEL_FORMAT=5 run "${COMMON[@]}" -out "$TMP/on-tags.tsv" -label_out "$TMP/on-label.tsv"
+same "$TMP/base.tsv" "$TMP/on-tags.tsv" "experimental SILAC affected tags"
+[ "$(val "$TMP/on-label.tsv" ms1pair format)" = 5 ] || fail "FASTAG_LABEL_FORMAT=5 did not produce format 5"
+head -n "$(wc -l < "$TMP/off-label.tsv" | tr -d ' ')" "$TMP/on-label.tsv" > "$TMP/on-label.head"
+same "$TMP/off-label.tsv" "$TMP/on-label.head" "format 5 changed a 1.16 label row"
+tr -d '\r' < "$TMP/on-label.tsv" | awk -F'\t' '$1 == "route" || $1 == "silac2" || $3 == "tag_ends" || $2 ~ /ms1_check|heavy_ends|heavy_light|heavy_enrichment/ { bad = 1 }
+  END { exit bad }' || fail "format 5 still writes tag-end SILAC rows"
+[ -n "$(val "$TMP/on-label.tsv" ms1pair 'Arg6 or Lys6.call')" ] || fail "no 'Arg6 or Lys6.call' row"
+[ -n "$(val "$TMP/on-label.tsv" ms1pair 'Arg6 or Lys6.residue')" ] || fail "no 'Arg6 or Lys6.residue' row"
+[ -z "$(val "$TMP/on-label.tsv" ms1pair Arg6.call)" ] || fail "the 6.0201 Da shift is still keyed Arg6"
+[ -n "$(val "$TMP/on-label.tsv" silac5 unconfirmed)" ] || fail "no silac5 unconfirmed row"
+tr -d '\r' < "$TMP/on-label.tsv" | awk -F'\t' '$1 == "ms1pair" && $2 ~ /\.call$/ &&
+  $3 != "present" && $3 != "unconfirmed" && $3 != "not_detected" && $3 != "not_assessable" { bad = 1 } END { exit bad }' \
+  || fail "a label call outside present, unconfirmed, not_detected, not_assessable"
+FASTAG_LABEL_FORMAT=5 FASTAG_SILAC3_SET='shift_tol=NaN' FASTAG_SILAC3_DUMP="$TMP/dump.tsv" FASTAG_SILAC4_FEATURES="$TMP/feat.tsv" \
+  run "${COMMON[@]}" -out "$TMP/old-tags.tsv" -label_out "$TMP/old-label.tsv"
+same "$TMP/on-label.tsv" "$TMP/old-label.tsv" "a removed SILAC development variable changed the label report"
+[ ! -e "$TMP/dump.tsv" ] && [ ! -e "$TMP/feat.tsv" ] || fail "a removed SILAC dump variable wrote a file"
 
 run "${COMMON[@]}" -out "$TMP/d.tsv" -digest_out "$TMP/digest.tsv" -label_out "$TMP/label.tsv"
 same "$TMP/base.tsv" "$TMP/d.tsv" "-digest_out/-label_out changed the tag TSV"
