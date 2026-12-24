@@ -162,7 +162,7 @@ set(FASTAG_CORE_SOURCES_124 src/GzipInput.cpp src/GzipMzML.cpp)
 # 1.26: which file an input path names, pinned at the first open and checked at every later one.
 set(FASTAG_CORE_SOURCES_126 src/FileIdentity.cpp src/Platform.cpp)
 # ---- SILAC from MS1 precursor pairs: core sources ----
-# Formats 3 and 4 (1.17-1.20) were removed in 1.21; the v6 candidate (FASTAG_LABEL_FORMAT=5, development only) reads it.
+# Formats 3 and 4 (1.17-1.20) were removed in 1.21; experimental SILAC (FASTAG_LABEL_FORMAT=5, development only) reads it.
 set(FASTAG_CORE_SOURCES_SILAC3 src/SilacPairs.cpp)
 # ---- 1.16 QC: core sources ----
 set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/QCMonitor.cpp src/MzQC.cpp src/MzQCRead.cpp)
@@ -545,8 +545,8 @@ if(FASTAG_BUILD_TESTS)
   set(FASTAG_UNIT_TESTS_113 complement_tol_test cleavage_test)
   # ---- subsumed tags and terminal anchors: unit tests ----
   set(FASTAG_UNIT_TESTS_TERM subsume_test terminus_test)
-  # ---- SILAC (tag-end rows and MS1 pairs; FASTAG_LABEL_FORMAT=5, development only): unit tests of the library ----
-  set(FASTAG_UNIT_TESTS_SILAC2 silac2_test silac3_test)
+  # ---- SILAC (MS1 pairs; FASTAG_LABEL_FORMAT=5, development only): unit tests of the library ----
+  set(FASTAG_UNIT_TESTS_SILAC2 silac3_test)
   foreach(t ${FASTAG_UNIT_TESTS} ${FASTAG_UNIT_TESTS_E} ${FASTAG_UNIT_TESTS_A} ${FASTAG_UNIT_TESTS_D} ${FASTAG_UNIT_TESTS_F} ${FASTAG_UNIT_TESTS_113}
             ${FASTAG_UNIT_TESTS_B113_MSFRAGGER} ${FASTAG_UNIT_TESTS_DIGQUAL} ${FASTAG_UNIT_TESTS_TERM} ${FASTAG_UNIT_TESTS_SILAC2})
     add_executable(${t} test/${t}.cpp)

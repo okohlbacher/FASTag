@@ -42,6 +42,41 @@
   stream at every thread count, and keeps the MS1 peaks the monitor needs.
 - An empty `DOTNET_ROOT` counts as not set on macOS and Linux too, so the .NET
   runtime beside the executable is used for Thermo .raw input.
+- **Experimental SILAC detection, reduced** (`FASTAG_LABEL_FORMAT=5` with
+  `-label_out`; development only, no option, no app field; output without the
+  variable is unchanged). The detector claims less:
+  - A label that the MS1 pairs support is `present` only when its y1 check or
+    its tag-end check passes; otherwise the new call value `unconfirmed`. The
+    run section `silac5` lists them in a new row `unconfirmed`; `silac` lists
+    the present labels only. A failed tag-end check is no veto.
+  - Both checks read the heavy form of a pair and give one vote per pair,
+    however often it was fragmented. The y1 check: a pair with both y1 ions
+    does not vote (it confirmed before), nor does an MS2 of an unknown
+    analyzer. The tag-end check: the heavy form must have a tag ending in the
+    heavy residue (K+4, R+6, K+8, R+10); it passed on any K or R end before,
+    light ones included, as a label elsewhere on the peptide gives (ICPL,
+    dimethyl). A spectrum with the a2 ion of A+L (157.1335) gives no R+10 y1
+    and no R+10 end (that y1 is 6.7 ppm from the b2 of A+L).
+  - The 6.0201 Da shift is `Arg6 or Lys6` (row keys `Arg6 or Lys6.*`, before
+    `Arg6.*`): a Lys6 project had been called Arg6. It is judged as Arg6
+    (R+6 y1 and ends) and as Lys6 (K+6 y1 and ends; new rows `lys6_y1_*`,
+    `lys6_ends_*`); a new row `Arg6 or Lys6.residue` names the reading that
+    passes (`Arg6`, `Lys6`, `Arg6+Lys6`), else `-`.
+  - Removed: the heavy-only call by tag ends (basis `tag_ends`) with its
+    enrichment-peak check and its Arg10 alias resolver (rows `<L>.heavy_ends`,
+    `heavy_light_partner`, `heavy_light_decoys`, `heavy_enrichment`,
+    `heavy_enrichment_decoys`, `ms1_check`), and the tag-end SILAC report it
+    read (sections `route` and `silac2`). A heavy-only run is not called.
+  - Removed: the development variables `FASTAG_SILAC3_SET`,
+    `FASTAG_SILAC3_DUMP` and `FASTAG_SILAC4_FEATURES`; set, they do nothing.
+  - Unchanged: the MS1 pair rule and its decoys, the 2 mDa median check,
+    heavy proline set apart.
+
+  On the 358 development runs (in-sample, descriptive): of 134 true Orbitrap
+  labels 79 are `present`, 53 `unconfirmed` (all on runs with ion-trap MS2)
+  and 2 `not_detected`; of 6 true timsTOF labels 5 are `present`. No label
+  the truth calls absent is `present`; 3 are `unconfirmed`. See
+  doc/DESIGN-digest.md, "Experimental SILAC, reduced".
 
 ### Removed
 

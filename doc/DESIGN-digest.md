@@ -372,6 +372,9 @@ holds by construction and carries no information. Per the preregistered decision
 
 ### Label report format 2 (1.17, `-label_format 2`; experimental, off by default)
 
+*History. The option went in 1.21; the code (`silac2Call`, the `route` and `silac2` rows, the route counts) went
+with the reduction of the experimental SILAC detector on 2026-12-24 (see "Experimental SILAC, reduced" below).*
+
 Added after the PXD067551 investigation (project folder `output/silac-067551/REPORT.md`; timsTOF Pro 2,
 Lys8-only, Arg10-only and mixed cultures): 0 of 12 labelled runs were called SILAC, for three reasons the 1.16
 report cannot show. (1) Arg10 is an alias: the end mass of R+10 (166.1094 Da) is A+L less H2O (166.1106 Da,
@@ -415,6 +418,10 @@ the thresholds are the 1.16 constants (0.2, 50). The preregistered held-out test
 `output/silac-067551/PREREG-silac-v2.md`) decides whether format 2 or any of its rules becomes a default.
 
 ### Label report format 3 (1.17, `-label_format 3`; experimental, off by default)
+
+*History, and the base of the code that is left: the MS1 pair rule, its decoys and the y1 check are unchanged. The
+heavy-only call by tag ends described here, the format-2 rows before these sections, the label name `Arg6` and the
+meaning of `present` changed on 2026-12-24 (see "Experimental SILAC, reduced" below).*
 
 Format 2 failed its preregistered held-out test (project folder `output/silac-067551/RESULT-silac-v2.md`): 21 of
 28 false labels were Arg10 through the A+L alias, and pairwise shares inflated where the light form is rare. A
@@ -499,6 +506,9 @@ PXDs decides whether any of this becomes a default.
 
 ### Label report format 4 (`-label_format 4`; experimental, opt-in)
 
+*History. Charge inference and the heavy-proline split are in the code; the MS1 check of the heavy-only call went
+with that call on 2026-12-24 (see "Experimental SILAC, reduced" below).*
+
 Format 3 with three changes; the run section is `silac4`.
 
 - **Charge inference.** A precursor without a stated charge is looked up at 2..5. A candidate charge is kept when its
@@ -546,6 +556,69 @@ false SILAC 5/124 vs 0/124); timsTOF inconclusive; no default change.** The tag-
 so the check changed none. The false calls are MS1-pair calls: Lys8+Arg10 on four PXD066402 runs whose search looked
 for Lys4/Arg6 only (exact shift medians 8.0141 and 10.0083 Da; the truth may be wrong), and Lys4 on a label-free blank
 run at the decoy-ratio threshold. All nine recall misses are true pairs stopped by the y1 check.
+
+### Experimental SILAC, reduced (`FASTAG_LABEL_FORMAT=5` with `-label_out`; development only)
+
+Not an option and not in the app: the environment variable `FASTAG_LABEL_FORMAT=5` with `-label_out` appends the
+sections `ms1pair` and `silac5` after `label_call`. Without the variable no output changes. Code: `src/SilacPairs.h`.
+
+Format 5 is format 4's MS1 pair rule with three rules added in December 2026, each set on runs that had been seen:
+only high-resolution MS2 vote in the y1 check (`<L>.y1_low_res` counts the MS2 of an ion trap or of an unknown
+analyzer), and the median measured shift of the pairs must lie within 2 mDa of the
+label's mass (`<L>.pairs_shift_median`, `<L>.shift_check`); for the 6.0201 Da shift the y1 check counts only the
+pairs left after the heavy-proline split.
+
+**The reduction of 2026-12-24.** A review of the detector on its 358 development runs found that its wrong answers
+came from claiming more than MS1 can know: a residue, a heavy-only label, and certainty without fragment evidence.
+Those claims were removed; no threshold was added.
+
+- **`present` needs fragment evidence.** A label whose pairs pass the MS1 rule (≥ 20 pairs, ≥ 2 × decoys, rate ≥
+  0.005, no failed y1 check, no failed shift check) is `present` when its y1 check or its tag-end check is `pass`,
+  and `unconfirmed` (a new call value, basis `ms1_pairs`) otherwise. The tag-end check confirms; a `fail` is no
+  veto. `silac5 silac` lists the present labels (`none`: "No SILAC label was confirmed."), the new row
+  `silac5 unconfirmed` the unconfirmed ones (`none`, or `-` on a no call).
+- **Both checks read the heavy form, one vote per pair.** A de-duplicated pair votes once, with the MS2 of its
+  heavy form taken together, however often it was fragmented.
+  - y1 check: the pair shows the heavy y1 and not the light one (confirms) or the light and not the heavy one
+    (contradicts); a pair showing both does not vote (`<L>.y1_both`). `pass` with ≥ 0.5 of ≥ 10 votes.
+  - Tag-end check: of the pairs whose heavy-form MS2 have a counted tag ending in K or R (light or heavy; y or b
+    route), ≥ 0.7 of ≥ 20 must have one ending in the label's heavy residue (K+4, R+6, K+8, R+10). A light end
+    on the heavy form counts against: a label elsewhere on the peptide (ICPL, dimethyl: the same 4.0251 and
+    6.0201 Da) leaves the C-terminal residue light.
+  - The Arg10 alias: the R+10 y1 (185.1272) lies 6.7 ppm from the b2 of AL/LA/AI/IA (185.1285). A spectrum that
+    shows that b2's a2 ion (157.1335, ≥ 5 % of the base peak within 20 ppm) gives no R+10 y1 and no R+10 end.
+- **The 6.0201 Da shift is `Arg6 or Lys6`.** ¹³C₆ on arginine and on lysine weigh the same; the Lys6 project
+  PXD057266 had been called `Arg6 present`. The label and its row keys are `Arg6 or Lys6` (`Arg6 or Lys6.pairs`,
+  ...). The shift is judged twice, each reading on its own y1 and tag-end check: as Arg6 (R+6 y1 181.139, R+6
+  ends; rows `y1_*`, `ends_*`) and as Lys6 (K+6 y1 153.133, K+6 ends; rows `lys6_y1_*`, `lys6_ends_*`). The row
+  `Arg6 or Lys6.residue` and the run rows name the reading that passes: `Arg6`, `Lys6`, `Arg6+Lys6`, else `-`
+  (`Arg6 or Lys6` in the run rows, `unconfirmed`).
+- **No heavy-only call.** The call by tag ends (basis `tag_ends`), its enrichment-peak check (`ms1_check`,
+  `heavy_*` rows) and the Arg10 alias resolver are removed, and with them the format-2 tag-end report they read
+  (sections `route`, `silac2`). The resolver tested the Arg10 y1 (185.1272) within 20 ppm, where the b2 of
+  AL/LA/AI/IA (185.1285) lies 6.7 ppm away: the ion that causes the alias. The path made 2 calls on the 358 runs
+  and none in the v5 held-out set. A fully heavy run now reads `not_detected`.
+- **No development variables.** `FASTAG_SILAC3_SET` (27 settable constants), `FASTAG_SILAC3_DUMP` and
+  `FASTAG_SILAC4_FEATURES` are gone; set, they do nothing.
+
+**In-sample numbers (descriptive; the 358 development runs run again with the linux-x64 build of 68727adf on
+2026-12-24; the truth is the development truth of the v6 work, from the projects' own searches).** These runs chose
+every rule here; the numbers say what the rule does on them, not how often it is right.
+
+- Orbitrap, 134 true labels: 79 `present`, 53 `unconfirmed`, 2 `not_detected`. All 53 are on runs with ion-trap
+  MS2, where the y1 check has no vote and the heavy K ends are rare (Lys8 29, Lys4 11, Arg6 7, Arg10 6). One true
+  Arg10 (PXD066763) is `not_detected`: more pairs show the light R y1 alone than the R+10 y1 alone.
+- timsTOF, 6 true labels: 5 `present`, 1 `unconfirmed`.
+- Labels the truth calls absent (727 Orbitrap, 156 timsTOF): none `present`, 3 `unconfirmed` (1 Orbitrap, 2
+  timsTOF). Of the 196 label-free runs none has a `present` label and 2 (timsTOF, PXD084776) an `unconfirmed` one.
+- Lys6: PXD057266 (Lys6, 6 timsTOF runs) is `present` as `Lys6` on 2 runs and `unconfirmed` on 4. The 12 runs of
+  PXD070694 and PXD067091, whose searches set no label, are `present` as `Lys6` (9,996-21,732 pairs against
+  826-1,039 decoys, K+6 y1 check `pass`); whether they hold a ¹³C₆-lysine standard is not decided here.
+- PXD066753 (searched with Arg6 only): `present`, named `Lys6` on 2 runs and `Arg6+Lys6` on 1. Limit: each reading
+  counts the pairs of the other residue that show a light y1 as contradictions, so in a run with both the R+6 y1
+  check can fail (742 of 1,665 votes).
+
+Not measured: any fresh run, another chemistry with the same mass (dimethyl, ICPL, mTRAQ), and null shifts.
 
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
 
