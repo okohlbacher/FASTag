@@ -12,8 +12,9 @@
 // WHAT MS1 CANNOT KNOW (the 2026-12-24 redesign): a pair is a mass difference, not a
 // residue, and a heavy-only run has no pair. So
 //   - the 6.020129 Da shift is "Arg6 or Lys6" (13C6 on either residue; a Lys6 project
-//     was called Arg6); the tag ends name the residue where at least ends_min paired
-//     spectra have ends of one residue and ends_agree_min of them agree;
+//     was called Arg6); it is named Arg6 where the y1 check (heavy R y1) or the
+//     tag-end check passes, and Lys6 where at least ends_min paired spectra have
+//     ends of one residue and ends_agree_min of them end in K;
 //   - a label the pairs support is "present" only when the y1 check or the tag-end
 //     check passes, and "unconfirmed" otherwise (neither check is a veto by being
 //     silent; a failed y1 check still is one);
@@ -342,8 +343,8 @@ namespace FASTag::SilacPairs
   struct LabelResult
   {
     std::string name;               ///< labels()[l].name
-    std::string named;              ///< the name the run call uses: name, or for the 6.020129 Da shift Arg6 or Lys6 when
-                                    ///< the paired spectra's tag ends say which residue (Settings::ends_min, ends_agree_min)
+    std::string named;              ///< the name the run call uses: name, or for the 6.020129 Da shift Arg6 (its y1 or
+                                    ///< ends check passes) or Lys6 (ends_agree_min of at least ends_min tag ends are K)
     std::size_t pairs = 0;          ///< de-duplicated label-shift pairs, one labelled residue (n = 1), both directions
     std::size_t pairs_n2 = 0;       ///< de-duplicated pairs two labelled residues apart (reported, not called)
     double decoys_n2 = 0;           ///< their decoys

@@ -765,7 +765,7 @@ namespace FASTag::SilacPairs
             ? "Label report format 5 (experimental SILAC, FASTAG_LABEL_FORMAT=5; not validated on held-out data): SILAC "
               "pairs of MS1 isotope envelopes at the precursors of the MS2 spectra. A label the pairs support is present "
               "when its y1 check or its tag-end check passes and unconfirmed otherwise; the 6.020129 Da shift is Arg6 or "
-              "Lys6, named by the tag ends where they can; a heavy-only run is not called."
+              "Lys6, named where y1 ions or tag ends show the residue; a heavy-only run is not called."
         : c.format == 5 ? "Label report format 5 (the SILAC v6 candidate, FASTAG_LABEL_FORMAT=5; development, not validated on held-out "
                         "data): as format 4, with the y1 check read on high-resolution MS2 only (a heavy-form MS2 with both y1 ions "
                         "confirms) and an MS1-pair call only when the pairs' median shift lies within " + g(s.shift_tol) +
