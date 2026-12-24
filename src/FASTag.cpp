@@ -484,6 +484,7 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
     }
     if (getFlag_("uniform_tolerance")) p.setMetaValue(prefix + "tolerance_by_analyzer", DataValue("off"));
     if (getFlag_("keep_subsumed_tags")) p.setMetaValue(prefix + "subsume_tags", DataValue("off"));
+    if (getFlag_("extension_da_stop")) p.setMetaValue(prefix + "extension_da_stop", DataValue("on"));
     // C1: the census was the flag -census ("auto" its derived path, not listed).
     if (censusOn_()) p.setMetaValue(prefix + "census", DataValue("true"));
     // C8: -shortlist_gapped was a flag; recipe is on under -preset db_reduction. A shortlist run of 1.21 is the
@@ -1184,6 +1185,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   FASTag::Param p = FASTag::cliDefaultParam(/*resolve_mods=*/false);
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
+  p.extension_da_stop = getFlag_("extension_da_stop");
+  p.extension_ppm_stop = getFlag_("extension_ppm_stop");
   p.max_gaps = getIntOption_("gaps");
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");

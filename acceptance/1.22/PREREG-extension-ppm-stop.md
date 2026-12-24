@@ -1,10 +1,6 @@
 # PREREG: `-extension_ppm_stop` on fresh Orbitrap data (held-out test of a new opt-in)
 
-Status: **WITHDRAWN: option removed** (owner decision 2026-12-24: `-extension_ppm_stop` is removed in 1.29.0 without this
-test; `data/cli/removed-options.tsv`, CHANGELOG "Removed"). Never frozen, never run on held-out data; kept as the
-record. `extension-ppm-stop/run.sh` refuses to start. Earlier status follows.
-
-Earlier status: **DRAFT r1g, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
+Status: **DRAFT r1g, not frozen** (2026-12-16; dev dry run and freeze-checklist test §10; r1c the same day: shared
 exclusion tool, mzid binding, `P`, §9, and a new owner question on the pool, §11 Q7; r1d: the shared tool's r3d
 changes and a date error in §3; r1e: the shared tool's r3e changes and §3's RAW-count rule against the recorded
 search lists; r1f: the owner's PRIDE rule of 2026-12-16, §3, §11 Q3 and Q8; r1g, 2026-12-18: the option shipped in

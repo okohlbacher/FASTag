@@ -1176,6 +1176,12 @@ namespace FASTag
       static thread_local std::vector<bool> used;   // scratch, as in tagSpectrum
       used.assign(s.spec.size(), false);
       for (uint32_t i : peaks) used[i] = true;
+      // Param::extension_da_stop: at a Da tolerance a step needs exactly one
+      // explanation (one peak, one residue mass; I and L are one) and a peak
+      // with a complementary ion (#151). Param::extension_ppm_stop: the same
+      // rule at a ppm tolerance.
+      const bool stop = p.tol_ppm ? p.extension_ppm_stop : p.extension_da_stop;
+      const unsigned zbit = 1u << (charge - 1);
 
       while (added < p.max_extension)
       {
@@ -1183,11 +1189,17 @@ namespace FASTag
         const uint32_t e0 = forward ? g.off[cur] : g.roff[cur];
         const uint32_t e1 = forward ? g.off[cur + 1] : g.roff[cur + 1];
         int best = -1; uint8_t best_r = 0; double best_err = 0;
+        int first = -1; double first_mass = 0; bool ambiguous = false;
         for (uint32_t e = e0; e < e1; ++e)
         {
           const uint32_t cand = forward ? g.dst[e] : g.rsrc[e];
           const uint8_t rr = forward ? g.res[e] : g.rres[e];
           if (used[cand]) continue;
+          if (stop)
+          {
+            if (first < 0) { first = static_cast<int>(cand); first_mass = R[rr].mass; }
+            else if (static_cast<int>(cand) != first || std::fabs(R[rr].mass - first_mass) > 1e-6) ambiguous = true;
+          }
           const double err = forward
               ? std::fabs(s.spec[cand].getMZ() - (s.spec[cur].getMZ() + R[rr].mass / charge))
               : std::fabs(s.spec[cur].getMZ() - (s.spec[cand].getMZ() + R[rr].mass / charge));
@@ -1199,6 +1211,7 @@ namespace FASTag
           if (better) { best = static_cast<int>(cand); best_r = rr; best_err = err; }
         }
         if (best < 0) break;
+        if (stop && (ambiguous || !(s.has_compl[static_cast<size_t>(best)] & zbit))) break;
         used[static_cast<size_t>(best)] = true;
         if (forward)
         {

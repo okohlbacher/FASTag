@@ -86,12 +86,11 @@ describe('removed options', () => {
     // A record of 1.22.0 or later has no gap_groups to map.
     expect(mapRemoved({ gap_groups: true }, '1.22.0').changes).toEqual([])
   })
-  it('the extension stops and -delta_loc_model (1.29.0, the real rows): on or unique is named, false goes without a word', () => {
+  it('-delta_loc_model (1.29.0, the real row): any value is named; the extension stops stay', () => {
     const on = mapRemoved({ extension_da_stop: true, extension_ppm_stop: false, delta_loc_model: 'unique', gaps: '1' }, '1.28.0')
-    expect(on.values).toEqual({ gaps: '1' })
-    expect(removedSummary(on.changes)).toBe('Settings from an older FASTag: dropped (removed in 1.29.0): -delta_loc_model, -extension_da_stop.')
-    expect(removedSummary(mapRemoved({ extension_da_stop: false, extension_ppm_stop: false }, '1.28.0').changes)).toBe('')
-    expect(REMOVED.filter((r) => ['extension_da_stop', 'delta_loc_model'].includes(r.name) && r.value)).toEqual([])
+    expect(on.values).toEqual({ extension_da_stop: true, extension_ppm_stop: false, gaps: '1' })
+    expect(removedSummary(on.changes)).toBe('Settings from an older FASTag: dropped (removed in 1.29.0): -delta_loc_model.')
+    expect(REMOVED.filter((r) => r.name === 'delta_loc_model' && r.value)).toEqual([])
   })
 
   it('names at most six options', () => {

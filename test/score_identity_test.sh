@@ -91,7 +91,7 @@ run da-peaks       "$ITMS"  plain "$DA -no_deisotope -peaks_per_window 0 -max_pe
 run da-alk         "$ITMS"  plain "$DA -alkylation_out alk.tsv"
 run da-nocut-alk   "$ITMS"  plain "$DA -max_evalue 0 -alkylation_out alk.tsv"
 # 1.21 CI gate: the defaults, and each app workflow's argument set (the gui_ref cases of test/spec/matrix.json,
-# which gui/e2e-real/oracle.mjs holds to what the app's build_args sends) are defaults too: the extension-stop
+# which gui/e2e-real/oracle.mjs holds to what the app's build_args sends) are defaults too: the extension_da_stop
 # regression of 1.20.0 emptied the app's Species report while the CLI's defaults were unchanged. The species
 # workflows read a fixture index (-taxdb, built here as baseline_identity_test builds it) and the repository's
 # taxonomy dump, the same files for both binaries, instead of the bundled index.
