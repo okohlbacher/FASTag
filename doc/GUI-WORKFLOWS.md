@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 137 parameters: 108 in the form, in 28 groups (the Advanced headings), and 29 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 137 parameters: 113 in the form, in 28 groups (the Advanced headings), and 24 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -156,7 +156,7 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
 | W | Workflow | Inputs › About these spectra (besides Instrument, Fixed modifications) | Required inputs | Optional inputs | Settings (step 3) |
 |---|---|---|---|---|---|
 | W1 | Generate tags | – | – | Filter database (`fasta`), Entrapment database (`entrapment_fasta`) | Seed length (`tag_length`), Extension (`extension`), E-value cutoff (`max_evalue`), Tags per spectrum (`max_tags`), Extra columns (`columns`) |
-| W2 | Run QC | – | – | – | Spectra to read (`subsample`) |
+| W2 | Run QC | – | – | – | Spectra to read (`subsample`), Acquisition monitor (`qc_monitor`) |
 | W3 | Mass-shift survey | – | Protein database, one choice: your FASTA or a shipped proteome by its name (`recon_fasta`), or none (tags only) | Filter database (`fasta`) | Extension (`extension`), Missed cleavages (`recon_missed_cleavages`) |
 | W4 | Species | – | – | Species reference index (`taxdb`) | Report rank (`species_rank`), Spectra to read (`subsample`) |
 | W5 | Database reduction | Search engine (`search_engine`), Comet template (`search_config_template`), Protease (`shortlist_protease`) | Protein database (`recon_fasta`) | Background proteins (`shortlist_background`) | Variable modifications (`variable_modifications`) |
@@ -406,6 +406,11 @@ under "Other analyses" there.
 | Keep only tags found in a database (global) | `fasta_min_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
+| Run QC (W2) | `qc_monitor` | Acquisition monitor | Settings (W2); Advanced (W1, W3, W4, W5, W6, W7); needs QC report; inert while QC report is set |  |
+| Run QC (W2) | `qc_ms1_ref` | MS1 reference m/z | Advanced (all); needs Acquisition monitor |  |
+| Run QC (W2) | `qc_ms2_ref` | MS2 reference m/z | Advanced (all); needs Acquisition monitor |  |
+| Run QC (W2) | `qc_dip_min_s` | Shortest TIC drop | Advanced (all); needs Acquisition monitor |  |
+| Run QC (W2) | `qc_dip_trim_pct` | Run ends left out | Advanced (all); needs Acquisition monitor |  |
 | Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report; inert while QC report is set |  |
 | Sampling and checks (global) | `subsample` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
@@ -508,16 +513,11 @@ under "Other analyses" there.
 | not in the form | `preset` | Preset | hidden: 1.21 option, not in the form: each workflow sends its preset's values itself (setup/tasks.ts) |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress_events` | Progress events | hidden: forced on; the GUI consumes the progress stream |  |
-| not in the form | `qc_dip_min_s` | Qc dip min s | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
-| not in the form | `qc_dip_refs` | Qc dip refs | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
-| not in the form | `qc_dip_trim_pct` | Qc dip trim pct | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
-| not in the form | `qc_dips_out` | Qc dips out | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
+| not in the form | `qc_dip_refs` | Qc dip refs | hidden: command-line only: the drop table and the peer runs of the acquisition monitor (doc/QC-MONITOR.md) |  |
+| not in the form | `qc_dips_out` | Qc dips out | hidden: command-line only: the drop table and the peer runs of the acquisition monitor (doc/QC-MONITOR.md) |  |
 | not in the form | `qc_merge` | Qc merge | hidden: command-line mode: combines mzQC files and tags nothing |  |
 | not in the form | `qc_merge_out` | Qc merge out | hidden: output of the command-line QC merge mode |  |
 | not in the form | `qc_merge_tsv` | Qc merge tsv | hidden: output of the command-line QC merge mode |  |
-| not in the form | `qc_monitor` | Qc monitor | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
-| not in the form | `qc_ms1_ref` | Qc ms1 ref | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
-| not in the form | `qc_ms2_ref` | Qc ms2 ref | hidden: command-line only: the QC monitor (doc/QC-MONITOR.md) |  |
 | not in the form | `qc_read` | Qc read | hidden: reader for the app; prints the run QC of an mzQC file and exits |  |
 | not in the form | `stream` | Stream | hidden: stdin/stdout resident mode; meaningless under a GUI |  |
 | not in the form | `test` | Test | hidden: TOPP boilerplate |  |

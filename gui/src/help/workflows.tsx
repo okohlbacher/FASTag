@@ -167,6 +167,16 @@ export const WORKFLOWS: HelpPage = {
             seen are dimmed. Every other value of the report is under <strong>All values</strong>, with a filter.
           </p>
           <p>
+            <strong>The run over time.</strong> Turn on{' '}
+            <L to="param-qc_monitor">{humanName('qc_monitor')}</L> to add an <strong>Acquisition monitor</strong>{' '}
+            section to the QC tab: the share of the MS2 with a strong tag for each minute of the run, drops of the MS1
+            total ion current (how many, for how long, and whether the tag yield fell with them), gaps between MS1
+            scans, and the median mass error of a reference ion in the MS2 and, when you name one, in the MS1 spectra.
+            It needs every spectrum read and a report saved as .tsv. The thresholds are exploratory: a drop, a gap or
+            a mass error is a place to look, not a fault found. Compare runs of the same method. The table of the
+            single drops and the comparison with other runs are command-line options (doc/QC-MONITOR.md).
+          </p>
+          <p>
             <strong>Run QC on the Overview.</strong> The Overview shows a row of Run QC tiles, the numbers to look at
             first: the share of MS2 with a strong tag, the two most frequent precursor charges, the instrument with its
             serial number, whether the spectra are profile or centroided, the ion current, the run duration (with the MS2

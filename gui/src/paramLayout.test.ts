@@ -171,6 +171,18 @@ describe('preflight conflicts', () => {
     expect(conflicts({ species_out: '', taxdb: '/d/x.taxdb' })).toEqual([])
   })
 
+  // "QC monitoring requires a full run" (FASTag.cpp).
+  it('refuses the acquisition monitor with subsampling, and offers to turn it off', () => {
+    const on = { qc_out: 'qc.tsv', qc_monitor: true }
+    const c = conflicts({ ...on, subsample: '10%' })
+    expect(c.map((x) => x.params)).toEqual([['subsample', 'qc_monitor']])
+    expect(c[0].fix?.values).toEqual({ qc_monitor: false })
+    expect(conflicts({ ...on, subsample: '0' })).toEqual([])
+    // Without a QC report, or with an .mzQC one, the monitor is inert (not sent): nothing to refuse.
+    expect(conflicts({ qc_monitor: true, subsample: '10%' })).toEqual([])
+    expect(conflicts({ qc_out: 'run.mzQC', qc_monitor: true, subsample: '10%' })).toEqual([])
+  })
+
   // Round 4, 4: the combinations FASTag refuses with ILLEGAL_PARAMETERS.
   it('refuses exact identification matching with subsampling', () => {
     const ids = { census_out: 'auto', census_ids: '/d/a.idXML', census_ids_exact: true }

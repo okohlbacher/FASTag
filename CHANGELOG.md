@@ -13,6 +13,11 @@
   same method. The row `tic_drop_alert` is 1 for two or more retained drops or
   one of at least 120 s. The thresholds are exploratory. Tags and the existing
   QC rows are unchanged. See doc/QC-MONITOR.md.
+- **QC monitoring in the app.** Run QC has the setting Acquisition monitor;
+  the reference ions and the drop settings are under Advanced, Run QC. The QC
+  tab shows the monitor's rows in an Acquisition monitor section, with the tag
+  yield per minute as a chart. `-qc_dips_out` and `-qc_dip_refs` remain
+  command-line only.
 - **QC without a tag table.** `-qc_out` without `-out` counts tags
   (`tag_count`) without writing them and runs the full monitor. An `.mzQC`
   name then also carries every report row as the table `FASTAG:0000001`, with

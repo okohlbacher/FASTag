@@ -82,7 +82,7 @@ const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Tag columns and files', home: 'export-tags', blurb: 'Extra columns in the tags table, the tags it leaves out, and the spectra that carry tags.', params: ['columns', 'keep_subsumed_tags', 'usi_collection', 'out_spectra'] },
   { title: 'Tagging, advanced', home: 'global', blurb: 'Gapped tags, where extension stops, and how tags meet a database.', params: ['extension_da_stop', 'extension_ppm_stop', 'gaps', 'gap_penalty', 'db_orientation', 'isobaric_tolerance'] },
   { title: 'Keep only tags found in a database', home: 'global', blurb: 'Write only tags that occur in sequences you supply.', params: ['fasta', 'fasta_min_length', 'entrapment_fasta'] },
-  { title: 'Run QC', home: 'run-qc', blurb: 'Counts, resolution, charges, labels and instrument of the run, in one report.', params: ['qc_out', 'qc_psm_calibration'] },
+  { title: 'Run QC', home: 'run-qc', blurb: 'Counts, resolution, charges, labels and instrument of the run, in one report.', params: ['qc_out', 'qc_monitor', 'qc_ms1_ref', 'qc_ms2_ref', 'qc_dip_min_s', 'qc_dip_trim_pct', 'qc_psm_calibration'] },
   { title: 'Sampling and checks', home: 'global', blurb: 'How much of the run is read, the check for raw DIA data, and the check of the precursor charges.', params: ['subsample', 'acquisition_check', 'subsample_seed', 'acquisition_probe_spectra', 'check_header_charge', 'check_header_out'] },
   { title: 'Placement on the database', home: 'mass-shift', blurb: 'Place tags on the proteins of a FASTA and keep the mass left over at each end.', params: ['recon_fasta', 'recon_missed_cleavages', 'recon_out', 'recon_id_out'] },
   { title: 'Placement, advanced', home: 'mass-shift', blurb: 'Site localization and the shortest tag placed.', params: ['recon_localize', 'recon_loc_detail', 'recon_loc_neutral_loss', 'recon_min_length'] },
@@ -829,6 +829,15 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
       ? {
           params: ['subsample', 'census_ids_exact'],
           note: 'census_ids_exact needs every spectrum read: it cannot be combined with subsampling. Set Spectra to read to All, or turn exact matching off.'
+        }
+      : null,
+  // "QC monitoring requires a full run".
+  (values) =>
+    !inertBecause('qc_monitor', values) && isActive('qc_monitor', values) && isActive('subsample', values)
+      ? {
+          params: ['subsample', 'qc_monitor'],
+          note: 'The acquisition monitor needs every spectrum read: it cannot be combined with subsampling. Set Spectra to read to All, or turn the monitor off.',
+          fix: { label: 'Turn the monitor off', values: { qc_monitor: false } }
         }
       : null,
   // "-search_config_template is a `comet -p` parameter file; it needs
