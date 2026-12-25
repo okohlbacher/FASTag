@@ -564,11 +564,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ci-data
-          curl -fsSL --retry 3 -o ci-data/small.mzpeak \
+          curl -fsSL --retry 8 -o ci-data/small.mzpeak \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/class_tests/openms/data/MzPeakFile_small.mzpeak"
           echo "5af157f1744d13502dbc8f7103ad0d01c4ba5ecc528087756aa09ed75d4b4087  ci-data/small.mzpeak" | sha256sum -c -
           # A Thermo .raw from OpenMS's test data (ci.yml's THERMO_SMOKE_RAW).
-          curl -fsSL --retry 3 -o ci-data/thermo-smoke.raw \
+          curl -fsSL --retry 8 -o ci-data/thermo-smoke.raw \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  ci-data/thermo-smoke.raw" | sha256sum -c -
 
@@ -1816,7 +1816,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/thermo-smoke.raw" \
+          curl -fsSL --retry 8 -o "$RUNNER_TEMP/thermo-smoke.raw" \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  $RUNNER_TEMP/thermo-smoke.raw" | sha256sum -c -
           echo "FASTAG_THERMO_SMOKE_RAW=$RUNNER_TEMP/thermo-smoke.raw" >> "$GITHUB_ENV"
@@ -1973,7 +1973,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/thermo-smoke.raw" \
+          curl -fsSL --retry 8 -o "$RUNNER_TEMP/thermo-smoke.raw" \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  $RUNNER_TEMP/thermo-smoke.raw" | sha256sum -c -
           echo "FASTAG_THERMO_SMOKE_RAW=$RUNNER_TEMP/thermo-smoke.raw" >> "$GITHUB_ENV"
