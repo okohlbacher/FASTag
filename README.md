@@ -870,9 +870,10 @@ FASTag -in run.d.zip -out tags.tsv -fragment_tolerance 20 -fragment_tolerance_un
   `FASTAG_REFUSED reason=raw_dia` line, as for other raw DIA; nothing is
   unpacked or decoded first. `-acquisition_check warn` or `off` hands the run
   to the reader anyway.
-- **Temporary space for `.d.zip`.** The archive is unpacked in full for the
-  read, into OpenMS's temporary directory (`OPENMS_TMPDIR`, else `TMPDIR`), and
-  removed afterwards: about the archive's size again (8.06 GB for a 7.73 GB
+- **Temporary space for `.d.zip`.** The run's data files are unpacked once, into
+  OpenMS's temporary directory (`OPENMS_TMPDIR`, else `TMPDIR`), and removed
+  after the last read (with `-qc_out`, after tagging) or when the run is
+  cancelled: about the archive's size again (8.06 GB for a 7.73 GB
   PXD040281 run). FASTag refuses up front when that directory has less than
   1.5x the archive's size free and names it; point `OPENMS_TMPDIR` at a local
   disk or `/dev/shm`, or unzip once and give the `.d` directory.
@@ -2222,12 +2223,15 @@ without `-qc_out` and 3.24 s with it at one thread, 0.42 and
 0.83 s at six; a Q Exactive mzML of centroided MS1
 (PXD003531) 12.9 and 15.5 s at one thread, 2.46 and 2.94 s at six; the
 PXD000001 Thermo `.raw` (vendor centroids, whole spectra) 2.46 and 3.43 s at
-one thread. A run without `-qc_out` reads
+one thread. The SILAC call (`qc_version` 7) reads the MS1 peaks a second time:
+on 16 threads the whole run took 2.5 to 4.3 s in place of 1.7 to 2.9 s on three
+Orbitrap `.raw` files, and 52 s in place of 16 s on a timsTOF run (130,000
+precursors), where peak memory rose from 2.0 to 3.7 GB. A run without `-qc_out` reads
 and writes exactly what it did before. With `-subsample` every count covers
 the spectra read (`spectra_read`, `subsampled`). It cannot be combined with
-`-stream`. `qc_version` (now 6) changes when a key, its meaning or its order
+`-stream`. `qc_version` (now 7) changes when a key, its meaning or its order
 changes; 4 added the ion current rows at the end, 5 the run-level rows after
-them, 6 `tag_end_kr_share` after those. The optional PSM estimate rows, when
+them, 6 `tag_end_kr_share` after those, 7 `silac` and `silac_unconfirmed` after that. The optional PSM estimate rows, when
 written, come last.
 
 - **Instrument and acquisition**, from the input's run metadata, for
@@ -2400,8 +2404,25 @@ written, come last.
   hold. It is not an identification metric and was not tested against
   identification rates.
 
+- **SILAC labels** (qc_version 7; experimental; in the TSV only, and in the
+  full table of a QC-only `.mzQC`). `silac`: the labels found, joined by `+`
+  (`Lys4`, `Arg6`, `Lys6`, `Lys8`, `Arg10`), or `none`. A label needs pairs of
+  light and heavy isotope envelopes that elute together in MS1, more than
+  chance gives, and a confirmation from the MS2 of the heavy forms: the heavy
+  y1 ion or tags ending in the heavy residue. `silac_unconfirmed`: labels whose
+  pairs nothing confirms. Dimethyl and mTRAQ labels have mass differences of
+  the same size: of 21 such runs none had a label in `silac`, 10 had one here.
+  The descriptions give the pairs and those expected by chance; n is the number
+  of precursors with an isotope envelope in MS1. A run with only heavy or only light peptides reads `none`. Pairs of
+  the 6 Da shift that look like heavy proline made from Arg10 are never a
+  label; the descriptions say so, and without a called Arg10 `Arg6 or Lys6` is
+  listed as not confirmed. Both rows are `n/a`, with the reason, for MGF and
+  mzPeak input, without MS1 spectra, with `-subsample`, and below 200 such
+  precursors. No other output depends on the call. The rules were set on 358 development runs and have not been tested on independent
+  runs (doc/DESIGN-digest.md, "Experimental SILAC, reduced").
+
 - **PSM estimate** (only with `-qc_psm_calibration <your lab's table>`; appended at the end, after
-  `tag_end_kr_share`; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
+  `silac_unconfirmed`; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
   identify (1 % PSM FDR), estimated from the tag yield as
   `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
   MS2 read and n_tagged = those with a tag at E <= 0.01 (`ms2_tagged_e001`).

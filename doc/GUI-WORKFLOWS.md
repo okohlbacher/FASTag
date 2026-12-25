@@ -335,8 +335,8 @@ Rules:
     (0.02 Da ppm, 0.5 Da Da), else assumed 0.5 Da, and the caption says
     which.
   - New tabs: **QC** (qc.tsv as a short page: tiles for MS2 spectra, tag
-    yield, instrument with serial and start time, isobaric kit and
-    redundancy; small charts, each with a Table view, for spectra per MS
+    yield, instrument with serial and start time, isobaric kit, SILAC labels
+    and redundancy; small charts, each with a Table view, for spectra per MS
     level by analyser, precursor charge, resolution by m/z band, reporter
     assessability and reporter channels; every other row under a closed
     **All values** with a filter; older `qc_version` reports get the same
@@ -608,7 +608,7 @@ Changes after the second review, beyond the table edits above:
   the Input card; `census_ids` is disabled (one file of identifications
   cannot belong to every input). The summary has each workflow's key
   columns (Run QC: MS/MS count, tag yield, charges, analyser, instrument,
-  isobaric kit, read from each job's QC report).
+  isobaric kit, SILAC labels, read from each job's QC report).
 - **Results.** A tab only for a report that exists, the workflow's tabs
   first in the order of section 1; a requested report that was not written
   is named in the Overview. The Overview names the workflow and shows only
@@ -616,7 +616,8 @@ Changes after the second review, beyond the table edits above:
   a run with a QC report also shows a Run QC row (share of MS2 with a strong
   tag, precursor charge mix, instrument and serial, profile or centroided, ion
   current, run duration with MS2 rate and cycle time, injection times, peaks per MS2
-  (the run-level rows of qc_version 5), kit and redundancy when the report has them, the PSM estimate only
+  (the run-level rows of qc_version 5), kit, SILAC labels ("experimental", qc_version 7) and redundancy when the
+  report has them, the PSM estimate only
   when its rows are there, labelled "estimate, opt-in"): read from the QC TSV,
   no verdict or colour of good and poor, a value the report
   does not give reads n/a with its reason, each tile opens its section of the QC
