@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.29.0 (2026-12-25)
+
+QC monitoring: time-resolved tagging, MS1 TIC dips and gaps in the run QC report, and QC without a tag table.
+Clean-up of experimental options: one removed (`-delta_loc_model`), species call and SILAC detector reworked.
 
 ### Added
 
@@ -81,10 +84,14 @@
     heavy proline set apart.
 
   On the 358 development runs (in-sample, descriptive): of 134 true Orbitrap
-  labels 79 are `present`, 53 `unconfirmed` (all on runs with ion-trap MS2)
-  and 2 `not_detected`; of 6 true timsTOF labels 5 are `present`. No label
-  the truth calls absent is `present`; 3 are `unconfirmed`. See
-  doc/DESIGN-digest.md, "Experimental SILAC, reduced".
+  labels 127 are `present`, 6 `unconfirmed` and 1 `not_detected`; of 6 true
+  timsTOF labels 5 are `present`. No label the truth calls absent is
+  `present`; 3 are `unconfirmed`. See doc/DESIGN-digest.md, "Experimental
+  SILAC, reduced".
+- FASTag builds against OpenMS develop at `191469db77` (before:
+  `3f5f455274`), which bounds the cache of the mzPeak reader. Tags and mzPeak
+  members are unchanged apart from the OpenMS version string; peak memory
+  changed by less than 0.2% on two inputs. (#443)
 
 ### Removed
 
