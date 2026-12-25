@@ -19,14 +19,15 @@ import { describe, expect, it } from 'vitest'
 import { execFileSync, spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import App from '../App'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
 import { DEFAULTS, LANDING, type Origin } from '../setup/tasks'
 import { click, openGroup, showView, fileButton, goToStep, type SetupStep } from '../testing/render'
 import { applyAndCheck } from '../testing/lastUsed'
+import { NOT_CHECKED_VENDOR } from '../inspector/checks'
 import { PARAM_BY_NAME, invalidBecause, invalidParams } from '../paramLayout'
-import { FASTAG_BIN, ORDER_RS, REPO_FIXTURES_DIR, SRC_TAURI_DIR } from './external'
+import { FASTAG_BIN, FASTAG_RAW, ORDER_RS, REPO_FIXTURES_DIR, SRC_TAURI_DIR } from './external'
 
 const BA = join(SRC_TAURI_DIR, 'target', 'debug', 'examples', 'build_args')
 const FASTAG = FASTAG_BIN
@@ -81,18 +82,24 @@ async function guiRun(opts: {
   /// confidence, and each test here states its options as a
   /// diff over the CLI's defaults (as renderApp in testing/render.tsx does).
   start?: Origin
+  /// The spectra file, IN unless given.
+  input?: string
+  /// The bridge before the app starts.
+  bridge?: (mock: MockBridge) => void
 }): Promise<Outcome> {
+  const input = opts.input ?? IN
   const mock = installMockBridge()
+  opts.bridge?.(mock)
   if (opts.lastUsed) mock.settings.lastUsed = opts.lastUsed
   render(<App start={opts.start ?? DEFAULTS} />)
   await screen.findByText('FASTag ready')
   await act(async () => {})
   if (opts.lastUsed) await applyAndCheck(opts.lastUsed) // D6: the offer, clicked; guards the form
-  mock.nextPickInput = IN
+  mock.nextPickInput = input
   await click(fileButton())
   // Choose file names the run after the input, beside it.
   const runName = screen.getByLabelText('Run name') as HTMLInputElement
-  expect(runName.value).toBe('ecoli')
+  expect(runName.value).toBe(basename(input, extname(input)))
   await act(async () => {
     fireEvent.change(runName, { target: { value: opts.name } })
   })
@@ -390,6 +397,30 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
     const sp = readFileSync(`${S}/dom.tags.species.tsv`, 'utf8').trim().split('\n')
     expect(sp.length).toBeGreaterThan(1)
   }, 120000)
+
+  // The CLI's own answer to -probe_input, not a recorded one (fixtures/probe/cli-1.24): the GUI must still read it as
+  // "not checked", which holds nothing, and the run must read the file.
+  it.skipIf(FASTAG_RAW === '')('a Thermo .raw: the input check says "not checked", Run is not held, and the run reads the file (FASTAG_RAW)', async () => {
+    const raw = `${S}/thermo.raw`
+    copyFileSync(FASTAG_RAW, raw)
+    const o = await guiRun({
+      name: 'raw',
+      input: raw,
+      bridge: (mock) => {
+        mock.cliOptions = { ...mock.cliOptions, options: [...mock.cliOptions.options, 'probe_input'] }
+        mock.probeOutputs[raw] = execFileSync(FASTAG, ['-probe_input', raw], { cwd: S }).toString()
+      },
+      ui: async () => {
+        expect(screen.getByText(NOT_CHECKED_VENDOR, { selector: 'p.not-checked' })).toBeDefined()
+        expect(document.querySelector('li.check')).toBeNull()
+      }
+    })
+    expect(o.mock.probeCalls).toEqual([{ input: raw, fasta: null }])
+    expect(argOf(o.argv, 'in')).toBe(raw)
+    expect(o.rc).toBe(0)
+    expect(o.banner).toBeNull()
+    expect(o.lines.some((l) => /^Thermo \.raw input: [1-9]\d* scans indexed/.test(l.line))).toBe(true)
+  }, 60000)
 
   // Runs the shipped build_args (cargo test build_args_keeps_dash_leading_file_names).
   it('a typed fasta path starting with "-" reaches the CLI, resolved against the input folder, and the run is filtered', async () => {

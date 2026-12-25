@@ -847,11 +847,12 @@ README. The real CLI outputs they parse are committed in
 need the `build_args` and `order_rs` examples in `src-tauri/examples`
 (`order_rs` replays stdout/stderr in the order two reader threads receive
 them), which `cargo test` or `cargo build --examples` builds;
-`FASTAG_ORDER_RS` names another helper. CI runs them in the
+`FASTAG_ORDER_RS` names another helper. The one on a Thermo `.raw` needs the
+file named by `FASTAG_RAW`. CI runs them in the
 `gui-cli-consistency` job on pull requests, tags and `gui_dry_run` dispatches,
 against the portable linux-x64 CLI built from the same checkout. The job
 supplies the pinned taxonomy data when the bundle omits it and fails if any
-of the 20 tests are skipped. See `src/adversarial/external.ts`.
+of the 21 tests are skipped. See `src/adversarial/external.ts`.
 
 `e2e-web/specs/help-navigation.spec.ts` checks every Help page and its contents
 links at 960×600 in both themes, expanded CLI descriptions, long unmatched

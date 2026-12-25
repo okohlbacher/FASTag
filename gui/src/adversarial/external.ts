@@ -16,6 +16,8 @@
 //   FASTAG_BIN                 a FASTag CLI to run (cli-consistency); it must be
 //                              the version of params.generated.json, since the GUI
 //                              sends options an older CLI does not know
+//   FASTAG_RAW                 a Thermo .raw file (cli-consistency; needs FASTAG_BIN
+//                              and a CLI with its .NET runtime)
 //
 // Repository files are found relative to this file.
 import { existsSync, readFileSync } from 'node:fs'
@@ -47,6 +49,12 @@ export const readScratch = (rel: string): string | null =>
 export const FASTAG_BIN: string = ((): string => {
   const b = env('FASTAG_BIN')
   return b && existsSync(b) ? b : ''
+})()
+
+/** The Thermo .raw file named by FASTAG_RAW, or '' when it is unset or missing. */
+export const FASTAG_RAW: string = ((): string => {
+  const f = env('FASTAG_RAW')
+  return f && existsSync(f) ? f : ''
 })()
 
 /** gui/src-tauri/. */
