@@ -25,6 +25,7 @@ import {
   prose,
   sci,
   shortTime,
+  silacCall,
   type ProfileKind,
   type SpectrumTypes
 } from './qcModel'
@@ -251,6 +252,22 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
     const kit = qcKit(text)
     if (kit)
       out.push({ id: 'rq-kit', label: 'Isobaric kit', value: kit.text, title: prose(`${kit.note ? `${kit.note.replace(/\.$/, '')}. ` : ''}From the reporter ions of the MS2 spectra.`), section: QC_SECTION.reporters })
+  }
+
+  // ---- SILAC (qc_version 7; left out of an older report)
+  {
+    const s = silacCall(get)
+    if (s)
+      out.push({
+        id: 'rq-silac',
+        label: 'SILAC',
+        value: s.text,
+        badge: 'experimental',
+        ...(s.sub ? { sub: s.sub } : {}),
+        ...(s.na ? { na: s.na } : {}),
+        title: s.title,
+        section: QC_SECTION.summary
+      })
   }
 
   // ---- redundancy (when the report has it)

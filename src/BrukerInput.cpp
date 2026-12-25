@@ -7,6 +7,8 @@
 
 #include "BrukerInput.h"
 
+#include "OutputGuard.h"
+
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/DATASTRUCTURES/StringUtils.h>
 #include <OpenMS/FORMAT/SqliteConnector.h>
@@ -252,9 +254,49 @@ namespace FASTag::Bruker
     return {};
   }
 
+  Unpacked::Unpacked(const std::string& path_in) : dir_(normalizePath(path_in))
+  {
+    namespace fs = std::filesystem;
+    if (File::isDirectory(dir_)) return;
+    const std::string archive = dir_;
+    std::string tdf, entry;
+    bool tsf = false;
+    const std::string error = locateTdf(archive, tdf, entry, tsf);
+    const fs::path in_zip(entry);
+    if (!error.empty() || in_zip.has_root_path() || std::count(in_zip.begin(), in_zip.end(), fs::path("..")) > 0)
+      throw Exception::InvalidValue(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION,
+                                    error.empty() ? "an entry leaves the archive's folder" : error, archive);
+    tmp_ = std::make_unique<TempDir>();
+    try
+    {
+      // Registered before anything is written: files, then the folders, the deepest first.
+      const fs::path base(tmp_->getPath());
+      for (const char* suffix : {"", "_bin"}) guarded_.push_back(Outputs::guardTemporary((base / (entry + suffix)).string(), false));
+      for (fs::path d = in_zip.parent_path(); !d.empty(); d = d.parent_path())
+        guarded_.push_back(Outputs::guardTemporary((base / d).string(), true));
+      guarded_.push_back(Outputs::guardTemporary(base.string(), true));
+      dir_ = File::path(ZipArchiveFile::extractEntryToTempFile(archive, entry, tmp_));
+      ZipArchiveFile::extractEntryToTempFile(archive, entry + "_bin", tmp_);
+    }
+    catch (...)
+    {
+      remove_();
+      throw;
+    }
+  }
+
+  Unpacked::~Unpacked() { remove_(); }
+
+  void Unpacked::remove_() noexcept
+  {
+    tmp_.reset();
+    for (const int slot : guarded_) Outputs::releaseTemporary(slot);
+    guarded_.clear();
+  }
+
   namespace
   {
-    LoadStats load(const std::string& path_in, PeakMap& exp, std::uint32_t max_frames)
+    LoadStats load(const std::string& path_in, const std::string& dir, PeakMap& exp, std::uint32_t max_frames)
     {
       LoadStats s;
 #ifdef WITH_OPENTIMS
@@ -265,7 +307,12 @@ namespace FASTag::Bruker
       BrukerTimsFile::Config c;
       c.load_ms1 = false;  // MS2 only: the MS1 frames are neither decoded nor kept
       if (max_frames > 0) c.frame_id_max = max_frames;
-      reader.load(path, exp, c);
+      reader.load(dir, exp, c);
+      if (dir != path && !exp.getSourceFiles().empty())  // the input, not its unpacked copy
+      {
+        exp.getSourceFiles().front().setNameOfFile(File::basename(path));
+        exp.getSourceFiles().front().setPathToFile(File::path(path));
+      }
       s.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
       for (const MSSpectrum& sp : exp)
       {
@@ -275,6 +322,7 @@ namespace FASTag::Bruker
       }
 #else
       static_cast<void>(path_in);
+      static_cast<void>(dir);
       static_cast<void>(exp);
       static_cast<void>(max_frames);
       throw Exception::NotImplemented(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION);
@@ -283,7 +331,7 @@ namespace FASTag::Bruker
     }
   }
 
-  LoadStats loadMs2(const std::string& path, PeakMap& exp) { return load(path, exp, 0); }
+  LoadStats loadMs2(const std::string& path, PeakMap& exp, const std::string& dir) { return load(path, dir, exp, 0); }
 
   std::size_t streamMs1(const std::string& path_in, const std::function<void(const MSSpectrum&)>& sink)
   {
@@ -319,7 +367,7 @@ namespace FASTag::Bruker
 
   LoadStats loadMs2Head(const std::string& path, PeakMap& exp, std::uint32_t max_frames)
   {
-    return load(path, exp, std::max<std::uint32_t>(1, max_frames));
+    return load(path, normalizePath(path), exp, std::max<std::uint32_t>(1, max_frames));
   }
 
   std::string diaRefusalMessage(const TdfFacts& f, const std::string& in)

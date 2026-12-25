@@ -20,6 +20,10 @@ const RUN_ROWS =
   'qc\tinjection_time_median_ms1\tn/a\t0\tThe median ion injection time is not given: no MS1 states an injection time.\n' +
   'qc\tinjection_time_median_ms2\t54\t120\tMS2 injection.\n' +
   'qc\tcycle_time_median_ms1\t6.6\t11\tMS1 cycle.\n'
+/// The SILAC rows of qc_version 7.
+const SILAC_ROWS =
+  'qc\tsilac\tLys8+Arg10\t5000\tThe SILAC labels of the run. Lys8: 321 pairs, 4.5 expected by chance.\n' +
+  'qc\tsilac_unconfirmed\tLys4\t5000\tLabels whose pairs nothing confirms. Lys4: 40 pairs, 5.1 expected by chance.\n'
 /// The rows of the opt-in PSM estimate (FASTag RunQC.cpp), as the CLI writes them.
 const PSM_ROWS =
   'qc\tpsm_estimate_class\tFTMS\t139\tThe calibration class.\n' +
@@ -29,13 +33,13 @@ const PSM_ROWS =
   'qc\tpsm_estimate_calibration\tqcval-g3-00c7eeaf\t-\tThe calibration version.\n' +
   'qc\tpsm_estimate_validated\t0\t-\tThe class has not passed the preregistered validation (yet).\n'
 
-async function runQc(page: Page, psm = false, run = false): Promise<void> {
+async function runQc(page: Page, psm = false, run = false, silac = false): Promise<void> {
   await openApp(page, 'gate')
-  if (psm || run)
+  if (psm || run || silac)
     await page.evaluate((rows) => {
       const m = (window as unknown as { __fastagE2E: { mock: { reportFiles: Record<string, string> } } }).__fastagE2E.mock
       m.reportFiles['/data/run01.qc.tsv'] = m.reportFiles['/data/run01.qc.tsv'].replace(/\nqc\tqc_version\t\d+/, '\nqc\tqc_version\t5') + (m.reportFiles['/data/run01.qc.tsv'].endsWith('\n') ? '' : '\n') + rows
-    }, (run ? RUN_ROWS : '') + (psm ? PSM_ROWS : ''))
+    }, (run ? RUN_ROWS : '') + (silac ? SILAC_ROWS : '') + (psm ? PSM_ROWS : ''))
   await chooseTask(page, 'Run QC')
   await toStep(page, 'Inputs')
   await page.getByRole('button', { name: 'Choose file…' }).click()
@@ -55,6 +59,19 @@ test('the QC values are one row of tiles, with the values of the QC page', async
   for (const [name, v] of Object.entries(want)) await expect(qcValue(page, name), name).toHaveText(v)
   // The row says the share; the page adds the count in brackets.
   await expect(qcValue(page, 'Strong tag \\(E ≤ 0.01\\)')).toHaveText(new RegExp(`^${tagged.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
+})
+
+test('the SILAC call (qc_version 7) is a tile on the Overview and on the QC page', async ({ page }) => {
+  await runQc(page, false, false, true)
+  const t = tile(page, 'SILAC')
+  await expect(t.locator('.tile-value')).toHaveText('Lys8, Arg10')
+  await expect(t).toContainText('experimental')
+  await expect(t).toContainText('not confirmed: Lys4')
+  await t.locator('.tile-value').click()
+  await expect(page.locator('#qc-sec-summary')).toBeFocused()
+  await expect(qcValue(page, 'SILAC \\(experimental\\)')).toHaveText('Lys8, Arg10')
+  await page.getByText(/^All values/).click()
+  await expect(page.getByText('SILAC labels (experimental)')).toBeVisible()
 })
 
 test('a click on a tile opens the QC tab at its section, with focus on the heading', async ({ page }) => {

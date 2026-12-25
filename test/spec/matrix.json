@@ -4354,6 +4354,17 @@
    ]
   },
   {
+   "id": "CLI-OUT-46",
+   "title": "-qc_out qc_version 7 silac and silac_unconfirmed (experimental; TSV only) [= the call of FASTAG_LABEL_FORMAT=5 -label_out; n/a with the reason for MGF, mzPeak and -subsample and below 200 features; after tag_end_kr_share, before the optional PSM estimate rows; the earlier rows unchanged]",
+   "tests": [
+    "ctest:run_qc_test",
+    "ctest:run_qc_cli_test",
+    "ctest:mzqc_test",
+    "ctest:qc_up_test",
+    "ctest:silac3_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [

@@ -433,8 +433,8 @@ and appends two sections. No other output changes; formats 1 and 2 are unchanged
 `no_charge` are counted) are collected in the tagging loop, with the tag ends and the y1 ions of each MS2. After
 the loop the MS1 spectra are read in retention-time order: mzML and Thermo `.raw` through the loop's readers;
 Bruker `.d`/`.d.zip` by a second read of the MS1 frames alone (`BrukerTimsFile::transform`, raw detector peaks
-with their 1/K0). MGF and mzPeak input give `no_call no_ms1`, as does a Bruker run whose MS1 frames cannot be read or whose
-`.d.zip` no longer fits the temporary directory (the run and its other outputs are unaffected). Each MS1 scan within ±18 s of a precursor adds
+with their 1/K0). MGF and mzPeak input give `no_call no_ms1`, as do a Bruker run whose MS1 frames cannot be read (the run and its other outputs are
+unaffected) and a run whose MS1 spectra state no retention times, or one for all. Each MS1 scan within ±18 s of a precursor adds
 the summed intensity (±10 ppm; ±0.03 V·s/cm² of the precursor's 1/K0 where the scan has ion mobility) at
 isotopes −3..2 of 49 envelopes: the precursor's own, the four labels (Lys4 4.025107, Arg6 6.020129, Lys8
 8.014199, Arg10 10.008269 Da; n = 1 and 2 labelled residues; partner above or below) and one decoy pair per
@@ -557,10 +557,12 @@ so the check changed none. The false calls are MS1-pair calls: Lys8+Arg10 on fou
 for Lys4/Arg6 only (exact shift medians 8.0141 and 10.0083 Da; the truth may be wrong), and Lys4 on a label-free blank
 run at the decoy-ratio threshold. All nine recall misses are true pairs stopped by the y1 check.
 
-### Experimental SILAC, reduced (`FASTAG_LABEL_FORMAT=5` with `-label_out`; development only)
+### Experimental SILAC, reduced (the `silac` rows of `-qc_out`; `FASTAG_LABEL_FORMAT=5` with `-label_out`)
 
-Not an option and not in the app: the environment variable `FASTAG_LABEL_FORMAT=5` with `-label_out` appends the
-sections `ms1pair` and `silac5` after `label_call`. Without the variable no output changes. Code: `src/SilacPairs.h`.
+Since 1.29 the detector runs with every `-qc_out` (not with `-subsample`, whose MS1 scans have gaps, nor for an `.mzQC` report beside `-out`, which has no such rows) and the run QC
+gives its call in the rows `silac` and `silac_unconfirmed` (`qc_version` 7). The full evidence is for development: the
+environment variable `FASTAG_LABEL_FORMAT=5` with `-label_out` appends the sections `ms1pair` and `silac5` after
+`label_call`. No other output changes. Code: `src/SilacPairs.h`.
 
 Format 5 is format 4's MS1 pair rule with three rules added in December 2026, each set on runs that had been seen:
 only high-resolution MS2 vote in the y1 check (`<L>.y1_low_res` counts the MS2 of an ion trap or of an unknown
@@ -610,8 +612,8 @@ Those claims were removed; no threshold was added.
 
 **In-sample numbers (descriptive; the 358 development runs run again with a linux-x64 build of this rule set on
 2026-12-24; the truth is the development truth of the v6 work, from the projects' own searches).** These runs chose
-every rule here; the numbers say what the rule does on them, not how often it is right. Not measured: dimethyl,
-ICPL and mTRAQ runs, and runs outside this set. Heavy synthetic peptide standards with their light counterparts
+every rule here; the numbers say what the rule does on them, not how often it is right. Not measured: ICPL runs, and
+fresh SILAC runs outside this set. Heavy synthetic peptide standards with their light counterparts
 meet every rule here.
 
 - Orbitrap, 134 true labels: 127 `present`, 6 `unconfirmed`, 1 `not_detected` (before the contrast check, the 0.3
@@ -629,7 +631,12 @@ meet every rule here.
 - PXD066753 (searched with Arg6 only; its paper describes heavy lysine and arginine): `present` as `Arg6+Lys6` on
   all 3 runs.
 
-Not measured: any fresh run, another chemistry with the same mass (dimethyl, ICPL, mTRAQ), and null shifts.
+**Controls outside the set (2026-12-24).** 12 dimethyl runs (PXD071110, PXD068196, PXD066819, PXD002770) and 9 mTRAQ
+runs (PXD026411, PXD002665, PXD004520): none `present`; `unconfirmed` on 3 dimethyl runs (Lys4, 4.025 Da) and 7 mTRAQ
+runs (Lys8: the 8.0142 Da shift is the same). In PXD066819 only the shift check keeps the 6 Da label out: dimethyl
+lysine lies within the 0.3 Da window of an R+6 end on ion-trap tags.
+
+Not measured: any fresh SILAC run, ICPL, and null shifts.
 
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
 

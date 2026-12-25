@@ -708,16 +708,17 @@ namespace
     // MS2 half-TIC 1, 2/3 and 1 (the MS2 without a time counts here): median 1.
     CHECK(ic.half_tic_median_ms1 == 1.0 / 3 && ic.half_tic_median_ms2 == 1, "half-TIC medians %g %g",
           ic.half_tic_median_ms1, ic.half_tic_median_ms2);
-    // The TSV rows: the ion current (qc_version 4), then the run-level rows (5), then the tag-end K/R share (6);
-    // without the optional PSM estimate rows it ends the report.
+    // The TSV rows: the ion current (qc_version 4), then the run-level rows (5), the tag-end K/R share (6) and the
+    // two SILAC rows (7); without the optional PSM estimate rows they end the report.
     const auto rows = c.rows(false);
-    CHECK(rows.size() >= 14 && rows[rows.size() - 14].key == "tic_area_ms1" && rows[rows.size() - 14].value == "4000" &&
-              rows[rows.size() - 9].key == "half_tic_median_ms2" && rows[rows.size() - 8].key == "run_duration" &&
-              rows[rows.size() - 2].key == "cycle_time_median_ms1" && rows[rows.size() - 1].key == "tag_end_kr_share" &&
-              rows[0].value == "6",
-          "qc_version 6 rows");
+    CHECK(rows.size() >= 16 && rows[rows.size() - 16].key == "tic_area_ms1" && rows[rows.size() - 16].value == "4000" &&
+              rows[rows.size() - 11].key == "half_tic_median_ms2" && rows[rows.size() - 10].key == "run_duration" &&
+              rows[rows.size() - 4].key == "cycle_time_median_ms1" && rows[rows.size() - 3].key == "tag_end_kr_share" &&
+              rows[rows.size() - 2].key == "silac" && rows[rows.size() - 1].key == "silac_unconfirmed" &&
+              rows[0].value == "7",
+          "qc_version 7 rows");
     const auto srows = c.rows(true);
-    CHECK(srows[srows.size() - 12].value == "n/a" && srows[srows.size() - 12].description.find("subsampled") != std::string::npos,
+    CHECK(srows[srows.size() - 14].value == "n/a" && srows[srows.size() - 14].description.find("subsampled") != std::string::npos,
           "subsampled: n/a");
     {
       const auto get = [](const std::vector<Row>& rs, const std::string& k) -> const Row* {

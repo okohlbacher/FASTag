@@ -1355,6 +1355,14 @@ namespace FASTag
              (filename.find(".fastag-tmp-") != std::string::npos || filename.find(".fastag-bak-") != std::string::npos);
     }
 
+    int guardTemporary(const std::string& path, bool folder)
+    {
+      std::call_once(g_install_once, installHandlers);
+      return registerSlot(fs::path(path), folder ? FOLDER_SLOT : FILE_SLOT);
+    }
+
+    void releaseTemporary(int slot) noexcept { releaseSlot(slot); }
+
     void removeTemporaries() noexcept
     {
       // Files first, then the folders that held them.

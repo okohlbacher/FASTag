@@ -953,8 +953,8 @@ namespace FASTag::MzQC
     w.str("creationDate", creation_date);
     std::string desc = "Run QC by FASTag " + version + " (qc_version " + std::to_string(RunQC::QC_VERSION) +
                        "): the metrics with a PSI-MS term. Tag yield, MS2 redundancy, the counts per analyser "
-                       "class, the resolution, the isobaric kit call and the tag-end K/R share (tag_end_kr_share) "
-                       "are in the TSV report (-qc_out <name>.tsv).";
+                       "class, the resolution, the isobaric kit call, the tag-end K/R share (tag_end_kr_share) "
+                       "and the SILAC call (silac) are in the TSV report (-qc_out <name>.tsv).";
     const bool full = std::any_of(runs.begin(), runs.end(), [](const Run& r) { return r.full_report; });
     if (full) desc = "Run QC by FASTag " + version +
         ". FASTAG:0000001 contains the full FASTag report. Columns 2 through 6 are section, key, value, n and description.";

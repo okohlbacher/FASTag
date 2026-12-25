@@ -104,6 +104,43 @@ ck ".d.zip same tags as .d" "$(cmp -s "$W/d.tsv" "$W/z.tsv" && echo same)" "same
 has ".d.zip unpacked under OPENMS_TMPDIR" "$(basename "$OPENMS_TMPDIR")" "$W/z.err"
 has ".d.zip says where it unpacked" "unpacked under" "$W/z.err"
 ck ".d.zip temp space released" "$(find "$OPENMS_TMPDIR" -mindepth 1 | head -1)" ""
+# With -qc_out the MS1 frames are read too, from the same unpacked copy.
+for v in "$FIX" "$W/PXD040281_SA_02_trim.d.zip"; do
+  "$BIN" -in "$v" -out "$W/zq.tsv" -qc_out "$W/$(basename "$v").qc.tsv" "${A[@]}" > "$W/zq.out" 2>&1
+  ck "-qc_out $(basename "$v") exit code" "$?" "0"
+  has "-qc_out $(basename "$v") reads the MS1 frames" "SILAC MS1 pairs: [1-9][0-9]* MS1 spectra (bruker_ms1_frames)" "$W/zq.out"
+done
+ck "-qc_out .d.zip same QC rows as .d" "$(diff <(grep '^qc' "$W/$(basename "$FIX").qc.tsv") <(grep '^qc' "$W/PXD040281_SA_02_trim.d.zip.qc.tsv") > /dev/null && echo same)" "same"
+ck "-qc_out .d.zip temp space released" "$(find "$OPENMS_TMPDIR" -mindepth 1 | head -1)" ""
+# A cancelled run (SIGTERM, as the app sends) leaves no unpacked copy. The peak file is padded, so that the signal
+# meets the unpacking. Not on Windows, which deletes no file that is still open.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;; *) WINDOWS=0 ;; esac
+if [ "$WINDOWS" = 0 ]; then
+  python3 -I - "$BIN" "$FIX" "$W/padded.d.zip" "$OPENMS_TMPDIR" "$W/cancel.tsv" <<'EOF'
+import os, signal, subprocess, sys, time, zipfile
+binary, src, out, tmp, tags = sys.argv[1:]
+d = os.path.basename(src)
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+    for f in sorted(os.listdir(src)):
+        if f == "analysis.tdf_bin": continue
+        z.write(os.path.join(src, f), d + "/" + f)
+    with z.open(d + "/analysis.tdf_bin", "w") as t:
+        with open(os.path.join(src, "analysis.tdf_bin"), "rb") as s: t.write(s.read())
+        for _ in range(400): t.write(bytes(1 << 20))
+p = subprocess.Popen([binary, "-in", out, "-out", tags], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+seen = False
+while p.poll() is None and not seen:
+    seen = any("analysis.tdf_bin" in f for _, _, f in os.walk(tmp))
+    time.sleep(0.002)
+p.send_signal(signal.SIGTERM)
+rc = p.wait()
+left = [os.path.join(r, f) for r, ds, fs in os.walk(tmp) for f in ds + fs]
+print("cancelled while unpacking:", seen, rc, left)
+sys.exit(0 if seen and rc == -signal.SIGTERM and not left else 1)
+EOF
+  ck "a cancelled .d.zip run leaves no unpacked copy" "$?" "0"
+  rm -f "$W/padded.d.zip"
+fi
 "$BIN" -probe_input "$W/PXD040281_SA_02_trim.d.zip" > "$W/pz.out" 2> "$W/pz.err"
 ck "-probe_input .d.zip exit 0" "$?" "0"
 has "-probe_input .d.zip status not_probed" '"file_format":"Bruker TDF","status":"not_probed"' "$W/pz.out"

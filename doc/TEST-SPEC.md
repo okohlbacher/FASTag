@@ -220,6 +220,7 @@ must have.
 | CLI-OUT-43 | -qc_out qc_version 5 run-level rows (run_duration, ms2_rate, empty_ms2, peak_density_median_ms2, injection_time_median_ms1/ms2, cycle_time_median_ms1) [values = an independent reading of every mzML/MGF fixture; subsampled: the four run-wide rows n/a, the medians the sample's; a TSV-only run collects only what they read] |
 | CLI-OUT-44 | -out_spectra <name>.mzpeak with -qc_out <name>.mzQC: the run.mzQC member [stored at the root, listed in the index (other, MS:1003160), bytes = the -qc_out file; the other members unchanged; the archive still tags] |
 | CLI-OUT-45 | -qc_out qc_version 6 tag_end_kr_share (TSV only, no PSI-MS term) [= -digest_out share.kr with four decimals, n = its n; n/a on a Da tolerance and when most tags are Da-tagged; after cycle_time_median_ms1, before the optional PSM estimate rows; thread independent; the earlier rows unchanged] |
+| CLI-OUT-46 | -qc_out qc_version 7 silac and silac_unconfirmed (experimental; TSV only) [= the call of FASTAG_LABEL_FORMAT=5 -label_out; n/a with the reason for MGF, mzPeak and -subsample and below 200 features; after tag_end_kr_share, before the optional PSM estimate rows; the earlier rows unchanged] |
 
 ### 4.4 Parameter groups
 

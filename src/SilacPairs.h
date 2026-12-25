@@ -342,6 +342,11 @@ namespace FASTag::SilacPairs
     void close_(double rt);
     Settings s_;
     std::array<Shift, NUM_SHIFTS> sh_;
+    std::vector<double> offsets_;  // the distinct positions (Da from the precursor), ascending
+    std::array<std::array<std::size_t, NUM_ISO>, NUM_SHIFTS> position_{};  // [shift][iso]: its index in offsets_
+    std::vector<std::size_t> bin_first_;  // the current scan in ion mobility bins (addMs1())
+    std::vector<double> bin_mz_;
+    std::vector<float> bin_in_, bin_im_;
     std::vector<Query> q_;  // sorted by rt
     std::size_t next_ = 0;
     std::vector<std::unique_ptr<Open>> open_;

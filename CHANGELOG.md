@@ -25,6 +25,15 @@ Clean-up of experimental options: one removed (`-delta_loc_model`), species call
   (`tag_count`) without writing them and runs the full monitor. An `.mzQC`
   name then also carries every report row as the table `FASTAG:0000001`, with
   its vocabulary embedded. Before, a run without `-out` was refused.
+- **SILAC labels in the run QC (experimental).** `-qc_out` now runs the
+  reworked SILAC detector (below) and reports its call in two new rows at the
+  end, `silac` and `silac_unconfirmed` (`qc_version` 7); the app shows it as a
+  tile on the Overview and the QC tab and as a column of the batch table. `n/a`,
+  with the reason, for MGF and mzPeak input and with `-subsample`; an `.mzQC`
+  report beside `-out` has no such rows. No other output changes. It costs a
+  second pass over MS1: 2.5 to 4.3 s in place of 1.7 to 2.9 s on three
+  Orbitrap files, 52 s in place of 16 s and 3.7 GB in place of 2.0 GB on a
+  timsTOF run (16 threads).
 
 ### Changed
 
@@ -45,9 +54,9 @@ Clean-up of experimental options: one removed (`-delta_loc_model`), species call
   stream at every thread count, and keeps the MS1 peaks the monitor needs.
 - An empty `DOTNET_ROOT` counts as not set on macOS and Linux too, so the .NET
   runtime beside the executable is used for Thermo .raw input.
-- **Experimental SILAC detection, reduced** (`FASTAG_LABEL_FORMAT=5` with
-  `-label_out`; development only, no option, no app field; output without the
-  variable is unchanged). The detector claims less:
+- **Experimental SILAC detection, reduced.** The run QC reports its call
+  (above); its full rows still need `FASTAG_LABEL_FORMAT=5` with `-label_out`
+  (development only). The detector claims less:
   - A label that the MS1 pairs support is `present` only when its y1 check,
     its tag-end check or the new contrast check passes; before, the pairs were
     enough. Otherwise it gets the new call value `unconfirmed`. The
@@ -78,6 +87,9 @@ Clean-up of experimental options: one removed (`-delta_loc_model`), species call
     read (sections `route` and `silac2`). A heavy-only run is not called.
   - Removed: the development variables `FASTAG_SILAC3_SET`,
     `FASTAG_SILAC3_DUMP` and `FASTAG_SILAC4_FEATURES`; set, they do nothing.
+  - Faster, with the same results: positions shared by several mass shifts are
+    read once, and on timsTOF only the frame's peaks near the precursor's ion
+    mobility.
   - Unchanged: the MS1 pair rule and its decoys, the 2 mDa median check,
     heavy proline set apart.
 
@@ -105,6 +117,11 @@ Clean-up of experimental options: one removed (`-delta_loc_model`), species call
   value, `strict` too) and no longer shows "Localization evidence" (Mass-shift survey, advanced). The row of
   `data/cli/removed-options.tsv` for `-delta_loc_model count` (a removed value of 1.21) is replaced by the
   option's own row.
+
+### Fixed
+
+- A cancelled run no longer leaves the unpacked copy of a Bruker `.d.zip` in the temporary folder. On Windows it
+  still does when it is cancelled while the copy is being written or read.
 
 ## 1.28.0 (2026-12-21)
 

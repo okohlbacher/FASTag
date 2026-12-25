@@ -271,10 +271,17 @@ namespace FASTag::SilacPairs
 
   struct Finder::Open
   {
+    struct Sums
+    {
+      double y = 0, yy = 0, wy = 0, wmz = 0;
+    };
     Query q;
-    Accum a;
-    std::array<std::array<double, NUM_ISO>, NUM_SHIFTS> pos{};  // m/z of each position
+    Accum a;                 // its sy, syy, wy and wmz are filled from sums when the query closes
+    std::vector<Sums> sums;  // per position (Finder::offsets_)
   };
+
+  /// No retention time: not finite, or below 0 (OpenMS leaves one the file does not state at -1).
+  static bool noRt(double rt) { return !std::isfinite(rt) || rt < 0; }
 
   Finder::Finder(std::vector<Query> queries, const Settings& s) : s_(s), sh_(shifts(s.decoy_offset)), q_(std::move(queries))
   {
@@ -285,7 +292,7 @@ namespace FASTag::SilacPairs
       std::uint32_t g = 0;
       for (const Query& q : q_)
       {
-        if (q.z != 0 || !std::isfinite(q.mz) || !std::isfinite(q.rt)) continue;
+        if (q.z != 0 || !std::isfinite(q.mz) || noRt(q.rt)) continue;
         ++chargeless_;
         ++g;
         for (int z = std::max(2, s_.z_min); z <= s_.z_infer_max; ++z)
@@ -305,7 +312,7 @@ namespace FASTag::SilacPairs
     const std::size_t n_low = n0 - q_.size();
     // No retention time, no window: such a precursor is not looked up (counted with the low charges).
     const std::size_t n1 = q_.size();
-    q_.erase(std::remove_if(q_.begin(), q_.end(), [](const Query& q) { return !std::isfinite(q.rt) || !std::isfinite(q.mz); }),
+    q_.erase(std::remove_if(q_.begin(), q_.end(), [](const Query& q) { return noRt(q.rt) || !std::isfinite(q.mz); }),
              q_.end());
     bad_rt_ = n1 - q_.size();
     low_charge_ = n_low;
@@ -320,6 +327,17 @@ namespace FASTag::SilacPairs
       return a.group < b.group;
     });
     averagineTable();  // built once, before any parallel use
+    // The positions to read: a label's decoys sit one isotope away from it, so most are shared between shifts.
+    std::vector<std::array<double, 3>> all;  // offset (Da), shift, isotope
+    for (std::size_t k = 0; k < static_cast<std::size_t>(NUM_SHIFTS); ++k)
+      for (int j = ISO_LO; j <= ISO_HI; ++j)
+        all.push_back({sh_[k].da + j * C13_DELTA, static_cast<double>(k), static_cast<double>(j - ISO_LO)});
+    std::sort(all.begin(), all.end());
+    for (const auto& a : all)
+    {
+      if (offsets_.empty() || a[0] - offsets_.back() > 1e-9) offsets_.push_back(a[0]);
+      position_[static_cast<std::size_t>(a[1])][static_cast<std::size_t>(a[2])] = offsets_.size() - 1;
+    }
   }
 
   Finder::~Finder() = default;
@@ -328,13 +346,26 @@ namespace FASTag::SilacPairs
   {
     std::size_t k = 0;
     while (k < open_.size() && open_[k]->q.rt + s_.rt_window < rt) ++k;
-    for (std::size_t i = 0; i < k; ++i) done_.push_back(evaluate(open_[i]->q, open_[i]->a, s_, sh_));
+    for (std::size_t i = 0; i < k; ++i)
+    {
+      Open& o = *open_[i];
+      for (std::size_t s = 0; s < static_cast<std::size_t>(NUM_SHIFTS); ++s)
+        for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
+        {
+          const Open::Sums& t = o.sums[position_[s][j]];
+          o.a.sy[s][j] = t.y;
+          o.a.syy[s][j] = t.yy;
+          o.a.wy[s][j] = t.wy;
+          o.a.wmz[s][j] = t.wmz;
+        }
+      done_.push_back(evaluate(o.q, o.a, s_, sh_));
+    }
     open_.erase(open_.begin(), open_.begin() + static_cast<std::ptrdiff_t>(k));
   }
 
   void Finder::addMs1(double rt, const double* mz, const float* intensity, const float* im, std::size_t n)
   {
-    if (!std::isfinite(rt)) return;  // an MS1 without a retention time cannot be placed
+    if (noRt(rt)) return;  // an MS1 without a retention time cannot be placed
     ++ms1_;
     if (im) ++ms1_im_;
     close_(rt);
@@ -348,61 +379,111 @@ namespace FASTag::SilacPairs
       }
       auto o = std::make_unique<Open>();
       o->q = q_[next_++];
-      for (int k = 0; k < NUM_SHIFTS; ++k)
-        for (int j = ISO_LO; j <= ISO_HI; ++j)
-          o->pos[static_cast<std::size_t>(k)][static_cast<std::size_t>(j - ISO_LO)] =
-              o->q.mz + (sh_[static_cast<std::size_t>(k)].da + j * C13_DELTA) / o->q.z;
+      o->sums.resize(offsets_.size());
       open_.push_back(std::move(o));
     }
     // Queries whose window has passed already were closed above; those just
     // opened may still lie ahead (rt < q.rt - w is impossible here, q.rt + w < rt was closed).
     const std::ptrdiff_t m = static_cast<std::ptrdiff_t>(open_.size());
+    if (m == 0) return;
+    // With ion mobility: the peaks in bins of im_window, in m/z order within a bin, so that a query reads the few
+    // bins its mobility window touches and not every mobility of the frame.
+    constexpr std::size_t BINS = 256;
+    const auto bin = [&](double v) -> std::size_t {
+      const double t = v / s_.im_window;
+      return !(t > 0) ? 0 : t < static_cast<double>(BINS - 1) ? static_cast<std::size_t>(t) : BINS - 1;
+    };
+    if (im)
+    {
+      bin_first_.assign(BINS + 1, 0);
+      for (std::size_t i = 0; i < n; ++i) ++bin_first_[bin(static_cast<double>(im[i])) + 1];
+      std::partial_sum(bin_first_.begin(), bin_first_.end(), bin_first_.begin());
+      std::vector<std::size_t> at = bin_first_;
+      bin_mz_.resize(n);
+      bin_in_.resize(n);
+      bin_im_.resize(n);
+      for (std::size_t i = 0; i < n; ++i)
+      {
+        const std::size_t p = at[bin(static_cast<double>(im[i]))]++;
+        bin_mz_[p] = mz[i];
+        bin_in_[p] = intensity[i];
+        bin_im_[p] = im[i];
+      }
+    }
+    const std::size_t n_pos = offsets_.size();
 #pragma omp parallel for schedule(dynamic, 8)
     for (std::ptrdiff_t i = 0; i < m; ++i)
     {
       Open& o = *open_[static_cast<std::size_t>(i)];
       if (o.q.rt + s_.rt_window < rt) continue;
-      std::array<std::array<double, NUM_ISO>, NUM_SHIFTS> v;
-      for (std::size_t k = 0; k < static_cast<std::size_t>(NUM_SHIFTS); ++k)
-        for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
+      // Per position: the intensity within ppm, and the intensity and intensity x m/z within centroid_ppm.
+      std::array<double, NUM_SHIFTS * NUM_ISO> v{}, cy{}, cmz{}, tol_lo, tol_hi, wt_lo, wt_hi;
+      for (std::size_t u = 0; u < n_pos; ++u)
+      {
+        const double c = o.q.mz + offsets_[u] / o.q.z;
+        const double tol = c * s_.ppm * 1e-6, wt = c * s_.centroid_ppm * 1e-6;
+        tol_lo[u] = c - tol;
+        tol_hi[u] = c + tol;
+        wt_lo[u] = c - wt;
+        wt_hi[u] = c + wt;
+      }
+      // One pass over peaks in m/z order: the positions ascend too.
+      const auto pass = [&](const double* pmz, const float* pin, const float* pim, std::size_t pn) {
+        const double* const end = pmz + pn;
+        const double* first = nullptr;
+        for (std::size_t u = 0; u < n_pos; ++u)
         {
-          const double c = o.pos[k][j];
-          const double tol = c * s_.ppm * 1e-6;
-          v[k][j] = extract(mz, intensity, im, n, c - tol, c + tol, o.q.im, s_.im_window);
-          // the measured position: intensity-weighted m/z within centroid_ppm (only where the narrow window saw signal)
-          if (v[k][j] > 0)
+          const double from = std::min(tol_lo[u], wt_lo[u]), to = std::max(tol_hi[u], wt_hi[u]);
+          if (!first) first = std::lower_bound(pmz, end, from);
+          while (first != end && *first < from) ++first;
+          for (const double* p = first; p != end && *p <= to; ++p)
           {
-            const double wt = c * s_.centroid_ppm * 1e-6;
-            const double* b = std::lower_bound(mz, mz + n, c - wt);
-            for (const double* p = b; p != mz + n && *p <= c + wt; ++p)
+            const std::size_t k = static_cast<std::size_t>(p - pmz);
+            if (pim && std::fabs(static_cast<double>(pim[k]) - o.q.im) > s_.im_window) continue;
+            const double y = static_cast<double>(pin[k]);
+            if (*p >= tol_lo[u] && *p <= tol_hi[u]) v[u] += y;
+            if (*p >= wt_lo[u] && *p <= wt_hi[u])
             {
-              const std::size_t i = static_cast<std::size_t>(p - mz);
-              if (im && o.q.im >= 0 && std::fabs(static_cast<double>(im[i]) - o.q.im) > s_.im_window) continue;
-              o.a.wy[k][j] += static_cast<double>(intensity[i]);
-              o.a.wmz[k][j] += static_cast<double>(intensity[i]) * *p;
+              cy[u] += y;
+              cmz[u] += y * *p;
             }
           }
         }
+      };
+      if (im && o.q.im >= 0)
+        for (std::size_t b = bin(o.q.im - s_.im_window - 1e-9), e = bin(o.q.im + s_.im_window + 1e-9); b <= e; ++b)
+          pass(bin_mz_.data() + bin_first_[b], bin_in_.data() + bin_first_[b], bin_im_.data() + bin_first_[b],
+               bin_first_[b + 1] - bin_first_[b]);
+      else pass(mz, intensity, nullptr, n);
       ++o.a.scans;
       if (o.q.inferred)
       {
         const double c = o.q.mz + C13_DELTA / (2.0 * o.q.z), tol = c * s_.ppm * 1e-6;
         o.a.half += extract(mz, intensity, im, n, c - tol, c + tol, o.q.im, s_.im_window);
       }
+      for (std::size_t u = 0; u < n_pos; ++u)
       {
-        std::array<float, NUM_ISO> xv;
-        for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j) xv[j] = static_cast<float>(v[0][j]);
-        o.a.x.push_back(xv);
+        if (!(v[u] > 0)) continue;  // no signal within ppm: adds nothing, and its centroid does not count
+        Open::Sums& t = o.sums[u];
+        t.y += v[u];
+        t.yy += v[u] * v[u];
+        t.wy += cy[u];
+        t.wmz += cmz[u];
       }
-      for (std::size_t k = 0; k < static_cast<std::size_t>(NUM_SHIFTS); ++k)
-        for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
+      std::array<float, NUM_ISO> xv;
+      for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
+      {
+        const double x = v[position_[0][j]];
+        xv[j] = static_cast<float>(x);
+        if (!(x > 0)) continue;
+        for (std::size_t k = 0; k < static_cast<std::size_t>(NUM_SHIFTS); ++k)
         {
-          const double x = v[0][j], y = v[k][j];
-          o.a.sy[k][j] += y;
-          o.a.syy[k][j] += y * y;
+          const double y = v[position_[k][j]];
           o.a.sxy[k][j] += x * y;
-          if (x > 0 && y > 0) ++o.a.both[k][j];
+          if (y > 0) ++o.a.both[k][j];
         }
+      }
+      o.a.x.push_back(xv);
     }
   }
 

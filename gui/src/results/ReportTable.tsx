@@ -280,6 +280,8 @@ const QC_WORDS: Record<string, string> = {
   ms2_tagged_e001: 'MS2 with a tag at E ≤ 0.01',
   tag_yield: 'Tag yield (E ≤ 0.01)',
   tag_end_kr_share: 'Tag ends at K or R (cleavage)',
+  silac: 'SILAC labels (experimental)',
+  silac_unconfirmed: 'SILAC labels not confirmed (experimental)',
   redundancy_ms2: 'MS2 clustered for redundancy',
   redundancy_share: 'Redundant MS2 (spectrum clusters)',
   redundancy_clusters: 'Spectrum clusters',
@@ -764,7 +766,7 @@ function AllValues({ groups, path }: { groups: QcGroup[]; path: string }): JSX.E
           <section key={g.name} className="qc-section" aria-label={`All values: ${g.name}`}>
             <h3>
               {g.name}
-              {n && isNum(n) && <span className="muted small"> · of {fmtInt(Number(n))} spectra unless stated</span>}
+              {n && isNum(n) && <span className="muted small"> · of {fmtInt(Number(n))} {g.name === 'SILAC' ? 'precursors with an MS1 isotope envelope' : 'spectra unless stated'}</span>}
             </h3>
             <table className="kv">
                 <tbody>

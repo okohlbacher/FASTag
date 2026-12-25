@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The identity gate's -qc_out upgrade rule (tools/baseline_identity.sh: qc_up) on reports the binary writes:
-# a qc_version 5 report (the 6 report without tag_end_kr_share, its version lowered) passes against the 6 one
-# with and without the optional PSM estimate rows (-qc_psm_calibration, v1 and v2 tables), and so does a 4 report;
+# a qc_version 6 report (the 7 report without the SILAC rows, its version lowered) passes against the 7 one
+# with and without the optional PSM estimate rows (-qc_psm_calibration, v1 and v2 tables), and so do 5 and 4 reports;
 # a changed or missing row, a changed PSM estimate row, PSM rows on one side only (except a base before them) and
 # the same version do not.
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -30,18 +30,18 @@ printf '# version: test-v2\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\
 for k in plain v1 v2; do
   if [ $k = plain ]; then extra=(); else extra=(-qc_psm_calibration "$TMP/$k.tsv"); fi
   run -in "$IN" -out "$TMP/$k.tags.tsv" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 2 \
-    -qc_out "$TMP/$k.qc6" ${extra[@]+"${extra[@]}"}
-  tr -d '\r' < "$TMP/$k.qc6" > "$TMP/$k.c6" && mv "$TMP/$k.c6" "$TMP/$k.qc6"
+    -qc_out "$TMP/$k.qc7" ${extra[@]+"${extra[@]}"}
+  tr -d '\r' < "$TMP/$k.qc7" > "$TMP/$k.c7" && mv "$TMP/$k.c7" "$TMP/$k.qc7"
 done
-[ "$(awk -F'\t' '$1 == "qc" && $2 == "qc_version" { print $3 }' "$TMP/plain.qc6")" = 6 ] || { echo "FAIL: not qc_version 6" >&2; exit 1; }
-grep -q '^qc.psm_estimate_class' "$TMP/v1.qc6" && grep -q '^qc.psm_estimate_unflagged' "$TMP/v2.qc6" \
+[ "$(awk -F'\t' '$1 == "qc" && $2 == "qc_version" { print $3 }' "$TMP/plain.qc7")" = 7 ] || { echo "FAIL: not qc_version 7" >&2; exit 1; }
+grep -q '^qc.psm_estimate_class' "$TMP/v1.qc7" && grep -q '^qc.psm_estimate_unflagged' "$TMP/v2.qc7" \
   || { echo "FAIL: no PSM estimate rows" >&2; exit 1; }
 
-# down FROM TO DROP: FROM with the rows of the keys DROP removed and qc_version 6 lowered to TO.
+# down FROM TO DROP: FROM with the rows of the keys DROP removed and qc_version 7 lowered to TO.
 down() {
   awk -F'\t' -v to="$2" -v drop="$3" 'BEGIN { OFS = "\t"; n = split(drop, d, " "); for (i = 1; i <= n; ++i) x[d[i]] = 1 }
     $1 == "qc" && ($2 in x) { next }
-    $1 == "qc" && $2 == "qc_version" { $3 = to; sub("format 6\\.", "format " to ".", $5) }
+    $1 == "qc" && $2 == "qc_version" { $3 = to; sub("format 7\\.", "format " to ".", $5) }
     { print }' "$1"
 }
 # expect NAME BASE CAND WANT: qc_up prints WANT (rc 0), or fails when WANT is "fail".
@@ -55,28 +55,30 @@ expect() {
   fi
 }
 
-for k in plain v1 v2; do down "$TMP/$k.qc6" 5 "$QC6_KEYS" > "$TMP/$k.qc5"; done
-expect "5 -> 6" "$TMP/plain.qc5" "$TMP/plain.qc6" "1 5 6"
-expect "5 -> 6, v1 PSM rows on both sides" "$TMP/v1.qc5" "$TMP/v1.qc6" "1 5 6"
-expect "5 -> 6, v2 PSM rows on both sides" "$TMP/v2.qc5" "$TMP/v2.qc6" "1 5 6"
-expect "5 without PSM rows -> 6 with them" "$TMP/plain.qc5" "$TMP/v1.qc6" "8 5 6"
-expect "5 with PSM rows -> 6 without them" "$TMP/v1.qc5" "$TMP/plain.qc6" fail
-expect "5 with v1 PSM rows -> 6 with v2 rows" "$TMP/v1.qc5" "$TMP/v2.qc6" fail
-expect "6 -> 6" "$TMP/plain.qc6" "$TMP/plain.qc6" fail
-# 4: no run-level rows yet, and no PSM estimate (1.18 added both).
-down "$TMP/plain.qc6" 4 "$QC5_KEYS $QC6_KEYS" > "$TMP/plain.qc4"
-expect "4 -> 6" "$TMP/plain.qc4" "$TMP/plain.qc6" "8 4 6"
-# The candidate without tag_end_kr_share, or with it changed in place of a PSM row.
-awk -F'\t' '!($1 == "qc" && $2 == "tag_end_kr_share")' "$TMP/v1.qc6" > "$TMP/v1.norow"
-expect "6 without its new row" "$TMP/v1.qc5" "$TMP/v1.norow" fail
+for k in plain v1 v2; do down "$TMP/$k.qc7" 6 "$QC7_KEYS" > "$TMP/$k.qc6"; done
+expect "6 -> 7" "$TMP/plain.qc6" "$TMP/plain.qc7" "2 6 7"
+expect "6 -> 7, v1 PSM rows on both sides" "$TMP/v1.qc6" "$TMP/v1.qc7" "2 6 7"
+expect "6 -> 7, v2 PSM rows on both sides" "$TMP/v2.qc6" "$TMP/v2.qc7" "2 6 7"
+expect "6 without PSM rows -> 7 with them" "$TMP/plain.qc6" "$TMP/v1.qc7" "9 6 7"
+expect "6 with PSM rows -> 7 without them" "$TMP/v1.qc6" "$TMP/plain.qc7" fail
+expect "6 with v1 PSM rows -> 7 with v2 rows" "$TMP/v1.qc6" "$TMP/v2.qc7" fail
+expect "7 -> 7" "$TMP/plain.qc7" "$TMP/plain.qc7" fail
+# 5: no tag_end_kr_share yet; 4: no run-level rows yet, and no PSM estimate (1.18 added both).
+down "$TMP/plain.qc7" 5 "$QC6_KEYS $QC7_KEYS" > "$TMP/plain.qc5"
+expect "5 -> 7" "$TMP/plain.qc5" "$TMP/plain.qc7" "3 5 7"
+down "$TMP/plain.qc7" 4 "$QC5_KEYS $QC6_KEYS $QC7_KEYS" > "$TMP/plain.qc4"
+expect "4 -> 7" "$TMP/plain.qc4" "$TMP/plain.qc7" "10 4 7"
+# The candidate without one of its new rows.
+awk -F'\t' '!($1 == "qc" && $2 == "silac_unconfirmed")' "$TMP/v1.qc7" > "$TMP/v1.norow"
+expect "7 without a new row" "$TMP/v1.qc6" "$TMP/v1.norow" fail
 # A changed PSM estimate row or an earlier row: not an upgrade.
-awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "qc" && $2 == "psm_estimate_calibration" { $3 = "other" } { print }' "$TMP/v1.qc6" > "$TMP/v1.psmchg"
-expect "a changed PSM estimate row" "$TMP/v1.qc5" "$TMP/v1.psmchg" fail
-awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "qc" && $2 == "tag_yield" { $3 = "0.0001" } { print }' "$TMP/v1.qc6" > "$TMP/v1.yield"
-expect "a changed earlier row" "$TMP/v1.qc5" "$TMP/v1.yield" fail
-# The new row after the PSM rows instead of before them.
-awk -F'\t' '$1 == "qc" && $2 == "tag_end_kr_share" { held = $0; next } { print } END { print held }' "$TMP/v1.qc6" > "$TMP/v1.moved"
-expect "tag_end_kr_share after the PSM rows" "$TMP/v1.qc5" "$TMP/v1.moved" fail
+awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "qc" && $2 == "psm_estimate_calibration" { $3 = "other" } { print }' "$TMP/v1.qc7" > "$TMP/v1.psmchg"
+expect "a changed PSM estimate row" "$TMP/v1.qc6" "$TMP/v1.psmchg" fail
+awk -F'\t' 'BEGIN { OFS = "\t" } $1 == "qc" && $2 == "tag_yield" { $3 = "0.0001" } { print }' "$TMP/v1.qc7" > "$TMP/v1.yield"
+expect "a changed earlier row" "$TMP/v1.qc6" "$TMP/v1.yield" fail
+# A new row after the PSM rows instead of before them.
+awk -F'\t' '$1 == "qc" && $2 == "silac_unconfirmed" { held = $0; next } { print } END { print held }' "$TMP/v1.qc7" > "$TMP/v1.moved"
+expect "a SILAC row after the PSM rows" "$TMP/v1.qc6" "$TMP/v1.moved" fail
 
 [ $nfail -eq 0 ] || { echo "$nfail check(s) failed" >&2; exit 1; }
 echo "qc_up_test: all checks passed"

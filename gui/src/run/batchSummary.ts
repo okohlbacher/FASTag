@@ -18,6 +18,7 @@ import { baseName, type Report } from '../digestReport'
 import type { SpeciesReport } from '../types'
 import { alkylationCall as alkylationReportCall } from '../digestReport'
 import { censusFacts, evidenceText, kitCallOf, labelCall, proteaseCall, speciesCall, parseLog, tiedLeaders, unassessedKits } from '../results/calls'
+import { silacCall } from '../results/qcModel'
 import { buildOverview, keyValues, reportRank, shortlistFacts, topShift, triageFacts, type Tile } from '../results/overview'
 import { jobWords, type BatchJob } from './batch'
 import { reportOn } from '../paramLayout'
@@ -29,7 +30,7 @@ export const MIN_CALLS = 3
 export const SUMMARY_COLUMNS = ['genus', 'protease', 'label', 'alkylation'] as const
 /// The key figures of a Run QC batch, from each job's QC report: what a
 /// comparison across files needs (doc/GUI-WORKFLOWS.md 1, Batch).
-export const QC_COLUMNS = ['ms2', 'yield', 'charge', 'analyzer', 'instrument', 'kit'] as const
+export const QC_COLUMNS = ['ms2', 'yield', 'charge', 'analyzer', 'instrument', 'kit', 'silac'] as const
 /// The key figures of the other workflows, each from its own report: the
 /// log's counts (Generate tags), the mass-shift accounting and table, the
 /// shortlist, the identifiability summary.
@@ -69,6 +70,7 @@ export const COLUMN_LABEL: Record<SummaryColumn, string> = {
   analyzer: 'Analyser, resolution',
   instrument: 'Instrument',
   kit: 'Isobaric kit',
+  silac: 'SILAC (experimental)',
   spectra: 'MS2 spectra',
   tagRate: 'Tags per MS2 spectrum',
   placed: 'Placed spectra',
@@ -90,6 +92,7 @@ const TSV_NAME: Record<SummaryColumn, string> = {
   analyzer: 'analyzer_resolution',
   instrument: 'instrument',
   kit: 'isobaric_kit',
+  silac: 'silac',
   spectra: 'ms2_processed',
   tagRate: 'tags_per_ms2',
   placed: 'placed_spectra',
@@ -153,8 +156,8 @@ export type SentReport =
   | 'census_sorted_out'
 
 /// The QC cells of a job, from its QC report (section, key, value, n): the
-/// figures as the report states them; only the instrument and the isobaric
-/// kit are categories a majority can count.
+/// figures as the report states them; only the instrument, the isobaric kit
+/// and the SILAC labels are categories a majority can count.
 export function qcCells(text: string | null | undefined): Record<(typeof QC_COLUMNS)[number], Cell> {
   const rows = new Map<string, string>()
   const notes = new Map<string, string>()
@@ -169,7 +172,7 @@ export function qcCells(text: string | null | undefined): Record<(typeof QC_COLU
   const none = (what: string): Cell => ({ text: 'not in the report', call: null, note: `the QC report has no ${what}` })
   if (!text) {
     const off: Cell = { text: 'not written', call: null, note: 'the job wrote no QC report' }
-    return { ms2: off, yield: off, charge: off, analyzer: off, instrument: off, kit: off }
+    return { ms2: off, yield: off, charge: off, analyzer: off, instrument: off, kit: off, silac: off }
   }
   const num = (v: string | undefined): number | null => (v != null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
   const ms2 = num(get('count_ms2'))
@@ -200,13 +203,19 @@ export function qcCells(text: string | null | undefined): Record<(typeof QC_COLU
       : why
         ? { text: 'Not assessable', call: null, note: `no kit could be assessed${why.length ? `: ${why.join('; ')}` : ''}` }
         : { text: kit, call: kit, note: 'isobaric kits whose reporters are present' }
+  // qc_version 7
+  const s = silacCall((k) => (rows.has(k) ? { value: rows.get(k)!, desc: notes.get(k) ?? '' } : undefined))
+  const silacCell: Cell = s
+    ? { text: s.sub && !s.na ? `${s.text} (${s.sub})` : s.text, call: s.call, note: s.na ?? s.title }
+    : none('SILAC row')
   return {
     ms2: ms2 == null ? none('MS2 count') : { text: ms2.toLocaleString('en-US'), call: null, note: 'MS2 spectra read' },
     yield: y == null ? none('tag yield') : { text: `${(y * 100).toFixed(1)} %`, call: null, note: 'share of MS2 spectra with a tag of E-value ≤ 0.01' },
     charge: { text: [2, 3, 4].map(share).join(' / '), call: null, note: 'shares of the precursor charges 2, 3 and 4' },
     analyzer: analyzers.length ? { text: analyzers.map((a) => `${a}${res(a)}`).join(', '), call: null, note: 'the analysers of the MS2 spectra, with the resolution stated or measured' } : none('analyser counts'),
     instrument: instrument && instrument !== 'n/a' ? { text: instrument, call: instrument, note: 'the instrument model the file names' } : none('instrument model'),
-    kit: kitCell
+    kit: kitCell,
+    silac: silacCell
   }
 }
 

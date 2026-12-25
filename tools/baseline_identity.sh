@@ -43,10 +43,10 @@
 #   - the set of files written;
 #   - every file, canonicalised, with cmp (the first differing lines are shown);
 #     two changes are accepted and reported as PREFIX: a -qc_out report
-#     (qc.tsv) of qc_version 3, 4 or 5 against 4, 5 or 6, when the baseline's rows
+#     (qc.tsv) of qc_version 3 to 6 against 4 to 7, when the baseline's rows
 #     with the version raised are a byte prefix of the candidate's and the
 #     rest are the rows the later versions append (6 ion-current rows in 4,
-#     7 run-level rows in 5, tag_end_kr_share in 6; qc_up; the optional PSM
+#     7 run-level rows in 5, tag_end_kr_share in 6, the SILAC call in 7; qc_up; the optional PSM
 #     estimate rows stay last, byte for byte); and -label_out (label.tsv)
 #     may end in the label_call rows FASTag 1.12 appends (#3a), when the
 #     baseline's file is a byte prefix of the candidate's and every added
@@ -178,11 +178,11 @@ label_prefix() {
   tail -c +"$((nb + 1))" "$2" | awk -F'\t' '$1 != "label_call" { bad = 1 } END { if (bad || NR == 0) exit 1; print NR }'
 }
 
-# qc_up BASE CAND: a -qc_out report of an older qc_version (BASE: 3, 4 or 5)
-# against a newer one (CAND: 4, 5 or 6): BASE with its qc_version row raised to
+# qc_up BASE CAND: a -qc_out report of an older qc_version (BASE: 3 to 6)
+# against a newer one (CAND: 4 to 7): BASE with its qc_version row raised to
 # CAND's is a byte prefix of CAND, and the further lines of CAND are the rows
 # each later version appends (src/RunQC.h), five fields each, in that order:
-# 4 the ion current, 5 the run-level times and rates, 6 tag_end_kr_share.
+# 4 the ion current, 5 the run-level times and rates, 6 tag_end_kr_share, 7 the SILAC call.
 # The optional PSM estimate rows (-qc_psm_calibration) end a report, after the
 # version rows: when BASE has them, the prefix is BASE up to them, and CAND
 # must end in the same rows, byte for byte, after the new ones. When only CAND
@@ -191,6 +191,7 @@ label_prefix() {
 QC4_KEYS="tic_area_ms1 tic_area_ms2 tic_area base_peak_intensity_max half_tic_median_ms1 half_tic_median_ms2"
 QC5_KEYS="run_duration ms2_rate empty_ms2 peak_density_median_ms2 injection_time_median_ms1 injection_time_median_ms2 cycle_time_median_ms1"
 QC6_KEYS="tag_end_kr_share"
+QC7_KEYS="silac silac_unconfirmed"
 # The PSM estimate's optional rows (1.18; -qc_psm_calibration since 1.21), allowed after the version rows when
 # the candidate wrote them.
 PSM_KEYS="psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated"
@@ -207,6 +208,10 @@ qc_up() {
     "3>6") keys="$QC4_KEYS $QC5_KEYS $QC6_KEYS" ;;
     "4>6") keys="$QC5_KEYS $QC6_KEYS" ;;
     "5>6") keys="$QC6_KEYS" ;;
+    "3>7") keys="$QC4_KEYS $QC5_KEYS $QC6_KEYS $QC7_KEYS" ;;
+    "4>7") keys="$QC5_KEYS $QC6_KEYS $QC7_KEYS" ;;
+    "5>7") keys="$QC6_KEYS $QC7_KEYS" ;;
+    "6>7") keys="$QC7_KEYS" ;;
     *) return 1 ;;
   esac
   awk -F'\t' -v vb="$vb" -v vc="$vc" 'BEGIN { OFS = "\t" }
