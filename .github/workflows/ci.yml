@@ -4245,7 +4245,8 @@ jobs:
           set -euo pipefail
           # The .raw of step s10, for the input check and a run of a Thermo file.
           export FASTAG_RAW="$RUNNER_TEMP/thermo-smoke.raw"
-          curl -fsSL --retry 3 -o "$FASTAG_RAW" \
+          # 8 retries wait up to about 4 minutes: raw.githubusercontent.com can answer 503 for a while.
+          curl -fsSL --retry 8 -o "$FASTAG_RAW" \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  $FASTAG_RAW" | sha256sum -c -
           npm ci
