@@ -547,8 +547,10 @@ if(FASTAG_BUILD_TESTS)
   set(FASTAG_UNIT_TESTS_TERM subsume_test terminus_test)
   # ---- SILAC (MS1 pairs; FASTAG_LABEL_FORMAT=5, development only): unit tests of the library ----
   set(FASTAG_UNIT_TESTS_SILAC2 silac3_test)
+  # ---- the build itself: FASTag and OpenMS link the same C++ runtime ----
+  set(FASTAG_UNIT_TESTS_BUILD one_cxx_runtime_test)
   foreach(t ${FASTAG_UNIT_TESTS} ${FASTAG_UNIT_TESTS_E} ${FASTAG_UNIT_TESTS_A} ${FASTAG_UNIT_TESTS_D} ${FASTAG_UNIT_TESTS_F} ${FASTAG_UNIT_TESTS_113}
-            ${FASTAG_UNIT_TESTS_B113_MSFRAGGER} ${FASTAG_UNIT_TESTS_DIGQUAL} ${FASTAG_UNIT_TESTS_TERM} ${FASTAG_UNIT_TESTS_SILAC2})
+            ${FASTAG_UNIT_TESTS_B113_MSFRAGGER} ${FASTAG_UNIT_TESTS_DIGQUAL} ${FASTAG_UNIT_TESTS_TERM} ${FASTAG_UNIT_TESTS_SILAC2} ${FASTAG_UNIT_TESTS_BUILD})
     add_executable(${t} test/${t}.cpp)
     target_link_libraries(${t} PRIVATE fastag_core)
     add_test(NAME ${t} COMMAND ${t})
