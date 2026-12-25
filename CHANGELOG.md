@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.29.0 (2026-12-25)
+
+QC monitoring: time-resolved tagging, MS1 TIC dips and gaps in the run QC report, and QC without a tag table.
+Clean-up of experimental options: one removed (`-delta_loc_model`), species call and SILAC detector reworked.
 
 ### Added
 
@@ -45,19 +48,17 @@
 - **Experimental SILAC detection, reduced** (`FASTAG_LABEL_FORMAT=5` with
   `-label_out`; development only, no option, no app field; output without the
   variable is unchanged). The detector claims less:
-  - A label that the MS1 pairs support is `present` only when its y1 check or
-    its tag-end check passes; otherwise the new call value `unconfirmed`. The
+  - A label that the MS1 pairs support is `present` only when its y1 check,
+    its tag-end check or the new contrast check passes; before, the pairs were
+    enough. Otherwise it gets the new call value `unconfirmed`. The
     run section `silac5` lists them in a new row `unconfirmed`; `silac` lists
     the present labels only. A failed tag-end check is no veto.
-  - A third check confirms, the contrast check (rows `contrast_check`,
-    `ends_light`, `y1_light`): the heavy tag end must be at least 5 standard
+  - The contrast check (rows `contrast_check`, `ends_light`, `y1_light`): the heavy tag end must be at least 5 standard
     errors more frequent in the MS2 of the heavy forms than in the MS2 of the
     light forms, which cannot show it. On ion-trap tags a heavy end counts
     within 0.3 Da. A failed y1 check rejects a label only when no check
-    confirms it. On the 358 development runs the true labels on Orbitrap runs
-    go from 79 to 127 `present` of 134; no label the truth calls absent is
-    `present`, before or after.
-  - Both checks read the heavy form of a pair and give one vote per pair,
+    confirms it.
+  - The y1 and tag-end checks read the heavy form of a pair and give one vote per pair,
     however often it was fragmented. The y1 check: a pair with both y1 ions
     does not vote (it confirmed before), nor does an MS2 of an unknown
     analyzer. The tag-end check: the heavy form must have a tag ending in the
@@ -80,11 +81,15 @@
   - Unchanged: the MS1 pair rule and its decoys, the 2 mDa median check,
     heavy proline set apart.
 
-  On the 358 development runs (in-sample, descriptive): of 134 true Orbitrap
-  labels 79 are `present`, 53 `unconfirmed` (all on runs with ion-trap MS2)
-  and 2 `not_detected`; of 6 true timsTOF labels 5 are `present`. No label
-  the truth calls absent is `present`; 3 are `unconfirmed`. See
-  doc/DESIGN-digest.md, "Experimental SILAC, reduced".
+  On the 358 development runs (in-sample, descriptive), against 1.28: true
+  Orbitrap labels called `present` 133 -> 127 of 134 (now 6 `unconfirmed`, 1
+  `not_detected`), true timsTOF labels 6 -> 5 of 6, and labels the truth calls
+  absent 3 -> 0 (now 3 `unconfirmed`). See doc/DESIGN-digest.md,
+  "Experimental SILAC, reduced".
+- FASTag builds against OpenMS develop at `191469db77` (before:
+  `3f5f455274`), which bounds the cache of the mzPeak reader. Tags and mzPeak
+  members are unchanged apart from the OpenMS version string; peak memory
+  changed by less than 0.2% on two inputs. (#443)
 
 ### Removed
 
