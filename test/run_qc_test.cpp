@@ -752,7 +752,7 @@ namespace
     CHECK(one.find("resolution_source_FTMS_ms1\tmeasured") != std::string::npos, "MS1 resolution measured");
     CHECK(one.find("resolution_measured_FTMS_ms2\tn/a") != std::string::npos, "MS2 centroids: n/a");
     CHECK(one.find("ms2_tagged_e001\t24\t30") != std::string::npos, "tag yield count");
-    CHECK(one.find("qc_version\t6\t-\ninstrument_model\tn/a\t-\ninstrument_serial_number\tn/a\t-\n"
+    CHECK(one.find("qc_version\t7\t-\ninstrument_model\tn/a\t-\ninstrument_serial_number\tn/a\t-\n"
                    "start_timestamp\tn/a\t-\nspectra_input\t") != std::string::npos,
           "run metadata rows follow qc_version, n/a when not set");
     if (failures) std::printf("%s", one.c_str());
@@ -966,11 +966,12 @@ void tagEndKrShare()
     return {"<missing>", ""};
   };
   const auto one = rows(1, nullptr, nullptr);
-  // One row, right after the qc_version 5 rows; without the PSM estimate it ends the report.
+  // One row, right after the qc_version 5 rows; without the PSM estimate the two SILAC rows end the report.
   const std::size_t n = one.size();
-  CHECK(n >= 2 && one[n - 2].first == "cycle_time_median_ms1" && one[n - 1].first == "tag_end_kr_share",
-        "qc_version 6 row after the run-level rows");
-  CHECK(one.front().first == "qc_version" && one.front().second.first == "6", "qc_version 6");
+  CHECK(n >= 4 && one[n - 4].first == "cycle_time_median_ms1" && one[n - 3].first == "tag_end_kr_share" &&
+            one[n - 2].first == "silac" && one[n - 1].first == "silac_unconfirmed",
+        "qc_version 6 and 7 rows after the run-level rows");
+  CHECK(one.front().first == "qc_version" && one.front().second.first == "7", "qc_version 7");
   // Without evidence: n/a.
   CHECK(get(one, "tag_end_kr_share") == std::make_pair(std::string("n/a"), std::string("-")), "no evidence: n/a");
 
@@ -1002,7 +1003,7 @@ void tagEndKrShare()
   // compares the row across -threads 1, 2 and 4).
   CHECK(with == rows(3, &ce, nullptr), "the rows do not depend on the collector threads");
 
-  // With the PSM estimate: its optional rows come after tag_end_kr_share, so the qc_version 6 row stays
+  // With the PSM estimate: its optional rows come after the qc_version 7 rows, so those stay
   // with the version rows and the report still ends in the optional ones.
   {
     Q::PsmCalibration cal;
@@ -1016,7 +1017,7 @@ void tagEndKrShare()
     const auto psm = rows(1, &ce, &cal);
     const auto at = std::find_if(psm.begin(), psm.end(), [](const auto& g) { return g.first == "tag_end_kr_share"; });
     CHECK(at != psm.end() && at != psm.begin() && std::prev(at)->first == "cycle_time_median_ms1" &&
-              std::next(at) != psm.end() && std::next(at)->first == "psm_estimate_class" &&
+              psm.end() - at > 3 && at[3].first == "psm_estimate_class" &&
               psm.back().first.rfind("psm_estimate", 0) == 0,
           "PSM estimate rows after tag_end_kr_share");
     CHECK(get(psm, "tag_end_kr_share") == get(with, "tag_end_kr_share"), "same row with the PSM estimate");
@@ -1046,6 +1047,58 @@ void tagEndKrShare()
         "no ends: n/a");
 }
 
+// qc_version 7: the SILAC rows, from a call as SilacPairs::summarise() gives it.
+void silacRows()
+{
+  namespace SP = FASTag::SilacPairs;
+  const auto rows = [](const SP::Call* c, bool subsampled) {
+    Q::Collector q(1, Q::InstrumentMap{}, 1, 0.02, false);
+    q.finish();
+    if (c) q.setSilac(*c);
+    std::map<std::string, FASTag::Digest::Row> got;
+    for (const auto& r : q.rows(subsampled)) got[r.key] = r;
+    return std::make_pair(got["silac"], got["silac_unconfirmed"]);
+  };
+  const auto says = [](const FASTag::Digest::Row& r, const char* w) { return r.description.find(w) != std::string::npos; };
+  SP::Call c;
+  c.called = true;
+  c.ms1 = 100;
+  c.features = 1234;
+  c.silac = "Lys8";
+  c.unconfirmed = "Arg10";
+  c.labels[2].named = "Lys8";
+  c.labels[2].call = "present";
+  c.labels[2].pairs = 321;
+  c.labels[2].decoys = 4.5;
+  c.labels[3].named = "Arg10";
+  c.labels[3].call = "unconfirmed";
+  c.labels[3].pairs = 45;
+  {
+    const auto [present, open] = rows(&c, false);
+    CHECK(present.value == "Lys8" && present.n == "1234" && says(present, "Lys8: 321 pairs, 4.5 expected by chance.") &&
+              !says(present, "Arg10: ") && says(present, "not validated"),
+          "present: %s | %s", present.value.c_str(), present.description.c_str());
+    CHECK(open.value == "Arg10" && says(open, "Arg10: 45 pairs, 0 expected by chance.") && !says(open, "Lys8: "),
+          "unconfirmed: %s | %s", open.value.c_str(), open.description.c_str());
+  }
+  // No call: n/a in both rows, with the reason.
+  const auto na = [&](const SP::Call* call, bool subsampled, const char* n, const char* why) {
+    const auto [present, open] = rows(call, subsampled);
+    CHECK(present.value == "n/a" && open.value == "n/a" && present.n == n && says(present, why) && says(open, why),
+          "n/a, %s: %s n %s | %s", why, present.value.c_str(), present.n.c_str(), present.description.c_str());
+  };
+  na(&c, true, "-", "is not given: the spectra were subsampled.");
+  na(nullptr, false, "-", "is not given: ");
+  SP::Call few;
+  few.ms1 = 100;
+  few.features = 12;
+  few.reason = "few_features";
+  na(&few, false, "12", "is not given: fewer than 200 precursors");
+  const SP::Call mgf = SP::noMs1("mgf_input"), none = SP::noMs1("mzml");
+  na(&mgf, false, "-", "is not given: an MGF has no MS1 spectra.");
+  na(&none, false, "-", "is not given: the run has no readable MS1 spectra.");
+}
+
 int main(int argc, char** argv)
 {
   if (argc == 3 && std::strcmp(argv[1], "--write-mzml") == 0)
@@ -1072,6 +1125,7 @@ int main(int argc, char** argv)
   channelCounts();
   runInfo();
   tagEndKrShare();
+  silacRows();
   if (failures)
   {
     std::printf("%d check(s) failed\n", failures);

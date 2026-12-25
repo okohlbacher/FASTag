@@ -253,6 +253,26 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       out.push({ id: 'rq-kit', label: 'Isobaric kit', value: kit.text, title: prose(`${kit.note ? `${kit.note.replace(/\.$/, '')}. ` : ''}From the reporter ions of the MS2 spectra.`), section: QC_SECTION.reporters })
   }
 
+  // ---- SILAC (qc_version 7; left out of an older report)
+  {
+    const s = get('silac')
+    if (s) {
+      const why = real(s.value) ? null : (naReason(s.desc) ?? 'The report does not say why.')
+      const open = real(get('silac_unconfirmed')?.value)
+      const more = open && open !== 'none' ? `not confirmed: ${open.replace(/\+/g, ', ')}` : null
+      out.push({
+        id: 'rq-silac',
+        label: 'SILAC',
+        value: why ? 'n/a' : s.value === 'none' ? 'None found' : s.value.replace(/\+/g, ', '),
+        badge: 'experimental',
+        ...((why ?? more) ? { sub: (why ?? more)! } : {}),
+        ...(why ? { na: why } : {}),
+        title: [prose(s.desc), more && prose(get('silac_unconfirmed')!.desc)].filter(Boolean).join(' '),
+        section: QC_SECTION.summary
+      })
+    }
+  }
+
   // ---- redundancy (when the report has it)
   {
     const r = get('redundancy_share')

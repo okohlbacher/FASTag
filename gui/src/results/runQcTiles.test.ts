@@ -101,6 +101,32 @@ const RUN5: [string, string, string, string][] = [
   ['injection_time_median_ms2', '54.000001', '120', 'MS2 injection.'],
   ['cycle_time_median_ms1', '6.600000000000005', '11', 'MS1 cycle.']
 ]
+describe('the SILAC tile (qc_version 7)', () => {
+  // RunQC.cpp's words.
+  const WHAT = 'The SILAC labels of the run (Lys4, Arg6, Lys6, Lys8, Arg10): light and heavy isotope envelopes that elute together in MS1'
+  const EXP = ' Experimental: not validated on independent runs.'
+  const silac = (value: string, desc: string, open = 'none'): RunQcTile => tile(runQcTiles(tsv([['silac', value, '5000', desc + EXP], ['silac_unconfirmed', open, '5000', `${WHAT}, but no y1 ion or tag end confirms the label.${EXP}`]])), 'rq-silac')
+  it('names the labels, and those not confirmed', () => {
+    const t = silac('Lys8+Arg10', `${WHAT}, confirmed by the heavy forms' y1 ions or tag ends. Lys8: 321 pairs, 4.5 expected by chance.`, 'Lys4')
+    expect(t).toMatchObject({ label: 'SILAC', value: 'Lys8, Arg10', badge: 'experimental', sub: 'not confirmed: Lys4' })
+    expect(t.title).toMatch(/321 pairs/)
+    expect(t.na).toBeUndefined()
+  })
+  it('none is an answer, not a missing value', () => {
+    const t = silac('none', `${WHAT}.`)
+    expect(t.value).toBe('None found')
+    expect(t.sub).toBeUndefined()
+    expect(t.na).toBeUndefined()
+  })
+  it('n/a says why', () => {
+    const na = 'The SILAC call (experimental) is not given: an MGF has no MS1 spectra.'
+    expect(tile(runQcTiles(tsv([['silac', 'n/a', '-', na], ['silac_unconfirmed', 'n/a', '-', na]])), 'rq-silac')).toMatchObject({ value: 'n/a', sub: 'An MGF has no MS1 spectra', na: 'An MGF has no MS1 spectra' })
+  })
+  it('an older report has no such tile', () => {
+    expect(runQcTiles(pxd).find((t) => t.id === 'rq-silac')).toBeUndefined()
+  })
+})
+
 describe('the run-level tiles (qc_version 5)', () => {
   const ts = runQcTiles(tsv([['tag_yield', '0.5', '10', 'x'], ...RUN5]))
   it('says duration with the MS2 rate and cycle time, injection times, peaks per MS2', () => {

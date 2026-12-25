@@ -35,6 +35,9 @@
 //   tag-end K/R share (qc_version 6, TSV only: no PSI-MS term) the share of
 //               the tag ends that match a residue that are K or R (the
 //               -digest_out share.kr), a tag-based cleavage specificity.
+//   SILAC       (qc_version 7, TSV only, experimental) the labels whose MS1
+//               pairs a heavy y1 ion or tag end confirms, and those none does
+//               (SilacPairs).
 //
 // Every field a metric reads is in ScanFacts (counts, resolution stated,
 // charge, reporter assessability) or in the spectrum handed to the
@@ -51,6 +54,7 @@
 #pragma once
 
 #include "Digest.h"
+#include "SilacPairs.h"
 
 #include <OpenMS/KERNEL/MSSpectrum.h>
 #include <OpenMS/METADATA/ExperimentalSettings.h>
@@ -63,6 +67,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -90,8 +95,9 @@ namespace FASTag::RunQC
   ///    injection_time_median_ms1/_ms2 and cycle_time_median_ms1 (1.18).
   ///    The PSM estimate's rows (-qc_psm_calibration) follow them; being optional, they do not count.
   /// 6: tag_end_kr_share after the run-level rows, TSV only (no PSI-MS term yet; CleavageEvidence).
-  ///    The optional PSM estimate rows still come last, after it.
-  inline constexpr int QC_VERSION = 6;
+  /// 7: silac and silac_unconfirmed after it, TSV only (SilacPairs; experimental).
+  ///    The optional PSM estimate rows still come last, after them.
+  inline constexpr int QC_VERSION = 7;
 
   // ---- run metadata ---------------------------------------------------------
 
@@ -820,6 +826,8 @@ namespace FASTag::RunQC
     void setLabelEvidence(const LabelEvidence& ev) { label_ev_ = ev; }
     /// @brief The tag-end K/R share (cleavageEvidence()); none = tag_end_kr_share is n/a.
     void setCleavageEvidence(const CleavageEvidence& ev) { cleavage_ev_ = ev; }
+    /// @brief The SILAC call (SilacPairs); none = silac and silac_unconfirmed are n/a.
+    void setSilac(const SilacPairs::Call& c) { silac_ = c; }
     /**
       @brief Turns on the PSM estimate rows (-qc_psm_calibration; appended at the end of the report).
       @param[in] cal The calibration (loadPsmCalibration()); its error, if any, is reported in the rows.
@@ -933,6 +941,7 @@ namespace FASTag::RunQC
     std::string run_info_absent_;
     LabelEvidence label_ev_;
     CleavageEvidence cleavage_ev_;
+    std::optional<SilacPairs::Call> silac_;
     bool psm_on_ = false, psm_timstof_ = false;
     PsmCalibration psm_cal_;
     std::string psm_user_table_;  ///< the -qc_psm_calibration table

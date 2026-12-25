@@ -31,10 +31,12 @@
 #       list, the estimate follows them; refusals (no match, too few spectra)
 #       (skipped without python3)
 #   (m) qc_version 6, tag_end_kr_share: the row after cycle_time_median_ms1
-#       (the last row without -qc_psm_calibration; the PSM estimate rows of (j)
-#       follow it); the -digest_out share.kr of the same run to four decimals,
+#       (the qc_version 7 rows, then the PSM estimate rows of (j), follow it); the -digest_out share.kr of the same run to four decimals,
 #       with its n (ppm), and the same row with -threads 1, 2 and 4; n/a on a
 #       Da run and when most tags are Da-tagged (ion trap)
+#   (n) qc_version 7, silac and silac_unconfirmed: the call of
+#       FASTAG_LABEL_FORMAT=5 -label_out on the same run; n/a with the reason
+#       for an MGF and with -subsample
 #   (h) run metadata: the fixture's instrument model, serial number
 #       (MS:1000529) and run startTimeStamp; MGF: all three n/a
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -120,7 +122,7 @@ fi
 awk -F'\t' 'NF != 5 { bad = 1 } END { exit bad }' "$TMP/on/qc.tsv" || fail "(g) a line without five fields"
 first=$(awk -F'\t' 'NR == 2 { print $1 }' "$TMP/on/qc.tsv")
 [ "$first" = "run" ] || fail "(g) the first section is '$first', not run"
-[ "$(qcv "$TMP/on/qc.tsv" qc_version)" = "6" ] || fail "(g) qc_version"
+[ "$(qcv "$TMP/on/qc.tsv" qc_version)" = "7" ] || fail "(g) qc_version"
 
 # ---- (h) run metadata ---------------------------------------------------------------
 serial=$(grep -m1 -o 'accession="MS:1000529" name="instrument serial number" value="[^"]*"' "$IN" | sed 's/.*value="//; s/"$//')
@@ -230,9 +232,10 @@ qcd "$TMP/sqcp.tsv" reporter_family_evidence | grep -q "too few tag ends" \
   || fail "(i) ppm run: $(qcd "$TMP/sqcp.tsv" reporter_family_evidence)"
 
 # ---- (m) qc_version 6: the tag-end K/R share --------------------------------------
-# One row after the run-level rows; without -qc_psm_calibration it ends the report ((j) checks the PSM rows follow it).
-[ "$(tail -n 2 "$TMP/on/qc.tsv" | tr -d '\r' | cut -f2 | tr '\n' ' ')" = "cycle_time_median_ms1 tag_end_kr_share " ] \
-  || fail "(m) tag_end_kr_share does not follow cycle_time_median_ms1 at the end of the report"
+# One row after the run-level rows, then the two of qc_version 7; without -qc_psm_calibration they end the report ((j)
+# checks the PSM rows follow them).
+[ "$(tail -n 4 "$TMP/on/qc.tsv" | tr -d '\r' | cut -f2 | tr '\n' ' ')" = "cycle_time_median_ms1 tag_end_kr_share silac silac_unconfirmed " ] \
+  || fail "(m) the report does not end in cycle_time_median_ms1, tag_end_kr_share and the SILAC rows"
 # K/R share: n/a on the Da run, with the reason.
 [ "$(qcv "$TMP/on/qc.tsv" tag_end_kr_share)" = "n/a" ] && qcd "$TMP/on/qc.tsv" tag_end_kr_share | grep -q "fragment tolerance is in Da" \
   || fail "(m) Da run: tag_end_kr_share $(qcv "$TMP/on/qc.tsv" tag_end_kr_share)"
@@ -278,6 +281,23 @@ for k in instrument_model instrument_serial_number start_timestamp; do
   [ "$(qcv "$TMP/mqc.tsv" $k)" = "n/a" ] || fail "(h) MGF $k is $(qcv "$TMP/mqc.tsv" $k), not n/a"
 done
 
+# ---- (n) qc_version 7: the SILAC call ----------------------------------------------
+# The same call as the development rows of -label_out; the tags do not change with it ((a) compares them).
+FASTAG_LABEL_FORMAT=5 run "$TMP/on/s5" -in "$IN" -out "$TMP/on/s5.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/on/qcs5.tsv" \
+  -label_out "$TMP/on/ls5.tsv"
+lcall=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "silac5" && $2 == "silac" { print $3 }' "$TMP/on/ls5.tsv")
+[ -n "$lcall" ] || fail "(n) no silac5 call in the -label_out report"
+[ "$lcall" = - ] && lcall=n/a  # no call
+for k in silac silac_unconfirmed; do
+  [ "$(qcv "$TMP/on/qc.tsv" $k)" = "$(qcv "$TMP/on/qcs5.tsv" $k)" ] || fail "(n) $k changes with FASTAG_LABEL_FORMAT=5"
+  [ "$(qcv "$TMP/mqc.tsv" $k)" = "n/a" ] && qcd "$TMP/mqc.tsv" $k | grep -q "an MGF has no MS1 spectra" \
+    || fail "(n) MGF: $k $(qcv "$TMP/mqc.tsv" $k) $(qcd "$TMP/mqc.tsv" $k)"
+done
+[ "$(qcv "$TMP/on/qc.tsv" silac)" = "$lcall" ] || fail "(n) silac $(qcv "$TMP/on/qc.tsv" silac) != -label_out $lcall"
+run "$TMP/on/ssub" -in "$IN" -out "$TMP/on/ssub.tsv" "${LOOSE[@]}" -threads 2 -subsample 50% -qc_out "$TMP/on/qcsub7.tsv"
+qcd "$TMP/on/qcsub7.tsv" silac | grep -q "the spectra were subsampled" || fail "(n) -subsample: $(qcd "$TMP/on/qcsub7.tsv" silac)"
+grep -q "SILAC MS1 pairs" "$TMP/on/ssub" && fail "(n) the MS1 pass runs with -subsample"
+
 # ---- (j) -qc_psm_calibration, a v1 table: the rows only with the option, the two-bin value from ms2_tagged_e001 ----
 # (1.21: -qc_psm_estimate and -qc_psm_estimate_v2, the shipped calibrations, were removed; removed_options_cli_test
 # checks the refusal. The tables below are given with -qc_psm_calibration.)
@@ -291,9 +311,9 @@ cmp -s "$TMP/on/tags.tsv" "$TMP/on/psm.tsv" || fail "(j) the tag TSV changes wit
 keys=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 ~ /^psm_estimate/ { printf "%s ", $2 }' "$TMP/on/qcpsm.tsv")
 [ "$keys" = "psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated " ] \
   || fail "(j) rows: $keys"
-# The optional rows come last, after the qc_version 6 row (tag_end_kr_share).
-[ "$(tail -n 8 "$TMP/on/qcpsm.tsv" | tr -d '\r' | cut -f2 | tr '\n' ' ')" = "tag_end_kr_share $keys" ] \
-  || fail "(j) the PSM estimate rows do not follow tag_end_kr_share at the end of the report"
+# The optional rows come last, after the qc_version 7 rows.
+[ "$(tail -n 9 "$TMP/on/qcpsm.tsv" | tr -d '\r' | cut -f2 | tr '\n' ' ')" = "silac silac_unconfirmed $keys" ] \
+  || fail "(j) the PSM estimate rows do not follow the SILAC rows at the end of the report"
 [ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_class)" = ITMS ] || fail "(j) class $(qcv "$TMP/on/qcpsm.tsv" psm_estimate_class)"
 [ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_validated)" = 0 ] || fail "(j) validated"
 [ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_calibration)" = test-v1 ] || fail "(j) calibration version"

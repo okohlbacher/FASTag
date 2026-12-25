@@ -1953,7 +1953,7 @@ namespace FASTag::RunQC
     }
 
     // ---- tag-end K/R share (qc_version 6): TSV only, no PSI-MS term yet (never an ID-based one) ----
-    // It follows the run-level rows; the optional PSM estimate rows come after it.
+    // It follows the run-level rows; the SILAC rows and the optional PSM estimate rows come after it.
     {
       const CleavageEvidence& ce = cleavage_ev_;
       const std::string what =
@@ -1970,6 +1970,42 @@ namespace FASTag::RunQC
         r.push_back({sec, "tag_end_kr_share", share(ce.kr_ends, ce.ends), num(ce.ends),
                      what + ": a tag-based cleavage specificity (about 0.11 when the ends fall on random residues)."});
       else r.push_back({sec, "tag_end_kr_share", "n/a", ce.counted ? num(ce.ends) : "-", what + " is not given: " + why + "."});
+    }
+
+    // ---- SILAC (qc_version 7): TSV only, experimental (SilacPairs; the full evidence: FASTAG_LABEL_FORMAT=5) ----
+    {
+      static const std::map<std::string, std::string> WHY = {
+          {"mzpeak_input", "the MS1 peaks of an mzPeak input are not read for it"},
+          {"mgf_input", "an MGF has no MS1 spectra"},
+          {"bruker_tmp_space", "there is too little temporary space to read the MS1 frames"},
+          {"bruker_ms1_unreadable", "the MS1 frames could not be read"}};
+      const std::string what =
+          "The SILAC labels of the run (Lys4, Arg6, Lys6, Lys8, Arg10): light and heavy isotope envelopes that elute "
+          "together in MS1";
+      std::string why;
+      if (subsampled) why = "the spectra were subsampled";
+      else if (!silac_) why = "it was not looked for";
+      else if (silac_->reason == "few_features")
+        why = "fewer than " + num(static_cast<std::uint64_t>(SilacPairs::Settings{}.features_min)) + " precursors have an isotope envelope in MS1";
+      else if (!silac_->called)
+        why = WHY.count(silac_->ms1_source) ? WHY.at(silac_->ms1_source) : "the run has no readable MS1 spectra";
+      const std::string n = why.empty() || (silac_ && !subsampled && silac_->ms1 > 0) ? num(static_cast<std::uint64_t>(silac_->features)) : "-";
+      const auto row = [&](const char* key, const std::string& value, const char* call, std::string text) {
+        if (!why.empty())
+        {
+          r.push_back({sec, key, "n/a", n, "The SILAC call (experimental) is not given: " + why + "."});
+          return;
+        }
+        for (const SilacPairs::LabelResult& L : silac_->labels)
+          if (L.call == call)
+            text += " " + L.named + ": " + num(static_cast<std::uint64_t>(L.pairs)) + " pairs, " + num(L.decoys) + " expected by chance.";
+        r.push_back({sec, key, value, n, text + " Experimental: not validated on independent runs."});
+      };
+      row("silac", silac_ ? silac_->silac : "", "present",
+          what + ", confirmed by the heavy forms' y1 ions or tag ends. A run with only light or only heavy peptides reads none.");
+      row("silac_unconfirmed", silac_ ? silac_->unconfirmed : "", "unconfirmed",
+          what + ", but no y1 ion or tag end confirms the label. Other labels of the same mass difference (dimethyl, "
+                 "mTRAQ, ICPL) give such pairs too.");
     }
 
     // ---- PSM estimate (-qc_psm_estimate only; these rows are optional, so qc_version does not count them) ----

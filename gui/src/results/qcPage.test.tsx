@@ -255,6 +255,19 @@ describe('qc_version 6', () => {
   })
 })
 
+describe('qc_version 7', () => {
+  it('the SILAC call has its own group, with its words', () => {
+    const rows = rowsOf(
+      ['section\tkey\tvalue\tn\tdescription', 'qc\tsilac\tLys8+Arg10\t5000\tThe SILAC labels of the run.', 'qc\tsilac_unconfirmed\tnone\t5000\tNot confirmed.'].join('\n')
+    )
+    const g = valueGroups(rows, qcLines(rows), () => false).find((x) => x.name === 'SILAC')
+    expect(g?.lines.map((l) => [l.label, l.value])).toEqual([
+      ['SILAC labels (experimental)', 'Lys8+Arg10'],
+      ['SILAC labels not confirmed (experimental)', 'none']
+    ])
+  })
+})
+
 describe('nothing is lost', () => {
   for (const [name, text] of [
     ['qc_version 3, TMT', tmtQc],

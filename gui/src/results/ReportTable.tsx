@@ -280,6 +280,8 @@ const QC_WORDS: Record<string, string> = {
   ms2_tagged_e001: 'MS2 with a tag at E ≤ 0.01',
   tag_yield: 'Tag yield (E ≤ 0.01)',
   tag_end_kr_share: 'Tag ends at K or R (cleavage)',
+  silac: 'SILAC labels (experimental)',
+  silac_unconfirmed: 'SILAC labels not confirmed (experimental)',
   redundancy_ms2: 'MS2 clustered for redundancy',
   redundancy_share: 'Redundant MS2 (spectrum clusters)',
   redundancy_clusters: 'Spectrum clusters',
