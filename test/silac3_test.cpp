@@ -834,6 +834,18 @@ int main()
     check(e[0] == 0.0 && e[1] == 1.0, "Wilson 0/0 is [0, 1]");
   }
 
+  // ---- no retention times (OpenMS leaves them at -1): nothing is looked up or kept open
+  {
+    SP::Settings s;
+    s.infer_charge = true;
+    SP::Finder f({query(1500.0, 2, -1), query(1600.0, 0, -1)}, s);
+    const double mz = 751.0;
+    const float in = 1e5f;
+    for (int k = 0; k < 5; ++k) f.addMs1(-1, &mz, &in, nullptr, 1);
+    f.finish();
+    check(f.ms1() == 0 && f.evaluated().empty() && f.badRt() == 1, "no retention times: no MS1 counted, no precursor evaluated");
+  }
+
   // ---- the tag-end keys FASTag.cpp reads by position: 0-2 are K ends, 3-4 R ends
   {
     const auto& k = D::silac2Keys();

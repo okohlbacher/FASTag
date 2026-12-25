@@ -153,18 +153,31 @@ export const WORKFLOWS: HelpPage = {
             <strong>Run QC</strong> writes a QC report of one run and opens it in the <strong>QC</strong> tab: MS/MS
             counts and stated resolution by analyser (ion trap, Orbitrap, TOF), precursor charges, the isobaric kit (one kit, decided by the label mass on the tags where it
             can be; otherwise the kits the reporter channels allow) with the number of spectra that show each reporter channel,
-            tag yield and redundancy, and the instrument model, serial number and start time the file records.
+            the SILAC labels (experimental), tag yield and redundancy, and the instrument model, serial number and start
+            time the file records.
           </p>
           <p>
             <strong>Reading the QC tab.</strong> Tiles at the top give the headline: MS2 spectra,{' '}
             <strong>Strong tag (E ≤ 0.01)</strong> (the tag yield: the share of the MS2 with a{' '}
             <L to="gloss-strong-tag">strong tag</L>),
-            instrument, isobaric kit and redundancy. Small charts show the spread: spectra per MS level by analyser,
+            instrument, isobaric kit, SILAC labels and redundancy. Small charts show the spread: spectra per MS level by analyser,
             precursor charges, resolution by m/z band, and the reporter ions (which MS2 can show them, and how often
             each channel is seen). Hover a mark, or focus a chart and use the arrow keys, to see its numbers; Table shows
             them as a table. When the label mass and the reporter channels disagree, the kit tile says Conflict, as a
             warning, and no kit is called; in the channel chart and its table, the channels the report does not count as
             seen are dimmed. Every other value of the report is under <strong>All values</strong>, with a filter.
+          </p>
+          <p>
+            <strong>SILAC labels (experimental).</strong> The report names a label (Lys4, Arg6, Lys6, Lys8, Arg10) when
+            light and heavy peptides elute together in the MS1 spectra more often than chance gives, and the MS2 spectra
+            of the heavy ones confirm it. <strong>Not confirmed</strong> names labels whose pairs the MS2 spectra do not
+            confirm. Dimethyl and mTRAQ labels, which have mass differences of the same size,
+            can show up there.{' '}
+            <strong>None found</strong> does not rule SILAC out: a run with only heavy or only light peptides has no
+            pairs. The call is n/a, with the reason, for MGF and mzPeak files, when only a part of the spectra is read,
+            and for runs with few precursors; a report saved as .mzQC does not have it. It has not been tested on
+            independent runs, and it is separate from the label call of the <L to="digest-labels">Digest tab</L>, which
+            counts heavy tag ends.
           </p>
           <p>
             <strong>The run over time.</strong> Turn on{' '}
@@ -181,7 +194,7 @@ export const WORKFLOWS: HelpPage = {
             first: the share of MS2 with a strong tag, the two most frequent precursor charges, the instrument with its
             serial number, whether the spectra are profile or centroided, the ion current, the run duration (with the MS2
             rate and the MS1 cycle time), the median ion injection times, the peaks per MS2, and, when the report has
-            them, the isobaric kit and redundancy. A tile opens its section of the QC tab (a button in its heading, or a
+            them, the isobaric kit, the SILAC labels and redundancy. A tile opens its section of the QC tab (a button in its heading, or a
             click on the tile). A value the report does not give reads n/a, with the reason on the tile and in its
             tooltip. The row names no good or poor range. When the report holds a PSM estimate (from a calibration
             table of your own lab, <L to="param-qc_psm_calibration">{humanName('qc_psm_calibration')}</L>; TSV reports

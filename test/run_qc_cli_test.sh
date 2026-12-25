@@ -34,9 +34,11 @@
 #       (the qc_version 7 rows, then the PSM estimate rows of (j), follow it); the -digest_out share.kr of the same run to four decimals,
 #       with its n (ppm), and the same row with -threads 1, 2 and 4; n/a on a
 #       Da run and when most tags are Da-tagged (ion trap)
-#   (n) qc_version 7, silac and silac_unconfirmed: the call of
-#       FASTAG_LABEL_FORMAT=5 -label_out on the same run; n/a with the reason
-#       for an MGF and with -subsample
+#   (n) qc_version 7, silac and silac_unconfirmed: Lys8 on a synthetic run
+#       with Lys8 pairs, the call of FASTAG_LABEL_FORMAT=5 -label_out on the
+#       same run, the same with -threads 1 and 4; none without the heavy
+#       forms; n/a with the reason for an MGF, without MS1 and with
+#       -subsample; no MS1 pass for an .mzQC report beside -out
 #   (h) run metadata: the fixture's instrument model, serial number
 #       (MS:1000529) and run startTimeStamp; MGF: all three n/a
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -282,18 +284,34 @@ for k in instrument_model instrument_serial_number start_timestamp; do
 done
 
 # ---- (n) qc_version 7: the SILAC call ----------------------------------------------
-# The same call as the development rows of -label_out; the tags do not change with it ((a) compares them).
-FASTAG_LABEL_FORMAT=5 run "$TMP/on/s5" -in "$IN" -out "$TMP/on/s5.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/on/qcs5.tsv" \
-  -label_out "$TMP/on/ls5.tsv"
-lcall=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "silac5" && $2 == "silac" { print $3 }' "$TMP/on/ls5.tsv")
-[ -n "$lcall" ] || fail "(n) no silac5 call in the -label_out report"
-[ "$lcall" = - ] && lcall=n/a  # no call
+for form in silac silac-light; do
+  "$HELPER" --write-$form "$TMP/$form.mzML" || fail "(n) run_qc_test --write-$form"
+  for t in 1 4; do
+    run "$TMP/$form.$t" -in "$TMP/$form.mzML" -out "$TMP/$form.$t.tsv" "${TIGHT[@]}" -threads $t -qc_out "$TMP/$form.qc$t.tsv"
+  done
+  cmp -s "$TMP/$form.qc1.tsv" "$TMP/$form.qc4.tsv" || fail "(n) $form: the QC file differs between -threads 1 and 4"
+done
+[ "$(qcv "$TMP/silac.qc1.tsv" silac) $(qcv "$TMP/silac.qc1.tsv" silac_unconfirmed)" = "Lys8 none" ] \
+  && qcd "$TMP/silac.qc1.tsv" silac | grep -Eq "Lys8: (5[5-9]|60) pairs, 0 expected by chance" \
+  || fail "(n) Lys8 run: $(qcv "$TMP/silac.qc1.tsv" silac) $(qcv "$TMP/silac.qc1.tsv" silac_unconfirmed) | $(qcd "$TMP/silac.qc1.tsv" silac)"
+awk -F'\t' '$1 == "qc" && $2 == "silac" { exit !($4 >= 230 && $4 <= 240) }' "$TMP/silac.qc1.tsv" || fail "(n) n is not the run's 240 precursors"
+[ "$(qcv "$TMP/silac-light.qc1.tsv" silac) $(qcv "$TMP/silac-light.qc1.tsv" silac_unconfirmed)" = "none none" ] \
+  || fail "(n) light run: $(qcv "$TMP/silac-light.qc1.tsv" silac) $(qcv "$TMP/silac-light.qc1.tsv" silac_unconfirmed)"
+# The same call as the development rows of -label_out, which change nothing in the QC report.
+FASTAG_LABEL_FORMAT=5 run "$TMP/s5" -in "$TMP/silac.mzML" -out "$TMP/s5.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/qcs5.tsv" \
+  -label_out "$TMP/ls5.tsv"
+lcall=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "silac5" && $2 == "silac" { print $3 }' "$TMP/ls5.tsv")
+[ "$lcall" = Lys8 ] || fail "(n) -label_out says ${lcall:-nothing}, not Lys8"
 for k in silac silac_unconfirmed; do
-  [ "$(qcv "$TMP/on/qc.tsv" $k)" = "$(qcv "$TMP/on/qcs5.tsv" $k)" ] || fail "(n) $k changes with FASTAG_LABEL_FORMAT=5"
+  [ "$(qcv "$TMP/silac.qc1.tsv" $k)" = "$(qcv "$TMP/qcs5.tsv" $k)" ] || fail "(n) $k changes with FASTAG_LABEL_FORMAT=5"
   [ "$(qcv "$TMP/mqc.tsv" $k)" = "n/a" ] && qcd "$TMP/mqc.tsv" $k | grep -q "an MGF has no MS1 spectra" \
     || fail "(n) MGF: $k $(qcv "$TMP/mqc.tsv" $k) $(qcd "$TMP/mqc.tsv" $k)"
 done
-[ "$(qcv "$TMP/on/qc.tsv" silac)" = "$lcall" ] || fail "(n) silac $(qcv "$TMP/on/qc.tsv" silac) != -label_out $lcall"
+qcd "$TMP/on/qc.tsv" silac | grep -q "no readable MS1 spectra" || fail "(n) MS2 only: $(qcd "$TMP/on/qc.tsv" silac)"
+run "$TMP/smz" -in "$TMP/silac.mzML" -out "$TMP/smz.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/smz.mzQC"
+grep -q "SILAC MS1 pairs" "$TMP/smz" && fail "(n) the MS1 pass runs for an .mzQC report that cannot hold its call"
+run "$TMP/smzo" -in "$TMP/silac.mzML" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/smzo.mzQC"
+grep -q "SILAC MS1 pairs" "$TMP/smzo" || fail "(n) no MS1 pass for a QC-only .mzQC"
 run "$TMP/on/ssub" -in "$IN" -out "$TMP/on/ssub.tsv" "${LOOSE[@]}" -threads 2 -subsample 50% -qc_out "$TMP/on/qcsub7.tsv"
 qcd "$TMP/on/qcsub7.tsv" silac | grep -q "the spectra were subsampled" || fail "(n) -subsample: $(qcd "$TMP/on/qcsub7.tsv" silac)"
 grep -q "SILAC MS1 pairs" "$TMP/on/ssub" && fail "(n) the MS1 pass runs with -subsample"

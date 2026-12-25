@@ -280,6 +280,9 @@ namespace FASTag::SilacPairs
     std::vector<Sums> sums;  // per position (Finder::offsets_)
   };
 
+  /// No retention time: not finite, or below 0 (OpenMS leaves one the file does not state at -1).
+  static bool noRt(double rt) { return !std::isfinite(rt) || rt < 0; }
+
   Finder::Finder(std::vector<Query> queries, const Settings& s) : s_(s), sh_(shifts(s.decoy_offset)), q_(std::move(queries))
   {
     if (s_.infer_charge)
@@ -289,7 +292,7 @@ namespace FASTag::SilacPairs
       std::uint32_t g = 0;
       for (const Query& q : q_)
       {
-        if (q.z != 0 || !std::isfinite(q.mz) || !std::isfinite(q.rt)) continue;
+        if (q.z != 0 || !std::isfinite(q.mz) || noRt(q.rt)) continue;
         ++chargeless_;
         ++g;
         for (int z = std::max(2, s_.z_min); z <= s_.z_infer_max; ++z)
@@ -309,7 +312,7 @@ namespace FASTag::SilacPairs
     const std::size_t n_low = n0 - q_.size();
     // No retention time, no window: such a precursor is not looked up (counted with the low charges).
     const std::size_t n1 = q_.size();
-    q_.erase(std::remove_if(q_.begin(), q_.end(), [](const Query& q) { return !std::isfinite(q.rt) || !std::isfinite(q.mz); }),
+    q_.erase(std::remove_if(q_.begin(), q_.end(), [](const Query& q) { return noRt(q.rt) || !std::isfinite(q.mz); }),
              q_.end());
     bad_rt_ = n1 - q_.size();
     low_charge_ = n_low;
@@ -362,7 +365,7 @@ namespace FASTag::SilacPairs
 
   void Finder::addMs1(double rt, const double* mz, const float* intensity, const float* im, std::size_t n)
   {
-    if (!std::isfinite(rt)) return;  // an MS1 without a retention time cannot be placed
+    if (noRt(rt)) return;  // an MS1 without a retention time cannot be placed
     ++ms1_;
     if (im) ++ms1_im_;
     close_(rt);

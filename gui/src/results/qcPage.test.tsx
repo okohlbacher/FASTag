@@ -256,6 +256,18 @@ describe('qc_version 6', () => {
 })
 
 describe('qc_version 7', () => {
+  it('the SILAC call is a tile, after the kit; an older report has none', async () => {
+    const add = (v: string, open: string, desc: string): string =>
+      `${tmtQc.replace(/\n*$/, '')}\nqc\tsilac\t${v}\t5000\t${desc}\nqc\tsilac_unconfirmed\t${open}\t5000\tNot confirmed.\n`
+    const tiles = (t: string): ReturnType<typeof qcTiles> => qcTiles(rowsOf(t), qcSummary(rowsOf(t)))
+    const text = add('Lys8+Arg10', 'Lys4', 'Lys8: 321 pairs.')
+    expect(tiles(text).map((t) => t.label)).toEqual(['MS2 spectra', 'Strong tag (E ≤ 0.01)', 'Instrument', 'Isobaric kit', 'SILAC (experimental)', 'Redundancy'])
+    expect(tiles(text)[4]).toMatchObject({ value: 'Lys8, Arg10', sub: 'not confirmed: Lys4', title: 'Lys8: 321 pairs. Not confirmed.' })
+    expect(tiles(add('n/a', 'n/a', 'The SILAC call (experimental) is not given: an MGF has no MS1 spectra.'))[4]).toMatchObject({ value: 'n/a', sub: 'An MGF has no MS1 spectra' })
+    await open(text)
+    expect(tile('SILAC (experimental)').querySelector('dd')!.textContent).toBe('Lys8, Arg10')
+  })
+
   it('the SILAC call has its own group, with its words', () => {
     const rows = rowsOf(
       ['section\tkey\tvalue\tn\tdescription', 'qc\tsilac\tLys8+Arg10\t5000\tThe SILAC labels of the run.', 'qc\tsilac_unconfirmed\tnone\t5000\tNot confirmed.'].join('\n')

@@ -1174,7 +1174,9 @@ export const DIGEST: HelpPage = {
             that mass reads <code>TMTpro/iTRAQ8</code>; the reporter kit of the Run QC report tells them apart.
           </p>
           <p>
-            These calls belong to the <L to="param-label_out">Label report</L>.
+            These calls belong to the <L to="param-label_out">Label report</L>. The Run QC report has a SILAC call of its
+            own, from pairs of light and heavy peptides in the MS1 spectra (experimental; see{' '}
+            <L to="workflow-run-qc">Run QC</L>).
           </p>
         </>
       )

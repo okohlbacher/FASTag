@@ -249,7 +249,7 @@ describe('the key columns of a Run QC batch', () => {
   it('reads each job QC report: MS/MS count, tag yield, charges, analyzer, instrument and kit', async () => {
     const { qcCells, columnsFor } = await import('./batchSummary')
     const text = (await import('../fixtures/cli-1.15/ecoli_ms2_small_0.3da.qc.tsv?raw')).default
-    expect(columnsFor('run-qc')).toEqual(['ms2', 'yield', 'charge', 'analyzer', 'instrument', 'kit'])
+    expect(columnsFor('run-qc')).toEqual(['ms2', 'yield', 'charge', 'analyzer', 'instrument', 'kit', 'silac'])
     const c = qcCells(text)
     expect(c.ms2.text).toBe('139')
     expect(c.yield.text).toBe('18.7 %')
@@ -257,6 +257,33 @@ describe('the key columns of a Run QC batch', () => {
     expect(c.analyzer.text).toBe('FTMS')
     expect(c.kit).toMatchObject({ text: 'none', call: 'none' })
     expect(qcCells(null).ms2.text).toBe('not written')
+    expect(c.silac).toMatchObject({ text: 'not in the report', call: null })
+  })
+
+  it('the SILAC call (qc_version 7): a differing run is flagged; labels not confirmed and n/a are no call', async () => {
+    const qc = (value: string, open = 'none', desc = 'The SILAC labels of the run.'): string =>
+      ['section\tkey\tvalue\tn\tdescription', `qc\tsilac\t${value}\t5000\t${desc}`, `qc\tsilac_unconfirmed\t${open}\t5000\tNot confirmed.`].join('\n')
+    const base = dataOf(BATCH_CASES.pxd003531)
+    const qcs = [
+      qc('Lys8+Arg10'),
+      qc('Lys8+Arg10', 'Lys4'),
+      qc('Lys8+Arg10'),
+      qc('none'),
+      qc('none', 'Lys8'),
+      qc('n/a', 'n/a', 'The SILAC call (experimental) is not given: an MGF has no MS1 spectra.')
+    ]
+    const jobs = qcs.map((_, i) => job(`/q/run${i}.mzML`, 'done', { outputs: { out: `/q/run${i}.tags.tsv` } }))
+    const s = buildSummary(jobs, new Map(qcs.map((t, i) => [`/q/run${i}.mzML`, { ...base, qc: t }])), 'run-qc')
+    expect(s.rows.map((r) => [r.cells.silac.text, r.cells.silac.call])).toEqual([
+      ['Lys8, Arg10', 'Lys8+Arg10'],
+      ['Lys8, Arg10 (not confirmed: Lys4)', 'Lys8+Arg10'],
+      ['Lys8, Arg10', 'Lys8+Arg10'],
+      ['None found', 'none'],
+      ['None confirmed (not confirmed: Lys8)', null],
+      ['n/a', null]
+    ])
+    expect(s.rows[5].cells.silac.note).toBe('An MGF has no MS1 spectra')
+    expect(s.rows.map((r) => r.differs.silac)).toEqual([false, false, false, true, false, false])
   })
 })
 

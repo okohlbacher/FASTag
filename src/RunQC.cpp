@@ -1988,8 +1988,19 @@ namespace FASTag::RunQC
       else if (silac_->reason == "few_features")
         why = "fewer than " + num(static_cast<std::uint64_t>(SilacPairs::Settings{}.features_min)) + " precursors have an isotope envelope in MS1";
       else if (!silac_->called)
-        why = WHY.count(silac_->ms1_source) ? WHY.at(silac_->ms1_source) : "the run has no readable MS1 spectra";
+        why = WHY.count(silac_->ms1_source) ? WHY.at(silac_->ms1_source) : "the run has no readable MS1 spectra with a retention time";
       const std::string n = why.empty() || (silac_ && !subsampled && silac_->ms1 > 0) ? num(static_cast<std::uint64_t>(silac_->features)) : "-";
+      // The 6.02 Da pairs whose mass difference is nearer heavy proline (made from Arg10): said in both rows, and not
+      // confirmed where no Arg10 is called that explains them.
+      std::string open = silac_ ? silac_->unconfirmed : "", proline;
+      if (why.empty())
+        for (const SilacPairs::LabelResult& L : silac_->labels)
+          if (L.reason == "pro_conversion")
+          {
+            proline = " " + L.named + ": " + num(static_cast<std::uint64_t>(L.pairs)) + " pairs, " + num(L.decoys) +
+                      " expected by chance, but their mass difference is nearer that of heavy proline, which cells make from Arg10.";
+            if (silac_->labels[3].call != "present") open = open == "none" ? L.named : open + "+" + L.named;
+          }
       const auto row = [&](const char* key, const std::string& value, const char* call, std::string text) {
         if (!why.empty())
         {
@@ -1999,11 +2010,12 @@ namespace FASTag::RunQC
         for (const SilacPairs::LabelResult& L : silac_->labels)
           if (L.call == call)
             text += " " + L.named + ": " + num(static_cast<std::uint64_t>(L.pairs)) + " pairs, " + num(L.decoys) + " expected by chance.";
-        r.push_back({sec, key, value, n, text + " Experimental: not validated on independent runs."});
+        r.push_back({sec, key, value, n, text + proline + " n: the distinct precursors with an isotope envelope in MS1. "
+                                                "Experimental: not validated on independent runs."});
       };
       row("silac", silac_ ? silac_->silac : "", "present",
           what + ", confirmed by the heavy forms' y1 ions or tag ends. A run with only light or only heavy peptides reads none.");
-      row("silac_unconfirmed", silac_ ? silac_->unconfirmed : "", "unconfirmed",
+      row("silac_unconfirmed", open, "unconfirmed",
           what + ", but no y1 ion or tag end confirms the label. Other labels of the same mass difference (dimethyl, "
                  "mTRAQ, ICPL) give such pairs too.");
     }

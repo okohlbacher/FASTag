@@ -766,7 +766,7 @@ function AllValues({ groups, path }: { groups: QcGroup[]; path: string }): JSX.E
           <section key={g.name} className="qc-section" aria-label={`All values: ${g.name}`}>
             <h3>
               {g.name}
-              {n && isNum(n) && <span className="muted small"> · of {fmtInt(Number(n))} spectra unless stated</span>}
+              {n && isNum(n) && <span className="muted small"> · of {fmtInt(Number(n))} {g.name === 'SILAC' ? 'precursors with an MS1 isotope envelope' : 'spectra unless stated'}</span>}
             </h3>
             <table className="kv">
                 <tbody>

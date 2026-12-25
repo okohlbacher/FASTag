@@ -860,7 +860,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Run QC',
     label: 'QC report',
     help: {
-      text: 'A run QC report: spectra per MS level and analyser, resolution, precursor charges, isobaric reporters, tag yield and redundancy.'
+      text: 'A run QC report: spectra per MS level and analyser, resolution, precursor charges, isobaric reporters, SILAC labels (experimental; TSV reports only), tag yield and redundancy.'
     }
   },
   qc_psm_calibration: {

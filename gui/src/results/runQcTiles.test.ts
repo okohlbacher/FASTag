@@ -118,6 +118,9 @@ describe('the SILAC tile (qc_version 7)', () => {
     expect(t.sub).toBeUndefined()
     expect(t.na).toBeUndefined()
   })
+  it('labels that nothing confirms are not "None found"', () => {
+    expect(silac('none', `${WHAT}.`, 'Arg6 or Lys6')).toMatchObject({ value: 'None confirmed', sub: 'not confirmed: Arg6 or Lys6' })
+  })
   it('n/a says why', () => {
     const na = 'The SILAC call (experimental) is not given: an MGF has no MS1 spectra.'
     expect(tile(runQcTiles(tsv([['silac', 'n/a', '-', na], ['silac_unconfirmed', 'n/a', '-', na]])), 'rq-silac')).toMatchObject({ value: 'n/a', sub: 'An MGF has no MS1 spectra', na: 'An MGF has no MS1 spectra' })

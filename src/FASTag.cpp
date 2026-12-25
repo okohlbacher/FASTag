@@ -2013,9 +2013,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     if (!label_on && std::string(lf) == "5")
       OPENMS_LOG_WARN << "FASTAG_LABEL_FORMAT=5 is ignored without -label_out." << std::endl;
   }
-  // The MS1 pass. A subsample has gaps between its MS1 scans, so -qc_out gives no call there.
+  // The MS1 pass. A subsample has gaps between its MS1 scans, so -qc_out gives no call there; an .mzQC report holds
+  // the rows of the TSV only in a run without -out (MzQC: the table FASTAG:0000001).
   const bool silac3_on = digest_settings.label_format == 5 ||
-                         (!qc_out.empty() && subsample_.count == 0 && !(subsample_.fraction > 0.0));
+                         ((qc_only || (!qc_out.empty() && !FASTag::MzQC::isMzQCPath(qc_out))) &&
+                          subsample_.count == 0 && !(subsample_.fraction > 0.0));
   FASTag::SilacPairs::Settings s3_settings;
   if (silac3_on)
   {

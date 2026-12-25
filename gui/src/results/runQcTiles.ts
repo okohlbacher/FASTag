@@ -25,6 +25,7 @@ import {
   prose,
   sci,
   shortTime,
+  silacCall,
   type ProfileKind,
   type SpectrumTypes
 } from './qcModel'
@@ -255,22 +256,18 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
 
   // ---- SILAC (qc_version 7; left out of an older report)
   {
-    const s = get('silac')
-    if (s) {
-      const why = real(s.value) ? null : (naReason(s.desc) ?? 'The report does not say why.')
-      const open = real(get('silac_unconfirmed')?.value)
-      const more = open && open !== 'none' ? `not confirmed: ${open.replace(/\+/g, ', ')}` : null
+    const s = silacCall(get)
+    if (s)
       out.push({
         id: 'rq-silac',
         label: 'SILAC',
-        value: why ? 'n/a' : s.value === 'none' ? 'None found' : s.value.replace(/\+/g, ', '),
+        value: s.text,
         badge: 'experimental',
-        ...((why ?? more) ? { sub: (why ?? more)! } : {}),
-        ...(why ? { na: why } : {}),
-        title: [prose(s.desc), more && prose(get('silac_unconfirmed')!.desc)].filter(Boolean).join(' '),
+        ...(s.sub ? { sub: s.sub } : {}),
+        ...(s.na ? { na: s.na } : {}),
+        title: s.title,
         section: QC_SECTION.summary
       })
-    }
   }
 
   // ---- redundancy (when the report has it)

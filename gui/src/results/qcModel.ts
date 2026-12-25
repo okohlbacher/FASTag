@@ -275,7 +275,7 @@ export const shortTime = (t: string): string => {
 }
 
 /** The headline tiles: qcSummary's entries, the serial number and start time
- *  folded under the instrument, plus redundancy. @p summary is
+ *  folded under the instrument, plus SILAC and redundancy. @p summary is
  *  qcSummary(rows); the values of its entries are kept as they are. */
 export function qcTiles(rows: Row[], summary: SummaryItem[], probe: SpectrumTypes | null = null): Tile[] {
   const get = (k: string): Row | undefined => rows.find((r) => r.key === k)
@@ -302,6 +302,9 @@ export function qcTiles(rows: Row[], summary: SummaryItem[], probe: SpectrumType
     if (t.title) t.title = prose(t.title)
     out.push(t)
   }
+  // Its rows stay under All values too: the pair counts are in their descriptions.
+  const silac = silacCall(get)
+  if (silac) out.push({ label: 'SILAC (experimental)', value: silac.text, sub: silac.sub ?? undefined, title: silac.title })
   const red = num(get('redundancy_share')?.value)
   if (red != null) {
     const tag = num(get('redundancy_tag_share')?.value)
@@ -344,6 +347,28 @@ export function sci(v: number): string {
 export function naReason(desc: string): string | null {
   const m = /\bnot (?:given|known|measured|available)[^:]*:\s*(.+?)\.?\s*$/i.exec(desc)
   return m ? prose(m[1].charAt(0).toUpperCase() + m[1].slice(1)) : null
+}
+
+/// The SILAC call of a report (rows silac and silac_unconfirmed, qc_version 7,
+/// experimental) in the app's words, for the QC page, the Overview and the
+/// batch table; null for an older report. call: the report's value, null when
+/// it gives none, or none but names labels nothing confirms; na: why it gives none.
+export function silacCall(get: (k: string) => { value: string; desc: string } | undefined): { text: string; call: string | null; sub: string | null; na: string | null; title: string } | null {
+  const s = get('silac')
+  if (!s) return null
+  const given = (v: string | undefined): boolean => v != null && !['', '-', 'n/a'].includes(v)
+  const words = (v: string): string => v.replace(/\+/g, ', ')
+  const u = get('silac_unconfirmed')
+  const open = u && given(u.value) && u.value !== 'none' ? words(u.value) : null
+  const none = s.value === 'none'
+  const na = given(s.value) ? null : (naReason(s.desc) ?? 'The report does not say why.')
+  return {
+    text: na ? 'n/a' : !none ? words(s.value) : open ? 'None confirmed' : 'None found',
+    call: na || (none && open) ? null : s.value,
+    sub: na ?? (open && `not confirmed: ${open}`),
+    na,
+    title: [prose(s.desc), open && prose(u!.desc)].filter(Boolean).join(' ')
+  }
 }
 
 /// One ion-current value of the report (qc_version 4), or the reason it has none.

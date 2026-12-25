@@ -28,6 +28,7 @@
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
 #include "RunQC.h"
+#include "SilacPairs.h"
 
 #include <OpenMS/CHEMISTRY/AASequence.h>
 #include <OpenMS/CHEMISTRY/Residue.h>
@@ -230,6 +231,64 @@ namespace
     exp.sortSpectra(false);
     if (mzpeak) MzPeakFile().store(path, exp);
     else MzMLFile().store(path, exp);
+  }
+
+  /**
+    A SILAC run for the CLI test: 240 peptides ending in K, each an MS1 envelope
+    eluting for about 40 s and one FTMS MS2 (its b/y ladder) at its apex; with
+    @p heavy, 60 of them also as the Lys8 form of the same intensity, whose MS2 it is then.
+  */
+  void writeSilac(const std::string& path, bool heavy)
+  {
+    namespace SP = FASTag::SilacPairs;
+    struct Pep { double mass, rt; bool pair; };
+    const double K8 = 8.014199;
+    std::mt19937 rng(11);
+    std::vector<Pep> peps;
+    PeakMap exp;
+    exp.getInstrument().getMassAnalyzers().resize(1);
+    exp.getInstrument().getMassAnalyzers()[0].setType(MassAnalyzer::AnalyzerType::ORBITRAP);
+    for (int i = 0; i < 240; ++i)
+    {
+      std::string pep;
+      for (auto k = 8 + rng() % 6; k > 0; --k) pep += "ADEFGHILNSTVWY"[rng() % 14];  // no std distribution: theirs differ by platform
+      const bool pair = heavy && i % 4 == 0;
+      const Pep p{AASequence::fromString(pep + "K").getMonoWeight(), 60.0 + 5.0 * i, pair};
+      peps.push_back(p);
+      MSSpectrum s = ladder(pep + (pair ? "K(Label:13C(6)15N(2))" : "K"), 1e4, rng);
+      s.sortByPosition();
+      s.setMSLevel(2);
+      s.setRT(p.rt + 0.5);
+      s.setType(SpectrumSettings::SpectrumType::CENTROID);
+      Precursor pc;
+      pc.setMZ((p.mass + (pair ? K8 : 0.0)) / 2 + Constants::PROTON_MASS_U);
+      pc.setCharge(2);
+      pc.getActivationMethods().insert(Precursor::ActivationMethod::HCD);
+      s.setPrecursors({pc});
+      s.setMetaValue("filter string", "FTMS + c NSI d Full ms2 500.0000@hcd35.00 [100.00-2000.00]");
+      exp.addSpectrum(s);
+    }
+    for (double rt = 30.0; rt < 1300.0; rt += 2.0)
+    {
+      MSSpectrum s;
+      for (const Pep& p : peps)
+        for (int form = 0; form <= (p.pair ? 1 : 0); ++form)
+          for (int k = 0; k < 6; ++k)
+          {
+            const double in = 1e6 * std::exp(-0.5 * std::pow((rt - p.rt) / 6.0, 2)) * SP::averagineRatio(p.mass, k);
+            if (in > 100) s.emplace_back((p.mass + form * K8 + k * SP::C13_DELTA) / 2 + Constants::PROTON_MASS_U, in);
+          }
+      if (s.empty()) continue;
+      s.sortByPosition();
+      s.setMSLevel(1);
+      s.setRT(rt);
+      s.setType(SpectrumSettings::SpectrumType::CENTROID);
+      s.setMetaValue("filter string", "FTMS + p NSI Full ms [350.00-1800.00]");
+      exp.addSpectrum(s);
+    }
+    exp.sortSpectra(false);
+    for (Size i = 0; i < exp.size(); ++i) exp[i].setNativeID("controllerType=0 controllerNumber=1 scan=" + std::to_string(i + 1));
+    MzMLFile().store(path, exp);
   }
 
   void printExpect()
@@ -1081,6 +1140,29 @@ void silacRows()
     CHECK(open.value == "Arg10" && says(open, "Arg10: 45 pairs, 0 expected by chance.") && !says(open, "Lys8: "),
           "unconfirmed: %s | %s", open.value.c_str(), open.description.c_str());
   }
+  // Heavy proline (6.0138 Da) for Arg6: said in both rows; not confirmed, unless a called Arg10 explains it.
+  {
+    SP::Call p;
+    p.called = true;
+    p.ms1 = 100;
+    p.features = 5000;
+    p.silac = p.unconfirmed = "none";
+    p.labels[1].named = "Arg6 or Lys6";
+    p.labels[1].call = "not_assessable";
+    p.labels[1].reason = "pro_conversion";
+    p.labels[1].pairs = 531;
+    p.labels[1].decoys = 181;
+    const auto [present, open] = rows(&p, false);
+    CHECK(present.value == "none" && open.value == "Arg6 or Lys6" && says(present, "Arg6 or Lys6: 531 pairs, 181 expected") &&
+              says(open, "nearer that of heavy proline"),
+          "heavy proline alone: %s %s | %s", present.value.c_str(), open.value.c_str(), present.description.c_str());
+    p.silac = "Arg10";
+    p.labels[3].named = "Arg10";
+    p.labels[3].call = "present";
+    const auto [with, rest] = rows(&p, false);
+    CHECK(with.value == "Arg10" && rest.value == "none" && says(rest, "nearer that of heavy proline"),
+          "heavy proline next to Arg10: %s %s", with.value.c_str(), rest.value.c_str());
+  }
   // No call: n/a in both rows, with the reason.
   const auto na = [&](const SP::Call* call, bool subsampled, const char* n, const char* why) {
     const auto [present, open] = rows(call, subsampled);
@@ -1096,7 +1178,7 @@ void silacRows()
   na(&few, false, "12", "is not given: fewer than 200 precursors");
   const SP::Call mgf = SP::noMs1("mgf_input"), none = SP::noMs1("mzml");
   na(&mgf, false, "-", "is not given: an MGF has no MS1 spectra.");
-  na(&none, false, "-", "is not given: the run has no readable MS1 spectra.");
+  na(&none, false, "-", "is not given: the run has no readable MS1 spectra with a retention time.");
 }
 
 int main(int argc, char** argv)
@@ -1104,6 +1186,11 @@ int main(int argc, char** argv)
   if (argc == 3 && std::strcmp(argv[1], "--write-mzml") == 0)
   {
     writeRun(argv[2]);
+    return 0;
+  }
+  if (argc == 3 && std::strncmp(argv[1], "--write-silac", 13) == 0)  // --write-silac, or --write-silac-light: no heavy forms
+  {
+    writeSilac(argv[2], std::strcmp(argv[1], "--write-silac") == 0);
     return 0;
   }
   if (argc == 3 && std::strcmp(argv[1], "--write-mzpeak") == 0)
