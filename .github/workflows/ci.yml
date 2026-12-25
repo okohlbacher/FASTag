@@ -196,7 +196,7 @@ env:
   # OpenMS pins checks both files and every step).
   MICROMAMBA_VERSION: "2.10.0-0"
   # A Thermo .raw from OpenMS's own test data at OPENMS_REF (2 MB, small
-  # molecules: it has MS2 but no peptide tags). It proves a bundle's
+  # molecules, 32 MS1 scans, no MS2). It proves a bundle's
   # Thermo reader starts its .NET runtime and reads scans.
   THERMO_SMOKE_RAW_SHA256: ad87e20816a6383fa38f4991b3df012d8a05e92c1e67d8e9e1ef0b6a979330f2
 
@@ -4177,7 +4177,7 @@ jobs:
 
   # ----------------------------------------- GUI argv against the real CLI
   # GUI-DESIGN section 9, "Re-enabled (P1)": gui/src/adversarial/
-  # cli-consistency.test.tsx (20 tests, skipped in the gui job, which has no
+  # cli-consistency.test.tsx (21 tests, skipped in the gui job, which has no
   # CLI) runs the real App's run requests through the shipped build_args and
   # the FASTag CLI, with the pipe-order helper order_rs, both cargo examples
   # in gui/src-tauri/examples. Run on PRs as well as release validation: the
@@ -4243,6 +4243,12 @@ jobs:
         working-directory: gui
         run: |
           set -euo pipefail
+          # The .raw of step s10, for the input check and a run of a Thermo file.
+          export FASTAG_RAW="$RUNNER_TEMP/thermo-smoke.raw"
+          # 8 retries wait up to about 4 minutes: raw.githubusercontent.com can answer 503 for a while.
+          curl -fsSL --retry 8 -o "$FASTAG_RAW" \
+            "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
+          echo "$THERMO_SMOKE_RAW_SHA256  $FASTAG_RAW" | sha256sum -c -
           npm ci
           npx vitest run src/adversarial/cli-consistency.test.tsx --reporter=default --reporter=json --outputFile.json=cli-consistency.json
           # Skipped is not passed: the file skips itself when anything it
@@ -4252,7 +4258,7 @@ jobs:
           const msg = `cli-consistency: ${r.numPassedTests} passed, ${r.numFailedTests} failed, ${r.numPendingTests + r.numTodoTests} skipped`
           console.log(msg)
           require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${msg} (FASTag CLI ${process.env.FASTAG_BIN})\n`)
-          if (r.numPassedTests < 20 || r.numFailedTests || r.numPendingTests || r.numTodoTests) process.exit(1)
+          if (r.numPassedTests < 21 || r.numFailedTests || r.numPendingTests || r.numTodoTests) process.exit(1)
           JS
 
   # ---------------------------------------------------- release data asset
