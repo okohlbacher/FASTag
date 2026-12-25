@@ -20,12 +20,12 @@
 // record the charge source (assumed, inferred, ...) per spectrum, as for any
 // other input.
 //
-// Temporary space: BrukerTimsFile unpacks a .d.zip in full into a directory
-// under OpenMS's temporary directory (OPENMS_TMPDIR, else TMPDIR/TMP/TEMP) for
-// the duration of the read: about the archive's unpacked size, 1-1.4x the
-// archive for timsTOF runs. OpenMS refuses an archive whose declared size
-// exceeds 90 % of the free space there; checkTempSpace() refuses earlier, from
-// the archive's own size, and names the directory.
+// Temporary space: the data files of a .d.zip are unpacked once (Unpacked)
+// into a directory under OpenMS's temporary directory (OPENMS_TMPDIR, else
+// TMPDIR/TMP/TEMP), until the last read of the run: about the archive's
+// unpacked size, 1-1.4x the archive for timsTOF runs. OpenMS refuses a file
+// whose declared size exceeds 90 % of the free space there; checkTempSpace()
+// refuses earlier, from the archive's own size, and names the directory.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -34,11 +34,14 @@
 #pragma once
 
 #include <OpenMS/KERNEL/MSExperiment.h>
+#include <OpenMS/SYSTEM/TempFiles.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace FASTag::Bruker
 {
@@ -117,12 +120,37 @@ namespace FASTag::Bruker
   */
   std::string checkTempSpace(const std::string& path, std::string& tmp_dir, std::uintmax_t& free_bytes);
 
+  /**
+    @brief The analysis.tdf and analysis.tdf_bin of a .d.zip in a temporary folder, for every read of the run.
+
+    Removed with the object, and by a signal that ends the run (Outputs::guardTemporary()). For a .d directory
+    nothing is unpacked: dir() is the directory itself.
+  */
+  class Unpacked
+  {
+  public:
+    /// @param[in] path The input (.d or .d.zip).
+    /// @throws Exception::BaseException when the archive cannot be unpacked.
+    explicit Unpacked(const std::string& path);
+    ~Unpacked();
+    Unpacked(const Unpacked&) = delete;
+    Unpacked& operator=(const Unpacked&) = delete;
+    /// The .d directory to read.
+    const std::string& dir() const { return dir_; }
+
+  private:
+    void remove_() noexcept;
+    std::string dir_;
+    std::unique_ptr<OpenMS::TempDir> tmp_;
+    std::vector<int> guarded_;
+  };
+
   /// What loadMs2() read.
   struct LoadStats
   {
     std::size_t spectra = 0;        ///< MS2 spectra loaded
     std::size_t charge_unknown = 0; ///< of them, precursor charge 0
-    double seconds = 0;             ///< wall time of the read (unpacking included)
+    double seconds = 0;             ///< wall time of the read
   };
 
   /**
@@ -130,10 +158,13 @@ namespace FASTag::Bruker
     precursor, with its m/z, charge (0 = unknown), intensity and 1/K0; MS1 frames
     are not decoded.
 
+    @param[in] path The input, which the experiment names as its source file.
+    @param[out] exp The spectra.
+    @param[in] dir Unpacked::dir() of @p path.
     @throws Exception::BaseException as BrukerTimsFile::load() does
     (Exception::NotImplemented when the build has no Bruker support).
   */
-  LoadStats loadMs2(const std::string& path, OpenMS::PeakMap& exp);
+  LoadStats loadMs2(const std::string& path, OpenMS::PeakMap& exp, const std::string& dir);
 
   /**
     @brief Loads the MS2 spectra of the first @p max_frames frames only (a probe):

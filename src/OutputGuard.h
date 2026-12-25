@@ -251,6 +251,18 @@ namespace FASTag
     */
     bool isTemporaryName(const std::string& filename);
 
+    /**
+      @brief Has a signal that ends the run also remove @p path, a temporary file or folder of the run that is no output.
+
+      Folders are removed when empty, in the order they were registered: the deepest first.
+      @param[in] path A file or folder; it need not exist yet.
+      @param[in] folder Whether it is a folder.
+      @return For releaseTemporary(); -1 when it cannot be registered (the signal then leaves it).
+    */
+    int guardTemporary(const std::string& path, bool folder);
+    /// @brief Ends guardTemporary() for @p slot, once the run has removed the file or folder itself.
+    void releaseTemporary(int slot) noexcept;
+
     /// @brief Removes every temporary file still registered. Async-signal-safe; for the signal handlers and tests.
     void removeTemporaries() noexcept;
 

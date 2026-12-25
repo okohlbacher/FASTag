@@ -1977,7 +1977,6 @@ namespace FASTag::RunQC
       static const std::map<std::string, std::string> WHY = {
           {"mzpeak_input", "the MS1 peaks of an mzPeak input are not read for it"},
           {"mgf_input", "an MGF has no MS1 spectra"},
-          {"bruker_tmp_space", "there is too little temporary space to read the MS1 frames"},
           {"bruker_ms1_unreadable", "the MS1 frames could not be read"}};
       const std::string what =
           "The SILAC labels of the run (Lys4, Arg6, Lys6, Lys8, Arg10): light and heavy isotope envelopes that elute "
@@ -1988,7 +1987,7 @@ namespace FASTag::RunQC
       else if (silac_->reason == "few_features")
         why = "fewer than " + num(static_cast<std::uint64_t>(SilacPairs::Settings{}.features_min)) + " precursors have an isotope envelope in MS1";
       else if (!silac_->called)
-        why = WHY.count(silac_->ms1_source) ? WHY.at(silac_->ms1_source) : "the run has no readable MS1 spectra with a retention time";
+        why = WHY.count(silac_->ms1_source) ? WHY.at(silac_->ms1_source) : "the run has no readable MS1 spectra with retention times";
       const std::string n = why.empty() || (silac_ && !subsampled && silac_->ms1 > 0) ? num(static_cast<std::uint64_t>(silac_->features)) : "-";
       // The 6.02 Da pairs whose mass difference is nearer heavy proline (made from Arg10): said in both rows, and not
       // confirmed where no Arg10 is called that explains them.

@@ -308,6 +308,11 @@ for k in silac silac_unconfirmed; do
     || fail "(n) MGF: $k $(qcv "$TMP/mqc.tsv" $k) $(qcd "$TMP/mqc.tsv" $k)"
 done
 qcd "$TMP/on/qc.tsv" silac | grep -q "no readable MS1 spectra" || fail "(n) MS2 only: $(qcd "$TMP/on/qc.tsv" silac)"
+# No retention times to compare (0 throughout): n/a, and the MS1 spectra are not looked up.
+sed -E 's/(accession="MS:1000016"[^>]*value=")[^"]*/\10/' "$TMP/silac.mzML" > "$TMP/rt0.mzML"
+run "$TMP/rt0" -in "$TMP/rt0.mzML" -out "$TMP/rt0.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/rt0.qc.tsv"
+[ "$(qcv "$TMP/rt0.qc.tsv" silac)" = n/a ] && grep -q "SILAC MS1 pairs: 0 MS1 spectra" "$TMP/rt0" \
+  || fail "(n) one retention time throughout: $(qcv "$TMP/rt0.qc.tsv" silac)"
 run "$TMP/smz" -in "$TMP/silac.mzML" -out "$TMP/smz.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/smz.mzQC"
 grep -q "SILAC MS1 pairs" "$TMP/smz" && fail "(n) the MS1 pass runs for an .mzQC report that cannot hold its call"
 run "$TMP/smzo" -in "$TMP/silac.mzML" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/smzo.mzQC"

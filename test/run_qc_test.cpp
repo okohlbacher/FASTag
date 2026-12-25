@@ -1178,7 +1178,7 @@ void silacRows()
   na(&few, false, "12", "is not given: fewer than 200 precursors");
   const SP::Call mgf = SP::noMs1("mgf_input"), none = SP::noMs1("mzml");
   na(&mgf, false, "-", "is not given: an MGF has no MS1 spectra.");
-  na(&none, false, "-", "is not given: the run has no readable MS1 spectra with a retention time.");
+  na(&none, false, "-", "is not given: the run has no readable MS1 spectra with retention times.");
 }
 
 int main(int argc, char** argv)

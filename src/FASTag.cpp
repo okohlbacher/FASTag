@@ -3342,6 +3342,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // is unpacked or decoded, then the MS2 spectra into memory. The refusal
   // follows -acquisition_check as the probe below does for other input.
   PeakMap exp;
+  std::unique_ptr<FASTag::Bruker::Unpacked> bruker_run;  // kept while a later pass reads the run again (silac3_on)
   if (bruker_in)
   {
     namespace BR = FASTag::Bruker;
@@ -3378,7 +3379,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     }
     try
     {
-      const BR::LoadStats ls = BR::loadMs2(in, exp);
+      const auto t_unpack = std::chrono::steady_clock::now();
+      bruker_run = std::make_unique<BR::Unpacked>(in);
+      BR::LoadStats ls = BR::loadMs2(in, exp, bruker_run->dir());
+      if (!silac3_on) bruker_run.reset();
+      ls.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t_unpack).count();
       g_t_open = ls.seconds;
       std::cerr << "Bruker timsTOF input: " << ls.spectra << " MS2 spectra (one per precursor, "
                 << "centroided by OpenMS BrukerTimsFile; MS1 frames not decoded) in "
@@ -6704,6 +6709,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       std::vector<std::pair<double, size_t>>().swap(pt.s3_ms1);
     }
     std::sort(ms1_idx.begin(), ms1_idx.end());
+    // One retention time for every MS1 (none stated, or 0 throughout): no elution to compare, and every precursor would
+    // stay open for the whole run.
+    if (ms1_idx.size() > 1 && !(ms1_idx.front().first < ms1_idx.back().first)) ms1_idx.clear();
     const size_t n_queries = qs.size();
     SP::Finder finder(std::move(qs), s3_settings);
     size_t s3_unreadable = 0;
@@ -6742,32 +6750,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
     };
     if (bruker_in)
     {
-      // A second read of the run (MS1 frames only); a .d.zip is unpacked again. Its failure
-      // costs the SILAC call its evidence (no_ms1), never the run or its other outputs.
+      // A second read of the run (MS1 frames only). Its failure costs the SILAC call its evidence
+      // (no_ms1), never the run or its other outputs.
       // BrukerTimsFile::transform hands the spectra over one after the other (one thread).
-      std::string tmp_dir;
-      std::uintmax_t free_bytes = 0;
-      const std::string space = FASTag::Bruker::checkTempSpace(in, tmp_dir, free_bytes);
-      if (!space.empty())
+      try
       {
-        s3_head.ms1_source = "bruker_tmp_space";
-        OPENMS_LOG_WARN << "SILAC: the MS1 frames are not read, so there is no call: " << space << std::endl;
+        FASTag::Bruker::streamMs1(bruker_run->dir(), feed);
+        s3_head.ms1_source = "bruker_ms1_frames";
+        s3_ms1_read = true;
       }
-      else
+      catch (const std::exception& e)
       {
-        try
-        {
-          FASTag::Bruker::streamMs1(in, feed);
-          s3_head.ms1_source = "bruker_ms1_frames";
-          s3_ms1_read = true;
-        }
-        catch (const std::exception& e)
-        {
-          s3_head.ms1_source = "bruker_ms1_unreadable";
-          OPENMS_LOG_WARN << "SILAC: the MS1 frames could not be read (" << e.what() << "), so there is no call."
-                          << std::endl;
-        }
+        s3_head.ms1_source = "bruker_ms1_unreadable";
+        OPENMS_LOG_WARN << "SILAC: the MS1 frames could not be read (" << e.what() << "), so there is no call."
+                        << std::endl;
       }
+      bruker_run.reset();
     }
     else if (mzs || mgf)
       s3_head.ms1_source = mzs ? "mzpeak_input" : "mgf_input";  // the loop reads no MS1 from these
