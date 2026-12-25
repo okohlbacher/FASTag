@@ -39,6 +39,10 @@ micromamba create -n fastag -f .github/env/openms.yml 'clangxx_osx-arm64=19.*' '
 micromamba activate fastag
 ```
 
+Activate it in every shell that configures FASTag or OpenMS; putting its `bin` on `PATH` is not enough. On macOS the
+linker then takes the system's libc++ instead of the environment's, and if FASTag and OpenMS link different ones,
+`ctest`'s `one_cxx_runtime_test` fails.
+
 The glibc 2.28 sysroot is what makes the released Linux CLI run on RHEL 8; a local build can
 use the system GCC 13 or 14 instead. On Windows, create the environment without compilers and
 build from a Visual Studio 2022 developer prompt (see `windows.yml`).
