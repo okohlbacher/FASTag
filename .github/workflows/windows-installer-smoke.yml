@@ -182,7 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           f="$RUNNER_TEMP/thermo-smoke.raw"
-          curl -fsSL --retry 3 -o "$f" \
+          curl -fsSL --retry 8 -o "$f" \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$THERMO_SMOKE_RAW_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           got=$(sha256sum < "$f" | cut -d' ' -f1)
           [ "$got" = "$THERMO_SMOKE_RAW_SHA256" ] || { echo "::error::thermo-smoke.raw has sha256 $got, not $THERMO_SMOKE_RAW_SHA256"; exit 1; }

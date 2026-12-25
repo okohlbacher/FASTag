@@ -790,7 +790,7 @@ jobs:
           echo "DOTNET_ROOT=$RUNNER_TEMP/dotnet-rt" >> "$GITHUB_ENV"
           echo "DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$GITHUB_ENV"
           mkdir -p ci-data
-          curl -fsSL --retry 3 -o ci-data/thermo-smoke.raw \
+          curl -fsSL --retry 8 -o ci-data/thermo-smoke.raw \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  ci-data/thermo-smoke.raw" > ci-data/thermo-smoke.sha256
           if command -v sha256sum >/dev/null; then sha256sum -c ci-data/thermo-smoke.sha256; else shasum -a 256 -c ci-data/thermo-smoke.sha256; fi
@@ -804,7 +804,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ci-data
-          curl -fsSL --retry 3 -o ci-data/small.mzpeak \
+          curl -fsSL --retry 8 -o ci-data/small.mzpeak \
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/class_tests/openms/data/MzPeakFile_small.mzpeak"
           echo "5af157f1744d13502dbc8f7103ad0d01c4ba5ecc528087756aa09ed75d4b4087  ci-data/small.mzpeak" > ci-data/small.sha256
           if command -v sha256sum >/dev/null; then sha256sum -c ci-data/small.sha256; else shasum -a 256 -c ci-data/small.sha256; fi
