@@ -873,7 +873,8 @@ FASTag -in run.d.zip -out tags.tsv -fragment_tolerance 20 -fragment_tolerance_un
 - **Temporary space for `.d.zip`.** The run's data files are unpacked once, into
   OpenMS's temporary directory (`OPENMS_TMPDIR`, else `TMPDIR`), and removed
   after the last read (with `-qc_out`, after tagging) or when the run is
-  cancelled: about the archive's size again (8.06 GB for a 7.73 GB
+  cancelled (on Windows it stays when the run is cancelled while the copy is
+  being written or read): about the archive's size again (8.06 GB for a 7.73 GB
   PXD040281 run). FASTag refuses up front when that directory has less than
   1.5x the archive's size free and names it; point `OPENMS_TMPDIR` at a local
   disk or `/dev/shm`, or unzip once and give the `.d` directory.

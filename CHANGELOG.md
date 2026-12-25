@@ -120,7 +120,8 @@ Clean-up of experimental options: one removed (`-delta_loc_model`), species call
 
 ### Fixed
 
-- A cancelled run no longer leaves the unpacked copy of a Bruker `.d.zip` in the temporary folder.
+- A cancelled run no longer leaves the unpacked copy of a Bruker `.d.zip` in the temporary folder. On Windows it
+  still does when it is cancelled while the copy is being written or read.
 
 ## 1.28.0 (2026-12-21)
 

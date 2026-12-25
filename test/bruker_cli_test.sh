@@ -113,8 +113,9 @@ done
 ck "-qc_out .d.zip same QC rows as .d" "$(diff <(grep '^qc' "$W/$(basename "$FIX").qc.tsv") <(grep '^qc' "$W/PXD040281_SA_02_trim.d.zip.qc.tsv") > /dev/null && echo same)" "same"
 ck "-qc_out .d.zip temp space released" "$(find "$OPENMS_TMPDIR" -mindepth 1 | head -1)" ""
 # A cancelled run (SIGTERM, as the app sends) leaves no unpacked copy. The peak file is padded, so that the signal
-# meets the unpacking.
-if [ "$(uname -s | cut -c1-5)" != MINGW ]; then
+# meets the unpacking. Not on Windows, which deletes no file that is still open.
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) WINDOWS=1 ;; *) WINDOWS=0 ;; esac
+if [ "$WINDOWS" = 0 ]; then
   python3 -I - "$BIN" "$FIX" "$W/padded.d.zip" "$OPENMS_TMPDIR" "$W/cancel.tsv" <<'EOF'
 import os, signal, subprocess, sys, time, zipfile
 binary, src, out, tmp, tags = sys.argv[1:]
