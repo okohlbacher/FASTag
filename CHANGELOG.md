@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.29.1 (2026-12-26)
+
+The SILAC call of the run QC no longer slows FASTag down with more threads, and -qc_no_silac leaves it out where its
+extra MS1 pass costs too much. Output is unchanged.
+A patch the day after 1.29.0 on the owner's order: it adds an option (doc/RELEASING.md rule 14 would make that a
+minor version) and is a speed fix (rule 2 would have it wait for the weekly release).
 
 ### Added
 
