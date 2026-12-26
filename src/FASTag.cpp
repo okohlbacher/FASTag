@@ -1047,6 +1047,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         {"qc_dips_out", nullptr},
         {"qc_dip_refs", nullptr},
         {"qc_monitor", nullptr},
+        {"qc_no_silac", nullptr},
         {"census_ids_exact", nullptr},     // 1.16 item 4
         {"census_score", nullptr},
         {"census_sorted_out", nullptr},
@@ -2017,7 +2018,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   // the rows of the TSV only in a run without -out (MzQC: the table FASTAG:0000001).
   const bool silac3_on = digest_settings.label_format == 5 ||
                          ((qc_only || (!qc_out.empty() && !FASTag::MzQC::isMzQCPath(qc_out))) &&
-                          subsample_.count == 0 && !(subsample_.fraction > 0.0));
+                          subsample_.count == 0 && !(subsample_.fraction > 0.0) && !getFlag_("qc_no_silac"));
   FASTag::SilacPairs::Settings s3_settings;
   if (silac3_on)
   {
