@@ -798,14 +798,6 @@
       ]
     },
     {
-      "name": "qc_no_silac",
-      "type": "bool",
-      "default": "false",
-      "description": "Leave out the experimental SILAC call of -qc_out (its rows read n/a): saves its second pass over the MS1 spectra.",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
       "name": "qc_monitor",
       "type": "bool",
       "default": "false",
@@ -828,6 +820,14 @@
       "description": "MS2 reference m/z for -qc_monitor (default lysine y1, 0 disables).",
       "required": false,
       "toppAdvanced": false
+    },
+    {
+      "name": "qc_no_silac",
+      "type": "bool",
+      "default": "false",
+      "description": "Leave out the experimental SILAC call of -qc_out (its rows read n/a): saves its second pass over the MS1 spectra.",
+      "required": false,
+      "toppAdvanced": true
     },
     {
       "name": "qc_out",
