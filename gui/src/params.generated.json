@@ -798,6 +798,14 @@
       ]
     },
     {
+      "name": "qc_no_silac",
+      "type": "bool",
+      "default": "false",
+      "description": "Leave out the experimental SILAC call of -qc_out (its rows read n/a): saves its second pass over the MS1 spectra.",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
       "name": "qc_monitor",
       "type": "bool",
       "default": "false",

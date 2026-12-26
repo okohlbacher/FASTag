@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **`-qc_no_silac`** leaves out the experimental SILAC call of `-qc_out`: its
+  rows read n/a and the second pass over the MS1 spectra does not run. That
+  pass costs about 1.1 s per QC4Life Orbitrap RAW file at 3 threads (20 files:
+  107 s with the call). Default unchanged.
+
+### Changed
+
+- **The SILAC call no longer slows down with more threads.** Its MS1 pass
+  opened a parallel region for every MS1 spectrum, and at many threads waking
+  and parking them cost more than the work (PXD000865, 40 files: 10.6 s at 24
+  threads, 25.2 s at 96). The scans are now summed in batches, one parallel
+  region per batch: 5.3 and 5.2 s. The call, the tags and every report row are
+  unchanged (46 files: mzML, Thermo RAW, timsTOF and SILAC runs). A run without
+  MS1 spectra no longer evaluates its precursors against none.
+
 ## 1.29.0 (2026-12-25)
 
 QC monitoring: time-resolved tagging, MS1 TIC dips and gaps in the run QC report, and QC without a tag table.
