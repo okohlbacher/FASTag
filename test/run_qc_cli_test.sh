@@ -346,6 +346,12 @@ grep -q -- "-qc_no_silac is only read for" "$TMP/snon" || fail "(n) -qc_no_silac
 run "$TMP/snoz" -in "$TMP/silac.mzML" -out "$TMP/snoz.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/snoz.mzQC" -qc_no_silac
 grep -q -- "-qc_no_silac is only read for" "$TMP/snoz" || fail "(n) -qc_no_silac with an .mzQC report beside -out: no warning"
 grep -q -- "-qc_no_silac is only read for" "$TMP/sno" && fail "(n) -qc_no_silac warns although the TSV report reads it"
+grep -q -- "-qc_no_silac is only read for" "$TMP/snoq" && fail "(n) -qc_no_silac warns QC-only, where the report reads it"
+run "$TMP/snos" -in "$TMP/silac.mzML" -out "$TMP/snos.tsv" "${TIGHT[@]}" -threads 2 -subsample 50% -qc_out "$TMP/snos.qc.tsv" -qc_no_silac
+grep -q -- "-qc_no_silac is only read for" "$TMP/snos" || fail "(n) -qc_no_silac with -subsample: no warning"
+run "$TMP/snoqz" -in "$TMP/silac.mzML" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/snoqz.mzQC" -qc_no_silac
+grep -q -- "-qc_no_silac is only read for" "$TMP/snoqz" && fail "(n) -qc_no_silac warns for a QC-only .mzQC, which holds the call"
+grep -q "SILAC MS1 pairs" "$TMP/snoqz" && fail "(n) the MS1 pass runs for a QC-only .mzQC with -qc_no_silac"
 
 # ---- (j) -qc_psm_calibration, a v1 table: the rows only with the option, the two-bin value from ms2_tagged_e001 ----
 # (1.21: -qc_psm_estimate and -qc_psm_estimate_v2, the shipped calibrations, were removed; removed_options_cli_test

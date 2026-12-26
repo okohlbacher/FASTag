@@ -996,6 +996,63 @@ int main()
     }
   }
 
+  // ---- The order of evaluated(): v1.29.0's, independent of the batches ----
+  // An independent model of 1.29.0's bookkeeping: per scan (with a retention time), first the open queries whose
+  // window has passed (in retention-time order), then the queries whose window lies wholly before the scan (never
+  // opened); at the end the open queries, then the rest. Distinct m/z make every evaluation identifiable.
+  {
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<double> U(0.0, 1.0);
+    SP::Settings so = s;
+    so.infer_charge = false;
+    std::vector<SP::Query> qs;
+    for (int k = 0; k < 300; ++k) qs.push_back(query(1000 + k * 3.1, 2, -30 + 500 * U(rng)));
+    std::vector<double> rts;
+    for (double rt = 0; rt <= 420; rt += 1.5)
+      if (!(rt > 120 && rt < 200) && !(rt > 300 && rt < 340)) rts.push_back(rt);  // two gaps
+    std::vector<SP::Query> sorted = qs;
+    std::sort(sorted.begin(), sorted.end(), [](const SP::Query& a, const SP::Query& b) { return a.rt != b.rt ? a.rt < b.rt : a.mz < b.mz; });
+    std::vector<double> want;  // m/z in evaluation order
+    std::vector<SP::Query> open;
+    std::size_t next = 0;
+    const double w = so.rt_window;
+    for (const double rt : rts)
+    {
+      std::size_t k = 0;
+      while (k < open.size() && open[k].rt + w < rt) want.push_back(open[k++].mz);
+      open.erase(open.begin(), open.begin() + static_cast<std::ptrdiff_t>(k));
+      while (next < sorted.size() && sorted[next].rt - w <= rt)
+      {
+        if (sorted[next].rt + w < rt) want.push_back(sorted[next].mz);
+        else open.push_back(sorted[next]);
+        ++next;
+      }
+    }
+    for (const SP::Query& q : open) want.push_back(q.mz);
+    for (; next < sorted.size(); ++next) want.push_back(sorted[next].mz);
+    const double mz0 = 700, in0 = 1e5;
+    for (const std::size_t bs : {std::size_t(1), std::size_t(5), std::size_t(512)})
+    {
+      SP::Settings t = so;
+      t.batch_scans = bs;
+      t.parallel_min_pairs = bs == 5 ? 0 : t.parallel_min_pairs;
+      SP::Finder f(qs, t);
+      for (const double rt : rts)
+      {
+        const double mz = mz0;
+        const float in = static_cast<float>(in0);
+        f.addMs1(rt, &mz, &in, nullptr, 1);
+      }
+      f.finish();
+      std::vector<double> got;
+      for (const SP::Evaluated& e : f.evaluated()) got.push_back(e.mono);
+      bool same = got.size() == want.size();
+      for (std::size_t i = 0; same && i < got.size(); ++i) same = std::fabs(got[i] - want[i]) < 1e-9;
+      check(same, "evaluation order of 1.29.0 with batches of " + std::to_string(bs) + " scans (" + std::to_string(got.size()) +
+                    " of " + std::to_string(want.size()) + ")");
+    }
+  }
+
   if (failures)
   {
     std::cerr << failures << " failure(s)\n";

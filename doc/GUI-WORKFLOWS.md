@@ -412,7 +412,7 @@ under "Other analyses" there.
 | Run QC (W2) | `qc_dip_min_s` | Shortest TIC drop | Advanced (all); needs Acquisition monitor and QC report; inert while QC report is set |  |
 | Run QC (W2) | `qc_dip_trim_pct` | Run ends left out | Advanced (all); needs Acquisition monitor and QC report; inert while QC report is set |  |
 | Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report; inert while QC report is set |  |
-| Run QC (W2) | `qc_no_silac` | Leave out the SILAC call | Advanced (all); needs QC report |  |
+| Run QC (W2) | `qc_no_silac` | Leave out the SILAC call | Advanced (all); needs QC report; inert while QC report or Spectra to read is set |  |
 | Sampling and checks (global) | `subsample` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
 | Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read set to a share or a count |  |

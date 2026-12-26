@@ -1053,8 +1053,13 @@ export const PARAM_UI: Record<string, ParamUi> = {
   qc_no_silac: {
     section: 'Run QC',
     label: 'Leave out the SILAC call',
-    // The CLI reads it only for a QC report that holds the call (FASTag.cpp: qc_silac).
-    depends: [{ on: 'qc_out', note: 'only the QC report holds the SILAC call' }],
+    // The CLI reads it only for a QC report that holds the call (FASTag.cpp: the IgnoredOption row of qc_no_silac):
+    // a .tsv report (an .mzQC beside the tags has no SILAC rows), and no subsample.
+    depends: [
+      { on: 'qc_out', note: 'only the QC report holds the SILAC call' },
+      { on: 'qc_out', replaced: true, when: { qc_out: { endsWith: ['.mzqc'] } }, say: 'QC report saved as .tsv', note: 'an .mzQC report beside the tags holds no SILAC call' },
+      { on: 'subsample', replaced: true, note: 'a subsample gives no SILAC call' }
+    ],
     help: {
       text: 'Leave out the experimental SILAC call of the QC report: its two rows read n/a, and FASTag skips the second read of every MS1 spectrum the call needs (about a second per Orbitrap RAW file).'
     }
