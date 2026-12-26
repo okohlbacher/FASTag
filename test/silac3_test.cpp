@@ -973,7 +973,8 @@ int main()
     check(features >= 20 && matched >= 5 && never >= 5 && inferred >= 3 && ref.ms1 == scans.size() - 2,
           "batches" + round + ": the reference run exercises features, pairs, never-opened and charge-candidate queries (" +
             std::to_string(features) + " " + std::to_string(matched) + " " + std::to_string(never) + " " + std::to_string(inferred) + ")");
-    check(!with_im || ref.ms1_im == ref.ms1, "batches" + round + ": every MS1 counted with ion mobility");
+    // The empty scan has no mobility array: every other MS1 counts as one with ion mobility.
+    check(!with_im || ref.ms1_im + 1 == ref.ms1, "batches" + round + ": every MS1 with peaks counted with ion mobility");
     const std::vector<std::array<std::size_t, 3>> splits = {
       {512, std::size_t(1) << 22, 2048},  // the defaults
       {1, NEVER, 0},                      // scan by scan, parallel
