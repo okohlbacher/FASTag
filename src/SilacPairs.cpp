@@ -377,10 +377,6 @@ namespace FASTag::SilacPairs
 
   namespace
   {
-    // A batch ends at this many scans or peaks (about 16 bytes per peak, twice that with ion mobility).
-    constexpr std::size_t BATCH_SCANS = 512, BATCH_PEAKS = std::size_t(1) << 22;
-    // Below this many (query, scan) pairs a batch is summed on one thread: a parallel region costs more.
-    constexpr std::size_t PARALLEL_MIN_PAIRS = 2048;
     constexpr std::size_t IM_BINS = 256;
   }
 
@@ -419,7 +415,7 @@ namespace FASTag::SilacPairs
     // opened may still lie ahead (rt < q.rt - w is impossible here, q.rt + w < rt was closed).
     if (open_.empty())
     {
-      if (buf_.empty() && events_.size() >= BATCH_SCANS) flush_();  // evaluations only: keep the queue short
+      if (buf_.empty() && events_.size() >= std::max<std::size_t>(1, s_.batch_scans)) flush_();  // evaluations only: keep the queue short
       return;  // no query reads this scan
     }
     auto sc = std::make_unique<Scan>();
@@ -452,7 +448,7 @@ namespace FASTag::SilacPairs
     }
     buf_.push_back(std::move(sc));
     buf_peaks_ += n;
-    if (buf_.size() >= BATCH_SCANS || buf_peaks_ >= BATCH_PEAKS) flush_();
+    if (buf_.size() >= std::max<std::size_t>(1, s_.batch_scans) || buf_peaks_ >= s_.batch_peaks) flush_();
   }
 
   void Finder::accumulate_(Open& o, const Scan& sc) const
@@ -560,7 +556,7 @@ namespace FASTag::SilacPairs
       }
     }
     const std::ptrdiff_t m = static_cast<std::ptrdiff_t>(work.size());
-#pragma omp parallel for schedule(dynamic, 1) if (pairs >= PARALLEL_MIN_PAIRS && m > 1)
+#pragma omp parallel for schedule(dynamic, 1) if (pairs >= s_.parallel_min_pairs && m > 1)
     for (std::ptrdiff_t i = 0; i < m; ++i)
     {
       Open& o = *work[static_cast<std::size_t>(i)];

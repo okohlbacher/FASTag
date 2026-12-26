@@ -2016,9 +2016,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   }
   // The MS1 pass. A subsample has gaps between its MS1 scans, so -qc_out gives no call there; an .mzQC report holds
   // the rows of the TSV only in a run without -out (MzQC: the table FASTAG:0000001).
+  // -qc_no_silac: no call in the QC report (its rows read n/a); FASTAG_LABEL_FORMAT=5 still runs the pass for -label_out.
+  const bool qc_silac = !getFlag_("qc_no_silac");
   const bool silac3_on = digest_settings.label_format == 5 ||
                          ((qc_only || (!qc_out.empty() && !FASTag::MzQC::isMzQCPath(qc_out))) &&
-                          subsample_.count == 0 && !(subsample_.fraction > 0.0) && !getFlag_("qc_no_silac"));
+                          subsample_.count == 0 && !(subsample_.fraction > 0.0) && qc_silac);
   FASTag::SilacPairs::Settings s3_settings;
   if (silac3_on)
   {
@@ -7435,7 +7437,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       // qc_version 6: the K/R share of the same tag ends (the -digest_out share.kr).
       qc->setCleavageEvidence(FASTag::RunQC::cleavageEvidence(qc_tc, digest_settings));
     }
-    if (silac3_on) qc->setSilac(s3_call);  // qc_version 7
+    if (silac3_on && qc_silac) qc->setSilac(s3_call);  // qc_version 7
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
     t_step = step_("qc_label", t_step);
     for (FD::Row& r : qc->rows(subsampling)) rows.push_back(std::move(r));

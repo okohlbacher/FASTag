@@ -320,6 +320,26 @@ grep -q "SILAC MS1 pairs" "$TMP/smzo" || fail "(n) no MS1 pass for a QC-only .mz
 run "$TMP/on/ssub" -in "$IN" -out "$TMP/on/ssub.tsv" "${LOOSE[@]}" -threads 2 -subsample 50% -qc_out "$TMP/on/qcsub7.tsv"
 qcd "$TMP/on/qcsub7.tsv" silac | grep -q "the spectra were subsampled" || fail "(n) -subsample: $(qcd "$TMP/on/qcsub7.tsv" silac)"
 grep -q "SILAC MS1 pairs" "$TMP/on/ssub" && fail "(n) the MS1 pass runs with -subsample"
+# -qc_no_silac: the rows read n/a ("not looked for") and the MS1 pass does not run; every other qc row is as with the
+# call. QC-only (no -out) too. FASTAG_LABEL_FORMAT=5 still runs the pass for -label_out, but the QC report has no call.
+qc_rest() { awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 !~ /^silac/ { print }' "$1"; }
+no_call() {
+  for k in silac silac_unconfirmed; do
+    [ "$(qcv "$1" $k)" = n/a ] && qcd "$1" $k | grep -q "it was not looked for" || fail "(n) $2: $k $(qcv "$1" $k) $(qcd "$1" $k)"
+  done
+}
+run "$TMP/sno" -in "$TMP/silac.mzML" -out "$TMP/sno.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/sno.qc.tsv" -qc_no_silac
+grep -q "SILAC MS1 pairs" "$TMP/sno" && fail "(n) the MS1 pass runs with -qc_no_silac"
+no_call "$TMP/sno.qc.tsv" "-qc_no_silac"
+[ "$(qc_rest "$TMP/sno.qc.tsv")" = "$(qc_rest "$TMP/silac.qc1.tsv")" ] || fail "(n) -qc_no_silac changes other qc rows"
+run "$TMP/snoq" -in "$TMP/silac.mzML" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/snoq.qc.tsv" -qc_no_silac
+grep -q "SILAC MS1 pairs" "$TMP/snoq" && fail "(n) the MS1 pass runs QC-only with -qc_no_silac"
+no_call "$TMP/snoq.qc.tsv" "QC-only -qc_no_silac"
+FASTAG_LABEL_FORMAT=5 run "$TMP/sno5" -in "$TMP/silac.mzML" -out "$TMP/sno5.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/sno5.qc.tsv" \
+  -label_out "$TMP/sno5.label.tsv" -qc_no_silac
+lcall=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "silac5" && $2 == "silac" { print $3 }' "$TMP/sno5.label.tsv")
+[ "$lcall" = Lys8 ] || fail "(n) -qc_no_silac with FASTAG_LABEL_FORMAT=5: -label_out says ${lcall:-nothing}, not Lys8"
+no_call "$TMP/sno5.qc.tsv" "-qc_no_silac with FASTAG_LABEL_FORMAT=5"
 
 # ---- (j) -qc_psm_calibration, a v1 table: the rows only with the option, the two-bin value from ms2_tagged_e001 ----
 # (1.21: -qc_psm_estimate and -qc_psm_estimate_v2, the shipped calibrations, were removed; removed_options_cli_test

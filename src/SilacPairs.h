@@ -215,6 +215,10 @@ namespace FASTag::SilacPairs
     double shift_tol = 0;            ///< (b) > 0: an MS1-pair call needs the pairs' median measured shift within this (Da) of
                                      ///< the label's exact mass (shift_check); a chemical near-isobar a few mDa off fails it
     bool consistent_arg6_y1 = false;  ///< v7: use the same y1 resolution gate for Pro6 and Arg6, and only let retained pairs vote
+    // ---- Finder's batches: how the work is split, never the result (silac3_test varies them) ----
+    std::size_t batch_scans = 512;               ///< buffered MS1 scans per batch (at least 1)
+    std::size_t batch_peaks = std::size_t(1) << 22;  ///< ... or buffered peaks (about 16 bytes each, 32 with ion mobility)
+    std::size_t parallel_min_pairs = 2048;       ///< below this many (query, scan) pairs a batch is summed on one thread
   };
 
   /// Format 5: sets the v6 rules (y1_hires_only, shift_tol 0.002 Da) on top of format 4's.
