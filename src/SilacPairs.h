@@ -217,7 +217,8 @@ namespace FASTag::SilacPairs
     bool consistent_arg6_y1 = false;  ///< v7: use the same y1 resolution gate for Pro6 and Arg6, and only let retained pairs vote
     // ---- Finder's batches: how the work is split, never the result (silac3_test varies them) ----
     std::size_t batch_scans = 512;               ///< buffered MS1 scans per batch (at least 1)
-    std::size_t batch_peaks = std::size_t(1) << 22;  ///< ... or buffered peaks (about 16 bytes each, 32 with ion mobility)
+    std::size_t batch_peaks = std::size_t(1) << 22;  ///< ... or buffered peaks (12 bytes each, 32 with ion mobility);
+                                                     ///< checked after a scan is added, so a batch can exceed it by one scan
     std::size_t parallel_min_pairs = 2048;       ///< below this many (query, scan) pairs a batch is summed on one thread
   };
 
@@ -339,7 +340,8 @@ namespace FASTag::SilacPairs
     std::size_t chargeless() const { return chargeless_; }
     /// Queries left out without a finite retention time or m/z.
     std::size_t badRt() const { return bad_rt_; }
-    /// The evaluations, in the queries' retention-time order (after finish()).
+    /// The evaluations, in the queries' retention-time order. Complete only after finish(): before it, the queries
+    /// closed in the current batch are not in it yet.
     const std::vector<Evaluated>& evaluated() const { return done_; }
 
   private:

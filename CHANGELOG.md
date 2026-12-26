@@ -7,7 +7,10 @@
 - **`-qc_no_silac`** leaves out the experimental SILAC call of `-qc_out`: its
   rows read n/a and the second pass over the MS1 spectra does not run. That
   pass costs about 1.1 s per QC4Life Orbitrap RAW file at 3 threads (20 files:
-  107 s with the call). Default unchanged.
+  107 s with the call). Default unchanged. With FASTAG_LABEL_FORMAT=5 the pass
+  still runs for `-label_out`, but the QC report has no call. Without a report
+  that holds the call (no `-qc_out`, an `.mzQC` beside `-out`, `-subsample`)
+  the flag warns that it is ignored. In the app: Run QC, Leave out the SILAC call.
 
 ### Changed
 

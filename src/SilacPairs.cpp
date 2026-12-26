@@ -281,6 +281,19 @@ namespace FASTag::SilacPairs
     std::size_t from = 0, to = 0;  // the scans of the current batch it reads (Finder::flush_())
   };
 
+  // Complete before the constructor and destructor: libc++'s constexpr unique_ptr (C++23) instantiates
+  // ~unique_ptr<Scan> where they are defined.
+  /// One buffered MS1 scan: its peaks in m/z order and, with ion mobility, the same peaks in mobility bins.
+  struct Finder::Scan
+  {
+    double rt = 0;
+    std::vector<double> mz;
+    std::vector<float> in, im;
+    std::vector<std::size_t> bin_first;  // with ion mobility: bin b holds bin_*[bin_first[b], bin_first[b + 1])
+    std::vector<double> bin_mz;
+    std::vector<float> bin_in, bin_im;
+  };
+
   /// No retention time: not finite, or below 0 (OpenMS leaves one the file does not state at -1).
   static bool noRt(double rt) { return !std::isfinite(rt) || rt < 0; }
 
@@ -364,16 +377,6 @@ namespace FASTag::SilacPairs
     open_.erase(open_.begin(), open_.begin() + static_cast<std::ptrdiff_t>(k));
   }
 
-  /// One buffered MS1 scan: its peaks in m/z order and, with ion mobility, the same peaks in mobility bins.
-  struct Finder::Scan
-  {
-    double rt = 0;
-    std::vector<double> mz;
-    std::vector<float> in, im;
-    std::vector<std::size_t> bin_first;  // with ion mobility: bin b holds bin_*[bin_first[b], bin_first[b + 1])
-    std::vector<double> bin_mz;
-    std::vector<float> bin_in, bin_im;
-  };
 
   namespace
   {

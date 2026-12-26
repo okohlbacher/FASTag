@@ -1050,6 +1050,15 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'The thresholds are exploratory: a drop or a gap is a place to look, not a fault found.'
     }
   },
+  qc_no_silac: {
+    section: 'Run QC',
+    label: 'Leave out the SILAC call',
+    // The CLI reads it only for a QC report that holds the call (FASTag.cpp: qc_silac).
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the SILAC call' }],
+    help: {
+      text: 'Leave out the experimental SILAC call of the QC report: its two rows read n/a, and FASTag skips the second read of every MS1 spectrum the call needs (about a second per Orbitrap RAW file).'
+    }
+  },
   qc_ms1_ref: {
     section: 'Run QC',
     label: 'MS1 reference m/z',

@@ -2055,6 +2055,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         {"digest_models", "-digest_out", digest_on},
         // 1.20.1 (G6): the estimate is a row of the TSV report; an .mzQC -qc_out has none.
         {"qc_psm_calibration", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
+        // 1.29.1: the SILAC call is a row of the TSV report (or of a QC-only report), never of a subsample.
+        {"qc_no_silac", "-qc_out with a .tsv report, or without -out, and without -subsample (only such a report has a SILAC call)",
+         qc_psm_read && subsample_.count == 0 && !(subsample_.fraction > 0.0)},
         // 1.20.1 (G9)
         {"fragment_tolerance_itms", "the per-analyser tolerance (not -uniform_tolerance)", by_analyzer},
         {"glyco_min_fraction", "-glyco_out", glyco_flag},

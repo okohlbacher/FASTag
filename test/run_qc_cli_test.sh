@@ -340,6 +340,12 @@ FASTAG_LABEL_FORMAT=5 run "$TMP/sno5" -in "$TMP/silac.mzML" -out "$TMP/sno5.tsv"
 lcall=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "silac5" && $2 == "silac" { print $3 }' "$TMP/sno5.label.tsv")
 [ "$lcall" = Lys8 ] || fail "(n) -qc_no_silac with FASTAG_LABEL_FORMAT=5: -label_out says ${lcall:-nothing}, not Lys8"
 no_call "$TMP/sno5.qc.tsv" "-qc_no_silac with FASTAG_LABEL_FORMAT=5"
+# Without a report that holds the call the flag does nothing, and says so.
+run "$TMP/snon" -in "$TMP/silac.mzML" -out "$TMP/snon.tsv" "${TIGHT[@]}" -threads 2 -qc_no_silac
+grep -q -- "-qc_no_silac is only read for" "$TMP/snon" || fail "(n) -qc_no_silac without -qc_out: no warning"
+run "$TMP/snoz" -in "$TMP/silac.mzML" -out "$TMP/snoz.tsv" "${TIGHT[@]}" -threads 2 -qc_out "$TMP/snoz.mzQC" -qc_no_silac
+grep -q -- "-qc_no_silac is only read for" "$TMP/snoz" || fail "(n) -qc_no_silac with an .mzQC report beside -out: no warning"
+grep -q -- "-qc_no_silac is only read for" "$TMP/sno" && fail "(n) -qc_no_silac warns although the TSV report reads it"
 
 # ---- (j) -qc_psm_calibration, a v1 table: the rows only with the option, the two-bin value from ms2_tagged_e001 ----
 # (1.21: -qc_psm_estimate and -qc_psm_estimate_v2, the shipped calibrations, were removed; removed_options_cli_test
