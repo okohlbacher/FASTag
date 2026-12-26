@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 136 parameters: 112 in the form, in 28 groups (the Advanced headings), and 24 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 137 parameters: 113 in the form, in 28 groups (the Advanced headings), and 24 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -369,7 +369,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 136)
+## 4. Parameter-to-workflow mapping (all 137)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -412,6 +412,7 @@ under "Other analyses" there.
 | Run QC (W2) | `qc_dip_min_s` | Shortest TIC drop | Advanced (all); needs Acquisition monitor and QC report; inert while QC report is set |  |
 | Run QC (W2) | `qc_dip_trim_pct` | Run ends left out | Advanced (all); needs Acquisition monitor and QC report; inert while QC report is set |  |
 | Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report; inert while QC report is set |  |
+| Run QC (W2) | `qc_no_silac` | Leave out the SILAC call | Advanced (all); needs QC report; inert while QC report or Spectra to read is set |  |
 | Sampling and checks (global) | `subsample` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
 | Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read set to a share or a count |  |

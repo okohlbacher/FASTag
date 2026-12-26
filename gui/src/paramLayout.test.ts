@@ -256,11 +256,17 @@ describe('dependencies follow the CLI reader table', () => {
     '-census_out with -fasta': { on: [{ census_out: 'auto', fasta: '/d/db.fasta' }], off: [{ census_out: 'auto' }, { fasta: '/d/db.fasta' }] },
     // 1.20.1 (G6, G9); 1.21: the form tells an .mzQC report from a TSV one.
     '-qc_out with a .tsv report (an .mzQC report has no PSM estimate)': { on: [{ qc_out: 'q.tsv' }], off: [{}, { qc_out: 'q.mzQC' }] },
-    'the per-analyser tolerance (not -uniform_tolerance)': { on: [{}], off: [{ uniform_tolerance: true }] }
+    'the per-analyser tolerance (not -uniform_tolerance)': { on: [{}], off: [{ uniform_tolerance: true }] },
+    // 1.29.1: the SILAC call is a row of the TSV report (the form has no QC-only run without tags).
+    '-qc_out with a .tsv report, or without -out, and without -subsample (only such a report has a SILAC call)': {
+      on: [{ qc_out: 'q.tsv' }],
+      off: [{}, { qc_out: 'q.mzQC' }]
+    }
   }
   // Read under a further condition of the table's `read` column.
   const ALSO_OFF: Record<string, Record<string, unknown>[]> = {
-    census_ids_fdr: [{ ...ids, census_ids_accept: 'all' }]
+    census_ids_fdr: [{ ...ids, census_ids_accept: 'all' }],
+    qc_no_silac: [{ qc_out: 'q.tsv', subsample: '10%' }]
   }
   // Options a product checkbox drives, and options the CLI accepts without
   // a reader of their own in the form: their reports are their checkbox.

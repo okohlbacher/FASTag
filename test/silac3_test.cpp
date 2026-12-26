@@ -28,6 +28,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -135,6 +137,22 @@ static std::vector<std::string> matches(const SP::Evaluated& e, const SP::Settin
 }
 
 static bool has(const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); }
+
+/// Every field of two evaluations, exactly (the batches must not change a bit).
+static bool sameEvaluated(const SP::Evaluated& a, const SP::Evaluated& b)
+{
+  if (a.feature != b.feature || a.mono != b.mono || a.z != b.z || a.rt != b.rt || a.im != b.im || a.ends != b.ends ||
+      a.y1 != b.y1 || a.group != b.group || a.inferred != b.inferred || a.pmax != b.pmax || a.half != b.half || a.p0 != b.p0 ||
+      a.p1 != b.p1 || a.lowres != b.lowres || a.scans != b.scans || a.matches.size() != b.matches.size())
+    return false;
+  for (std::size_t i = 0; i < a.matches.size(); ++i)
+  {
+    const SP::Match &x = a.matches[i], &y = b.matches[i];
+    if (x.shift != y.shift || x.light_mono != y.light_mono || x.heavy != y.heavy || x.light != y.light || x.measured != y.measured)
+      return false;
+  }
+  return true;
+}
 
 int main()
 {
@@ -858,6 +876,185 @@ int main()
     for (const D::ResidueKey& r : D::residueKeys())
       for (const D::Silac2Key& q : k)
         if (std::string(r.name) == q.name) check(r.mass == q.mass, std::string("mass of ") + q.name);
+  }
+
+  // ---- Finder's batches split the work, never the result ----
+  // The reference sums every scan as it comes, on one thread (batch_scans 1: the order of 1.29.0, which opened a
+  // parallel region per scan). Every other split, serial or parallel, must give the same evaluations bit for bit, in the
+  // same order. The run has a gap no MS1 covers (queries there are never opened), queries before the first and after
+  // the last scan, an empty scan, two scans at one time, scans without a retention time, light/heavy pairs and noise,
+  // chargeless queries (charge candidates), and ion mobility in the second round.
+  for (const bool with_im : {false, true})
+  {
+    std::mt19937 rng(20261226);
+    std::uniform_real_distribution<double> U(0.0, 1.0);
+    std::vector<Env> envs;
+    std::vector<SP::Query> qs;
+    for (int k = 0; k < 80; ++k)
+    {
+      const double mass = 800 + 2200 * U(rng), apex = 10 + 400 * U(rng), h = std::pow(10.0, 4 + 3 * U(rng));
+      const int z = 2 + static_cast<int>(3 * U(rng));
+      const double im = with_im ? 0.7 + 0.6 * U(rng) : -1;
+      envs.push_back({mass, z, apex, h, im, 3 + 7 * U(rng)});
+      if (U(rng) < 0.5) envs.push_back({mass + (U(rng) < 0.5 ? LYS8 : ARG6), z, apex, h * U(rng), im, envs.back().sigma});
+      SP::Query q = query(mass, z, apex + 4 * (U(rng) - 0.5), im, static_cast<std::uint8_t>(U(rng) * 4));
+      q.y1 = static_cast<std::uint8_t>(U(rng) * 4);
+      q.lowres = U(rng) < 0.2;
+      if (U(rng) < 0.15) q.z = 0;  // chargeless: looked up at candidate charges
+      qs.push_back(q);
+    }
+    for (const double rt : {-50.0, 230.0, 250.0, 270.0, 800.0}) qs.push_back(query(1500, 2, rt));  // outside every scan
+    for (const double rt : {100.0, 100.0, 0.0, 420.0}) qs.push_back(query(1200, 3, rt));  // ties, first and last scan
+    std::vector<Scan> scans;
+    std::uniform_real_distribution<double> noise_mz(350, 1600);
+    for (double rt = 0; rt <= 420; rt += 0.5)
+    {
+      if (rt > 200 && rt < 300) continue;  // the gap
+      struct P { double mz; float in, im; };
+      std::vector<P> ps;
+      if (rt != 50)  // an empty scan
+      {
+        for (const Env& e : envs)
+        {
+          const double h = e.height * std::exp(-0.5 * std::pow((rt - e.apex_rt) / e.sigma, 2));
+          if (h < 1) continue;
+          for (int j = 0; j < 6; ++j)
+            ps.push_back({(e.mass + j * SP::C13_DELTA) / e.z + PROTON, static_cast<float>(h * SP::averagineRatio(e.mass, j)),
+                          static_cast<float>(e.im)});
+        }
+        for (int j = 0; j < 150; ++j)
+          ps.push_back({noise_mz(rng), static_cast<float>(1e3 * U(rng)), static_cast<float>(with_im ? 0.6 + 0.8 * U(rng) : -1)});
+      }
+      std::sort(ps.begin(), ps.end(), [](const P& a, const P& b) { return a.mz < b.mz; });
+      Scan sc;
+      sc.rt = rt;
+      for (const P& p : ps) { sc.mz.push_back(p.mz); sc.in.push_back(p.in); sc.im.push_back(p.im); }
+      if (!with_im) sc.im.clear();
+      scans.push_back(sc);
+      if (rt == 100) scans.push_back(sc);  // two scans at one time
+      if (rt == 150)
+      {
+        Scan bad = sc;
+        bad.rt = std::numeric_limits<double>::quiet_NaN();
+        scans.push_back(bad);
+        bad.rt = -1;  // OpenMS's "not stated"
+        scans.push_back(bad);
+      }
+    }
+    SP::Settings base = s;
+    base.infer_charge = base.split_pro = true;
+    SP::setV7(base);
+    const std::size_t NEVER = std::numeric_limits<std::size_t>::max();
+    struct Out
+    {
+      std::vector<SP::Evaluated> ev;
+      std::size_t ms1 = 0, ms1_im = 0;
+    };
+    auto evaluate_with = [&](std::size_t scans_per_batch, std::size_t peaks_per_batch, std::size_t parallel_from) {
+      SP::Settings t = base;
+      t.batch_scans = scans_per_batch;
+      t.batch_peaks = peaks_per_batch;
+      t.parallel_min_pairs = parallel_from;
+      SP::Finder f(qs, t);
+      for (const Scan& sc : scans) f.addMs1(sc.rt, sc.mz.data(), sc.in.data(), sc.im.empty() ? nullptr : sc.im.data(), sc.mz.size());
+      f.finish();
+      return Out{f.evaluated(), f.ms1(), f.ms1Im()};
+    };
+    const Out ref = evaluate_with(1, NEVER, NEVER);
+    const std::string round = with_im ? " (ion mobility)" : "";
+    std::size_t features = 0, matched = 0, never = 0, inferred = 0;
+    for (const SP::Evaluated& e : ref.ev)
+    {
+      features += e.feature;
+      matched += !e.matches.empty();
+      never += e.scans == 0;
+      inferred += e.inferred;
+    }
+    check(features >= 20 && matched >= 5 && never >= 5 && inferred >= 3 && ref.ms1 == scans.size() - 2,
+          "batches" + round + ": the reference run exercises features, pairs, never-opened and charge-candidate queries (" +
+            std::to_string(features) + " " + std::to_string(matched) + " " + std::to_string(never) + " " + std::to_string(inferred) + ")");
+    // The empty scan has no mobility array: every other MS1 counts as one with ion mobility.
+    check(!with_im || ref.ms1_im + 1 == ref.ms1, "batches" + round + ": every MS1 with peaks counted with ion mobility");
+    const std::vector<std::array<std::size_t, 3>> splits = {
+      {512, std::size_t(1) << 22, 2048},  // the defaults
+      {1, NEVER, 0},                      // scan by scan, parallel
+      {0, NEVER, NEVER},                  // 0 is taken as 1
+      {7, NEVER, 0},                      // batch ends inside open windows and inside the gap
+      {64, NEVER, NEVER},
+      {NEVER, NEVER, 0},                  // one batch for the whole run
+      {NEVER, 500, 0},                    // ended by the peak cap
+      {NEVER, 1, 0},                      // every scan ends its batch by peaks
+    };
+    for (const auto& sp : splits)
+    {
+      const Out o = evaluate_with(sp[0], sp[1], sp[2]);
+      bool same = o.ev.size() == ref.ev.size() && o.ms1 == ref.ms1 && o.ms1_im == ref.ms1_im;
+      for (std::size_t i = 0; same && i < o.ev.size(); ++i) same = sameEvaluated(o.ev[i], ref.ev[i]);
+      check(same, "batches" + round + ": scans " + std::to_string(sp[0]) + ", peaks " + std::to_string(sp[1]) + ", parallel from " +
+                    std::to_string(sp[2]) + " gives the reference's evaluations");
+      check(SP::summarise(o.ev, base).silac == SP::summarise(ref.ev, base).silac, "batches" + round + ": the same call");
+    }
+  }
+
+  // ---- The order of evaluated(): v1.29.0's, independent of the batches ----
+  // An independent model of 1.29.0's bookkeeping: per scan (with a retention time), first the open queries whose
+  // window has passed (in retention-time order), then the queries whose window lies wholly before the scan (never
+  // opened); at the end the open queries, then the rest. Distinct m/z make every evaluation identifiable.
+  {
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<double> U(0.0, 1.0);
+    SP::Settings so = s;
+    so.infer_charge = false;
+    std::vector<SP::Query> qs;
+    for (int k = 0; k < 300; ++k) qs.push_back(query(1000 + k * 3.1, 2, -30 + 500 * U(rng)));
+    std::vector<double> rts;
+    for (double rt = 0; rt <= 420; rt += 1.5)
+      if (!(rt > 120 && rt < 200) && !(rt > 300 && rt < 340)) rts.push_back(rt);  // two gaps
+    // A negative retention time is "not stated": the Finder leaves such a query out (badRt()), so does the model.
+    std::vector<SP::Query> sorted;
+    for (const SP::Query& q : qs)
+      if (q.rt >= 0) sorted.push_back(q);
+    std::sort(sorted.begin(), sorted.end(), [](const SP::Query& a, const SP::Query& b) { return a.rt != b.rt ? a.rt < b.rt : a.mz < b.mz; });
+    std::vector<double> want;  // m/z in evaluation order
+    std::vector<SP::Query> open;
+    std::size_t next = 0;
+    const double w = so.rt_window;
+    for (const double rt : rts)
+    {
+      std::size_t k = 0;
+      while (k < open.size() && open[k].rt + w < rt) want.push_back(open[k++].mz);
+      open.erase(open.begin(), open.begin() + static_cast<std::ptrdiff_t>(k));
+      while (next < sorted.size() && sorted[next].rt - w <= rt)
+      {
+        if (sorted[next].rt + w < rt) want.push_back(sorted[next].mz);
+        else open.push_back(sorted[next]);
+        ++next;
+      }
+    }
+    for (const SP::Query& q : open) want.push_back(q.mz);
+    for (; next < sorted.size(); ++next) want.push_back(sorted[next].mz);
+    const double mz0 = 700, in0 = 1e5;
+    for (const std::size_t bs : {std::size_t(1), std::size_t(5), std::size_t(512)})
+    {
+      SP::Settings t = so;
+      t.batch_scans = bs;
+      t.parallel_min_pairs = bs == 5 ? 0 : t.parallel_min_pairs;
+      SP::Finder f(qs, t);
+      for (const double rt : rts)
+      {
+        const double mz = mz0;
+        const float in = static_cast<float>(in0);
+        f.addMs1(rt, &mz, &in, nullptr, 1);
+      }
+      f.finish();
+      std::vector<double> got;
+      for (const SP::Evaluated& e : f.evaluated()) got.push_back(e.mono);
+      bool same = got.size() == want.size();
+      for (std::size_t i = 0; same && i < got.size(); ++i) same = std::fabs(got[i] - want[i]) < 1e-9;
+      check(f.badRt() == qs.size() - sorted.size(), "the queries without a retention time are left out");
+      check(same, "evaluation order of 1.29.0 with batches of " + std::to_string(bs) + " scans (" + std::to_string(got.size()) +
+                    " of " + std::to_string(want.size()) + ")");
+    }
   }
 
   if (failures)

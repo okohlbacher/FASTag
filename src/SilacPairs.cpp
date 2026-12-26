@@ -278,6 +278,20 @@ namespace FASTag::SilacPairs
     Query q;
     Accum a;                 // its sy, syy, wy and wmz are filled from sums when the query closes
     std::vector<Sums> sums;  // per position (Finder::offsets_)
+    std::size_t from = 0, to = 0;  // the scans of the current batch it reads (Finder::flush_())
+  };
+
+  // Complete before the constructor and destructor: libc++'s constexpr unique_ptr (C++23) instantiates
+  // ~unique_ptr<Scan> where they are defined.
+  /// One buffered MS1 scan: its peaks in m/z order and, with ion mobility, the same peaks in mobility bins.
+  struct Finder::Scan
+  {
+    double rt = 0;
+    std::vector<double> mz;
+    std::vector<float> in, im;
+    std::vector<std::size_t> bin_first;  // with ion mobility: bin b holds bin_*[bin_first[b], bin_first[b + 1])
+    std::vector<double> bin_mz;
+    std::vector<float> bin_in, bin_im;
   };
 
   /// No retention time: not finite, or below 0 (OpenMS leaves one the file does not state at -1).
@@ -363,132 +377,223 @@ namespace FASTag::SilacPairs
     open_.erase(open_.begin(), open_.begin() + static_cast<std::ptrdiff_t>(k));
   }
 
+
+  namespace
+  {
+    constexpr std::size_t IM_BINS = 256;
+  }
+
   void Finder::addMs1(double rt, const double* mz, const float* intensity, const float* im, std::size_t n)
   {
     if (noRt(rt)) return;  // an MS1 without a retention time cannot be placed
     ++ms1_;
     if (im) ++ms1_im_;
-    close_(rt);
+    const std::size_t s = buf_.size();  // this scan's index in the batch, if a query reads it
+    // Queries whose window has passed: they read scans [from, s) of the batch and are evaluated at flush_(), in this
+    // order (as close_() would).
+    std::size_t k = 0;
+    while (k < open_.size() && open_[k]->q.rt + s_.rt_window < rt) ++k;
+    for (std::size_t i = 0; i < k; ++i)
+    {
+      open_[i]->to = s;
+      events_.push_back({true, closing_.size()});
+      closing_.push_back(std::move(open_[i]));
+    }
+    open_.erase(open_.begin(), open_.begin() + static_cast<std::ptrdiff_t>(k));
     while (next_ < q_.size() && q_[next_].rt - s_.rt_window <= rt)
     {
       if (q_[next_].rt + s_.rt_window < rt)
       {
         // Its window passed before this scan (no MS1 in it): evaluated as it is, never opened.
-        done_.push_back(evaluate(q_[next_++], Accum{}, s_, sh_));
+        events_.push_back({false, next_++});
         continue;
       }
       auto o = std::make_unique<Open>();
       o->q = q_[next_++];
       o->sums.resize(offsets_.size());
+      o->from = s;
       open_.push_back(std::move(o));
     }
     // Queries whose window has passed already were closed above; those just
     // opened may still lie ahead (rt < q.rt - w is impossible here, q.rt + w < rt was closed).
-    const std::ptrdiff_t m = static_cast<std::ptrdiff_t>(open_.size());
-    if (m == 0) return;
-    // With ion mobility: the peaks in bins of im_window, in m/z order within a bin, so that a query reads the few
-    // bins its mobility window touches and not every mobility of the frame.
-    constexpr std::size_t BINS = 256;
-    const auto bin = [&](double v) -> std::size_t {
-      const double t = v / s_.im_window;
-      return !(t > 0) ? 0 : t < static_cast<double>(BINS - 1) ? static_cast<std::size_t>(t) : BINS - 1;
-    };
+    if (open_.empty())
+    {
+      if (buf_.empty() && events_.size() >= std::max<std::size_t>(1, s_.batch_scans)) flush_();  // evaluations only: keep the queue short
+      return;  // no query reads this scan
+    }
+    auto sc = std::make_unique<Scan>();
+    sc->rt = rt;
+    sc->mz.assign(mz, mz + n);
+    sc->in.assign(intensity, intensity + n);
     if (im)
     {
-      bin_first_.assign(BINS + 1, 0);
-      for (std::size_t i = 0; i < n; ++i) ++bin_first_[bin(static_cast<double>(im[i])) + 1];
-      std::partial_sum(bin_first_.begin(), bin_first_.end(), bin_first_.begin());
-      std::vector<std::size_t> at = bin_first_;
-      bin_mz_.resize(n);
-      bin_in_.resize(n);
-      bin_im_.resize(n);
+      // With ion mobility: the peaks in bins of im_window, in m/z order within a bin, so that a query reads the few
+      // bins its mobility window touches and not every mobility of the frame.
+      sc->im.assign(im, im + n);
+      const auto bin = [&](double v) -> std::size_t {
+        const double t = v / s_.im_window;
+        return !(t > 0) ? 0 : t < static_cast<double>(IM_BINS - 1) ? static_cast<std::size_t>(t) : IM_BINS - 1;
+      };
+      sc->bin_first.assign(IM_BINS + 1, 0);
+      for (std::size_t i = 0; i < n; ++i) ++sc->bin_first[bin(static_cast<double>(im[i])) + 1];
+      std::partial_sum(sc->bin_first.begin(), sc->bin_first.end(), sc->bin_first.begin());
+      std::vector<std::size_t> at = sc->bin_first;
+      sc->bin_mz.resize(n);
+      sc->bin_in.resize(n);
+      sc->bin_im.resize(n);
       for (std::size_t i = 0; i < n; ++i)
       {
         const std::size_t p = at[bin(static_cast<double>(im[i]))]++;
-        bin_mz_[p] = mz[i];
-        bin_in_[p] = intensity[i];
-        bin_im_[p] = im[i];
+        sc->bin_mz[p] = mz[i];
+        sc->bin_in[p] = intensity[i];
+        sc->bin_im[p] = im[i];
       }
     }
+    buf_.push_back(std::move(sc));
+    buf_peaks_ += n;
+    if (buf_.size() >= std::max<std::size_t>(1, s_.batch_scans) || buf_peaks_ >= s_.batch_peaks) flush_();
+  }
+
+  void Finder::accumulate_(Open& o, const Scan& sc) const
+  {
+    const double rt = sc.rt;
+    const double* const mz = sc.mz.data();
+    const float* const intensity = sc.in.data();
+    const float* const im = sc.im.empty() ? nullptr : sc.im.data();
+    const std::size_t n = sc.mz.size();
     const std::size_t n_pos = offsets_.size();
-#pragma omp parallel for schedule(dynamic, 8)
-    for (std::ptrdiff_t i = 0; i < m; ++i)
+    const auto bin = [&](double v) -> std::size_t {
+      const double t = v / s_.im_window;
+      return !(t > 0) ? 0 : t < static_cast<double>(IM_BINS - 1) ? static_cast<std::size_t>(t) : IM_BINS - 1;
+    };
+    if (o.q.rt + s_.rt_window < rt) return;
+    // Per position: the intensity within ppm, and the intensity and intensity x m/z within centroid_ppm.
+    std::array<double, NUM_SHIFTS * NUM_ISO> v{}, cy{}, cmz{}, tol_lo, tol_hi, wt_lo, wt_hi;
+    for (std::size_t u = 0; u < n_pos; ++u)
     {
-      Open& o = *open_[static_cast<std::size_t>(i)];
-      if (o.q.rt + s_.rt_window < rt) continue;
-      // Per position: the intensity within ppm, and the intensity and intensity x m/z within centroid_ppm.
-      std::array<double, NUM_SHIFTS * NUM_ISO> v{}, cy{}, cmz{}, tol_lo, tol_hi, wt_lo, wt_hi;
+      const double c = o.q.mz + offsets_[u] / o.q.z;
+      const double tol = c * s_.ppm * 1e-6, wt = c * s_.centroid_ppm * 1e-6;
+      tol_lo[u] = c - tol;
+      tol_hi[u] = c + tol;
+      wt_lo[u] = c - wt;
+      wt_hi[u] = c + wt;
+    }
+    // One pass over peaks in m/z order: the positions ascend too.
+    const auto pass = [&](const double* pmz, const float* pin, const float* pim, std::size_t pn) {
+      const double* const end = pmz + pn;
+      const double* first = nullptr;
       for (std::size_t u = 0; u < n_pos; ++u)
       {
-        const double c = o.q.mz + offsets_[u] / o.q.z;
-        const double tol = c * s_.ppm * 1e-6, wt = c * s_.centroid_ppm * 1e-6;
-        tol_lo[u] = c - tol;
-        tol_hi[u] = c + tol;
-        wt_lo[u] = c - wt;
-        wt_hi[u] = c + wt;
-      }
-      // One pass over peaks in m/z order: the positions ascend too.
-      const auto pass = [&](const double* pmz, const float* pin, const float* pim, std::size_t pn) {
-        const double* const end = pmz + pn;
-        const double* first = nullptr;
-        for (std::size_t u = 0; u < n_pos; ++u)
+        const double from = std::min(tol_lo[u], wt_lo[u]), to = std::max(tol_hi[u], wt_hi[u]);
+        if (!first) first = std::lower_bound(pmz, end, from);
+        while (first != end && *first < from) ++first;
+        for (const double* p = first; p != end && *p <= to; ++p)
         {
-          const double from = std::min(tol_lo[u], wt_lo[u]), to = std::max(tol_hi[u], wt_hi[u]);
-          if (!first) first = std::lower_bound(pmz, end, from);
-          while (first != end && *first < from) ++first;
-          for (const double* p = first; p != end && *p <= to; ++p)
+          const std::size_t k = static_cast<std::size_t>(p - pmz);
+          if (pim && std::fabs(static_cast<double>(pim[k]) - o.q.im) > s_.im_window) continue;
+          const double y = static_cast<double>(pin[k]);
+          if (*p >= tol_lo[u] && *p <= tol_hi[u]) v[u] += y;
+          if (*p >= wt_lo[u] && *p <= wt_hi[u])
           {
-            const std::size_t k = static_cast<std::size_t>(p - pmz);
-            if (pim && std::fabs(static_cast<double>(pim[k]) - o.q.im) > s_.im_window) continue;
-            const double y = static_cast<double>(pin[k]);
-            if (*p >= tol_lo[u] && *p <= tol_hi[u]) v[u] += y;
-            if (*p >= wt_lo[u] && *p <= wt_hi[u])
-            {
-              cy[u] += y;
-              cmz[u] += y * *p;
-            }
+            cy[u] += y;
+            cmz[u] += y * *p;
           }
         }
-      };
-      if (im && o.q.im >= 0)
-        for (std::size_t b = bin(o.q.im - s_.im_window - 1e-9), e = bin(o.q.im + s_.im_window + 1e-9); b <= e; ++b)
-          pass(bin_mz_.data() + bin_first_[b], bin_in_.data() + bin_first_[b], bin_im_.data() + bin_first_[b],
-               bin_first_[b + 1] - bin_first_[b]);
-      else pass(mz, intensity, nullptr, n);
-      ++o.a.scans;
-      if (o.q.inferred)
-      {
-        const double c = o.q.mz + C13_DELTA / (2.0 * o.q.z), tol = c * s_.ppm * 1e-6;
-        o.a.half += extract(mz, intensity, im, n, c - tol, c + tol, o.q.im, s_.im_window);
       }
-      for (std::size_t u = 0; u < n_pos; ++u)
-      {
-        if (!(v[u] > 0)) continue;  // no signal within ppm: adds nothing, and its centroid does not count
-        Open::Sums& t = o.sums[u];
-        t.y += v[u];
-        t.yy += v[u] * v[u];
-        t.wy += cy[u];
-        t.wmz += cmz[u];
-      }
-      std::array<float, NUM_ISO> xv;
-      for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
-      {
-        const double x = v[position_[0][j]];
-        xv[j] = static_cast<float>(x);
-        if (!(x > 0)) continue;
-        for (std::size_t k = 0; k < static_cast<std::size_t>(NUM_SHIFTS); ++k)
-        {
-          const double y = v[position_[k][j]];
-          o.a.sxy[k][j] += x * y;
-          if (y > 0) ++o.a.both[k][j];
-        }
-      }
-      o.a.x.push_back(xv);
+    };
+    if (im && o.q.im >= 0)
+      for (std::size_t b = bin(o.q.im - s_.im_window - 1e-9), e = bin(o.q.im + s_.im_window + 1e-9); b <= e; ++b)
+        pass(sc.bin_mz.data() + sc.bin_first[b], sc.bin_in.data() + sc.bin_first[b], sc.bin_im.data() + sc.bin_first[b],
+             sc.bin_first[b + 1] - sc.bin_first[b]);
+    else pass(mz, intensity, nullptr, n);
+    ++o.a.scans;
+    if (o.q.inferred)
+    {
+      const double c = o.q.mz + C13_DELTA / (2.0 * o.q.z), tol = c * s_.ppm * 1e-6;
+      o.a.half += extract(mz, intensity, im, n, c - tol, c + tol, o.q.im, s_.im_window);
     }
+    for (std::size_t u = 0; u < n_pos; ++u)
+    {
+      if (!(v[u] > 0)) continue;  // no signal within ppm: adds nothing, and its centroid does not count
+      Open::Sums& t = o.sums[u];
+      t.y += v[u];
+      t.yy += v[u] * v[u];
+      t.wy += cy[u];
+      t.wmz += cmz[u];
+    }
+    std::array<float, NUM_ISO> xv;
+    for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
+    {
+      const double x = v[position_[0][j]];
+      xv[j] = static_cast<float>(x);
+      if (!(x > 0)) continue;
+      for (std::size_t k = 0; k < static_cast<std::size_t>(NUM_SHIFTS); ++k)
+      {
+        const double y = v[position_[k][j]];
+        o.a.sxy[k][j] += x * y;
+        if (y > 0) ++o.a.both[k][j];
+      }
+    }
+    o.a.x.push_back(xv);
+  }
+
+  void Finder::flush_()
+  {
+    // Every query that reads a scan of this batch: those closed in it ([from, to) set when they closed) and those
+    // still open (to the end of the batch). Each sums its scans in scan order, as one addMs1() after the other did.
+    std::vector<Open*> work;
+    std::size_t pairs = 0;
+    for (auto& o : closing_)
+      if (o->to > o->from)
+      {
+        work.push_back(o.get());
+        pairs += o->to - o->from;
+      }
+    for (auto& o : open_)
+    {
+      o->to = buf_.size();
+      if (o->to > o->from)
+      {
+        work.push_back(o.get());
+        pairs += o->to - o->from;
+      }
+    }
+    const std::ptrdiff_t m = static_cast<std::ptrdiff_t>(work.size());
+#pragma omp parallel for schedule(dynamic, 1) if (pairs >= s_.parallel_min_pairs && m > 1)
+    for (std::ptrdiff_t i = 0; i < m; ++i)
+    {
+      Open& o = *work[static_cast<std::size_t>(i)];
+      for (std::size_t s = o.from; s < o.to; ++s) accumulate_(o, *buf_[s]);
+    }
+    for (const Event& e : events_)
+    {
+      if (!e.closed)
+      {
+        done_.push_back(evaluate(q_[e.index], Accum{}, s_, sh_));
+        continue;
+      }
+      Open& o = *closing_[e.index];
+      for (std::size_t s = 0; s < static_cast<std::size_t>(NUM_SHIFTS); ++s)
+        for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
+        {
+          const Open::Sums& t = o.sums[position_[s][j]];
+          o.a.sy[s][j] = t.y;
+          o.a.syy[s][j] = t.yy;
+          o.a.wy[s][j] = t.wy;
+          o.a.wmz[s][j] = t.wmz;
+        }
+      done_.push_back(evaluate(o.q, o.a, s_, sh_));
+    }
+    events_.clear();
+    closing_.clear();
+    buf_.clear();
+    buf_peaks_ = 0;
+    for (auto& o : open_) o->from = o->to = 0;
   }
 
   void Finder::finish()
   {
+    flush_();
     close_(std::numeric_limits<double>::infinity());
     // Queries never opened (no MS1 at or after their window start).
     while (next_ < q_.size()) done_.push_back(evaluate(q_[next_++], Accum{}, s_, sh_));

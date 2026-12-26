@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.29.1 (2026-12-26)
+
+The SILAC call of the run QC no longer slows FASTag down with more threads, and -qc_no_silac leaves it out where its
+extra MS1 pass costs too much. Output is unchanged.
+A patch the day after 1.29.0 on the owner's order: it adds an option (doc/RELEASING.md rule 14 would make that a
+minor version) and is a speed fix (rule 2 would have it wait for the weekly release).
+
+### Added
+
+- **`-qc_no_silac`** leaves out the experimental SILAC call of `-qc_out`: its
+  rows read n/a and the second pass over the MS1 spectra does not run. That
+  pass costs about 1.1 s per QC4Life Orbitrap RAW file at 3 threads (20 files:
+  107 s with the call). Default unchanged. With FASTAG_LABEL_FORMAT=5 the pass
+  still runs for `-label_out`, but the QC report has no call. Without a report
+  that holds the call (no `-qc_out`, an `.mzQC` beside `-out`, `-subsample`)
+  the flag warns that it is ignored. In the app: Run QC, Leave out the SILAC call.
+
+### Changed
+
+- **The SILAC call no longer slows down with more threads.** Its MS1 pass
+  opened a parallel region for every MS1 spectrum, and at many threads waking
+  and parking them cost more than the work (PXD000865, 40 files: 10.6 s at 24
+  threads, 25.2 s at 96). The scans are now summed in batches, one parallel
+  region per batch: 5.3 and 5.2 s. The call, the tags and every report row are
+  unchanged (46 files: mzML, Thermo RAW, timsTOF and SILAC runs). A run without
+  MS1 spectra no longer evaluates its precursors against none.
+
 ## 1.29.0 (2026-12-25)
 
 QC monitoring: time-resolved tagging, MS1 TIC dips and gaps in the run QC report, and QC without a tag table.

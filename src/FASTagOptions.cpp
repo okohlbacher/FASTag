@@ -819,6 +819,9 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setValidFormats_("qc_dips_out", ListUtils::create<std::string>("tsv"));
   registerDoubleOption_("qc_dip_min_s", "<seconds>", 2.0, "Minimum duration of a confirmed TIC dip.", false);
   registerDoubleOption_("qc_dip_trim_pct", "<percent>", 5.0, "Exclude this percentage of MS1 time at each end (0 to below 50).", false);
+  registerFlag_("qc_no_silac",
+                "Leave out the experimental SILAC call of -qc_out (its rows read n/a): saves its second pass over the MS1 spectra.",
+                true);
   registerFlag_("qc_monitor", "Append retention-time windows, TIC dips, acquisition gaps and reference-ion mass errors to a full -qc_out TSV.");
   registerDoubleOption_("qc_ms1_ref", "<mz>", 0.0, "MS1 reference m/z for -qc_monitor (0 disables, use a known calibrant).", false);
   registerDoubleOption_("qc_ms2_ref", "<mz>", 147.112804, "MS2 reference m/z for -qc_monitor (default lysine y1, 0 disables).", false);

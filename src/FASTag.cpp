@@ -1047,6 +1047,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         {"qc_dips_out", nullptr},
         {"qc_dip_refs", nullptr},
         {"qc_monitor", nullptr},
+        {"qc_no_silac", nullptr},
         {"census_ids_exact", nullptr},     // 1.16 item 4
         {"census_score", nullptr},
         {"census_sorted_out", nullptr},
@@ -2015,9 +2016,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
   }
   // The MS1 pass. A subsample has gaps between its MS1 scans, so -qc_out gives no call there; an .mzQC report holds
   // the rows of the TSV only in a run without -out (MzQC: the table FASTAG:0000001).
+  // -qc_no_silac: no call in the QC report (its rows read n/a); FASTAG_LABEL_FORMAT=5 still runs the pass for -label_out.
+  const bool qc_silac = !getFlag_("qc_no_silac");
   const bool silac3_on = digest_settings.label_format == 5 ||
                          ((qc_only || (!qc_out.empty() && !FASTag::MzQC::isMzQCPath(qc_out))) &&
-                          subsample_.count == 0 && !(subsample_.fraction > 0.0));
+                          subsample_.count == 0 && !(subsample_.fraction > 0.0) && qc_silac);
   FASTag::SilacPairs::Settings s3_settings;
   if (silac3_on)
   {
@@ -2052,6 +2055,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         {"digest_models", "-digest_out", digest_on},
         // 1.20.1 (G6): the estimate is a row of the TSV report; an .mzQC -qc_out has none.
         {"qc_psm_calibration", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
+        // 1.29.1: the SILAC call is a row of the TSV report (or of a QC-only report), never of a subsample.
+        {"qc_no_silac", "-qc_out with a .tsv report, or without -out, and without -subsample (only such a report has a SILAC call)",
+         qc_psm_read && subsample_.count == 0 && !(subsample_.fraction > 0.0)},
         // 1.20.1 (G9)
         {"fragment_tolerance_itms", "the per-analyser tolerance (not -uniform_tolerance)", by_analyzer},
         {"glyco_min_fraction", "-glyco_out", glyco_flag},
@@ -6802,8 +6808,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         }
       }
     }
-    finder.finish();
     // Without an MS1 read (MGF, mzPeak, a failed Bruker read) nothing of the finder is used.
+    // Without an MS1 spectrum (none read, or none with a retention time, as in diaTracer's pseudo-MS2 mzML) the call is
+    // noMs1 and the evaluations are not read: finishing would only evaluate every query against no scans.
+    if (s3_ms1_read && finder.ms1() > 0) finder.finish();
     s3_head.ms1 = s3_ms1_read ? finder.ms1() : 0;
     s3_head.ms1_im = s3_ms1_read ? finder.ms1Im() : 0;
     s3_call = s3_head.ms1 == 0 ? SP::noMs1(s3_head.ms1_source) : SP::summarise(finder.evaluated(), s3_settings);
@@ -7432,7 +7440,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
       // qc_version 6: the K/R share of the same tag ends (the -digest_out share.kr).
       qc->setCleavageEvidence(FASTag::RunQC::cleavageEvidence(qc_tc, digest_settings));
     }
-    if (silac3_on) qc->setSilac(s3_call);  // qc_version 7
+    if (silac3_on && qc_silac) qc->setSilac(s3_call);  // qc_version 7
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
     t_step = step_("qc_label", t_step);
     for (FD::Row& r : qc->rows(subsampling)) rows.push_back(std::move(r));
