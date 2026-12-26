@@ -6802,8 +6802,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::run_()
         }
       }
     }
-    finder.finish();
     // Without an MS1 read (MGF, mzPeak, a failed Bruker read) nothing of the finder is used.
+    // Without an MS1 spectrum (none read, or none with a retention time, as in diaTracer's pseudo-MS2 mzML) the call is
+    // noMs1 and the evaluations are not read: finishing would only evaluate every query against no scans.
+    if (s3_ms1_read && finder.ms1() > 0) finder.finish();
     s3_head.ms1 = s3_ms1_read ? finder.ms1() : 0;
     s3_head.ms1_im = s3_ms1_read ? finder.ms1Im() : 0;
     s3_call = s3_head.ms1 == 0 ? SP::noMs1(s3_head.ms1_source) : SP::summarise(finder.evaluated(), s3_settings);
