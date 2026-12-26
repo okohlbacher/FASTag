@@ -1010,7 +1010,10 @@ int main()
     std::vector<double> rts;
     for (double rt = 0; rt <= 420; rt += 1.5)
       if (!(rt > 120 && rt < 200) && !(rt > 300 && rt < 340)) rts.push_back(rt);  // two gaps
-    std::vector<SP::Query> sorted = qs;
+    // A negative retention time is "not stated": the Finder leaves such a query out (badRt()), so does the model.
+    std::vector<SP::Query> sorted;
+    for (const SP::Query& q : qs)
+      if (q.rt >= 0) sorted.push_back(q);
     std::sort(sorted.begin(), sorted.end(), [](const SP::Query& a, const SP::Query& b) { return a.rt != b.rt ? a.rt < b.rt : a.mz < b.mz; });
     std::vector<double> want;  // m/z in evaluation order
     std::vector<SP::Query> open;
@@ -1048,6 +1051,7 @@ int main()
       for (const SP::Evaluated& e : f.evaluated()) got.push_back(e.mono);
       bool same = got.size() == want.size();
       for (std::size_t i = 0; same && i < got.size(); ++i) same = std::fabs(got[i] - want[i]) < 1e-9;
+      check(f.badRt() == qs.size() - sorted.size(), "the queries without a retention time are left out");
       check(same, "evaluation order of 1.29.0 with batches of " + std::to_string(bs) + " scans (" + std::to_string(got.size()) +
                     " of " + std::to_string(want.size()) + ")");
     }
