@@ -321,7 +321,8 @@ namespace FASTag::SilacPairs
     */
     void addMs1(double rt, const double* mz, const float* intensity, const float* im, std::size_t n);
 
-    /// Evaluates every query still open; after this no spectrum may be added.
+    /// Evaluates every query still open; after this no spectrum may be added. addMs1() buffers spectra and sums them
+    /// into their queries in batches (one parallel region per batch, not per spectrum); the result is the same.
     void finish();
 
     /// MS1 spectra added.
@@ -339,17 +340,33 @@ namespace FASTag::SilacPairs
 
   private:
     struct Open;
+    struct Scan;
+    /// What flush_() appends to done_, in the order addMs1() met it: a query closed in this batch (closing_) or one
+    /// whose window held no MS1 (q_).
+    struct Event
+    {
+      bool closed;
+      std::size_t index;
+    };
     void close_(double rt);
+    /// Sums one buffered scan into one open query (the per-scan work; reads only the scan and the query).
+    void accumulate_(Open& o, const Scan& sc) const;
+    /// Sums the buffered scans into the queries that read them (one parallel region), then evaluates the queries
+    /// closed in the batch in their order.
+    void flush_();
     Settings s_;
     std::array<Shift, NUM_SHIFTS> sh_;
     std::vector<double> offsets_;  // the distinct positions (Da from the precursor), ascending
     std::array<std::array<std::size_t, NUM_ISO>, NUM_SHIFTS> position_{};  // [shift][iso]: its index in offsets_
-    std::vector<std::size_t> bin_first_;  // the current scan in ion mobility bins (addMs1())
-    std::vector<double> bin_mz_;
-    std::vector<float> bin_in_, bin_im_;
     std::vector<Query> q_;  // sorted by rt
     std::size_t next_ = 0;
     std::vector<std::unique_ptr<Open>> open_;
+    // The current batch: the MS1 scans some query reads, the queries closed since the last flush_(), and the order
+    // their evaluations go to done_ in.
+    std::vector<std::unique_ptr<Scan>> buf_;
+    std::size_t buf_peaks_ = 0;
+    std::vector<std::unique_ptr<Open>> closing_;
+    std::vector<Event> events_;
     std::vector<Evaluated> done_;
     std::size_t ms1_ = 0, ms1_im_ = 0, low_charge_ = 0, bad_rt_ = 0, chargeless_ = 0;
   };
