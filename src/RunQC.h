@@ -48,7 +48,7 @@
 // order and the clustering is a deterministic function of the records.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #pragma once

@@ -3,7 +3,7 @@
 // 0.10 base-peak fraction), never locally fitted.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "Glyco.h"
 

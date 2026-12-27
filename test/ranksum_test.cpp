@@ -5,7 +5,7 @@
 //   all-n DP the tagger uses against the reference, bit for bit (6).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include <FASTag/ranksum.h>
 
 #include <algorithm>

@@ -16,7 +16,7 @@
 //   creation date  SOURCE_DATE_EPOCH
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "MzPeakEmbed.h"
 #include "MzQC.h"
 #include "MzQCRead.h"

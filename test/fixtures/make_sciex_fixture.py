@@ -14,7 +14,7 @@
 # and without the chromatogram list.
 #
 # Copyright (c) 2026 Oliver Kohlbacher and contributors
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-3-Clause
 import hashlib
 import re
 import sys

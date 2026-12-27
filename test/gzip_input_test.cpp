@@ -30,7 +30,7 @@
 //                                      memory, and removes the file
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "GzipInput.h"
 
 #include <OpenMS/CONCEPT/Exception.h>

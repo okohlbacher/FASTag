@@ -84,7 +84,7 @@
 // instead, which is much slower on a large run than the parallel rescan.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #pragma once

@@ -5,7 +5,7 @@
 // line, for out_spectra_params_test.sh to compare with what the tool writes.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "CliParam.h"
 

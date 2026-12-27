@@ -55,9 +55,9 @@ held-out run; say in the pull request that the output is unchanged and how you c
 - OpenMS conventions for the tool itself: options are registered in `src/FASTagOptions.cpp`,
   logging goes through `OPENMS_LOG_*`, and failures return a documented exit code (README,
   Exit codes) rather than aborting.
-- Every source file starts with the MIT SPDX header used in the repository.
+- Every source file starts with the BSD-3-Clause SPDX header used in the repository.
 - Comments say why, not what. Documentation is plain English, concise, without development
   history.
 - Commit messages: a short imperative subject line, then the reason for the change.
 
-By contributing you agree that your contribution is licensed under the [MIT licence](LICENSE).
+By contributing you agree that your contribution is licensed under the [BSD 3-Clause licence](LICENSE).

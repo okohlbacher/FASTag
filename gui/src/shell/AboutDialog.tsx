@@ -30,7 +30,7 @@ export default function AboutDialog({ bin, onClose, onFeedbackReports }: { bin: 
           FASTag {bin?.appVersion ?? bin?.version ?? ''}: de novo sequence tags from MS2 spectra, with species, digest and label calls.
         </p>
         <p className="muted">
-          An OpenMS TOPP tool. MIT licence. By Oliver Kohlbacher and contributors.
+          An OpenMS TOPP tool. BSD 3-Clause licence. By Oliver Kohlbacher and contributors.
           {bin && !bin.ok ? (bin.versionMismatch ? ` ${bin.detail}` : ` The FASTag command-line tool cannot start: ${bin.detail}.`) : ''}
         </p>
         <p className="openms">

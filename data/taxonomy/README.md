@@ -81,7 +81,7 @@ Attribution 4.0 International (CC BY 4.0) licence,
 Protein Knowledgebase in 2025, *Nucleic Acids Res.* 2025, 53(D1):D609-D617,
 doi:10.1093/nar/gkae1010. Changes made by FASTag: the proteome sequences are
 not shipped; `tax_k7.taxdb` holds, for every I/L-folded 7-mer of them, the set
-of taxa whose proteins contain it. The index is not covered by FASTag's MIT
+of taxa whose proteins contain it. The index is not covered by FASTag's BSD 3-Clause
 licence.
 
 `nodes.dmp` and `names.dmp` are cut from the NCBI Taxonomy database

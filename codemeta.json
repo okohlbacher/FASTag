@@ -7,7 +7,7 @@
   "softwareVersion": "1.29.1",
   "dateModified": "2026-12-26",
   "datePublished": "2026-12-26",
-  "license": "https://spdx.org/licenses/MIT",
+  "license": "https://spdx.org/licenses/BSD-3-Clause",
   "codeRepository": "https://github.com/okohlbacher/FASTag",
   "identifier": [
     "swh:1:ori:6ec7356bbacb9bf3110bf84321f3b4b1c65394fd",

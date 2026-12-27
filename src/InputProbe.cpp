@@ -1,7 +1,7 @@
 // -probe_input and -dump_spectrum (1.12 G1). See InputProbe.h.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #include "InputProbe.h"

@@ -8,7 +8,7 @@
 // section without them stays format 5, byte for byte.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "ClusterAcc.h"
 #include "RunMeta.h"
 

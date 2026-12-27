@@ -186,7 +186,7 @@ THERMO_NOTICE = """Thermo RawFileReader (Thermo .raw input)
   RawFileReader reading tool. Copyright \u00a9 2016 by Thermo Fisher Scientific, Inc. All rights reserved.
   ThermoFisher.CommonCore.*.dll (in share-OpenMS/openms_thermo_bridge/managed/) are Thermo Fisher
   Scientific's RawFileReader, licensed under its own licence,
-  share-OpenMS/LICENSES/ThermoRawFileReader-License.doc, NOT under FASTag's MIT licence: among
+  share-OpenMS/LICENSES/ThermoRawFileReader-License.doc, NOT under FASTag's BSD 3-Clause licence: among
   other terms, they may not be redistributed by end users, nor exploited commercially without
   Thermo's written consent. The openms-thermo-bridge that loads them (BSD-3-Clause) and its
   other assemblies are listed in share-OpenMS/THIRD-PARTY-NOTICES.txt."""
@@ -230,7 +230,7 @@ def main() -> int:
     lines = [
         "FASTag binary bundle: third-party notices",
         "",
-        "FASTag itself is MIT-licensed (LICENSE). This bundle redistributes the",
+        "FASTag itself is under the BSD 3-Clause licence (LICENSE). This bundle redistributes the",
         "shared libraries below, unmodified, from the conda-forge packages named.",
         "OpenMS's own licence and notices are in share-OpenMS/.",
         "",
@@ -243,7 +243,7 @@ def main() -> int:
         lines += ["", "Libraries not installed by a conda package (built with FASTag/OpenMS):"]
         lines += [f"  {lib}" for lib in unowned]
     # A bundle whose OpenMS reads Thermo .raw carries Thermo's RawFileReader
-    # (through openms_thermo_bridge), which is not MIT and not a conda
+    # (through openms_thermo_bridge), which is not under FASTag's licence and not a conda
     # package. Its licence asks for this notice (section 3.2); the licence
     # itself and the bridge's own notices travel in share-OpenMS/.
     if any("openms_thermo_bridge" in lib for lib in libs):

@@ -1,7 +1,7 @@
 // SILAC from MS1 precursor pairs (FASTAG_LABEL_FORMAT=5). See SilacPairs.h.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #include "SilacPairs.h"

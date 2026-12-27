@@ -41,7 +41,7 @@
 // and cap; tagSpectrum's multiplicity; validate()'s refusals.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "CliParam.h"
 #include "FASTagger.h"
 #include "PrecursorHypotheses.h"

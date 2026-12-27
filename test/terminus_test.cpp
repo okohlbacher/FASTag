@@ -3,7 +3,7 @@
 // the precursor, both readings anchored, no precursor, an isotope offset;
 // which anchor kinds decide the series (anchorUsed) and the tolerance gate.
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "Terminus.h"
 
 #include "IonSeries.h"

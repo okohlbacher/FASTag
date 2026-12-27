@@ -28,7 +28,7 @@ strip: removes the Thermo reader (the managed half, the .NET runtime, Thermo's
 installer-license: writes the licence page of the Windows installer and the
   macOS disk images (gui/src-tauri/installer-license.txt; UTF-8 without BOM:
   tauri's NSIS step adds one itself, and WiX rejects it as outside code page
-  1252): FASTag's MIT licence, then the RawFileReader terms the user
+  1252): FASTag's BSD 3-Clause licence, then the RawFileReader terms the user
   accepts by installing, then Thermo's licence. With --check, exits 1 when OUT
   differs from what it would write.
 check: the state `add` leaves (or, with --absent, the one `strip` leaves);
@@ -76,7 +76,7 @@ def thermo_terms(root: Path, exe_rel: str) -> str:
   This bundle reads Thermo .raw files with Thermo Fisher Scientific's
   RawFileReader (the ThermoFisher.CommonCore.*.dll assemblies in
   {exe_rel}openms_thermo_bridge/managed beside OpenMS's data). They are NOT under
-  FASTag's MIT licence but under Thermo's own licence,
+  FASTag's BSD 3-Clause licence but under Thermo's own licence,
   LICENSES/ThermoRawFileReader-License.doc (text rendering:
   LICENSES/ThermoRawFileReader-License.txt). By installing or using this
   bundle you agree to those terms; in particular you may not redistribute the
@@ -249,9 +249,9 @@ def installer_license() -> str:
     thermo = (REPO / "LICENSES" / "ThermoRawFileReader-License.txt").read_text(encoding="utf-8")
     thermo = thermo.split("-" * 78, 1)[1].strip()
     return "\n".join([
-        "FASTag is free software under the MIT licence (below). The FASTag",
+        "FASTag is free software under the BSD 3-Clause licence (below). The FASTag",
         "installer also installs Thermo Fisher Scientific's RawFileReader, which",
-        "reads Thermo .raw files and is NOT under the MIT licence:",
+        "reads Thermo .raw files and is NOT under the BSD 3-Clause licence:",
         "",
         "  " + THERMO_COPYRIGHT,
         "",

@@ -3,7 +3,7 @@
 // OpenMS's own digestion, and flank masses against AASequence.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "ProteomeIndex.h"
 #include "FastaFilter.h"

@@ -9,7 +9,7 @@
 // SIGTERM/SIGINT removing the temporary files and still ending the process.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "OutputGuard.h"
 
 #include <algorithm>

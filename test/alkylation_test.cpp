@@ -2,7 +2,7 @@
 // (src/AlkylationCall.h). Synthetic placements only; nothing is fitted.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "AlkylationCall.h"
 #include "Sha256.h"
 

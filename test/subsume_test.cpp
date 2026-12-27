@@ -5,7 +5,7 @@
 // end: on peaks 100 < 200 < 300 < 400 < 500, "PEPT" reads T on 100-200 and P
 // on 400-500, so its peaks 200..500 read "PEP" and 100..400 read "EPT".
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "FASTagger.h"
 
 #include <cstdint>
