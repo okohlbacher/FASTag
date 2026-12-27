@@ -16,6 +16,11 @@
   notices name BSD-3-Clause. Third-party components keep their own licences. Releases up to 1.29.1 stay available
   under MIT.
 
+### Fixed
+
+- **CHANGELOG 1.29.1.** The identity check of the SILAC speed fix covered 46 runs of 43 distinct files with one
+  SILAC RAW (PXD000044), not 46 files; the 1.29.1 entry now says so.
+
 ## 1.29.1 (2026-12-26)
 
 The SILAC call of the run QC no longer slows FASTag down with more threads, and -qc_no_silac leaves it out where its
@@ -40,7 +45,7 @@ minor version) and is a speed fix (rule 2 would have it wait for the weekly rele
   and parking them cost more than the work (PXD000865, 40 files: 10.6 s at 24
   threads, 25.2 s at 96). The scans are now summed in batches, one parallel
   region per batch: 5.3 and 5.2 s. The call, the tags and every report row are
-  unchanged (46 files: mzML, Thermo RAW, timsTOF and SILAC runs). A run without
+  unchanged (46 runs of 43 files: mzML, Thermo RAW, timsTOF and one SILAC RAW). A run without
   MS1 spectra no longer evaluates its precursors against none.
 
 ## 1.29.0 (2026-12-25)
