@@ -18,7 +18,7 @@
 //     instead of pairing the other file's index or blocks with the first file's handle.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "FileIdentity.h"
 #include "GzipInput.h"

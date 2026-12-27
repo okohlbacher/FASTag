@@ -6,7 +6,7 @@
 // key names against the keys OpenMS's SageAdapter and CometAdapter write.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "SearchConfig.h"
 
 #include <OpenMS/CHEMISTRY/ModificationsDB.h>

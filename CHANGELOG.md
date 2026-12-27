@@ -11,6 +11,10 @@
   an old release date; `codemeta.json` adds `readme`, `buildInstructions`, `contIntegration`,
   `copyrightHolder` and a link to the benchmark harness. `LICENSES/OpenMS-BSD-3-Clause.txt` holds the OpenMS
   licence text. No change to the program.
+- **Licence: BSD 3-Clause, the licence of OpenMS, instead of MIT.** `LICENSE`, every SPDX header, `CITATION.cff`,
+  `codemeta.json`, the GUI and benchmark-package metadata, the installer licence page, the About dialog and the
+  notices name BSD-3-Clause. Third-party components keep their own licences. Releases up to 1.29.1 stay available
+  under MIT.
 
 ### Fixed
 

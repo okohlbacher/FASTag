@@ -1,7 +1,7 @@
 // The census identifiability score (1.16 item 4); see CensusScore.h.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #include "CensusScore.h"

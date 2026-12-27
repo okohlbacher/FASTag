@@ -3,7 +3,7 @@
 # FASTag — a fast parallel mass spectrometry tagger and tag-based filter
 
 [![release](https://img.shields.io/github/v/release/okohlbacher/FASTag?label=release&color=5b5fd6)](https://github.com/okohlbacher/FASTag/releases/latest)
-[![licence](https://img.shields.io/badge/licence-MIT-5b5fd6)](LICENSE)
+[![licence](https://img.shields.io/badge/licence-BSD--3--Clause-5b5fd6)](LICENSE)
 [![platforms](https://img.shields.io/badge/platforms-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-5b5fd6)](#install)
 [![project page](https://img.shields.io/badge/docs-okohlbacher.github.io%2FFASTag-5b5fd6)](https://okohlbacher.github.io/FASTag/)
 
@@ -169,7 +169,7 @@ from the release page instead.
 **Thermo .raw and the RawFileReader licence (from 1.15.2).** Every download
 above except the Linux AppImage reads Thermo `.raw` files directly, and so
 includes Thermo Fisher Scientific's RawFileReader and a .NET runtime (MIT).
-RawFileReader is not under FASTag's MIT licence but under Thermo's own
+RawFileReader is not under FASTag's BSD 3-Clause licence but under Thermo's own
 (`LICENSES/ThermoRawFileReader-License.doc`, as text
 `LICENSES/ThermoRawFileReader-License.txt`, in every bundle). By installing or
 using FASTag you accept it; in particular **you may not redistribute the
@@ -977,7 +977,7 @@ message; convert it with
   `.raw.zip` is refused as compressed.
 - **Licence.** RawFileReader is Thermo Fisher Scientific's, under its own
   licence (`share/OpenMS/LICENSES/ThermoRawFileReader-License.doc` of the
-  OpenMS install), not FASTag's MIT licence. A build that reads `.raw` prints
+  OpenMS install), not FASTag's BSD 3-Clause licence. A build that reads `.raw` prints
   the notice that licence requires with `--version` and in `--help`:
   "RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific,
   Inc. All rights reserved." The desktop app shows it in Help > About. The
@@ -3307,7 +3307,7 @@ tags fill the slots (hence the small change in total recall):
 
 ## Licence and provenance
 
-MIT — see [LICENSE](LICENSE). Dependencies and licences are in [BOM.md](BOM.md).
+BSD 3-Clause (the licence of OpenMS) — see [LICENSE](LICENSE). Dependencies and licences are in [BOM.md](BOM.md).
 The shipped `-digest_out` background is the residue composition of the UniProt
 human reference proteome UP000005640 (CC BY 4.0); see
 [data/digest/README.md](data/digest/README.md).
@@ -3320,7 +3320,7 @@ Consortium, *Nucleic Acids Res.* 2025, 53(D1):D609-D617). The taxonomy dumps
 are cut from NCBI Taxonomy (public domain). Sources, changes and checksums:
 [data/taxonomy/README.md](data/taxonomy/README.md),
 [data/alkylation/README.md](data/alkylation/README.md). None of these data
-files is covered by FASTag's MIT licence.
+files is covered by FASTag's BSD 3-Clause licence.
 
 Every binary bundle carries `LICENSE` and `THIRD-PARTY-NOTICES.txt` (the
 command-line program's libraries, with their licence texts); every desktop app

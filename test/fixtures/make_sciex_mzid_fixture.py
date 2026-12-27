@@ -17,7 +17,7 @@
 # passThreshold="false" (in the deposit every result has a passing hit).
 #
 # Copyright (c) 2026 Oliver Kohlbacher and contributors
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-3-Clause
 import re
 import sys
 

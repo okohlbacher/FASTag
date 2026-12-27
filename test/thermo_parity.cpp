@@ -28,7 +28,7 @@
 //   non-empty   at least one MS2 with peaks is compared
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "ThermoInput.h"
 
 #include <OpenMS/CONCEPT/Exception.h>

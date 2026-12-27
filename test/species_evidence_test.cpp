@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 //
 // species_evidence_test.cpp -- which taxa one spectrum counts for in -species.
 // Returns 0 when every check passes.

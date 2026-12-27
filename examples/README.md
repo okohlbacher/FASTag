@@ -15,7 +15,7 @@ Both are copies of `test/fixtures/Ecoli_MS2_small.mzML` and
 `share/OpenMS/examples/ID/Ecoli_MS2_small.mzML` of OpenMS `release/3.5.0`, the
 FASTA three entries of OpenMS's
 `target_decoy_Ecoli_K12_TaxID_83333.proteomes.fasta`. Both are BSD-3-Clause,
-as OpenMS is; they are not covered by FASTag's MIT licence.
+as OpenMS is; they are not covered by FASTag's BSD 3-Clause licence.
 
 Check a copy with `sha256sum -c` (or `shasum -a 256 -c` on macOS):
 

@@ -14,7 +14,7 @@
 //                                               with FASTag's); exit 5 if unreadable
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "Acquisition.h"
 #include "AcquisitionProbe.h"
 #include "IndexedMzMLReader.h"

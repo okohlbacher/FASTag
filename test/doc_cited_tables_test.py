@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Oliver Kohlbacher and contributors
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-3-Clause
 """Every table the documentation cites by a repository path is committed.
 
 Usage: doc_cited_tables_test.py <repo root>

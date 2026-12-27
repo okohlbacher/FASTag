@@ -243,8 +243,8 @@ def assets_section(gui: Path, texts: Texts, missing: list[str]) -> list[str]:
         "",
         "OpenMS logo (gui/src/assets/openms-logo.png): the OpenMS project's logo,",
         "https://www.openms.de, shown only to credit OpenMS; not covered by FASTag's",
-        "MIT licence.",
-        "FASTag logo (gui/src/assets/logo.svg): part of FASTag, MIT.",
+        "BSD 3-Clause licence.",
+        "FASTag logo (gui/src/assets/logo.svg): part of FASTag, BSD-3-Clause.",
     ]
     if not ofl:
         missing.append(f"fonts: no OFL-*.txt in {fonts}")
@@ -514,7 +514,7 @@ def main() -> int:
     lines = [
         f"FASTag desktop app {version}: third-party notices",
         "",
-        "FASTag itself is MIT-licensed (LICENSE). The desktop app contains the",
+        "FASTag itself is under the BSD 3-Clause licence (LICENSE). The desktop app contains the",
         "third-party components below. The command-line program it runs, and the",
         "libraries that program loads, are covered by THIRD-PARTY-NOTICES.txt in",
         "the same folder as this file. Each licence text is printed once, at the",

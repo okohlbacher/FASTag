@@ -19,7 +19,7 @@
 # Exits 77 (ctest SKIP) when the binary cannot start.
 #
 # Copyright (c) 2026 Oliver Kohlbacher and contributors
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-3-Clause
 set -u
 BIN="$1"
 MZML="$2"

@@ -53,5 +53,5 @@ Source: UniProt, <https://www.uniprot.org>. Cite: The UniProt Consortium,
 UniProt: the Universal Protein Knowledgebase in 2025, *Nucleic Acids Res.* 2025,
 53(D1):D609-D617, doi:10.1093/nar/gkae1010. Changes made by FASTag: the reviewed
 entries of each reference proteome were selected and the FASTA was
-gzip-compressed; nothing else. These files are not covered by FASTag's MIT
+gzip-compressed; nothing else. These files are not covered by FASTag's BSD 3-Clause
 licence.

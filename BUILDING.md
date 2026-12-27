@@ -123,7 +123,7 @@ in FASTag's own configure step (it follows OpenMS's `config.h`). That OpenMS bui
   OpenMS downloads that commit's licence into `share/OpenMS/LICENSES/ThermoRawFileReader-License.doc`.
 
 Then, in the configure step above, replace `-DWITH_THERMO_RAW=OFF` by
-`-DWITH_THERMO_RAW=ON -DDOTNET_EXECUTABLE="$DOTNET_ROOT/dotnet"`. Thermo's licence (not MIT) and
+`-DWITH_THERMO_RAW=ON -DDOTNET_EXECUTABLE="$DOTNET_ROOT/dotnet"`. Thermo's licence (not FASTag's BSD 3-Clause) and
 what shipping it would require are in BOM.md, "Thermo RawFileReader". Verified on Linux x64
 (GCC 14, .NET SDK 8.0.428, runtime 8.0.34), also together with `WITH_OPENTIMS=ON`; macOS and Windows builds with it are not yet checked.
 

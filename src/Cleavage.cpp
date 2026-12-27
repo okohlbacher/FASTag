@@ -2,7 +2,7 @@
 // See Cleavage.h.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #include "Cleavage.h"

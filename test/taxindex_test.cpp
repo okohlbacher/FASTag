@@ -3,7 +3,7 @@
 // expected postings and lookups are exact.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "Sha256.h"
 #include "SpeciesLookup.h"

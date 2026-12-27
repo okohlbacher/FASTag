@@ -14,7 +14,7 @@
 // See test/fixtures/README.md for how both were made.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "SearchConfig.h"
 #include "Shortlist.h"
 

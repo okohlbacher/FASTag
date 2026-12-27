@@ -1,5 +1,5 @@
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 //
 // TaxStats_test.cpp -- self-contained self-test for the FASTag TaxStats module.
 //

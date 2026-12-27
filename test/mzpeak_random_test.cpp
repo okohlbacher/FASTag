@@ -17,7 +17,7 @@
 // see into, so its barriers would show as races).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "MzPeakStream.h"
 #include "RunQC.h"

@@ -26,7 +26,7 @@
 //   run_qc_test --expect              prints its known facts as "key value"
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "RunQC.h"
 #include "SilacPairs.h"
 

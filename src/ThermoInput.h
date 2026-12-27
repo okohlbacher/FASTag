@@ -24,14 +24,14 @@
 // ThermoRawFileParser's and msconvert's mzML, so USIs (scan=N) and -census_ids
 // joins are the same for a run read as .raw or as its mzML conversion.
 //
-// Licence: Thermo's RawFileReader is not MIT. Its distribution licence (shipped
+// Licence: Thermo's RawFileReader is not under FASTag's BSD 3-Clause licence. Its distribution licence (shipped
 // as share/OpenMS/LICENSES/ThermoRawFileReader-License.doc of the OpenMS
 // install) asks, among other things, for copyrightNotice() in the software's
 // About text; FASTag prints it with the version and in --help when the build
 // reads .raw (BOM.md, "Thermo RawFileReader").
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #pragma once

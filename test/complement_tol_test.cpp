@@ -26,7 +26,7 @@
 //       reference implementation here reproduces that, so the bound can fail.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "CliParam.h"
 #include "ComplementTol.h"
 #include "FASTagger.h"

@@ -5,7 +5,7 @@
 // census columns.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "Census.h"
 #include "CensusScore.h"
 

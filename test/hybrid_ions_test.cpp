@@ -24,7 +24,7 @@
 //   plus --write-mzml for the CLI test (hybrid_cli_test.sh).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "CliParam.h"
 #include "ClusterAcc.h"

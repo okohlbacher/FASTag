@@ -8,7 +8,7 @@
 //       test/alkylation_tags_cli_test.sh
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "AlkylationTags.h"
 
 #include "complement_synth.h"

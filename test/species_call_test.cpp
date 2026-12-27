@@ -5,7 +5,7 @@
 // Returns 0 when every check passes.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "SpeciesCall.h"
 #include "SpeciesEvidence.h"

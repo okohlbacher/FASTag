@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Oliver Kohlbacher and contributors
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: BSD-3-Clause
 """Every option FASTag registers has a row in README's command-line table.
 
 Usage: readme_options_test.py <src/FASTagOptions.cpp> <README.md>

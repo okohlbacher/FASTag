@@ -27,7 +27,7 @@
 // (CMakeLists.txt adds one test per case).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 #include "ThermoInput.h"
 
 #include <algorithm>

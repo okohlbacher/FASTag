@@ -1,7 +1,7 @@
 // Raw-DIA detection for FASTag (1.12 item #7). See Acquisition.h.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 // $Maintainer: Oliver Kohlbacher $
 // $Authors: Oliver Kohlbacher $
 #include "Acquisition.h"

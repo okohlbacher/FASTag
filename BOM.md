@@ -1,6 +1,6 @@
 # Bill of Materials
 
-FASTag · MIT · <https://github.com/okohlbacher/FASTag>
+FASTag · BSD-3-Clause · <https://github.com/okohlbacher/FASTag>
 
 Input is mzML, mzPeak (read and written through OpenMS's `MzPeakFile`) or MGF (read by FASTag's own `MgfReader`, see below), and Thermo `.raw` and Bruker timsTOF `.d` (see Vendor readers; every release bundle but the AppImage reads `.raw`);
 output is TSV plus optional mzML or mzPeak.
@@ -34,7 +34,7 @@ Google Cloud), abseil, protobuf, OpenSSL, ICU, libxml2, curl, zstd, Kerberos,
 libstdc++ and libgomp. Their licences are BSD, MIT, Apache-2.0, BSL-1.0, ICU,
 zlib and GPL-3.0 with the GCC runtime library exception.
 
-Every bundle carries `LICENSE` (FASTag's MIT notice) and
+Every bundle carries `LICENSE` (FASTag's BSD 3-Clause notice) and
 `THIRD-PARTY-NOTICES.txt`, written at bundle time by
 `tools/third_party_notices.py`: each bundled library mapped to the conda
 package that installed it, with that package's version, licence and licence
@@ -70,8 +70,8 @@ both; `MIMALLOC_DISABLE_REDIRECT=1` switches the redirection off at run time.
 | Asset | Source | Licence | Used by |
 |---|---|---|---|
 | IBM Plex Sans and IBM Plex Mono, latin and latin-ext subsets, WOFF2 (`gui/src/assets/fonts/*.woff2`) | IBM Corp., [IBM Plex](https://github.com/IBM/plex) | SIL Open Font License 1.1; texts in `gui/src/assets/fonts/OFL-IBMPlexSans.txt` and `OFL-IBMPlexMono.txt` | the GUI's typeface, built into the frontend bundle (no font is fetched at run time) |
-| OpenMS logo (`gui/src/assets/openms-logo.png`) | The OpenMS project ([openms.de](https://www.openms.de)) | The OpenMS project's logo, shown only to credit OpenMS; not covered by FASTag's MIT licence | the app bar's "Built on OpenMS" credit |
-| FASTag logo (`gui/src/assets/logo.svg`) | FASTag | MIT, as the rest of FASTag | the app bar |
+| OpenMS logo (`gui/src/assets/openms-logo.png`) | The OpenMS project ([openms.de](https://www.openms.de)) | The OpenMS project's logo, shown only to credit OpenMS; not covered by FASTag's BSD 3-Clause licence | the app bar's "Built on OpenMS" credit |
+| FASTag logo (`gui/src/assets/logo.svg`) | FASTag | BSD-3-Clause, as the rest of FASTag | the app bar |
 
 ## Desktop app bundles
 
@@ -207,7 +207,7 @@ SHA-256 of the assemblies as built (Linux x64): `ThermoFisher.CommonCore.RawFile
 NuGet packages are pinned by repository commit only; neither OpenMS nor the bridge checks their
 hashes.
 
-The RawFileReader licence is not FASTag's MIT licence. Its terms for
+The RawFileReader licence is not FASTag's BSD 3-Clause licence. Its terms for
 distributing the assemblies, and where FASTag stands:
 
 | Term (section) | Status |
@@ -216,9 +216,9 @@ distributing the assemblies, and where FASTag stands:
 | No decompiling, reverse engineering, reflection or modification (2.1) | FASTag only calls the bridge |
 | Indemnify Thermo against claims from distribution or use (3.1) | the distributor's (author's) undertaking |
 | The text "RawFileReader reading tool. Copyright © 2016 by Thermo Fisher Scientific, Inc. All rights reserved." in the About box (3.2) | **met**: `FASTag --version`, the `--help` Version line and its last lines, `THIRD-PARTY-NOTICES.txt`, the desktop app's Help > About and, on macOS, the app menu's About panel |
-| End users must agree to a licence that forbids redistributing it (3.3) | **met where there is an installer step**: the Windows installer's licence page and the licence agreement the macOS disk images (desktop app and CLI) show before they mount, both `gui/src-tauri/installer-license.txt` (FASTag's MIT licence, the RawFileReader terms the user accepts, Thermo's licence; `tools/vendor_bundle.py installer-license`, `tools/dmg_license.py`). The portable bundles (Linux tarballs and `.deb`, the Windows zip, Homebrew casks, which mount the dmg unattended) have no assent step: they carry the licence files and the terms in `THIRD-PARTY-NOTICES.txt`, the README's install section states them, and the casks' caveats should too (okohlbacher/homebrew-fastag) |
+| End users must agree to a licence that forbids redistributing it (3.3) | **met where there is an installer step**: the Windows installer's licence page and the licence agreement the macOS disk images (desktop app and CLI) show before they mount, both `gui/src-tauri/installer-license.txt` (FASTag's BSD 3-Clause licence, the RawFileReader terms the user accepts, Thermo's licence; `tools/vendor_bundle.py installer-license`, `tools/dmg_license.py`). The portable bundles (Linux tarballs and `.deb`, the Windows zip, Homebrew casks, which mount the dmg unattended) have no assent step: they carry the licence files and the terms in `THIRD-PARTY-NOTICES.txt`, the README's install section states them, and the casks' caveats should too (okohlbacher/homebrew-fastag) |
 | No use of Thermo's trademarks suggesting endorsement (4.1) | met |
-| No commercial exploitation without Thermo's written consent (4.2) | FASTag is free; note that MIT lets others redistribute FASTag commercially, which cannot extend to the Thermo assemblies |
+| No commercial exploitation without Thermo's written consent (4.2) | FASTag is free; note that the BSD 3-Clause licence lets others redistribute FASTag commercially, which cannot extend to the Thermo assemblies |
 | No distribution under an "Excluded License", and none with GPL or similar software "in a manner that would create a combined work" (4.3) | the AppImage ships without the Thermo reader; for the other bundles see below |
 
 Section 4.3 and the bundles, as the licence text reads (no legal assessment

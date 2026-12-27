@@ -11,7 +11,7 @@
 // last bit, where the nearer neighbour decides even when it fails the test.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: BSD-3-Clause
 
 #include "PeakGrid.h"
 
