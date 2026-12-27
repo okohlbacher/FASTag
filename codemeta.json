@@ -9,7 +9,10 @@
   "datePublished": "2026-12-26",
   "license": "https://spdx.org/licenses/MIT",
   "codeRepository": "https://github.com/okohlbacher/FASTag",
-  "identifier": "swh:1:ori:6ec7356bbacb9bf3110bf84321f3b4b1c65394fd",
+  "identifier": [
+    "swh:1:ori:6ec7356bbacb9bf3110bf84321f3b4b1c65394fd",
+    "swh:1:rel:6c205cce135a678bfbaaafe44ae236d2ecd9f94a"
+  ],
   "url": "https://okohlbacher.github.io/FASTag/",
   "issueTracker": "https://github.com/okohlbacher/FASTag/issues",
   "downloadUrl": "https://github.com/okohlbacher/FASTag/releases/tag/v1.29.1",
@@ -56,15 +59,27 @@
       "@type": "ScholarlyArticle",
       "@id": "https://doi.org/10.1021/pr800154p",
       "name": "DirecTag: accurate sequence tags from peptide MS/MS through statistical scoring",
-      "datePublished": "2026-11-27"
+      "datePublished": "2008-07-17"
     },
     {
       "@type": "ScholarlyArticle",
       "@id": "https://doi.org/10.1038/s41592-024-02197-7",
       "name": "OpenMS 3 enables reproducible analysis of large-scale mass spectrometry data",
-      "datePublished": "2026-11-27"
+      "datePublished": "2024-02-16"
     }
   ],
   "developmentStatus": "active",
-  "isAccessibleForFree": true
+  "isAccessibleForFree": true,
+  "readme": "https://github.com/okohlbacher/FASTag/blob/main/README.md",
+  "buildInstructions": "https://github.com/okohlbacher/FASTag/blob/main/BUILDING.md",
+  "contIntegration": "https://github.com/okohlbacher/FASTag/actions/workflows/ci.yml",
+  "copyrightHolder": {
+    "@type": "Person",
+    "@id": "https://orcid.org/0000-0003-1739-4598",
+    "givenName": "Oliver",
+    "familyName": "Kohlbacher"
+  },
+  "relatedLink": [
+    "https://github.com/okohlbacher/fastag-bench-harness"
+  ]
 }

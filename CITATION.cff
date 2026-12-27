@@ -16,6 +16,9 @@ identifiers:
   - type: url
     value: "https://archive.softwareheritage.org/browse/origin/?origin_url=https://github.com/okohlbacher/FASTag"
     description: "Software Heritage archive of the repository, origin SWHID swh:1:ori:6ec7356bbacb9bf3110bf84321f3b4b1c65394fd"
+  - type: swh
+    value: "swh:1:rel:6c205cce135a678bfbaaafe44ae236d2ecd9f94a"
+    description: "Software Heritage release SWHID of the annotated tag v1.29.1"
 authors:
   - family-names: Kohlbacher
     given-names: Oliver
@@ -53,11 +56,72 @@ references:
     journal: "Nature Methods"
     year: 2024
     doi: "10.1038/s41592-024-02197-7"
+    volume: 21
+    issue: 3
+    start: 365
+    end: 367
     authors:
-      - family-names: Pfeuffer
-        given-names: Julianus
-      - family-names: Bielow
-        given-names: Chris
-      - family-names: Wein
-        given-names: Samuel
-      - name: "et al."
+      - family-names: "Pfeuffer"
+        given-names: "Julianus"
+      - family-names: "Bielow"
+        given-names: "Chris"
+      - family-names: "Wein"
+        given-names: "Samuel"
+      - family-names: "Jeong"
+        given-names: "Kyowon"
+      - family-names: "Netz"
+        given-names: "Eugen"
+      - family-names: "Walter"
+        given-names: "Axel"
+      - family-names: "Alka"
+        given-names: "Oliver"
+      - family-names: "Nilse"
+        given-names: "Lars"
+      - family-names: "Colaianni"
+        given-names: "Pasquale Domenico"
+      - family-names: "McCloskey"
+        given-names: "Douglas"
+      - family-names: "Kim"
+        given-names: "Jihyung"
+      - family-names: "Rosenberger"
+        given-names: "George"
+      - family-names: "Bichmann"
+        given-names: "Leon"
+      - family-names: "Walzer"
+        given-names: "Mathias"
+      - family-names: "Veit"
+        given-names: "Johannes"
+      - family-names: "Boudaud"
+        given-names: "Bertrand"
+      - family-names: "Bernt"
+        given-names: "Matthias"
+      - family-names: "Patikas"
+        given-names: "Nikolaos"
+      - family-names: "Pilz"
+        given-names: "Matteo"
+      - family-names: "Startek"
+        given-names: "Michał Piotr"
+      - family-names: "Kutuzova"
+        given-names: "Svetlana"
+      - family-names: "Heumos"
+        given-names: "Lukas"
+      - family-names: "Charkow"
+        given-names: "Joshua"
+      - family-names: "Sing"
+        given-names: "Justin Cyril"
+      - family-names: "Feroz"
+        given-names: "Ayesha"
+      - family-names: "Siraj"
+        given-names: "Arslan"
+      - family-names: "Weisser"
+        given-names: "Hendrik"
+      - family-names: "Dijkstra"
+        given-names: "Tjeerd M. H."
+      - family-names: "Perez-Riverol"
+        given-names: "Yasset"
+      - family-names: "Röst"
+        given-names: "Hannes"
+      - family-names: "Kohlbacher"
+        given-names: "Oliver"
+      - family-names: "Sachsenberg"
+        given-names: "Timo"

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Citation metadata (FAIR4RS).** `CITATION.cff` and `codemeta.json` carry the Software Heritage release
+  identifier of v1.29.1 (`swh:1:rel:6c205cce135a678bfbaaafe44ae236d2ecd9f94a`) next to the origin identifier;
+  the OpenMS 3 reference lists all 32 authors with volume and pages instead of "et al."; the publication dates
+  of the DirecTag and OpenMS references in `codemeta.json` are their real ones (2008-07-17, 2024-02-16), not
+  an old release date; `codemeta.json` adds `readme`, `buildInstructions`, `contIntegration`,
+  `copyrightHolder` and a link to the benchmark harness. `LICENSES/OpenMS-BSD-3-Clause.txt` holds the OpenMS
+  licence text. No change to the program.
+
 ## 1.29.1 (2026-12-26)
 
 The SILAC call of the run QC no longer slows FASTag down with more threads, and -qc_no_silac leaves it out where its
