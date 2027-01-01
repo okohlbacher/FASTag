@@ -1235,7 +1235,7 @@ jobs:
       # the dry run seriously here: the Windows desktop app has never been
       # built in CI at all, so unlike macOS this path has no working precedent
       # behind it.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: (needs.version.outputs.release != '') || inputs.gui_dry_run
         with:
           node-version: 24
@@ -1854,7 +1854,7 @@ jobs:
           $rows = if (Test-Path $tsv) { @(Get-Content $tsv | Where-Object { $_ -and -not $_.StartsWith('#') }).Count - 1 } else { 0 }
           Write-Host "FASTag.bat tagging run: exit $code, $rows tag rows"
           if ($code -ne 0 -or $rows -le 0) { Write-Host $o; Write-Host "::error::the zip's FASTag.bat tagging run failed"; exit 1 }
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       # tauri-driver from the cache when this image and architecture have it
@@ -2143,7 +2143,7 @@ jobs:
             !fastag/gui/src-tauri/target/release/.fingerprint/fastag-*
           key: ${{ steps.cargo-key.outputs.key }}-${{ hashFiles('fastag/gui/src-tauri/Cargo.lock') }}
           restore-keys: ${{ steps.cargo-key.outputs.key }}-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.exact.outputs.cache-hit != 'true'
         with:
           node-version: 24
