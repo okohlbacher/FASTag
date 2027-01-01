@@ -1445,7 +1445,7 @@ jobs:
       # bump or a parameter change, run `npm run params` in gui/ (or
       # `node scripts/gen-params.mjs <FASTag> src/params.generated.json`) and
       # commit the result.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: matrix.name == 'linux-x64'
         with:
           node-version: 24
@@ -1950,7 +1950,7 @@ jobs:
       #
       # Runs on a v* tag, or on a workflow_dispatch with gui_dry_run set: see
       # the comment on that input for why an untested tag-only path is a trap.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.mac-signing.outputs.enabled == 'true' || (inputs.gui_dry_run && runner.os == 'macOS')
         with:
           node-version: 24
@@ -2965,7 +2965,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: Tauri build deps
@@ -3077,7 +3077,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       # tauri's generate_context! embeds frontendDist (../dist), which must exist.
@@ -3164,7 +3164,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: Tauri build deps, WebKitWebDriver, a display and a session bus
@@ -3326,7 +3326,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/cli"
           df -h / "$RUNNER_TEMP" | tee -a /tmp/disk.txt
       - &gl-node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - &gl-deps
@@ -3776,7 +3776,7 @@ jobs:
           if grep -qiE 'error while loading shared libraries|cannot open shared object|panicked|Gdk-ERROR|bwrap:' "$RUNNER_TEMP/tarapp.log"; then
             echo "::error::$TARAPP logged a fatal start-up error"; exit 1
           fi
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: WebKitWebDriver
@@ -4224,7 +4224,7 @@ jobs:
           fi
           [ -s "$root/share-FASTag-taxonomy/tax_k7.taxdb" ] || test -s "$root/share-FASTag-taxonomy/tax_k7.ftz"
           cp data/taxonomy/species_call.tsv "$root/share-FASTag-taxonomy/"
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
       - name: Tauri build deps (the examples link fastag_lib)
@@ -4413,7 +4413,7 @@ jobs:
             !gui/src-tauri/target/release/.fingerprint/fastag-*
           key: ${{ steps.cargo-key.outputs.key }}-${{ hashFiles('gui/src-tauri/Cargo.lock') }}
           restore-keys: ${{ steps.cargo-key.outputs.key }}-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: steps.exact.outputs.cache-hit != 'true'
         with:
           node-version: 24
